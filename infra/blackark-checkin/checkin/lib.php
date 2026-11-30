@@ -776,7 +776,10 @@ function ark_phone_post(PDO $db, string $customerId, string $ref, string $kind, 
 function ark_phone_credit_blocks(PDO $db, string $customerId, string $ref, int $blocks): bool
 {
     $blocks = max(1, min(10, $blocks));
-    $credited = ark_phone_post($db, $customerId, 'stripe:' . $ref, 'block', $blocks * 300, $blocks * ark_phone_block_mils());
+    // The minutes on the ledger row are for information: what the block buys at the incoming rate
+    // (181 at Partner Pack v1.3). The balance is the money.
+    $minutes = $blocks * intdiv(ark_phone_block_mils(), max(1, ark_phone_rates()['incoming']));
+    $credited = ark_phone_post($db, $customerId, 'stripe:' . $ref, 'block', $minutes, $blocks * ark_phone_block_mils());
     if ($credited) {
         // A paid block: the next automatic top-up may start when this one runs low.
         $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL WHERE customer_id = ?')->execute([$customerId]);

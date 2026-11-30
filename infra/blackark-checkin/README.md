@@ -348,7 +348,7 @@ Amgad decided on 17 Nov (#109 6945084979 and 6945455933):
 - **The last line of defence, here:** a charge never takes the balance below zero. If Twilio ever reports more than was left, the rest is **written off** at BlackArk's cost, in the ledger row's `written_off_mils`, and logged.
 
 **Automatic top-up (optional, off by default):**
-- **Opting in:** at checkout the customer can pick "Ναι" ("Yes") under «Αυτόματη προσθήκη 5 ωρών τηλεφωνίας» ("Automatic addition of 5 phone hours").
+- **Opting in:** at checkout the customer can pick "Ναι" ("Yes") under «Αυτόματη προσθήκη 23,40 € χρόνου ομιλίας» ("Automatic addition of €23.40 of phone time").
 - **When it charges:** when `low` starts, this server asks Stripe for an invoice of one block on the subscription. It is charged to the saved card, with VAT added the same way.
 - **When it's credited:** on `invoice.paid`.
 - **How often:** one attempt per block. A declined card leaves the app's notice and button.
