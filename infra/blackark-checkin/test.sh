@@ -38,13 +38,22 @@ json() { php -r '$d = json_decode($argv[1], true); echo json_encode($d[$argv[2]]
 public_key="$(php -r '$d = json_decode($argv[1], true); echo $d["publicKey"];' "$keys")"
 
 hash="$(php -r 'echo password_hash("test-password", PASSWORD_DEFAULT);')"
+# The admin lock (Amgad, 30 Nov): a second password in front of /checkin/admin/, asked by the browser.
+lock_hash="$(php -r 'echo password_hash("lock-password", PASSWORD_DEFAULT);')"
+admin_lock="blackark:lock-password"
 # A throwaway licence key pair, as license-keygen would make (64-byte sodium secret, 32-byte public).
 pair="$(php -r '$k = sodium_crypto_sign_keypair(); echo base64_encode(sodium_crypto_sign_secretkey($k)), " ", base64_encode(sodium_crypto_sign_publickey($k));')"
 license_secret="${pair% *}"; license_public="${pair#* }"
+# The self-serve trial key (v0.1.58), as selfserve-keygen makes it.
+selfserve_pair="$(php -r '$k = sodium_crypto_sign_keypair(); echo base64_encode(sodium_crypto_sign_secretkey($k)), " ", base64_encode(sodium_crypto_sign_publickey($k));')"
+selfserve_secret="${selfserve_pair% *}"; selfserve_public="${selfserve_pair#* }"
 cat > "$work/checkin/config.php" <<PHP
 <?php
 return [
   'admin_password_hash' => '$hash',
+  'admin_lock_user' => 'blackark',
+  'admin_lock_hash' => '$lock_hash',
+  'admin_allow_http' => true,
   'data_dir' => __DIR__ . '/data',
   'trial_public_keys' => ['$public_key'],
   'require_proof' => false,
@@ -75,6 +84,7 @@ return [
   'phone_low_email' => true,
   'phone_low_email_reply_to' => 'general@blackark.example',
   'mail_outbox_dir' => __DIR__ . '/../outbox',
+  'selfserve_trial_secret_key' => '$selfserve_secret',
 ];
 PHP
 
@@ -238,15 +248,43 @@ expect "a profile signed for another customer is refused" 403 -X POST -H 'conten
 expect "a profile signed with another key is refused" 403 -X POST -H 'content-type: application/json' --data "$(proofed 0a1b2c3d-0000-4000-8000-000000000003 "$wrong")" "$url"
 expect "the config file is not served" 404 "http://127.0.0.1:$port/checkin/lib.php"
 
+# The admin lock (Amgad, 30 Nov): the browser's own password prompt comes first, before any page.
+admin="http://127.0.0.1:$port/checkin/admin/"
+expect "the admin page is locked without the lock password" 401 "$admin"
+expect "the admin page is locked with a wrong lock password" 401 -u "blackark:wrong" "$admin"
+expect "the admin page is locked with a wrong lock user" 401 -u "someone:lock-password" "$admin"
+curl -s -D - -o /dev/null "$admin" | grep -qi '^www-authenticate: Basic realm="BlackArk admin"' \
+  && { pass=$((pass+1)); echo "ok   the browser is asked for the lock password"; } || { fail=$((fail+1)); echo "FAIL no basic-auth prompt"; }
+curl -s "$admin" | grep -q 'name="password"' \
+  && { fail=$((fail+1)); echo "FAIL the sign-in form is shown without the lock"; } || { pass=$((pass+1)); echo "ok   not even the sign-in form is shown without the lock"; }
+expect "the lock password opens the sign-in page" 200 -u "$admin_lock" "$admin"
+# Under CGI or FPM the header arrives as HTTP_AUTHORIZATION only (admin/.htaccess passes it on).
+expect "the lock is read from the Authorization header too" 200 -H "Authorization: Basic $(printf %s "$admin_lock" | base64)" "$admin"
+cp "$work/checkin/config.php" "$work/config.keep"
+sed -i "/'admin_lock_hash'/d" "$work/checkin/config.php"
+expect "with no lock set up, the admin page stays shut" 503 -u "$admin_lock" "$admin"
+cp "$work/config.keep" "$work/checkin/config.php"
+# Over plain http the lock never asks (Security Engineer, 30 Nov): the browser would send the password
+# unencrypted. A page is sent to https, anything else refused, before any password prompt.
+sed -i "/'admin_allow_http'/d" "$work/checkin/config.php"
+expect "over http the admin page is sent to https" 301 -u "$admin_lock" "$admin"
+[[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$admin?x=1")" == "https://blackark.example/checkin/admin/" ]] \
+  && { pass=$((pass+1)); echo "ok   to the configured https address, not one the request names"; } || { fail=$((fail+1)); echo "FAIL https redirect target"; }
+curl -s -D - -o /dev/null "$admin" | grep -qi '^www-authenticate' \
+  && { fail=$((fail+1)); echo "FAIL a password prompt over http"; } || { pass=$((pass+1)); echo "ok   no password prompt over http"; }
+expect "a form sent over http is refused" 403 -u "$admin_lock" --data "action=login" "$admin"
+expect "behind one.com's https front, the lock asks as usual" 401 -H "X-Forwarded-Proto: https" "$admin"
+cp "$work/config.keep" "$work/checkin/config.php"
+
 # The status page: locked without a password, open with it, and flags the second demo-shop install.
 jar="$work/jar"
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 grep -q 'name="password"' <<<"$page" && { pass=$((pass+1)); echo "ok   the status page asks for a password"; } || { fail=$((fail+1)); echo "FAIL no login form"; }
 grep -q 'demo-shop' <<<"$page" && { fail=$((fail+1)); echo "FAIL data shown before sign-in"; } || { pass=$((pass+1)); echo "ok   nothing is shown before sign-in"; }
 csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
-curl -s -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=wrong" "http://127.0.0.1:$port/checkin/admin/"
-curl -s -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=test-password" "http://127.0.0.1:$port/checkin/admin/"
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+curl -s -u "$admin_lock" -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=wrong" "http://127.0.0.1:$port/checkin/admin/"
+curl -s -u "$admin_lock" -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=test-password" "http://127.0.0.1:$port/checkin/admin/"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 grep -q '0.1.37' <<<"$page" && grep -q 'verified' <<<"$page" && { pass=$((pass+1)); echo "ok   signed in: installs listed, verified shown"; } || { fail=$((fail+1)); echo "FAIL listing"; }
 grep -q 'second install' <<<"$page" && { pass=$((pass+1)); echo "ok   a second install of demo-shop is flagged"; } || { fail=$((fail+1)); echo "FAIL second-install flag"; }
 # Only signed installs count (v0.1.57): the unsigned v0.1.37 row is not flagged, the signed ones are.
@@ -816,15 +854,15 @@ list="$(curl -s -X POST --data "$(srv_body demo-shop "$(profile_proof "$good")")
 php -r '$o = json_decode($argv[1], true)["order"]; exit($o["tier"] === "gpu_entry" && $o["status"] === "setting_up" && $o["apiKey"] === null && $o["baseUrl"] === null && $o["paidUntil"] !== null ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   the app shows the order as being set up by BlackArk, paid until the invoice's end"; } || { fail=$((fail+1)); echo "FAIL order setting_up: $list"; }
 
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
 grep -q 'Ark Private Server — GPU Entry' <<<"$page" && grep -q 'setting_up' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff see the order waiting to be set up"; } || { fail=$((fail+1)); echo "FAIL admin order list"; }
-attach() { curl -s -c "$jar" -b "$jar" --data-urlencode "action=server_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_srv_1" \
+attach() { curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=server_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_srv_1" \
   --data-urlencode "base_url=$2" --data-urlencode "model=qwen2.5:32b" --data-urlencode "api_key=$3" "http://127.0.0.1:$port/checkin/admin/"; }
 grep -q 'must be https' <(attach "$csrf" "http://srv-1.example/v1" "sk-test-0123456789abcdef") \
   && { pass=$((pass+1)); echo "ok   an address that is not https is refused"; } || { fail=$((fail+1)); echo "FAIL http accepted"; }
-[[ "$(curl -s -o /dev/null -w '%{http_code}' --data "action=server_attach&csrf=nope&subscription=sub_srv_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
+[[ "$(curl -s -u "$admin_lock" -o /dev/null -w '%{http_code}' --data "action=server_attach&csrf=nope&subscription=sub_srv_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
   && { pass=$((pass+1)); echo "ok   attaching without signing in is refused"; } || { fail=$((fail+1)); echo "FAIL attach without session"; }
 page="$(attach "$csrf" "https://srv-1.example/v1" "sk-test-0123456789abcdef")"
 grep -q 'Attached' <<<"$page" && ! grep -q 'sk-test-0123456789abcdef' <<<"$page" \
@@ -961,6 +999,75 @@ got="$(curl -s -X POST --data "{\"customerId\":\"demo-phone\",\"installId\":\"$o
   && { pass=$((pass+1)); echo "ok   it can still read how many are paid"; } || { fail=$((fail+1)); echo "FAIL other install read: $got"; }
 expect "more than 5 more sub-profiles at once is refused" 400 -X POST --data "$(team_body demo-phone "$licence" ',"quantity":6')" "$team_url"
 branded "the sub-profile thank-you page" "$buy?done=team"
+
+# The self-serve trial (v0.1.58; Amgad, 26 Nov): a verified email gets 7 days of Ark Team 5, signed here.
+buy_link="http://127.0.0.1:$port/checkin/buy/link/"
+trial_url="http://127.0.0.1:$port/checkin/trial/"
+ask_trial() { curl -s -o "$work/trial.out" -w '%{http_code}' -X POST --data "$1" "$trial_url"; }
+start_body() { echo "{\"action\":\"start\",\"name\":\"Maria\",\"company\":\"$1\",\"email\":\"$2\",\"installId\":\"$3\",\"language\":\"el\"}"; }
+mailed_code() { decoded "$work/outbox/trial-$1.eml" | grep -o '[0-9]\{6\}' | head -1; }
+t1=9a0b1c2d-0000-4000-8000-000000000001
+[[ "$(ask_trial "$(start_body 'Οινοποιείο Λάμπρου' maria@lambrou.example "$t1")")" == 202 ]] && [[ -n "$(mailed_code "$t1")" ]] \
+  && { pass=$((pass+1)); echo "ok   a trial start emails a 6-digit code"; } || { fail=$((fail+1)); echo "FAIL trial start: $(cat "$work/trial.out")"; }
+expect "asking again at once is refused (a minute between codes)" 429 -X POST --data "$(start_body Lambrou maria@lambrou.example "$t1")" "$trial_url"
+expect "a wrong code is refused" 400 -X POST --data "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"$t1\",\"code\":\"000000\"}" "$trial_url"
+expect "the right code from another computer is refused" 400 -X POST --data "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"9a0b1c2d-0000-4000-8000-0000000000ff\",\"code\":\"$(mailed_code "$t1")\"}" "$trial_url"
+[[ "$(ask_trial "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"$t1\",\"code\":\"$(mailed_code "$t1")\"}")" == 200 ]] \
+  && trial_code="$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["code"] ?? "";' "$work/trial.out")" \
+  && php -r '[$p, $s] = explode(".", substr($argv[1], 5)); $d = json_decode(base64_decode(strtr($p, "-_", "+/")), true);
+       $ok = sodium_crypto_sign_verify_detached(base64_decode(strtr($s, "-_", "+/") . str_repeat("=", (4 - strlen($s) % 4) % 4)), $p, base64_decode($argv[2]));
+       exit($ok && $d["action"] === "trial" && $d["plan"] === "team" && !isset($d["addons"]) && strtotime($d["until"]) - strtotime($d["issuedAt"]) === 7 * 86400
+         && preg_match("/^oinopoieio-lamprou-[a-z0-9]+$/", $d["customer"]) ? 0 : 1);' "$trial_code" "$selfserve_public" \
+  && { pass=$((pass+1)); echo "ok   the right code gets a signed 7-day Ark Team trial for a new customer id named after the company"; } || { fail=$((fail+1)); echo "FAIL trial confirm: $(cat "$work/trial.out")"; }
+trial_customer="$(php -r '$p = explode(".", substr($argv[1], 5))[0]; echo json_decode(base64_decode(strtr($p, "-_", "+/")), true)["customer"];' "$trial_code")"
+# A used trial gets the same answer as a new one (review of v0.1.58, L2); only the email says it.
+age_pending() { php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE selfserve_pending SET sent_at = sent_at - 120");' "$work/checkin/data/checkins.sqlite"; }
+used_mail() { decoded "$work/outbox/trial-$1.eml" | grep -q 'already used' && [[ -z "$(mailed_code "$1")" ]]; }
+age_pending
+[[ "$(ask_trial "$(start_body Other maria@lambrou.example 9a0b1c2d-0000-4000-8000-000000000002)")" == 202 ]] && used_mail 9a0b1c2d-0000-4000-8000-000000000002 \
+  && { pass=$((pass+1)); echo "ok   the same email cannot start a second trial, and the answer does not say so; the email does"; } || { fail=$((fail+1)); echo "FAIL second trial same email"; }
+[[ "$(ask_trial "$(start_body Other nikos@other.example 9a0b1c2d-0000-4000-8000-0000000000a1)")" == 202 ]] && rm -f "$work/outbox/trial-$t1.eml" \
+  && [[ "$(ask_trial "$(start_body Other2 nikos2@other2.example "$t1")")" == 202 ]] && used_mail "$t1" \
+  && { pass=$((pass+1)); echo "ok   nor the same computer with another email"; } || { fail=$((fail+1)); echo "FAIL same computer"; }
+[[ "$(ask_trial "$(start_body Lambrou nikos@lambrou.example 9a0b1c2d-0000-4000-8000-000000000003)")" == 202 ]] && used_mail 9a0b1c2d-0000-4000-8000-000000000003 \
+  && { pass=$((pass+1)); echo "ok   nor someone else at the same company domain"; } || { fail=$((fail+1)); echo "FAIL same domain"; }
+expect "a free-mail address is not a company: a gmail user may" 202 -X POST --data "$(start_body Shop1 one@gmail.com 9a0b1c2d-0000-4000-8000-000000000004)" "$trial_url"
+[[ -n "$(mailed_code 9a0b1c2d-0000-4000-8000-000000000004)" ]] && { pass=$((pass+1)); echo "ok   and gets a code"; } || { fail=$((fail+1)); echo "FAIL gmail code"; }
+g4="$(mailed_code 9a0b1c2d-0000-4000-8000-000000000004)"
+expect "and starts a trial" 200 -X POST --data "{\"action\":\"confirm\",\"email\":\"one@gmail.com\",\"installId\":\"9a0b1c2d-0000-4000-8000-000000000004\",\"code\":\"$g4\"}" "$trial_url"
+age_pending
+[[ "$(ask_trial "$(start_body Shop1b o.n.e+again@gmail.com 9a0b1c2d-0000-4000-8000-000000000006)")" == 202 ]] && used_mail 9a0b1c2d-0000-4000-8000-000000000006 \
+  && { pass=$((pass+1)); echo "ok   but the same Gmail with dots and a +tag is the same address"; } || { fail=$((fail+1)); echo "FAIL gmail normalisation"; }
+expect "a second, different gmail user may" 202 -X POST --data "$(start_body Shop2 two@gmail.com 9a0b1c2d-0000-4000-8000-000000000005)" "$trial_url"
+# The same address from the same computer gets its own trial again while it lasts (L3), never a second one.
+rm -f "$work/outbox/trial-$t1.eml"
+php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("DELETE FROM selfserve_pending WHERE email_key = \"maria@lambrou.example\"");' "$work/checkin/data/checkins.sqlite"
+[[ "$(ask_trial "$(start_body Lambrou maria@lambrou.example "$t1")")" == 202 ]] && again_code="$(mailed_code "$t1")" && [[ -n "$again_code" ]] \
+  && [[ "$(ask_trial "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"$t1\",\"code\":\"$again_code\"}")" == 200 ]] \
+  && [[ "$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["code"] ?? "";' "$work/trial.out")" == "$trial_code" ]] \
+  && { pass=$((pass+1)); echo "ok   the same address on the same computer gets the same trial again, not a new one"; } || { fail=$((fail+1)); echo "FAIL same trial again: $(cat "$work/trial.out")"; }
+# Wrong guesses are counted for the day, whatever new codes are asked for (L1); and codes are capped.
+bomb=9a0b1c2d-0000-4000-8000-0000000000b1
+ask_trial "$(start_body Bomb victim@bomb.example "$bomb")" >/dev/null
+for _ in 1 2 3 4 5; do ask_trial "{\"action\":\"confirm\",\"email\":\"victim@bomb.example\",\"installId\":\"$bomb\",\"code\":\"999999\"}" >/dev/null; done
+php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE selfserve_pending SET sent_at = sent_at - 120 WHERE email_key = \"victim@bomb.example\"");' "$work/checkin/data/checkins.sqlite"
+ask_trial "$(start_body Bomb victim@bomb.example "$bomb")" >/dev/null
+fresh="$(mailed_code "$bomb")"
+[[ "$(ask_trial "{\"action\":\"confirm\",\"email\":\"victim@bomb.example\",\"installId\":\"$bomb\",\"code\":\"$fresh\"}")" == 400 ]] && grep -q 'Too many wrong codes' "$work/trial.out" \
+  && { pass=$((pass+1)); echo "ok   five wrong codes end the day's tries, even with a new code"; } || { fail=$((fail+1)); echo "FAIL tries reset: $(cat "$work/trial.out")"; }
+php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE selfserve_pending SET codes = 5, sent_at = sent_at - 120 WHERE email_key = \"victim@bomb.example\"");' "$work/checkin/data/checkins.sqlite"
+expect "and an address gets at most 5 codes a day" 429 -X POST --data "$(start_body Bomb victim@bomb.example "$bomb")" "$trial_url"
+expect "the self-serve trial is proof for a signed buy link" 200 -X POST --data "{\"customerId\":\"$trial_customer\",\"installId\":\"$t1\",\"proof\":$(key_proof "$trial_code")}" "$buy_link"
+# The self-serve key signs short Ark Team trials and nothing more: a longer one is not proof.
+long_code="$(php -r '$secret = base64_decode($argv[1]); $p = rtrim(strtr(base64_encode(json_encode(["v" => 1, "action" => "trial", "customer" => "demo-long", "nonce" => "nonce-long-1", "issuedAt" => gmdate("c"), "until" => gmdate("c", time() + 90 * 86400), "plan" => "team"])), "+/", "-_"), "=");
+  echo "ARK1-", $p, ".", rtrim(strtr(base64_encode(sodium_crypto_sign_detached($p, $secret)), "+/", "-_"), "=");' "$selfserve_secret")"
+future_code="$(php -r '$secret = base64_decode($argv[1]); $p = rtrim(strtr(base64_encode(json_encode(["v" => 1, "action" => "trial", "customer" => "demo-future", "nonce" => "nonce-future", "issuedAt" => "2035-01-01T00:00:00Z", "until" => "2035-01-08T00:00:00Z", "plan" => "team"])), "+/", "-_"), "=");
+  echo "ARK1-", $p, ".", rtrim(strtr(base64_encode(sodium_crypto_sign_detached($p, $secret)), "+/", "-_"), "=");' "$selfserve_secret")"
+expect "a 7-day trial dated years ahead, signed with the self-serve key, is not proof (M1)" 403 -X POST --data "{\"customerId\":\"demo-future\",\"installId\":\"$t1\",\"proof\":$(key_proof "$future_code")}" "$buy_link"
+expect "a 90-day trial signed with the self-serve key is not proof" 403 -X POST --data "{\"customerId\":\"demo-long\",\"installId\":\"$t1\",\"proof\":$(key_proof "$long_code")}" "$buy_link"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+grep -q 'Self-serve trials' <<<"$page" && grep -q "$trial_customer" <<<"$page" \
+  && { pass=$((pass+1)); echo "ok   the admin page lists self-serve trials"; } || { fail=$((fail+1)); echo "FAIL admin self-serve list"; }
 
 # Signed buy links (v0.1.57; the independent assessment of 26 Nov, F1): only an install that proves it
 # is the customer gets a link that opens a checkout for that customer id.

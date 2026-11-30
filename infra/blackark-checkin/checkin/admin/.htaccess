@@ -1,0 +1,7 @@
+# The admin lock (lib.php, ark_admin_lock): when one.com runs PHP as CGI or FPM, Apache does not hand
+# PHP the browser's Authorization header by itself. This passes it on, so the lock can read it.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
