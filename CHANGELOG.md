@@ -14,6 +14,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - **Live set-up:** in blackark.uk's `config.php`, set `phone_rates_mils` to 129 / 140 / 193 and `phone_low_mils` to 11580, or remove both to use these defaults.
   - The low-balance email's wording changes only after Amgad's yes.
 
+## 0.1.57
+
 - **A lock in front of blackark.uk's admin page (Amgad, 30 Nov).** Before `/checkin/admin/` shows anything, even its sign-in form, the browser asks for a separate user name and password.
   - They are set in `config.php` (`admin_lock_user`, `admin_lock_hash`). Until both are set, the admin page answers nobody.
   - Wrong answers count with the sign-in's own limits. It is only ever asked over https.
