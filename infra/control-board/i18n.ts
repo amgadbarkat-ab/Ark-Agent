@@ -115,7 +115,8 @@ export const EL: Record<string, string> = {
   cancelled: "ακυρώθηκε",
   "{n} seats": "{n} θέσεις",
   "period ends {date}": "η περίοδος λήγει {date}",
-  "Phone: 5-hour block credited": "Τηλεφωνία: πιστώθηκε πακέτο 5 ωρών",
+  "Phone: €23.40 block credited":
+    "Τηλεφωνία: πιστώθηκαν 23,40 € χρόνου ομιλίας",
   "Phone call": "Κλήση",
   incoming: "εισερχόμενη",
   "put through to a landline": "προώθηση σε σταθερό",

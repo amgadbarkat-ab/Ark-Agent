@@ -6,10 +6,10 @@
  *                            or 20 digital employees per person, with each price (v0.1.49)
  *   &tier=5|10|20            that tier's price, per seat, the seats adjustable on Stripe's page; the old
  *                            single price is never offered
- *   ?customer=<id>&phone=1   the team plan, the phone add-on and the first prepaid 5-hour block, so
+ *   ?customer=<id>&phone=1   the team plan, the phone add-on and the first prepaid EUR 23.40 block, so
  *                            the customer sees every price, per-minute ones included, before paying
  *   ?customer=<id>           the team plan alone
- *   ?customer=<id>&topup=1   one more 5-hour block for the phone balance (a one-off payment)
+ *   ?customer=<id>&topup=1   one more EUR 23.40 block for the phone balance (a one-off payment)
  *   ?customer=<id>&server=<tier>  an Ark Private Server (#149, 19 Nov): the tier's monthly price, and
  *                            for a GPU tier its one-time activation, in one subscription checkout;
  *                            the prices found by their lookup keys and checked against
@@ -66,7 +66,7 @@ if (($_GET['done'] ?? '') === 'support') {
     page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η υποστήριξη 24/7 είναι ενεργή μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Βοήθεια και υποστήριξη.', 'Thank you. 24/7 support is active as soon as Stripe confirms the payment, within a few minutes. ArkAgent shows it in Settings, Help & support.');
 }
 if (isset($_GET['done'])) {
-    page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Οι 5 ώρες προστίθενται στο υπόλοιπο τηλεφωνίας σε λίγα λεπτά και εμφανίζονται στο ArkAgent.', 'Thank you. The 5 hours are added to the phone balance within a few minutes and show in ArkAgent.');
+    page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Τα 23,40 € χρόνου ομιλίας προστίθενται στο υπόλοιπο τηλεφωνίας σε λίγα λεπτά και εμφανίζονται στο ArkAgent.', 'Thank you. The €23.40 of phone time is added to the phone balance within a few minutes and shows in ArkAgent.');
 }
 
 $customer = strtolower(trim((string) ($_GET['customer'] ?? '')));
@@ -244,7 +244,7 @@ if ($phone && !$topup) {
     // Automatic top-up is the customer's choice, off unless they pick yes (Amgad, 17 Nov).
     $form['custom_fields'][0] = [
         'key' => 'autotopup',
-        'label' => ['type' => 'custom', 'custom' => 'Αυτόματη προσθήκη 5 ωρών τηλεφωνίας'],
+        'label' => ['type' => 'custom', 'custom' => 'Αυτόματη προσθήκη 23,40 € χρόνου ομιλίας'],
         'type' => 'dropdown',
         'optional' => 'true',
         'dropdown' => ['options' => [

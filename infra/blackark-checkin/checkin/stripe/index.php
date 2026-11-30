@@ -14,7 +14,7 @@
  * - invoice.payment_failed (v0.1.49): no new key until the next paid invoice.
  * - customer.subscription.deleted: no more keys; the last one runs out on its own.
  * - Prepaid phone balance (v0.1.47): a checkout the buy page opened with the phone add-on, or a
- *   top-up, credits a 5-hour block once Stripe says it is paid (checkout.session.completed with
+ *   top-up, credits a EUR 23.40 block once Stripe says it is paid (checkout.session.completed with
  *   payment_status "paid", or checkout.session.async_payment_succeeded). The checkout session id is
  *   the reference, so a repeated event credits nothing. An automatic top-up is a Stripe invoice
  *   (metadata kind "phone_topup"), credited on invoice.paid under the invoice id. A checkout where

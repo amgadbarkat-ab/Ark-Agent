@@ -296,7 +296,7 @@ tax exclusive. `config.sample.php` has all four in `'stripe_prices'`, and the th
 
 ## Phone usage in Stripe's meters (v0.1.49)
 
-**For the customer to see their usage only.** Billing stays the prepaid 5-hour blocks (EUR 23.40,
+**For the customer to see their usage only.** Billing stays the prepaid blocks (EUR 23.40,
 never below zero). The per-minute prices on the phone add-on are not charged.
 
 - **When:** each time `…/checkin/phone/` books a call's charge, every part with minutes (`incoming`,
@@ -318,27 +318,28 @@ never below zero). The per-minute prices on the phone add-on are not charged.
 
 Amgad decided on 17 Nov (#109 6945084979 and 6945455933):
 - **One checkout for everything:** a buy page on blackark.uk opens one Stripe Checkout showing every price before payment.
-- **Prepaid phone time:** the phone add-on comes with **5 prepaid hours**.
-- **The last hour:** the customer is told and can buy 5 more, or have them bought automatically if they chose that at checkout.
+- **Prepaid phone time:** the phone add-on comes with **EUR 23.40 of prepaid phone time**.
+- **The last hour:** the customer is told and can buy another EUR 23.40, or have it bought automatically if they chose that at checkout.
+- **Partner Pack v1.3 (Amgad, 30 Nov 2026):** the rates below are the only ones; the block is called "EUR 23.40 of phone time", never "5 hours".
 - **Never negative:** the balance never goes below zero.
 
 **The balance is money, not minutes.**
-- **The 5-hour block:** EUR 23.40 excl. VAT, which is 5 hours at the incoming rate. It is credited as EUR 23.40.
+- **The block:** EUR 23.40 excl. VAT, credited as EUR 23.40 (about 3 hours of incoming calls).
 - **What a call costs:** each part of a call takes off its own **whole minutes** at its own rate:
 
   | Part | Rate excl. VAT |
   |---|---|
-  | incoming | EUR 0.078/min |
-  | put through to a Greek landline (+302…) | EUR 0.088/min |
-  | put through to any other number | EUR 0.139/min |
+  | incoming | EUR 0.129/min |
+  | put through to a Greek landline (+302…) | EUR 0.140/min |
+  | put through to any other number | EUR 0.193/min |
 
 - **Units:** amounts are kept in mils (1/1000 euro), so every rate is a whole number.
 
 | State | When | What callers get |
 |---|---|---|
-| `ok` | more than EUR 8.34 left (one hour at the mobile rate) | the employee answers |
-| `low` | EUR 8.34 or less | the employee answers. The app shows **Add 5 hours**, the email is sent if switched on, and an automatic top-up starts if chosen |
-| `empty` | less than one incoming minute (EUR 0.078) | **not answered**: a busy tone, which Twilio does not bill |
+| `ok` | more than EUR 11.58 left (one hour at the mobile rate) | the employee answers |
+| `low` | EUR 11.58 or less | the employee answers. The app shows **Add €23.40 of phone time**, the email is sent if switched on, and an automatic top-up starts if chosen |
+| `empty` | less than one incoming minute (EUR 0.129) | **not answered**: a busy tone, which Twilio does not bill |
 
 **Never below zero.** The phone relay sets each minute's cost aside **before** the minute starts, across all of a customer's live calls:
 - **The rate set aside:** the incoming rate, plus the landline or mobile rate once the caller is put through to a person.
@@ -370,10 +371,10 @@ Amgad decided on 17 Nov (#109 6945084979 and 6945455933):
 - **The customer's email:** kept only while the low-balance email is switched on, and only to send it.
 
 **Endpoints:**
-- `…/checkin/buy/?customer=<id>&phone=1`: the team plan, the phone add-on and the first 5-hour block, with the automatic top-up choice, in one Stripe Checkout.
+- `…/checkin/buy/?customer=<id>&phone=1`: the team plan, the phone add-on and the first EUR 23.40 block, with the automatic top-up choice, in one Stripe Checkout.
   - Without `phone=1`: the plan alone.
   - After paying, Stripe returns to the key page.
-- `…/checkin/buy/?customer=<id>&topup=1`: one more 5-hour block, as a one-off payment. Only for a customer who has the phone add-on.
+- `…/checkin/buy/?customer=<id>&topup=1`: one more EUR 23.40 block, as a one-off payment. Only for a customer who has the phone add-on.
 - `…/checkin/phone/`: only the phone relay calls this.
   - What it does: answers the balance and the rates, or takes a call's charges.
   - Signing: each request is signed with the shared `relay_secret` (`X-Ark-Time`, and `X-Ark-Signature` = HMAC-SHA256 of `<time>.<body>`, within 5 minutes).
@@ -385,7 +386,7 @@ Amgad decided on 17 Nov (#109 6945084979 and 6945455933):
   Each is credited once.
 
 **Setup, once, after Amgad's yes on this exact build:**
-1. **In Stripe**, create a one-off price "Phone: 5 hours" at EUR 23.40.
+1. **In Stripe**, create a one-off price "Phone: EUR 23.40 of phone time" at EUR 23.40.
 2. **In Stripe**, create a **restricted key** with:
    - Checkout Sessions: write;
    - for automatic top-up, also Invoices: write and Customers: read.

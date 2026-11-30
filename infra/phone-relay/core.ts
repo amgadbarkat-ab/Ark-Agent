@@ -81,8 +81,15 @@ export const MINUTE_MS = 60_000;
 export const MARGIN_MS = 12_000;
 /** How often a low or used-up balance is asked again for a connected install (v0.1.49). */
 export const REFRESH_MS = 5 * 60_000;
-/** The rates until blackark.uk has said its own. */
-export const DEFAULT_RATES: Rates = { incoming: 78, landline: 88, mobile: 139 };
+/**
+ * The rates until blackark.uk has said its own: Partner Pack v1.3 (Amgad, 30 Nov 2026), the only rates,
+ * in mils a minute (EUR 0.129 incoming, 0.140 to a Greek landline, 0.193 to a mobile).
+ */
+export const DEFAULT_RATES: Rates = {
+  incoming: 129,
+  landline: 140,
+  mobile: 193,
+};
 
 // ---- TwiML ---------------------------------------------------------------------------------------
 

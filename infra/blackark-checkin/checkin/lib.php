@@ -678,8 +678,8 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
 
 // ---- Prepaid phone balance (v0.1.47; Amgad 17 Nov) ------------------------------------------------
 //
-// A money balance in mils (1/1000 euro, excl. VAT). A 5-hour block is priced at the incoming rate
-// (EUR 23.40) and credited as money; each part of a call takes off its whole minutes at its own rate.
+// A money balance in mils (1/1000 euro, excl. VAT). A prepaid block is EUR 23.40 of phone time
+// (Amgad, 30 Nov 2026: Partner Pack v1.3), credited as money; each part of a call takes off its whole minutes at its own rate.
 // Every credit and charge has a reference (a Stripe checkout session or invoice, a Twilio call id and
 // part) taken only once, so a webhook or a relay report that arrives twice changes nothing.
 //
@@ -693,9 +693,11 @@ function ark_phone_rates(): array
 {
     $rates = (array) ark_config('phone_rates_mils', []);
     return [
-        'incoming' => (int) ($rates['incoming'] ?? 78),
-        'landline' => (int) ($rates['landline'] ?? 88),
-        'mobile' => (int) ($rates['mobile'] ?? 139),
+        // Partner Pack v1.3 (Amgad, 30 Nov 2026), the only rates: EUR 0.129 incoming, 0.140 to a Greek
+        // landline, 0.193 to a mobile, a minute.
+        'incoming' => (int) ($rates['incoming'] ?? 129),
+        'landline' => (int) ($rates['landline'] ?? 140),
+        'mobile' => (int) ($rates['mobile'] ?? 193),
     ];
 }
 
@@ -717,7 +719,7 @@ function ark_phone_state(int $balance): string
     if ($balance < ark_phone_rates()['incoming']) {
         return 'empty';
     }
-    return $balance <= (int) ark_config('phone_low_mils', 8340) ? 'low' : 'ok';
+    return $balance <= (int) ark_config('phone_low_mils', 11580) ? 'low' : 'ok';
 }
 
 function ark_phone_balance(PDO $db, string $customerId): int
@@ -758,7 +760,7 @@ function ark_phone_post(PDO $db, string $customerId, string $ref, string $kind, 
         }
         $db->prepare('UPDATE phone_accounts SET balance_mils = balance_mils + ?, updated_at = ? WHERE customer_id = ?')
             ->execute([$mils, ark_now(), $customerId]);
-        if ($mils > 0 && ark_phone_balance($db, $customerId) > (int) ark_config('phone_low_mils', 8340)) {
+        if ($mils > 0 && ark_phone_balance($db, $customerId) > (int) ark_config('phone_low_mils', 11580)) {
             // Topped up past the last hour: the next time it runs low is worth a notice again.
             $db->prepare('UPDATE phone_accounts SET low_notified_at = NULL WHERE customer_id = ?')->execute([$customerId]);
         }
@@ -770,7 +772,7 @@ function ark_phone_post(PDO $db, string $customerId, string $ref, string $kind, 
     }
 }
 
-/** Credits `blocks` 5-hour blocks for a paid Stripe checkout session or invoice (its id is `ref`). */
+/** Credits `blocks` EUR 23.40 blocks for a paid Stripe checkout session or invoice (its id is `ref`). */
 function ark_phone_credit_blocks(PDO $db, string $customerId, string $ref, int $blocks): bool
 {
     $blocks = max(1, min(10, $blocks));
@@ -782,7 +784,7 @@ function ark_phone_credit_blocks(PDO $db, string $customerId, string $ref, int $
     return $credited;
 }
 
-/** The top-up page for this customer, which opens a Stripe Checkout for one 5-hour block. */
+/** The top-up page for this customer, which opens a Stripe Checkout for one EUR 23.40 block. */
 function ark_phone_topup_url(string $customerId): string
 {
     $base = rtrim((string) ark_config('buy_url', 'https://blackark.uk/checkin/buy/'), '/') . '/';
@@ -810,9 +812,9 @@ function ark_phone_view(PDO $db, string $customerId): array
 
 /**
  * Automatic top-up (optional, chosen at checkout): when the last hour starts, charge the card saved
- * with the subscription for one 5-hour block, through a Stripe invoice so VAT is added the same way.
+ * with the subscription for one EUR 23.40 block, through a Stripe invoice so VAT is added the same way.
  * The block is credited only when Stripe says the invoice is paid (invoice.paid). At most one attempt
- * per block: a declined card leaves the app's notice and the Add 5 hours button.
+ * per block: a declined card leaves the app's notice and the "Add €23.40 of phone time" button.
  */
 function ark_phone_auto_topup(PDO $db, string $customerId): void
 {
@@ -881,7 +883,7 @@ function ark_stripe_api(string $path, array $form): ?array
 
 // ---- Phone usage to Stripe's meters (v0.1.49; COO's setup of 19 Nov) -------------------------------
 //
-// ONLY SO CUSTOMERS SEE THEIR USAGE. Billing stays the prepaid 5-hour blocks above; the per-minute
+// ONLY SO CUSTOMERS SEE THEIR USAGE. Billing stays the prepaid EUR 23.40 blocks above; the per-minute
 // prices on the phone add-on are not charged. Each part of a call booked by ark_phone_post is queued
 // here with its whole minutes, then sent as one meter event, with an identifier made of the call id
 // and the part so Stripe counts a retry once. Never fatal: without the key (`stripe_meter_key`, a

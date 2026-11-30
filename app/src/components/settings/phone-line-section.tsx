@@ -424,11 +424,11 @@ export function PhoneBalanceNotice({ balance }: { balance: PhoneBalance }) {
         })
       : balance.state === "low"
         ? t(
-            "Less than one hour of phone balance is left ({amount}, at least {minutes} minutes). Add 5 hours so the employee keeps answering.",
+            "Less than one hour of phone balance is left ({amount}, at least {minutes} minutes). Add €23.40 of phone time so the employee keeps answering.",
             { amount: euros, minutes: balance.minutesLeftAtLeast },
           )
         : t(
-            "The phone balance is used up, so calls are not answered. Add 5 hours to start again.",
+            "The phone balance is used up, so calls are not answered. Add €23.40 of phone time to start again.",
           );
   const urgent = balance.state !== "ok";
   return (
@@ -451,7 +451,7 @@ export function PhoneBalanceNotice({ balance }: { balance: PhoneBalance }) {
           size="sm"
           variant={urgent ? "default" : "outline"}
         >
-          {t("Add 5 hours")}
+          {t("Add €23.40 of phone time")}
         </Button>
       ) : null}
     </div>

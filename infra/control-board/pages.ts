@@ -412,7 +412,7 @@ function eventText(lang: Lang, event: TimelineEvent): Html {
     case "phone": {
       const entry = event.entry;
       if (entry.kind === "block")
-        return html`${t(lang, "Phone: 5-hour block credited")} (${money(lang, entry.mils)})`;
+        return html`${t(lang, "Phone: €23.40 block credited")} (${money(lang, entry.mils)})`;
       const kinds: Record<string, string> = {
         incoming: "incoming",
         landline: "put through to a landline",

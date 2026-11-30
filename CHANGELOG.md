@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Phone time at the Partner Pack v1.3 rates, only (Amgad, 30 Nov).** Calls are charged from the prepaid balance at EUR 0.129 a minute incoming, 0.140 to a Greek landline, and 0.193 to a mobile. The old 0.078 / 0.088 / 0.139 are gone from billing.
+  - The prepaid block stays EUR 23.40. The app and the buy page call it "€23.40 of phone time" ("23,40 € χρόνου ομιλίας"), not "5 hours".
+  - "Low" is still the last hour at the mobile rate, so it is now EUR 11.58.
+  - **Live set-up:** in blackark.uk's `config.php`, set `phone_rates_mils` to 129 / 140 / 193 and `phone_low_mils` to 11580, or remove both to use these defaults.
+  - The low-balance email's wording changes only after Amgad's yes.
+
 - **A lock in front of blackark.uk's admin page (Amgad, 30 Nov).** Before `/checkin/admin/` shows anything, even its sign-in form, the browser asks for a separate user name and password.
   - They are set in `config.php` (`admin_lock_user`, `admin_lock_hash`). Until both are set, the admin page answers nobody.
   - Wrong answers count with the sign-in's own limits. It is only ever asked over https.

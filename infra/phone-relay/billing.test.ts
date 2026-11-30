@@ -19,7 +19,8 @@ const accountSid = `AC${"1".repeat(32)}`;
 const authToken = "test-auth-token";
 const billingUrl = "https://blackark.example/checkin/phone/";
 const secret = "relay-secret-for-tests-0123456789abcdef";
-const rates = { incoming: 78, landline: 88, mobile: 139 };
+// Partner Pack v1.3 (Amgad, 30 Nov 2026): the only rates.
+const rates = { incoming: 129, landline: 140, mobile: 193 };
 const callId = (n: number) => `CA${String(n).padStart(32, "0")}`;
 const lineToken = "billed-line-token";
 /** Billed, its install connected in tests that need it. */
@@ -68,7 +69,7 @@ function setup(options: {
     state:
       bank.balance < rates.incoming
         ? "empty"
-        : bank.balance <= 8340
+        : bank.balance <= 11580
           ? "low"
           : "ok",
     minutesLeftAtLeast: Math.floor(Math.max(0, bank.balance) / rates.mobile),
@@ -195,7 +196,7 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     expect(twiml).toContain("<Connect><Stream");
     // A billed call is put through only by a transfer that sets its minute aside first.
     expect(twiml).toContain("</Connect><Hangup/>");
-    expect(t.relay.state.meters.get(callId(1))?.reserved).toBe(78);
+    expect(t.relay.state.meters.get(callId(1))?.reserved).toBe(129);
   });
 
   test("a balance that cannot pay a first minute: not answered (busy, which Twilio does not bill)", async () => {
@@ -217,7 +218,7 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     t.bank.reachable = false;
     expect(await t.voice(billedLine, 20)).toContain("<Connect>");
     // The one call is still held to that balance, minute by minute.
-    expect(t.relay.state.meters.get(callId(20))?.reserved).toBe(78);
+    expect(t.relay.state.meters.get(callId(20))?.reserved).toBe(129);
     expect(await t.voice(billedLine, 21)).toContain('<Reject reason="busy"/>');
     expect(await t.voice(billedLine, 22)).toContain('<Reject reason="busy"/>');
     await until(() => t.alerts.length === 1);
@@ -242,11 +243,11 @@ describe("the prepaid phone balance in the relay (#109)", () => {
   });
 
   test("each next minute is set aside before it starts; when it cannot be, the call hears one sentence and ends", async () => {
-    const t = setup({ balance: 200 });
+    const t = setup({ balance: 300 });
     const received = await t.desk();
     await t.voice(billedLine, 5);
-    // 200 pays two minutes at 0.078 (156) but not a third.
-    await until(() => t.relay.state.meters.get(callId(5))?.reserved === 156);
+    // 300 pays two minutes at 0.129 (258) but not a third.
+    await until(() => t.relay.state.meters.get(callId(5))?.reserved === 258);
     await until(() =>
       t.twilio.some((body) => body.includes("%CF%84%CE%B5%CE%BB%CE%B5%CE%AF")),
     );
@@ -263,11 +264,11 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     ).toBe(true);
     // Nothing more is set aside after the cut.
     await Bun.sleep(400);
-    expect(t.relay.state.meters.get(callId(5))?.reserved).toBe(156);
+    expect(t.relay.state.meters.get(callId(5))?.reserved).toBe(258);
   });
 
   test("calls at the same time share one balance: together they never go past it", async () => {
-    const t = setup({ balance: 160 });
+    const t = setup({ balance: 260 });
     await t.desk();
     expect(await t.voice(billedLine, 6)).toContain("<Connect>");
     expect(await t.voice(billedLine, 7)).toContain("<Connect>");
@@ -275,15 +276,15 @@ describe("the prepaid phone balance in the relay (#109)", () => {
   });
 
   test("with no install, the forwarded leg's minute is set aside too, and its action reports the minutes", async () => {
-    const t = setup({ balance: 216 });
-    // 0.078 + 0.139 = 217: one mil short.
+    const t = setup({ balance: 321 });
+    // 0.129 + 0.193 = 322: one mil short.
     expect(await t.voice(offlineLine, 9)).toContain('<Reject reason="busy"/>');
-    t.bank.balance = 217;
+    t.bank.balance = 322;
     const twiml = await t.voice(offlineLine, 10);
     expect(twiml).toContain(
       `<Dial action="${t.base}/twilio/dialed">+306944444444</Dial>`,
     );
-    expect(t.relay.state.meters.get(callId(10))?.reserved).toBe(217);
+    expect(t.relay.state.meters.get(callId(10))?.reserved).toBe(322);
   });
 
   test("a top-up reaches the install with the next call, not only after a charge (v0.1.49 end-to-end finding)", async () => {
@@ -338,10 +339,10 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     await until(() => !t.relay.state.meters.has(callId(11)));
     // The charged balance (the call was also told the balance as it was answered).
     const charged = (m: Record<string, unknown>) =>
-      m.type === "phone.balance" && m.balanceMils === 10000 - 156;
+      m.type === "phone.balance" && m.balanceMils === 10000 - 2 * 129;
     await until(() => received.some(charged));
     expect(received.find(charged)).toMatchObject({
-      balanceMils: 10000 - 156,
+      balanceMils: 10000 - 2 * 129,
       topUpUrl:
         "https://blackark.example/checkin/buy/?topup=1&customer=demo-phone",
     });
@@ -375,20 +376,20 @@ describe("the prepaid phone balance in the relay (#109)", () => {
       parts: [{ kind: "mobile", seconds: 61 }],
     });
     // The forwarded minute set aside is let go once charged; the incoming one stays until the end.
-    await until(() => t.relay.state.meters.get(callId(13))?.reserved === 78);
+    await until(() => t.relay.state.meters.get(callId(13))?.reserved === 129);
     expect(forwardKind("+302103333333")).toBe("landline");
     expect(forwardKind("+306911111111")).toBe("mobile");
     expect(forwardKind("+447700900000")).toBe("mobile");
   });
 
   test("a charge blackark.uk did not take is held against the balance and sent again later", async () => {
-    const t = setup({ balance: 200 });
+    const t = setup({ balance: 300 });
     await t.desk();
     await t.voice(billedLine, 14);
     t.bank.reachable = false;
     await t.status(billedLine, 14, "completed", 90);
     await until(() => t.relay.state.unsent.length === 1);
-    // 200 less the unsent 2 minutes (156) cannot pay a new call's first minute.
+    // 300 less the unsent 2 minutes (258) cannot pay a new call's first minute (129).
     t.bank.reachable = true;
     expect(t.relay.state.meters.has(callId(14))).toBe(false);
     expect(await t.voice(billedLine, 15)).toContain('<Reject reason="busy"/>');
@@ -428,6 +429,6 @@ describe("the prepaid phone balance in the relay (#109)", () => {
         ],
         rates,
       ),
-    ).toBe(2 * 78 + 2 * 139);
+    ).toBe(2 * 129 + 2 * 193);
   });
 });

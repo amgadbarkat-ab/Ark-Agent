@@ -59,7 +59,7 @@ describe("the shared relay core", () => {
       state: "low",
       minutesLeftAtLeast: 0,
       topUpUrl: "https://x",
-      rates: { incoming: 78, landline: 88, mobile: 139 },
+      rates: { incoming: 129, landline: 140, mobile: 193 },
     };
     expect(parseBalanceView(good)).toEqual(good as never);
     expect(parseBalanceView({ ...good, state: "rich" })).toBeNull();
