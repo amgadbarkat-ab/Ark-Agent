@@ -15,8 +15,9 @@
  *
  *   bun scripts/update-manifest.ts check <release base url>
  */
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export type UpdateManifest = {
   version: string;
@@ -90,6 +91,72 @@ export function buildManifest(input: {
   };
 }
 
+/**
+ * Whether `signature` (a Tauri update signature: base64 of a minisign signature file) is a signature
+ * of `file` by `publicKey` (base64 of a minisign public key file, as in tauri.conf.json), and names
+ * `version`. The app checks exactly this before it installs anything; checking it here first means
+ * a release signed with any other key, or for another version, never reaches customers (Security
+ * Engineer, 30 Nov 2026: the keys must pair up).
+ */
+export function signatureOk(
+  file: Uint8Array,
+  signature: string,
+  publicKey: string,
+  version: string,
+): boolean {
+  try {
+    const keyLines = Buffer.from(publicKey.trim(), "base64")
+      .toString("utf8")
+      .split("\n");
+    const key = Buffer.from(keyLines[1]?.trim() ?? "", "base64");
+    const lines = Buffer.from(signature.trim(), "base64")
+      .toString("utf8")
+      .split("\n");
+    const sig = Buffer.from(lines[1]?.trim() ?? "", "base64");
+    const trusted = lines[2]?.startsWith("trusted comment: ")
+      ? lines[2].slice("trusted comment: ".length)
+      : null;
+    const global = Buffer.from(lines[3]?.trim() ?? "", "base64");
+    if (key.length !== 42 || key.subarray(0, 2).toString() !== "Ed")
+      return false;
+    if (sig.length !== 74 || trusted === null || global.length !== 64)
+      return false;
+    if (!sig.subarray(2, 10).equals(key.subarray(2, 10))) return false;
+    const ed25519 = createPublicKey({
+      key: Buffer.concat([
+        Buffer.from("302a300506032b6570032100", "hex"),
+        key.subarray(10),
+      ]),
+      format: "der",
+      type: "spki",
+    });
+    const algorithm = sig.subarray(0, 2).toString();
+    const message =
+      algorithm === "ED"
+        ? createHash("blake2b512").update(file).digest()
+        : algorithm === "Ed"
+          ? Buffer.from(file)
+          : null;
+    if (message === null) return false;
+    const signed = sig.subarray(10);
+    if (!verify(null, message, ed25519, signed)) return false;
+    if (
+      !verify(
+        null,
+        Buffer.concat([signed, Buffer.from(trusted, "utf8")]),
+        ed25519,
+        global,
+      )
+    )
+      return false;
+    return trusted
+      .split("\t")
+      .some((field) => field === `version:${version.replace(/^v/, "")}`);
+  } catch {
+    return false;
+  }
+}
+
 /** Every update file in the installers folder, with its signature from the signatures folder. */
 export function signedFiles(
   installers: string,
@@ -157,5 +224,27 @@ if (import.meta.main) {
     process.exit(2);
   }
   const files = signedFiles(installers, signatures);
+  // The key the app itself carries: every file must verify with it, or nothing is published.
+  const config = JSON.parse(
+    readFileSync(
+      join(dirname(import.meta.dir), "desktop/src-tauri/tauri.conf.json"),
+      "utf8",
+    ),
+  );
+  const publicKey = String(config?.plugins?.updater?.pubkey ?? "");
+  if (!publicKey) {
+    console.error("The app carries no update key (tauri.conf.json).");
+    process.exit(1);
+  }
+  for (const file of files) {
+    if (
+      !signatureOk(readFileSync(file.path), file.signature, publicKey, version)
+    ) {
+      console.error(
+        `${basename(file.path)}: the signature does not verify with the app's update key for ${version}.`,
+      );
+      process.exit(1);
+    }
+  }
   console.log(JSON.stringify(buildManifest({ files, version, base }), null, 2));
 }

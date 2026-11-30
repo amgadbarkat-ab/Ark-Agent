@@ -7,6 +7,7 @@ import {
   checkSite,
   plainName,
   platformOf,
+  signatureOk,
   signedFiles,
 } from "./update-manifest";
 
@@ -154,4 +155,38 @@ test("the site check names whatever an installed app could not fetch", async () 
   expect(await checkSite("https://elsewhere.example", get)).toEqual([
     "https://elsewhere.example/update.json does not answer",
   ]);
+});
+
+// Made with @tauri-apps/cli 2.12.6 (`signer sign --app-version 9.9.9`) and a throwaway key whose
+// private half was never kept: the same format the release's sign-updates job writes.
+const fixture = {
+  file: new TextEncoder().encode("ArkAgent update fixture\n"),
+  publicKey:
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJGMUZFOTg4NUM2NDg0MEQKUldRTmhHUmNpT2tmTDZJUkNLNlJUVnpUdEZDWmkrYW5rN2M3QTZ1UXo5eVBMaWQySHFROWZkQncK",
+  signature:
+    "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRTmhHUmNpT2tmTHdOOFNuQUlzb1cwbmJQaFBFU3dwaUswK3AyWldZNEFVSGZzRUoyMms5QlVpMlk2WEUxVEltbk55QjhFSEdzWGc0dkRGT3FWQUdPZ3R1aFRBL0k3aWdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDQwMjI0CWZpbGU6QXJrQWdlbnRfOS45LjlfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjkuOS45Ci9JcXdneHlXR1VMc21kZ0x6Z0lnaWlzSkU2dVlCYVU4VXcwTDRYempNbksrMFhrUGdFNHVKWEVzVWY2MnNUdnJZbWEzVXBZelhKdm13M0hsN0dJd0RBPT0K",
+};
+
+test("a signature verifies only for its own file, key and version, as the app checks it", () => {
+  const { file, publicKey, signature } = fixture;
+  expect(signatureOk(file, signature, publicKey, "v9.9.9")).toBe(true);
+  expect(signatureOk(file, signature, publicKey, "9.9.9")).toBe(true);
+  // Another version, another file, or another key: refused.
+  expect(signatureOk(file, signature, publicKey, "v9.9.8")).toBe(false);
+  expect(
+    signatureOk(
+      new TextEncoder().encode("tampered\n"),
+      signature,
+      publicKey,
+      "v9.9.9",
+    ),
+  ).toBe(false);
+  const blackark = JSON.parse(
+    require("node:fs").readFileSync(
+      `${import.meta.dir}/../desktop/src-tauri/tauri.conf.json`,
+      "utf8",
+    ),
+  ).plugins.updater.pubkey;
+  expect(signatureOk(file, signature, blackark, "v9.9.9")).toBe(false);
+  expect(signatureOk(file, "not a signature", publicKey, "v9.9.9")).toBe(false);
 });
