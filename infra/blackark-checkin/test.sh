@@ -376,6 +376,7 @@ first="$(location "$buy?customer=demo-phone&tier=5&phone=1")"
   && grep -q 'Bearer rk_test_fake' <(last) && grep -q 'mode=subscription' <(last) && grep -q 'client_reference_id=demo-phone' <(last) \
   && grep -q 'price%5D=price_team' <(last) && grep -q 'price%5D=price_phone' <(last) && grep -q 'price%5D=price_block5h' <(last) \
   && grep -q 'phone_blocks%5D=1' <(last) && grep -q 'custom_fields%5B0%5D%5Bkey%5D=autotopup' <(last) \
+  && php -r 'exit(str_contains(urldecode($argv[1]), "Αυτόματη προσθήκη 23,40 € χρόνου ομιλίας") ? 0 : 1);' "$(last)" \
   && { pass=$((pass+1)); echo "ok   buying with the phone add-on opens one checkout: plan, add-on, first block, automatic top-up choice"; } || { fail=$((fail+1)); echo "FAIL buy page ($first): $(last)"; }
 expect "a top-up for a customer with no phone add-on is refused" 404 "$buy?customer=nobody-here&topup=1"
 
@@ -412,23 +413,23 @@ relay_call() { # json -> body; signed like the relay: HMAC-SHA256 of "<time>.<bo
 field() { php -r '$d = json_decode($argv[1], true); echo is_array($d) ? json_encode($d[$argv[2]] ?? null) : "none";' "$1" "$2"; }
 balance() { relay_call '{"action":"balance","customerId":"demo-phone"}'; }
 expect "an unsigned balance request is refused" 403 -X POST --data '{"action":"balance","customerId":"demo-phone"}' "$phone"
-[[ "$(field "$(balance)" state)" == '"empty"' && "$(field "$(balance)" rates)" == '{"incoming":78,"landline":88,"mobile":139}' ]] \
+[[ "$(field "$(balance)" state)" == '"empty"' && "$(field "$(balance)" rates)" == '{"incoming":129,"landline":140,"mobile":193}' ]] \
   && { pass=$((pass+1)); echo "ok   before payment the balance is empty, and the rates come with it"; } || { fail=$((fail+1)); echo "FAIL empty before payment: $(balance)"; }
 
 paid='{"id":"evt_p1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_phone1","client_reference_id":"demo-phone","customer":"cus_2","subscription":"sub_2","payment_status":"paid","customer_details":{"email":"owner@shop.example","address":{"country":"GR"}},"metadata":{"kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
 send_event "$paid" >/dev/null; send_event "${paid/evt_p1/evt_p2}" >/dev/null
 [[ "$(field "$(balance)" balanceMils)" == 23400 && "$(field "$(balance)" state)" == '"ok"' ]] \
-  && { pass=$((pass+1)); echo "ok   a paid checkout credits one 5-hour block (EUR 23.40), once even if Stripe sends it twice"; } || { fail=$((fail+1)); echo "FAIL block credit: $(balance)"; }
+  && { pass=$((pass+1)); echo "ok   a paid checkout credits one €23.40 block, once even if Stripe sends it twice"; } || { fail=$((fail+1)); echo "FAIL block credit: $(balance)"; }
 
 call() { echo "{\"action\":\"charge\",\"customerId\":\"demo-phone\",\"callId\":\"CA$(printf '%032d' "$1")\",\"parts\":$2}"; }
 got="$(relay_call "$(call 1 '[{"kind":"incoming","seconds":75},{"kind":"mobile","seconds":61}]')")"
 relay_call "$(call 1 '[{"kind":"incoming","seconds":75},{"kind":"mobile","seconds":61}]')" >/dev/null
-[[ "$(field "$got" balanceMils)" == 22966 && "$(field "$(balance)" balanceMils)" == 22966 ]] \
-  && { pass=$((pass+1)); echo "ok   a call takes whole minutes at each part's rate (2 x 0.078 + 2 x 0.139), and only once"; } || { fail=$((fail+1)); echo "FAIL charge: $got / $(balance)"; }
+[[ "$(field "$got" balanceMils)" == 22756 && "$(field "$(balance)" balanceMils)" == 22756 ]] \
+  && { pass=$((pass+1)); echo "ok   a call takes whole minutes at each part's rate (2 x 0.129 + 2 x 0.193, Partner Pack v1.3), and only once"; } || { fail=$((fail+1)); echo "FAIL charge: $got / $(balance)"; }
 bad="$(call 2 '[{"kind":"premium","seconds":60}]')"; t="$(date +%s)"
 expect "a charge with an unknown kind is refused" 400 -X POST -H "x-ark-time: $t" -H "x-ark-signature: $(sign_relay "$t" "$bad")" --data "$bad" "$phone"
 
-got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":11400}]')")"
+got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
 [[ "$(field "$got" state)" == '"low"' && "$(field "$got" minutesLeftAtLeast)" == 58 ]] \
   && { pass=$((pass+1)); echo "ok   in the last hour the state is low, with the minutes left at the mobile rate"; } || { fail=$((fail+1)); echo "FAIL low: $got"; }
 [[ "$(sent_count /fakestripe/v1/invoiceitems)" == 1 && "$(sent_count /fakestripe/v1/invoices)" == 1 && "$(sent_count /fakestripe/v1/invoices/in_test_1/pay)" == 1 ]] \
@@ -462,17 +463,17 @@ relay_call "$(call 4 '[{"kind":"incoming","seconds":60}]')" >/dev/null
 [[ ! -f "$eml" ]] && { pass=$((pass+1)); echo "ok   and only once until the next top-up"; } || { fail=$((fail+1)); echo "FAIL second low email"; }
 [[ "$(sent_count /fakestripe/v1/invoices)" == 1 ]] && { pass=$((pass+1)); echo "ok   and only once until it is paid"; } || { fail=$((fail+1)); echo "FAIL second auto top-up"; }
 send_event '{"id":"evt_i1","type":"invoice.paid","data":{"object":{"id":"in_test_1","subscription":"sub_2","metadata":{"kind":"phone_topup","customer_id":"demo-phone","phone_blocks":"1"},"lines":{"data":[{"price":{"id":"price_block5h"},"quantity":1}]}}}}' >/dev/null
-[[ "$(field "$(balance)" balanceMils)" == 31468 ]] && { pass=$((pass+1)); echo "ok   the paid top-up invoice credits one block"; } || { fail=$((fail+1)); echo "FAIL invoice credit: $(balance)"; }
+[[ "$(field "$(balance)" balanceMils)" == 34546 ]] && { pass=$((pass+1)); echo "ok   the paid top-up invoice credits one block"; } || { fail=$((fail+1)); echo "FAIL invoice credit: $(balance)"; }
 
 got="$(relay_call "$(call 5 '[{"kind":"mobile","seconds":86400}]')")"
 [[ "$(field "$got" balanceMils)" == 0 && "$(field "$got" state)" == '"empty"' ]] \
   && { pass=$((pass+1)); echo "ok   a charge past the balance stops at zero, never below (the rest is written off)"; } || { fail=$((fail+1)); echo "FAIL clamp: $got"; }
 written="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT mils, written_off_mils FROM phone_ledger WHERE ref LIKE \"call:%5:mobile\"")->fetch(PDO::FETCH_NUM) ? implode(" ", $db->query("SELECT mils, written_off_mils FROM phone_ledger WHERE ref LIKE \"call:%5:mobile\"")->fetch(PDO::FETCH_NUM)) : "none";' "$work/checkin/data/checkins.sqlite")"
-[[ "$written" == "-31468 168692" ]] && { pass=$((pass+1)); echo "ok   the ledger records what was charged and what was written off"; } || { fail=$((fail+1)); echo "FAIL ledger: $written"; }
+[[ "$written" == "-34546 243374" ]] && { pass=$((pass+1)); echo "ok   the ledger records what was charged and what was written off"; } || { fail=$((fail+1)); echo "FAIL ledger: $written"; }
 
 [[ "$(location "$buy?customer=demo-phone&topup=1")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
   && grep -q 'mode=payment' <(last) && grep -q 'price%5D=price_block5h' <(last) && ! grep -q 'price_team' <(last) && grep -q 'kind%5D=phone_topup' <(last) && ! grep -q 'custom_fields' <(last) \
-  && { pass=$((pass+1)); echo "ok   a top-up opens a one-off checkout for one 5-hour block"; } || { fail=$((fail+1)); echo "FAIL top-up page: $(last)"; }
+  && { pass=$((pass+1)); echo "ok   a top-up opens a one-off checkout for one €23.40 block"; } || { fail=$((fail+1)); echo "FAIL top-up page: $(last)"; }
 pending='{"id":"evt_t1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_topup1","client_reference_id":"demo-phone","payment_status":"unpaid","metadata":{"kind":"phone_topup","phone_blocks":"1"}}}}'
 settled='{"id":"evt_t2","type":"checkout.session.async_payment_succeeded","data":{"object":{"id":"cs_test_topup1","client_reference_id":"demo-phone","payment_status":"paid","metadata":{"kind":"phone_topup","phone_blocks":"1"}}}}'
 send_event "$pending" >/dev/null
@@ -481,13 +482,17 @@ send_event "$settled" >/dev/null
 [[ "$before" == 0 && "$(field "$(balance)" balanceMils)" == 23400 && "$(field "$(balance)" state)" == '"ok"' ]] \
   && { pass=$((pass+1)); echo "ok   a top-up credits only once paid"; } || { fail=$((fail+1)); echo "FAIL top-up credit: $before / $(balance)"; }
 expect "the top-up thank-you page" 200 "$buy?done=1"
+# Partner Pack v1.3 (Amgad, 30 Nov): the block is "€23.40 of phone time", never "5 hours".
+thanks="$(curl -s "$buy?done=1")"
+grep -q '23,40 € χρόνου ομιλίας' <<<"$thanks" && grep -q '€23.40 of phone time' <<<"$thanks" && ! grep -q -e '5 ώρες' -e '5 hours' <<<"$thanks" \
+  && { pass=$((pass+1)); echo "ok   the thank-you page says €23.40 of phone time, not 5 hours"; } || { fail=$((fail+1)); echo "FAIL thank-you wording"; }
 [[ "$(php -r 'define("ARK_CHECKIN", true); $c = (require $argv[1])["countries"]; echo ($c["CY"] ?? "-") . ($c["GR"] ?? "-") . ($c["AE"] ?? "-") . ($c["FR"] ?? "-");' "$work/checkin/phone-emails.php")" == "elelen-" ]] \
   && { pass=$((pass+1)); echo "ok   Cyprus and Greece get Greek then English, the GCC English only, any other country the English text"; } || { fail=$((fail+1)); echo "FAIL country map"; }
 
 # A GCC customer: English only.
 gulf='{"id":"evt_g1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_gulf1","client_reference_id":"demo-gulf","customer":"cus_3","subscription":"sub_3","payment_status":"paid","customer_details":{"email":"owner@gulf.example","address":{"country":"AE"}},"metadata":{"kind":"subscription","phone_blocks":"1"}}}}'
 send_event "$gulf" >/dev/null
-gulfcall="{\"action\":\"charge\",\"customerId\":\"demo-gulf\",\"callId\":\"CA$(printf '%032d' 31)\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":11700}]}"
+gulfcall="{\"action\":\"charge\",\"customerId\":\"demo-gulf\",\"callId\":\"CA$(printf '%032d' 31)\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":5520}]}"
 relay_call "$gulfcall" >/dev/null
 eml="$work/outbox/demo-gulf.eml"
 [[ "$(subject "$eml")" == "ArkAgent: less than one hour of phone time left" ]] && decoded "$eml" | head -1 | grep -q '^Dear customer,' && ! decoded "$eml" | grep -q 'Αγαπητέ' \
@@ -769,7 +774,7 @@ grep -q 'tier=5&amp;phone=1' <<<"$choose" && grep -q 'tier=10&amp;phone=1' <<<"$
   && { pass=$((pass+1)); echo "ok   the 10 tier opens a checkout with its own price, the seats adjustable"; } || { fail=$((fail+1)); echo "FAIL tier checkout: $(last)"; }
 [[ "$(location "$buy?customer=demo-buy&tier=20&phone=1")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
   && grep -q 'price%5D=price_tier20' <(last) && grep -q 'price%5D=price_phone' <(last) && grep -q 'price%5D=price_block5h' <(last) \
-  && { pass=$((pass+1)); echo "ok   the 20 tier with the phone add-on and its first 5-hour block"; } || { fail=$((fail+1)); echo "FAIL tier + phone: $(last)"; }
+  && { pass=$((pass+1)); echo "ok   the 20 tier with the phone add-on and its first €23.40 block"; } || { fail=$((fail+1)); echo "FAIL tier + phone: $(last)"; }
 expect "a tier that is not sold is refused" 400 "$buy?customer=demo-buy&tier=15"
 
 # Phone usage to Stripe's meters (v0.1.49): one event per part, whole minutes, an identifier from the
@@ -780,7 +785,7 @@ mcall() { echo "{\"action\":\"charge\",\"customerId\":\"$1\",\"callId\":\"CA$(pr
 send_event '{"id":"evt_m1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_meter1","client_reference_id":"demo-meter","customer":"cus_7","subscription":"sub_7","payment_status":"paid","metadata":{"kind":"subscription","phone_blocks":"1"}}}}' >/dev/null
 touch "$work/fake/meter_down"
 got="$(relay_call "$(mcall demo-meter 71 '[{"kind":"incoming","seconds":125},{"kind":"landline","seconds":60}]')")"
-[[ "$(field "$got" balanceMils)" == $((23400 - 3*78 - 88)) && "$(waiting demo-meter)" == 2 ]] \
+[[ "$(field "$got" balanceMils)" == $((23400 - 3*129 - 140)) && "$(waiting demo-meter)" == 2 ]] \
   && { pass=$((pass+1)); echo "ok   with Stripe down the call is still charged and answered; its two meter events wait"; } || { fail=$((fail+1)); echo "FAIL meter down: $got / $(waiting demo-meter)"; }
 rm -f "$work/fake/meter_down"
 relay_call "$(mcall demo-meter 72 '[{"kind":"mobile","seconds":30}]')" >/dev/null
@@ -796,7 +801,7 @@ meter_sent | grep -q 'event_name=arkagent_phone_minutes_incoming&payload%5Bstrip
 php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("INSERT OR IGNORE INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (\"demo-nocus\", 23400, \"now\")");' "$work/checkin/data/checkins.sqlite"
 before="$(meter_sent | wc -l)"
 got="$(relay_call "$(mcall demo-nocus 73 '[{"kind":"incoming","seconds":60}]')")"
-[[ "$(field "$got" balanceMils)" == $((23400 - 78)) && "$(waiting demo-nocus)" == 1 && "$(meter_sent | wc -l)" == "$before" ]] \
+[[ "$(field "$got" balanceMils)" == $((23400 - 129)) && "$(waiting demo-nocus)" == 1 && "$(meter_sent | wc -l)" == "$before" ]] \
   && { pass=$((pass+1)); echo "ok   without a Stripe customer the call is charged and the event waits, unsent"; } || { fail=$((fail+1)); echo "FAIL no customer: $got"; }
 cp "$work/checkin/config.php" "$work/config.keep"
 sed -i "s/'stripe_meter_key' => 'rk_test_meter',/'stripe_meter_key' => '',/" "$work/checkin/config.php"

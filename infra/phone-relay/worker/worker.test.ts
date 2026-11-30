@@ -276,15 +276,15 @@ describe("the prepaid balance on the Workers relay", () => {
   });
 
   test("a balance that cannot pay a first minute: busy (not answered, so Twilio does not bill it)", async () => {
-    const t = await billed({ balance: 77 });
+    const t = await billed({ balance: 128 });
     await deskWithBalance(t);
     expect(await t.voice(billedLine, 20)).toContain('<Reject reason="busy"/>');
-    // With no install, the first minute includes the forwarded leg (78 + 139 mobile).
-    const offline = await billed({ balance: 216 });
+    // With no install, the first minute includes the forwarded leg (129 + 193 mobile).
+    const offline = await billed({ balance: 321 });
     expect(await offline.voice(billedLine, 21)).toContain(
       '<Reject reason="busy"/>',
     );
-    offline.bank.balance = 217;
+    offline.bank.balance = 322;
     expect(await offline.voice(billedLine, 22)).toContain(
       `<Dial action="${base}/twilio/dialed">+306911111111</Dial>`,
     );
@@ -341,9 +341,9 @@ describe("the prepaid balance on the Workers relay", () => {
       },
     ]);
     // 2 mobile minutes and 2 incoming ones; the install hears the new balance.
-    expect(t.bank.balance).toBe(10_000 - 2 * 139 - 2 * 78);
+    expect(t.bank.balance).toBe(10_000 - 2 * 193 - 2 * 129);
     await until(() =>
-      desk.messages().some((m) => m.balanceMils === 10_000 - 434),
+      desk.messages().some((m) => m.balanceMils === 10_000 - 2 * 193 - 2 * 129),
     );
   });
 
@@ -356,13 +356,13 @@ describe("the prepaid balance on the Workers relay", () => {
   });
 
   test("the next minute is set aside before it starts; when it cannot be, the caller hears one Greek sentence and the call ends", async () => {
-    // 200 pays two minutes at 78 (156), not a third.
-    const t = await billed({ balance: 200 });
+    // 300 pays two minutes at 129 (258), not a third.
+    const t = await billed({ balance: 300 });
     const desk = await deskWithBalance(t);
     const twiml = await t.voice(billedLine, 26);
     const twilio = await t.media(twiml);
     t.start(twilio, twiml, 26);
-    // At 200 ms the second minute is set aside: what is left (44) cannot pay another call.
+    // At 200 ms the second minute is set aside: what is left (42) cannot pay another call.
     await Bun.sleep(250);
     expect(t.twilio).toEqual([]);
     expect(await t.voice(billedLine, 27)).toContain('<Reject reason="busy"/>');
@@ -453,7 +453,7 @@ describe("the prepaid balance on the Workers relay", () => {
 
   test("a charge blackark.uk did not take is held against the balance and sent again by alarm", async () => {
     const t = await billed({
-      balance: 200,
+      balance: 300,
       timing: { minuteMs: 300, marginMs: 100, retryMs: 100 },
     });
     await deskWithBalance(t);
@@ -461,7 +461,7 @@ describe("the prepaid balance on the Workers relay", () => {
     t.bank.reachable = false;
     await t.status(billedLine, 37, "completed", 90);
     t.bank.reachable = true;
-    // 200 less the unsent 2 minutes (156) cannot pay a new call's first minute.
+    // 300 less the unsent 2 minutes (258) cannot pay a new call's first minute (129).
     expect(await t.voice(billedLine, 38)).toContain('<Reject reason="busy"/>');
     t.asked.length = 0;
     await until(() => t.asked.some((m) => m.action === "charge"));
@@ -469,7 +469,7 @@ describe("the prepaid balance on the Workers relay", () => {
       callId: callId(37),
       parts: [{ kind: "incoming", seconds: 90 }],
     });
-    expect(t.bank.balance).toBe(200 - 156);
+    expect(t.bank.balance).toBe(300 - 2 * 129);
   });
 
   test("a second billed line for the same customer is refused (the balance cannot be spent twice)", async () => {

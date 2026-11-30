@@ -85,7 +85,7 @@ return [
     // also Invoices write and Customers read. Nothing else. Never post it.
     'stripe_api_key' => '',
     // The price ids the buy page puts in a checkout: Ark Team's tier the customer picks (monthly, per
-    // seat; v0.1.49), the phone add-on (monthly), and one prepaid 5-hour phone block (a one-off price
+    // seat; v0.1.49), the phone add-on (monthly), and one prepaid EUR 23.40 phone block (a one-off price
     // of EUR 23.40). The old single price is not offered here.
     'stripe_buy' => [
         'tiers' => [
@@ -97,7 +97,7 @@ return [
         'block' => '',
     ],
     // Phone usage to Stripe's meters (v0.1.49), for the customer to see only; billing stays the
-    // prepaid 5-hour blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
+    // prepaid EUR 23.40 blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
     // and nothing else. Never post it. Empty: the usage waits here and is sent once it is set.
     'stripe_meter_key' => '',
     // Let Stripe add VAT at checkout (Stripe Tax must be set up in the dashboard first).
@@ -105,12 +105,13 @@ return [
     // The secret the phone relay signs its balance and charge requests with: 32+ random characters,
     // the same as BILLING_SECRET in the relay's .env. Make it with: php -r 'echo bin2hex(random_bytes(32));'
     'relay_secret' => '',
-    // Prices in mils (1/1000 euro), excl. VAT. A block is 5 hours at the incoming rate (Amgad).
+    // Prices in mils (1/1000 euro), excl. VAT: Partner Pack v1.3, the only rates (Amgad, 30 Nov 2026).
+    // A block is EUR 23.40 of phone time.
     // The balance never goes below zero: calls stop before a minute it cannot pay.
-    'phone_rates_mils' => ['incoming' => 78, 'landline' => 88, 'mobile' => 139],
+    'phone_rates_mils' => ['incoming' => 129, 'landline' => 140, 'mobile' => 193],
     'phone_block_mils' => 23400,
     // "Low" (the notice, the email, the automatic top-up) is the last hour at the mobile rate.
-    'phone_low_mils' => 8340,
+    'phone_low_mils' => 11580,
     // The one email when the last hour starts. Its text, per language, is in phone-emails.php, as
     // Amgad approved it. Switch on only with his yes on the deploy.
     'phone_low_email' => false,

@@ -419,24 +419,24 @@ describe.skipIf(!havePhp)("the phone add-on end to end (#109, v0.1.49)", () => {
       }),
     );
     await until(() => speechSockets.length === 1);
-    // 4. Charged per part when Twilio says it ended: 75 s incoming is 2 minutes at 0.078.
+    // 4. Charged per part when Twilio says it ended: 75 s incoming is 2 minutes at 0.129 (Partner Pack v1.3).
     expect((await hangUp(1, 75)).status).toBe(204);
     media.close();
-    await until(async () => (await balanceOnBlackArk()) === 23_400 - 156);
+    await until(async () => (await balanceOnBlackArk()) === 23_400 - 2 * 129);
     // 5. The balance falls in the app too.
     await until(
       async () =>
-        (await service.settings())?.balance?.balanceMils === 23_400 - 156,
+        (await service.settings())?.balance?.balanceMils === 23_400 - 2 * 129,
     );
 
     // 6. A long call leaves less than an hour: the app is told it is the last hour.
     expect(await ring(2)).toContain("<Connect>");
-    await hangUp(2, 230 * 60); // 230 minutes incoming: 17,940 mils
+    await hangUp(2, 90 * 60); // 90 minutes incoming: 11,610 mils
     await until(
       async () => (await service.settings())?.balance?.state === "low",
     );
     expect((await service.settings())?.balance).toMatchObject({
-      balanceMils: 23_400 - 156 - 17_940,
+      balanceMils: 23_400 - 2 * 129 - 11_610,
       state: "low",
     });
 

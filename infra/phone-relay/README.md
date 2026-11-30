@@ -143,7 +143,7 @@ The test checks that:
 **When a call ends**, the relay reports it:
 - **What is sent:** the call id, each part (incoming, or forwarded to a landline or a mobile) and its seconds. **Never the caller's number.**
 - **If it fails:** a report blackark.uk did not take is held against the balance and sent again every minute, for a day.
-- **The install:** gets the new balance on its line connection, and the app shows it under Settings → Phone line, with **Add 5 hours** in the last hour.
+- **The install:** gets the new balance on its line connection, and the app shows it under Settings → Phone line, with **Add €23.40 of phone time** in the last hour.
 
 ## On Cloudflare Workers (Free plan)
 

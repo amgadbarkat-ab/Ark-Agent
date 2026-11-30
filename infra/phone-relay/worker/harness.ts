@@ -22,7 +22,7 @@ export const base = "https://blackark-phone.example.workers.dev";
 export const billingUrl = "https://blackark.example/checkin/phone/";
 export const secret = "relay-secret-for-tests-0123456789abcdef";
 export const adminToken = "admin-token-for-tests-0123456789";
-export const rates = { incoming: 78, landline: 88, mobile: 139 };
+export const rates = { incoming: 129, landline: 140, mobile: 193 };
 export const callId = (n: number) => `CA${String(n).padStart(32, "0")}`;
 export const caller = "+306912345678";
 
@@ -83,7 +83,7 @@ export function setup(
     state:
       bank.balance < rates.incoming
         ? "empty"
-        : bank.balance <= 8340
+        : bank.balance <= 11580
           ? "low"
           : "ok",
     minutesLeftAtLeast: Math.floor(Math.max(0, bank.balance) / rates.mobile),
