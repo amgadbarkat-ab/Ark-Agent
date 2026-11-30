@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.57
+
 - **A lock in front of blackark.uk's admin page (Amgad, 30 Nov).** Before `/checkin/admin/` shows anything, even its sign-in form, the browser asks for a separate user name and password.
   - They are set in `config.php` (`admin_lock_user`, `admin_lock_hash`). Until both are set, the admin page answers nobody.
   - Wrong answers count with the sign-in's own limits. It is only ever asked over https.
