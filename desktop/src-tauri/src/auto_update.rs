@@ -23,9 +23,10 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::deployment;
 
-/// BlackArk's update-signing public key, as `tauri signer generate` writes it to the `.pub` file.
-/// Empty until BlackArk makes the key (#149); then every release from that one on updates itself.
-pub const UPDATE_PUBLIC_KEY: &str = "";
+/// BlackArk's update-signing public key, as `tauri signer generate` writes it to the `.pub` file
+/// (minisign key id DE8B5ED99D72A1B2; COO, #149, 30 Nov 2026). Its private half is only in the
+/// `update-signing` environment and offline.
+pub const UPDATE_PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERFOEI1RUQ5OUQ3MkExQjIKUldTeW9YS2QyVjZMM2xvWFJ6TzFqdHRaSVUyVE1MdnFQVHFlcjErbGpub05vSHZpV1VlbHdrckIK";
 
 /// How long after start the first check waits: short, so a release that fails soon after start-up
 /// still updates to the fix (security review U3), and on its own thread, so start-up is not slowed.
@@ -120,6 +121,20 @@ mod tests {
         assert!(!enabled("   ", Some(url)));
         assert!(!enabled("dW50cnVzdGVkIGNvbW1lbnQ=", None));
         assert!(enabled("dW50cnVzdGVkIGNvbW1lbnQ=", Some(url)));
+    }
+
+    #[test]
+    fn this_build_carries_blackarks_update_key_and_matches_the_app_config() {
+        assert!(enabled(
+            UPDATE_PUBLIC_KEY,
+            Some("https://blackark.uk/releases/update.json")
+        ));
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(
+            config["plugins"]["updater"]["pubkey"].as_str(),
+            Some(UPDATE_PUBLIC_KEY)
+        );
     }
 
     #[test]

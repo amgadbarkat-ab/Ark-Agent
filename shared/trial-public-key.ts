@@ -19,7 +19,11 @@ export const TRIAL_PUBLIC_KEYS: readonly string[] = [
  * for trial setup files, unlock codes or licence keys, so a leak of that key can start short trials
  * and nothing more. Empty until BlackArk posts the key; then no self-serve code is accepted.
  */
-export const SELF_SERVE_TRIAL_PUBLIC_KEYS: readonly string[] = [];
+export const SELF_SERVE_TRIAL_PUBLIC_KEYS: readonly string[] = [
+  // BlackArk's self-serve trial key (COO, #149, 30 Nov 2026). Its private half is only in
+  // blackark.uk's config.php (`selfserve_trial_secret_key`).
+  "G7z3a4uef/PHnhruwi/nlIrZp/7OyNR4QrG9YqOE4CQ=",
+];
 
 export const SELF_SERVE_TRIAL_DAYS = 7;
 
