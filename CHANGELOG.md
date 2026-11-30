@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.58
+
 - **Phone time at the Partner Pack v1.3 rates, only (Amgad, 30 Nov).** Calls are charged from the prepaid balance at EUR 0.129 a minute incoming, 0.140 to a Greek landline, and 0.193 to a mobile. The old 0.078 / 0.088 / 0.139 are gone from billing.
   - The prepaid block stays EUR 23.40. The app and the buy page call it "€23.40 of phone time" ("23,40 € χρόνου ομιλίας"), not "5 hours".
   - "Low" is still the last hour at the mobile rate, so it is now EUR 11.58.
