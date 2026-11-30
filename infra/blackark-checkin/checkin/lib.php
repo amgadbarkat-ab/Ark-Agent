@@ -434,6 +434,65 @@ function ark_address_key(): string
     return 'ip:' . hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), $key);
 }
 
+/**
+ * The admin lock (Amgad, 30 Nov 2026): a second user name and password in front of /checkin/admin/,
+ * asked by the browser itself (HTTP basic auth) before the page's own sign-in. blackark.uk's DNS is at
+ * one.com, so Cloudflare Access cannot stand in front of it. Kept in PHP rather than in .htaccess so it
+ * works however one.com runs PHP, and so it fails closed: without `admin_lock_user` and
+ * `admin_lock_hash` in config.php the admin page answers nobody. Wrong answers count with the sign-in's
+ * own (10 an address, 200 in all, per 15 minutes). Returns only when the lock is open.
+ */
+function ark_admin_lock(PDO $db): void
+{
+    $user = (string) ark_config('admin_lock_user', '');
+    $hash = (string) ark_config('admin_lock_hash', '');
+    if ($user === '' || $hash === '') {
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit("The admin lock is not set up. Set admin_lock_user and admin_lock_hash in config.php.\n");
+    }
+    [$givenUser, $givenPassword] = ark_basic_credentials();
+    $window = time() - 900;
+    $address = ark_address_key();
+    $db->prepare('DELETE FROM login_failures WHERE at < ?')->execute([$window]);
+    $mine = $db->prepare('SELECT COUNT(*) FROM login_failures WHERE address = ?');
+    $mine->execute([$address]);
+    $locked = (int) $mine->fetchColumn() >= 10 || (int) $db->query('SELECT COUNT(*) FROM login_failures')->fetchColumn() >= 200;
+    // Both checks always run, so a right user name is not told apart from a wrong one by timing.
+    $userOk = hash_equals($user, $givenUser);
+    $passwordOk = password_verify($givenPassword, $hash);
+    if (!$locked && $userOk && $passwordOk) {
+        return;
+    }
+    if (!$locked && ($givenUser !== '' || $givenPassword !== '')) {
+        $db->prepare('INSERT INTO login_failures (at, address) VALUES (?, ?)')->execute([time(), $address]);
+        sleep(1);
+    }
+    http_response_code(401);
+    header('WWW-Authenticate: Basic realm="BlackArk admin", charset="UTF-8"');
+    header('Content-Type: text/plain; charset=utf-8');
+    exit($locked ? "Too many wrong passwords. Try again in 15 minutes.\n" : "The admin page is locked.\n");
+}
+
+/** The user name and password the browser sent with basic auth, or two empty strings. */
+function ark_basic_credentials(): array
+{
+    if (isset($_SERVER['PHP_AUTH_USER'])) {
+        return [(string) $_SERVER['PHP_AUTH_USER'], (string) ($_SERVER['PHP_AUTH_PW'] ?? '')];
+    }
+    // Under CGI or FPM, PHP gets only the header, passed on by admin/.htaccess.
+    $header = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (preg_match('/^Basic\s+([A-Za-z0-9+\/=]{1,1024})$/i', trim($header), $match) !== 1) {
+        return ['', ''];
+    }
+    $pair = base64_decode($match[1], true);
+    if ($pair === false || strpos($pair, ':') === false) {
+        return ['', ''];
+    }
+    [$name, $password] = explode(':', $pair, 2);
+    return [$name, $password];
+}
+
 /** The per-address half alone, for an endpoint that already limits each install its own way. */
 function ark_address_allowed(PDO $db, string $kind, int $perAddress): bool
 {

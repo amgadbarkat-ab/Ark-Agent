@@ -19,6 +19,8 @@ require dirname(__DIR__) . '/lib.php';
 ark_send_security_headers();
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
+// The lock comes first (Amgad, 30 Nov 2026): nothing below, not even the sign-in form, answers without it.
+ark_admin_lock(ark_db());
 
 $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 session_name('ark_checkin_admin');

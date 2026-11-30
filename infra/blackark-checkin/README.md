@@ -116,6 +116,12 @@ Email goes out with PHP's `mail()` on one.com, from `phone_low_email_from` (defa
    ```
 2. **Make the config file.** Copy `checkin/config.sample.php` to `checkin/config.php`, then:
    - put the hash into `admin_password_hash`;
+   - **the admin lock** (Amgad, 30 Nov 2026): choose a user name and a *second*, different password.
+     Put the name in `admin_lock_user`, and the second password's hash, made the same way, in
+     `admin_lock_hash`. The browser then asks for these before `/checkin/admin/` shows anything,
+     even its sign-in form. Wrong answers count with the sign-in's own limits. Until both are set,
+     the admin page answers nobody. Keep both passwords in the password manager, never in the repository;
+     `admin/.htaccess` (upload it too) passes the browser's answer to PHP on one.com;
    - leave `trial_public_keys` as it is (BlackArk's key, the same as in ArkAgent);
    - optionally set `data_dir` to a folder outside the web root, if one.com allows it. Otherwise
      keep `checkin/data/`, which `.htaccess` denies to the web.

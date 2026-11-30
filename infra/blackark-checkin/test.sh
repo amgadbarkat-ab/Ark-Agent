@@ -38,6 +38,9 @@ json() { php -r '$d = json_decode($argv[1], true); echo json_encode($d[$argv[2]]
 public_key="$(php -r '$d = json_decode($argv[1], true); echo $d["publicKey"];' "$keys")"
 
 hash="$(php -r 'echo password_hash("test-password", PASSWORD_DEFAULT);')"
+# The admin lock (Amgad, 30 Nov): a second password in front of /checkin/admin/, asked by the browser.
+lock_hash="$(php -r 'echo password_hash("lock-password", PASSWORD_DEFAULT);')"
+admin_lock="blackark:lock-password"
 # A throwaway licence key pair, as license-keygen would make (64-byte sodium secret, 32-byte public).
 pair="$(php -r '$k = sodium_crypto_sign_keypair(); echo base64_encode(sodium_crypto_sign_secretkey($k)), " ", base64_encode(sodium_crypto_sign_publickey($k));')"
 license_secret="${pair% *}"; license_public="${pair#* }"
@@ -48,6 +51,8 @@ cat > "$work/checkin/config.php" <<PHP
 <?php
 return [
   'admin_password_hash' => '$hash',
+  'admin_lock_user' => 'blackark',
+  'admin_lock_hash' => '$lock_hash',
   'data_dir' => __DIR__ . '/data',
   'trial_public_keys' => ['$public_key'],
   'require_proof' => false,
@@ -242,15 +247,32 @@ expect "a profile signed for another customer is refused" 403 -X POST -H 'conten
 expect "a profile signed with another key is refused" 403 -X POST -H 'content-type: application/json' --data "$(proofed 0a1b2c3d-0000-4000-8000-000000000003 "$wrong")" "$url"
 expect "the config file is not served" 404 "http://127.0.0.1:$port/checkin/lib.php"
 
+# The admin lock (Amgad, 30 Nov): the browser's own password prompt comes first, before any page.
+admin="http://127.0.0.1:$port/checkin/admin/"
+expect "the admin page is locked without the lock password" 401 "$admin"
+expect "the admin page is locked with a wrong lock password" 401 -u "blackark:wrong" "$admin"
+expect "the admin page is locked with a wrong lock user" 401 -u "someone:lock-password" "$admin"
+curl -s -D - -o /dev/null "$admin" | grep -qi '^www-authenticate: Basic realm="BlackArk admin"' \
+  && { pass=$((pass+1)); echo "ok   the browser is asked for the lock password"; } || { fail=$((fail+1)); echo "FAIL no basic-auth prompt"; }
+curl -s "$admin" | grep -q 'name="password"' \
+  && { fail=$((fail+1)); echo "FAIL the sign-in form is shown without the lock"; } || { pass=$((pass+1)); echo "ok   not even the sign-in form is shown without the lock"; }
+expect "the lock password opens the sign-in page" 200 -u "$admin_lock" "$admin"
+# Under CGI or FPM the header arrives as HTTP_AUTHORIZATION only (admin/.htaccess passes it on).
+expect "the lock is read from the Authorization header too" 200 -H "Authorization: Basic $(printf %s "$admin_lock" | base64)" "$admin"
+cp "$work/checkin/config.php" "$work/config.keep"
+sed -i "/'admin_lock_hash'/d" "$work/checkin/config.php"
+expect "with no lock set up, the admin page stays shut" 503 -u "$admin_lock" "$admin"
+cp "$work/config.keep" "$work/checkin/config.php"
+
 # The status page: locked without a password, open with it, and flags the second demo-shop install.
 jar="$work/jar"
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 grep -q 'name="password"' <<<"$page" && { pass=$((pass+1)); echo "ok   the status page asks for a password"; } || { fail=$((fail+1)); echo "FAIL no login form"; }
 grep -q 'demo-shop' <<<"$page" && { fail=$((fail+1)); echo "FAIL data shown before sign-in"; } || { pass=$((pass+1)); echo "ok   nothing is shown before sign-in"; }
 csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
-curl -s -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=wrong" "http://127.0.0.1:$port/checkin/admin/"
-curl -s -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=test-password" "http://127.0.0.1:$port/checkin/admin/"
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+curl -s -u "$admin_lock" -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=wrong" "http://127.0.0.1:$port/checkin/admin/"
+curl -s -u "$admin_lock" -c "$jar" -b "$jar" -o /dev/null --data "action=login&csrf=$csrf&password=test-password" "http://127.0.0.1:$port/checkin/admin/"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 grep -q '0.1.37' <<<"$page" && grep -q 'verified' <<<"$page" && { pass=$((pass+1)); echo "ok   signed in: installs listed, verified shown"; } || { fail=$((fail+1)); echo "FAIL listing"; }
 grep -q 'second install' <<<"$page" && { pass=$((pass+1)); echo "ok   a second install of demo-shop is flagged"; } || { fail=$((fail+1)); echo "FAIL second-install flag"; }
 # Only signed installs count (v0.1.57): the unsigned v0.1.37 row is not flagged, the signed ones are.
@@ -820,15 +842,15 @@ list="$(curl -s -X POST --data "$(srv_body demo-shop "$(profile_proof "$good")")
 php -r '$o = json_decode($argv[1], true)["order"]; exit($o["tier"] === "gpu_entry" && $o["status"] === "setting_up" && $o["apiKey"] === null && $o["baseUrl"] === null && $o["paidUntil"] !== null ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   the app shows the order as being set up by BlackArk, paid until the invoice's end"; } || { fail=$((fail+1)); echo "FAIL order setting_up: $list"; }
 
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
 grep -q 'Ark Private Server — GPU Entry' <<<"$page" && grep -q 'setting_up' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff see the order waiting to be set up"; } || { fail=$((fail+1)); echo "FAIL admin order list"; }
-attach() { curl -s -c "$jar" -b "$jar" --data-urlencode "action=server_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_srv_1" \
+attach() { curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=server_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_srv_1" \
   --data-urlencode "base_url=$2" --data-urlencode "model=qwen2.5:32b" --data-urlencode "api_key=$3" "http://127.0.0.1:$port/checkin/admin/"; }
 grep -q 'must be https' <(attach "$csrf" "http://srv-1.example/v1" "sk-test-0123456789abcdef") \
   && { pass=$((pass+1)); echo "ok   an address that is not https is refused"; } || { fail=$((fail+1)); echo "FAIL http accepted"; }
-[[ "$(curl -s -o /dev/null -w '%{http_code}' --data "action=server_attach&csrf=nope&subscription=sub_srv_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
+[[ "$(curl -s -u "$admin_lock" -o /dev/null -w '%{http_code}' --data "action=server_attach&csrf=nope&subscription=sub_srv_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
   && { pass=$((pass+1)); echo "ok   attaching without signing in is refused"; } || { fail=$((fail+1)); echo "FAIL attach without session"; }
 page="$(attach "$csrf" "https://srv-1.example/v1" "sk-test-0123456789abcdef")"
 grep -q 'Attached' <<<"$page" && ! grep -q 'sk-test-0123456789abcdef' <<<"$page" \
@@ -1031,7 +1053,7 @@ future_code="$(php -r '$secret = base64_decode($argv[1]); $p = rtrim(strtr(base6
   echo "ARK1-", $p, ".", rtrim(strtr(base64_encode(sodium_crypto_sign_detached($p, $secret)), "+/", "-_"), "=");' "$selfserve_secret")"
 expect "a 7-day trial dated years ahead, signed with the self-serve key, is not proof (M1)" 403 -X POST --data "{\"customerId\":\"demo-future\",\"installId\":\"$t1\",\"proof\":$(key_proof "$future_code")}" "$buy_link"
 expect "a 90-day trial signed with the self-serve key is not proof" 403 -X POST --data "{\"customerId\":\"demo-long\",\"installId\":\"$t1\",\"proof\":$(key_proof "$long_code")}" "$buy_link"
-page="$(curl -s -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
 grep -q 'Self-serve trials' <<<"$page" && grep -q "$trial_customer" <<<"$page" \
   && { pass=$((pass+1)); echo "ok   the admin page lists self-serve trials"; } || { fail=$((fail+1)); echo "FAIL admin self-serve list"; }
 

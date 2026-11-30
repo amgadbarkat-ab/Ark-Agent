@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A lock in front of blackark.uk's admin page (Amgad, 30 Nov).** Before `/checkin/admin/` shows anything, even its sign-in form, the browser asks for a separate user name and password.
+  - They are set in `config.php` (`admin_lock_user`, `admin_lock_hash`). Until both are set, the admin page answers nobody.
+  - Wrong answers count with the sign-in's own limits.
+  - Upload `checkin/admin/.htaccess` with it.
+
 - **ArkAgent updates itself (Amgad, 26 Nov).** Every installed app checks the company site for a new release 10 seconds after it starts, then every 4 hours. The check starts before anything else, so a release that fails later in start-up can still fetch its fix.
   - This covers administrator and staff computers alike.
   - When a new release is there, the app downloads it, installs it and restarts at once. The app's server and digital employees then follow the new version, as after a manual install.
