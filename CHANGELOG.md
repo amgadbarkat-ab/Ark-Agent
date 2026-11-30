@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The Windows installer builds again (v0.1.58 had none).** The FFmpeg build that ArkAgent ships for video editing on Windows was deleted by its publisher, so v0.1.58's Windows installer could not be made, and v0.1.58 shipped no installers. v0.1.59 pins the current build of the same LGPL FFmpeg 8.1.3, checked by its SHA-256. Everything else is as described for v0.1.58.
+  - **This is the first version that updates itself.** It is built with the company's release address, so installed copies of v0.1.59 and later update by themselves; earlier versions need one manual install.
+
 ## 0.1.58
 
 - **Phone time at the Partner Pack v1.3 rates, only (Amgad, 30 Nov).** Calls are charged from the prepaid balance at EUR 0.129 a minute incoming, 0.140 to a Greek landline, and 0.193 to a mobile. The old 0.078 / 0.088 / 0.139 are gone from billing.
