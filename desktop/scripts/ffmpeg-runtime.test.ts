@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import manifest from "../src-tauri/ffmpeg-runtime.json";
 import windows from "../src-tauri/tauri.windows-node.conf.json";
-import { publishedDigest } from "./fetch-ffmpeg";
+import { fetchPinned, publishedDigest, sourcesOf } from "./fetch-ffmpeg";
 
 test("the Windows installer ships a pinned LGPL FFmpeg with its licence and source note (#109)", () => {
   expect(manifest.archive.name).toContain("win64-lgpl");
@@ -25,4 +25,60 @@ test("BtbN's checksum list is read by file name", () => {
   const list = `${"a".repeat(64)}  other.zip\n${"b".repeat(64)}  ffmpeg-x-win64-lgpl.zip\n`;
   expect(publishedDigest(list, "ffmpeg-x-win64-lgpl.zip")).toBe("b".repeat(64));
   expect(publishedDigest(list, "missing.zip")).toBeNull();
+});
+
+// Amgad, 30 Nov 2026: BtbN deletes old builds (v0.1.58's Windows installer failed on a 404), so
+// BlackArk keeps its own copy beside its releases, tried first.
+test("the pinned archive is fetched from BlackArk's own copy first, then from BtbN", () => {
+  expect(manifest.archive.mirror).toBe(
+    `https://blackark.uk/get/release/third-party/ffmpeg/${manifest.archive.name}`,
+  );
+  expect(sourcesOf(manifest)).toEqual([
+    manifest.archive.mirror,
+    manifest.archive.url,
+  ]);
+  // A new, unpinned version comes only from BtbN, checked against its own checksums.
+  expect(
+    sourcesOf({ ...manifest, archive: { ...manifest.archive, sha256: "" } }),
+  ).toEqual([manifest.archive.url]);
+});
+
+test("a copy is used only if it matches the pin; a missing or altered one falls through to the next", async () => {
+  const good = new TextEncoder().encode("the real archive");
+  const pin = new Bun.CryptoHasher("sha256").update(good).digest("hex");
+  const asked: string[] = [];
+  const answers: Record<string, Uint8Array | null> = {
+    "https://mirror/a.zip": null,
+    "https://upstream/a.zip": good,
+  };
+  const get = async (url: string) => {
+    asked.push(url);
+    const body = answers[url];
+    if (!body) throw new Error(`${url} answered 404.`);
+    return body;
+  };
+  expect(
+    await fetchPinned(
+      ["https://mirror/a.zip", "https://upstream/a.zip"],
+      pin,
+      get,
+    ),
+  ).toEqual(good);
+  expect(asked).toEqual(["https://mirror/a.zip", "https://upstream/a.zip"]);
+
+  answers["https://mirror/a.zip"] = new TextEncoder().encode("tampered");
+  asked.length = 0;
+  expect(
+    await fetchPinned(
+      ["https://mirror/a.zip", "https://upstream/a.zip"],
+      pin,
+      get,
+    ),
+  ).toEqual(good);
+  expect(asked).toEqual(["https://mirror/a.zip", "https://upstream/a.zip"]);
+
+  answers["https://upstream/a.zip"] = null;
+  await expect(
+    fetchPinned(["https://mirror/a.zip", "https://upstream/a.zip"], pin, get),
+  ).rejects.toThrow("No source gave the pinned archive");
 });
