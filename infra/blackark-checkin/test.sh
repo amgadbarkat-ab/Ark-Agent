@@ -53,6 +53,7 @@ return [
   'admin_password_hash' => '$hash',
   'admin_lock_user' => 'blackark',
   'admin_lock_hash' => '$lock_hash',
+  'admin_allow_http' => true,
   'data_dir' => __DIR__ . '/data',
   'trial_public_keys' => ['$public_key'],
   'require_proof' => false,
@@ -262,6 +263,17 @@ expect "the lock is read from the Authorization header too" 200 -H "Authorizatio
 cp "$work/checkin/config.php" "$work/config.keep"
 sed -i "/'admin_lock_hash'/d" "$work/checkin/config.php"
 expect "with no lock set up, the admin page stays shut" 503 -u "$admin_lock" "$admin"
+cp "$work/config.keep" "$work/checkin/config.php"
+# Over plain http the lock never asks (Security Engineer, 30 Nov): the browser would send the password
+# unencrypted. A page is sent to https, anything else refused, before any password prompt.
+sed -i "/'admin_allow_http'/d" "$work/checkin/config.php"
+expect "over http the admin page is sent to https" 301 -u "$admin_lock" "$admin"
+[[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$admin?x=1")" == "https://blackark.example/checkin/admin/" ]] \
+  && { pass=$((pass+1)); echo "ok   to the configured https address, not one the request names"; } || { fail=$((fail+1)); echo "FAIL https redirect target"; }
+curl -s -D - -o /dev/null "$admin" | grep -qi '^www-authenticate' \
+  && { fail=$((fail+1)); echo "FAIL a password prompt over http"; } || { pass=$((pass+1)); echo "ok   no password prompt over http"; }
+expect "a form sent over http is refused" 403 -u "$admin_lock" --data "action=login" "$admin"
+expect "behind one.com's https front, the lock asks as usual" 401 -H "X-Forwarded-Proto: https" "$admin"
 cp "$work/config.keep" "$work/checkin/config.php"
 
 # The status page: locked without a password, open with it, and flags the second demo-shop install.

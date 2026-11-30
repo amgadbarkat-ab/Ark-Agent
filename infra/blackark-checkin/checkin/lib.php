@@ -444,6 +444,20 @@ function ark_address_key(): string
  */
 function ark_admin_lock(PDO $db): void
 {
+    // Never over plain http (Security Engineer, 30 Nov 2026): the browser sends the lock password with
+    // every request, so it is asked for only over https. A page is sent to the configured https
+    // address (never one the request names); anything else is refused. `admin_allow_http` is for tests.
+    $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    if (!$secure && ark_config('admin_allow_http', false) !== true) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+            $base = rtrim((string) ark_config('public_base_url', 'https://blackark.uk/checkin'), '/');
+            header('Location: ' . (strpos($base, 'https://') === 0 ? $base : 'https://blackark.uk/checkin') . '/admin/', true, 301);
+            exit;
+        }
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit("Use https.\n");
+    }
     $user = (string) ark_config('admin_lock_user', '');
     $hash = (string) ark_config('admin_lock_hash', '');
     if ($user === '' || $hash === '') {
