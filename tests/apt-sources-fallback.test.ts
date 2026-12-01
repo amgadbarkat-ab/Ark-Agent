@@ -1,5 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -55,7 +61,11 @@ function setUp(archiveUp: boolean) {
         APT_UPDATE_LOG: join(dir, "update.log"),
       },
     });
-  return { sources, run, calls: () => readFileSync(join(dir, "calls"), "utf8") };
+  return {
+    sources,
+    run,
+    calls: () => readFileSync(join(dir, "calls"), "utf8"),
+  };
 }
 
 test("when Ubuntu's server answers, nothing changes", () => {
@@ -77,7 +87,9 @@ test("when it does not answer, the step uses Ubuntu's mirror, and restore puts t
   expect(during).not.toContain("http://security.ubuntu.com");
   expect(during).toContain("URIs: http://azure.archive.ubuntu.com/ubuntu/");
   // Ubuntu's signing key still checks every package.
-  expect(during).toContain("Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg");
+  expect(during).toContain(
+    "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg",
+  );
   expect(calls().trim().split("\n")).toHaveLength(2);
   expect(run("restore").exitCode).toBe(0);
   expect(readFileSync(sources, "utf8")).toBe(ORIGINAL);
