@@ -10,8 +10,7 @@ Ark is run by **Value Data IKE**, a private company (ΙΚΕ) registered in Greec
 has bought Ark for its staff: for what those staff put into Ark, the company is the controller and Black
 Ark acts for it as a processor (see "If your employer or organisation uses Ark").
 
-Questions and requests about your data: **[privacy contact email]**. [If a Data Protection Officer is
-appointed: name and contact.]
+Questions and requests about your data: **support@blackark.uk**.
 
 ## What Ark is
 
@@ -73,14 +72,14 @@ it only there.
   address, computer and company holds, then deleted. A pending 6-digit code is kept, scrambled, for
   at most a day.
 - **The desktop app's check-ins:** the latest check-in of each computer is kept while the trial or
-  licence runs, [and for N months after it ends]. Each check-in replaces the one before it.
-- **Help & support requests and support emails:** while the request is open, [and for N months after
-  it is closed]. A copy of each request you sent also stays on your own computer, under Help &
+  licence runs, and for 1 week after it ends. Each check-in replaces the one before it.
+- **Help & support requests and support emails:** while the request is open, and for 1 week after
+  it is closed. A copy of each request you sent also stays on your own computer, under Help &
   support, until you remove the app.
 - **Ark Private Server:** while you have it. After you cancel, the server and everything on it are kept
   for 6 days, then deleted.
 - **Staff sub-profiles and 24/7 Priority Support orders on the support board:** while the subscription
-  runs, [and for N months after it ends]. The team list is replaced each time the app sends it.
+  runs, and for 1 week after it ends. The team list is replaced each time the app sends it.
 - **Remote staff:** the relay keeps your customer id, its keys' hashes and when your company's
   computer was last connected while remote staff is switched on. It deletes them when remote staff
   is switched off or a new join code is made, and by itself 30 days after your company's computer
@@ -99,7 +98,7 @@ You can, at any time:
 - **Correct** your details: your name and picture come from your sign-in account; change them there, or
   write to us.
 - **Object to, or ask us to restrict**, how we use it: write to us.
-- **Complain** to a data-protection authority, such as [supervisory authority] or the one where you live.
+- **Complain** to a data-protection authority, such as the Hellenic Data Protection Authority (www.dpa.gr) or the one where you live.
 
 We answer within one month. We may ask you to confirm who you are, so that we do not give or remove
 somebody else's data.

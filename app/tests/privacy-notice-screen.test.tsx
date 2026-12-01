@@ -64,6 +64,13 @@ test("the public notice names the company, and shows every row of what is collec
   // Amgad, 1 Dec: published as the notice, without the draft banner.
   expect(text).not.toContain("DRAFT");
   expect(text).toContain("Last updated: 1 December 2026");
+  // Amgad's answers, 1 Dec: the contact, one week after the end, no DPO, the Greek authority.
+  expect(text).toContain(
+    "Questions and requests about your data: support@blackark.uk",
+  );
+  expect(text).not.toContain("N months");
+  expect(text).not.toContain("Data Protection Officer");
+  expect(text).toContain("Hellenic Data Protection Authority");
   for (const name of [
     "Azure",
     "Microsoft",
