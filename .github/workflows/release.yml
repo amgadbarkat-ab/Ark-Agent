@@ -74,13 +74,17 @@ jobs:
               # under Unreleased, so the next version carries them, and the bump starts from it.
               latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --merged HEAD | sed 's/^v//' | sort -V | tail -1)
               newest=$(printf '%s\n%s\n' "$latest" "$current" | sort -V | tail -1)
-              if [ "$newest" = "$current" ] && [ "$latest" != "$current" ] && grep -qx "## $current" CHANGELOG.md; then
+              if [ "$newest" = "$current" ] && [ "$latest" != "$current" ] && grep -qxF "## $current" CHANGELOG.md; then
                 echo "::notice::v$current was never published; its notes go into the next release."
                 CURRENT="$current" bun -e '
                   const fs = require("fs");
                   const heading = `## ${process.env.CURRENT}`;
                   const lines = fs.readFileSync("CHANGELOG.md", "utf8").split("\n");
                   const at = lines.indexOf(heading);
+                  if (at < 0) {
+                    console.error(`CHANGELOG.md has no exact "${heading}" line.`);
+                    process.exit(1);
+                  }
                   // The heading and the blank line after it.
                   lines.splice(at, lines[at + 1] === "" ? 2 : 1);
                   fs.writeFileSync("CHANGELOG.md", lines.join("\n"));
