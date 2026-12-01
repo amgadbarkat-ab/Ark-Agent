@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.60
+
 - **A simpler privacy notice (Amgad, 1 Dec).** The in-app `/privacy` notice no longer names any outside service and says that all services in ArkAgent are offered and managed by BlackArk. It makes no promise about where processing takes place, and drops the hosting details from a design that was never deployed (Western Europe, 35-day backups). What is collected, why, and for how long is unchanged.
 
 ## 0.1.59
