@@ -42,10 +42,30 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).toContain("The desktop app's daily check-in");
   expect(text).toContain("Help & support requests");
   expect(text).toContain("Ark Private Server");
-  expect(text).toContain("Contabo");
-  expect(text).toContain("Hetzner");
   expect(text).toContain("Email to support@blackark.uk");
   expect(text).toContain(
     "we do not use your conversations or files to train AI models",
   );
+  // Amgad, 1 Dec 2026 (standing rule): no third-party service is named; all services are offered and
+  // managed by BlackArk. Nothing promises that processing happens only in the EU.
+  expect(text).toContain(
+    "All services in ArkAgent are offered and managed by BlackArk.",
+  );
+  for (const name of [
+    "Azure",
+    "Microsoft",
+    "Cloudflare",
+    "Composio",
+    "Contabo",
+    "Hetzner",
+    "Stripe",
+    "Google",
+    "one.com",
+    "Anthropic",
+    "OpenAI",
+    "Western Europe",
+    "Lawyer to confirm",
+  ]) {
+    expect(text).not.toContain(name);
+  }
 });

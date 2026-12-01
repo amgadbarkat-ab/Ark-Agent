@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A simpler privacy notice (Amgad, 1 Dec).** The in-app `/privacy` notice no longer names any outside service and says that all services in ArkAgent are offered and managed by BlackArk. It makes no promise about where processing takes place, and drops the hosting details from a design that was never deployed (Western Europe, 35-day backups). What is collected, why, and for how long is unchanged.
+
 ## 0.1.59
 
 - **The Windows installer builds again (v0.1.58 had none).** The FFmpeg build that ArkAgent ships for video editing on Windows was deleted by its publisher, so v0.1.58's Windows installer could not be made, and v0.1.58 shipped no installers. v0.1.59 pins the current build of the same LGPL FFmpeg 8.1.3, checked by its SHA-256. Everything else is as described for v0.1.58.
