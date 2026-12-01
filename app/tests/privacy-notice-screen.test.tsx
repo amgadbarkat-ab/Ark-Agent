@@ -42,10 +42,53 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).toContain("The desktop app's daily check-in");
   expect(text).toContain("Help & support requests");
   expect(text).toContain("Ark Private Server");
-  expect(text).toContain("Contabo");
-  expect(text).toContain("Hetzner");
   expect(text).toContain("Email to support@blackark.uk");
   expect(text).toContain(
     "we do not use your conversations or files to train AI models",
   );
+  // Amgad, 1 Dec 2026 (standing rule): no third-party service is named; all services are offered and
+  // managed by BlackArk. Nothing promises that processing happens only in the EU.
+  expect(text).toContain(
+    "All services in ArkAgent are offered and managed by BlackArk.",
+  );
+  // Security Engineer, 1 Dec (P1, Amgad chose categories without names): GDPR Art. 13(1)(e)-(f) needs
+  // the kinds of recipients and the safeguards for any transfer outside the EEA.
+  expect(text).toContain(
+    "BlackArk uses service providers for hosting, payments, sign-in, connecting your apps and communications",
+  );
+  expect(text).toContain(
+    "outside the European Economic Area, it is protected by the safeguards the law requires",
+  );
+  // P2: claim only what BlackArk's systems actually do.
+  expect(text).not.toContain("multi-factor");
+  // Amgad, 1 Dec: published as the notice, without the draft banner.
+  expect(text).not.toContain("DRAFT");
+  expect(text).toContain("Last updated: 1 December 2026");
+  // Amgad's answers, 1 Dec: the contact, one week after the end, no DPO, the Greek authority.
+  expect(text).toContain(
+    "Questions and requests about your data: support@blackark.uk",
+  );
+  expect(text).not.toContain("N months");
+  expect(text).not.toContain("Data Protection Officer");
+  expect(text).toContain("Hellenic Data Protection Authority");
+  // Amgad, 1 Dec: the company by name only, and no placeholder left anywhere.
+  expect(text).toContain("Ark is run by Value Data IKE, trading as BlackArk");
+  expect(text).not.toMatch(/\[[^\]]*\]/);
+  for (const name of [
+    "Azure",
+    "Microsoft",
+    "Cloudflare",
+    "Composio",
+    "Contabo",
+    "Hetzner",
+    "Stripe",
+    "Google",
+    "one.com",
+    "Anthropic",
+    "OpenAI",
+    "Western Europe",
+    "Lawyer to confirm",
+  ]) {
+    expect(text).not.toContain(name);
+  }
 });
