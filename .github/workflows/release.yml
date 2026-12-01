@@ -67,10 +67,29 @@ jobs:
           # computed from a number nobody published. The exception is the first release, where there
           # is no tag to find yet.
           if [ -n "$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --merged HEAD)" ]; then
-            git rev-parse --verify "refs/tags/v$current" >/dev/null 2>&1 || {
-              echo "::error::package.json says $current but v$current was never tagged."
-              exit 1
-            }
+            if ! git rev-parse --verify "refs/tags/v$current" >/dev/null 2>&1; then
+              # One exception (Amgad, 1 Dec 2026): a release whose PR was merged but whose publishing
+              # stopped before the tag (v0.1.60, stopped by the image scan). Its number is newer than
+              # every tag and its notes are already a section of CHANGELOG.md. Those notes go back
+              # under Unreleased, so the next version carries them, and the bump starts from it.
+              latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --merged HEAD | sed 's/^v//' | sort -V | tail -1)
+              newest=$(printf '%s\n%s\n' "$latest" "$current" | sort -V | tail -1)
+              if [ "$newest" = "$current" ] && [ "$latest" != "$current" ] && grep -qx "## $current" CHANGELOG.md; then
+                echo "::notice::v$current was never published; its notes go into the next release."
+                CURRENT="$current" bun -e '
+                  const fs = require("fs");
+                  const heading = `## ${process.env.CURRENT}`;
+                  const lines = fs.readFileSync("CHANGELOG.md", "utf8").split("\n");
+                  const at = lines.indexOf(heading);
+                  // The heading and the blank line after it.
+                  lines.splice(at, lines[at + 1] === "" ? 2 : 1);
+                  fs.writeFileSync("CHANGELOG.md", lines.join("\n"));
+                '
+              else
+                echo "::error::package.json says $current but v$current was never tagged."
+                exit 1
+              fi
+            fi
           fi
 
           # CHANGELOG.md is written by hand, for the person deciding whether to upgrade. This
