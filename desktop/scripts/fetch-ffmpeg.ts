@@ -33,7 +33,7 @@ type Manifest = {
   version: string;
   licence: string;
   release: string;
-  archive: { name: string; url: string; sha256: string };
+  archive: { name: string; url: string; sha256: string; mirror?: string };
   checksums: string;
   source: string;
   files: string[];
@@ -64,18 +64,50 @@ async function download(url: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/**
+ * Where the archive is fetched from, in order (Amgad, 30 Nov 2026). BtbN deletes old builds, and
+ * v0.1.58's Windows installer failed on that 404, so BlackArk keeps its own copy beside its
+ * releases, tried first. A pinned archive may come from either: both are checked against the same
+ * SHA-256. A new, unpinned version comes only from BtbN, checked against BtbN's own checksums.
+ */
+export function sourcesOf(m: Pick<Manifest, "archive">): string[] {
+  if (!m.archive.sha256) return [m.archive.url];
+  return [m.archive.mirror, m.archive.url].filter(
+    (url): url is string =>
+      typeof url === "string" && url.startsWith("https://"),
+  );
+}
+
+/** The first source whose bytes match the pin. A missing or different copy falls through. */
+export async function fetchPinned(
+  sources: string[],
+  sha256: string,
+  get: (url: string) => Promise<Uint8Array> = download,
+): Promise<Uint8Array> {
+  const tried: string[] = [];
+  for (const url of sources) {
+    try {
+      const bytes = await get(url);
+      const got = digest(bytes);
+      if (got === sha256) return bytes;
+      tried.push(`${url} has digest ${got}`);
+    } catch (error) {
+      tried.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  throw new Error(
+    `No source gave the pinned archive (${sha256}): ${tried.join("; ")}. Refusing to ship it.`,
+  );
+}
+
 if (import.meta.main) {
   const work = await mkdtemp(join(tmpdir(), "ark-ffmpeg-"));
   try {
-    const bytes = await download(manifest.archive.url);
+    const bytes = manifest.archive.sha256
+      ? await fetchPinned(sourcesOf(manifest), manifest.archive.sha256)
+      : await download(manifest.archive.url);
     const got = digest(bytes);
-    if (manifest.archive.sha256) {
-      if (got !== manifest.archive.sha256) {
-        throw new Error(
-          `${manifest.archive.name} has digest ${got}, not the pinned ${manifest.archive.sha256}. Refusing to ship it.`,
-        );
-      }
-    } else {
+    if (!manifest.archive.sha256) {
       const published = publishedDigest(
         new TextDecoder().decode(await download(manifest.checksums)),
         manifest.archive.name,
