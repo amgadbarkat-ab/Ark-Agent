@@ -1,10 +1,7 @@
 # Privacy notice
 
-> **DRAFT for review by a lawyer before publication.** Written by engineering from what the product
-> actually does (docs/ark/14-data-protection.md). Items in [square brackets] are for Value Data IKE to fill
-> in; nothing else here should need inventing. The app shows this text at `/privacy`.
 
-**Last updated:** [date of publication]
+**Last updated:** 1 December 2026
 
 ## Who we are
 
@@ -51,6 +48,10 @@ do not use your conversations or files to train AI models**.
 ## Who receives it
 
 All services in ArkAgent are offered and managed by BlackArk.
+
+To provide them, BlackArk uses service providers for hosting, payments, sign-in, connecting your apps
+and communications, under contracts that protect your data. Where any of them processes data outside
+the European Economic Area, it is protected by the safeguards the law requires.
 
 If you connect an AI model of your own choosing, what your digital employees send to it goes to that
 model's provider, as you instructed, under that provider's terms. A model on your own computer receives
@@ -117,7 +118,7 @@ trackers.
 ## Security
 
 Keys and tokens are stored encrypted and are never shown or exported. Connections are encrypted. Access
-to BlackArk's systems is restricted, signed in with multi-factor authentication, and recorded. If a breach puts your rights at risk, we will tell you and the
+to BlackArk's systems is restricted and protected by strong authentication. If a breach puts your rights at risk, we will tell you and the
 authority as the law requires.
 
 ## Children

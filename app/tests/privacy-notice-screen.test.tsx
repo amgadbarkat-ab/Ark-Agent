@@ -51,6 +51,19 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).toContain(
     "All services in ArkAgent are offered and managed by BlackArk.",
   );
+  // Security Engineer, 1 Dec (P1, Amgad chose categories without names): GDPR Art. 13(1)(e)-(f) needs
+  // the kinds of recipients and the safeguards for any transfer outside the EEA.
+  expect(text).toContain(
+    "BlackArk uses service providers for hosting, payments, sign-in, connecting your apps and communications",
+  );
+  expect(text).toContain(
+    "outside the European Economic Area, it is protected by the safeguards the law requires",
+  );
+  // P2: claim only what BlackArk's systems actually do.
+  expect(text).not.toContain("multi-factor");
+  // Amgad, 1 Dec: published as the notice, without the draft banner.
+  expect(text).not.toContain("DRAFT");
+  expect(text).toContain("Last updated: 1 December 2026");
   for (const name of [
     "Azure",
     "Microsoft",
