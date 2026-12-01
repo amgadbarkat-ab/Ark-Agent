@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The phone line in the privacy notice (Amgad, 1 Dec).** A new row says what BlackArk keeps for a phone line (the line, the balance, each call's reference and minutes, the billing country and the email for the low-balance notice) and that it never keeps the audio, what is said or a caller's number. Kept while the company has the line and for 1 week after.
+- **The low-balance phone email is on, in the v1.3 wording (Amgad, 1 Dec).** It now says "add €23.40 of phone time (excl. VAT)" / "προσθέστε 23,40 € χρόνου ομιλίας (χωρίς ΦΠΑ)" instead of "5 hours". **Live set-up:** in blackark.uk's `config.php`, set `'phone_low_email' => true`.
+
 ## 0.1.61
 
 - **A simpler privacy notice (Amgad, 1 Dec).** The in-app `/privacy` notice no longer names any outside service and says that all services in ArkAgent are offered and managed by BlackArk. It makes no promise about where processing takes place, and drops the hosting details from a design that was never deployed (Western Europe, 35-day backups). What is collected, why, and for how long is unchanged.
