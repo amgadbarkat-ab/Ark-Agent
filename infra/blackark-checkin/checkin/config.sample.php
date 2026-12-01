@@ -113,8 +113,8 @@ return [
     // "Low" (the notice, the email, the automatic top-up) is the last hour at the mobile rate.
     'phone_low_mils' => 11580,
     // The one email when the last hour starts. Its text, per language, is in phone-emails.php, as
-    // Amgad approved it. Switch on only with his yes on the deploy.
-    'phone_low_email' => false,
+    // Amgad approved it (the v1.3 top-up sentence on 1 Dec 2026, with his yes to send it).
+    'phone_low_email' => true,
     'phone_low_email_from' => 'no-reply@blackark.uk',
     'phone_low_email_reply_to' => 'General@blackark.uk',
 
