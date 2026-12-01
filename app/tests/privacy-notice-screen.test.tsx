@@ -41,7 +41,11 @@ test("the public notice names the company, and shows every row of what is collec
   expect(document.querySelectorAll("table")[0]?.rows.length).toBe(21);
   expect(text).toContain("Phone line, only if your company adds it");
   expect(text).toContain(
-    "BlackArk does not record or keep the audio or what is said, and never keeps a caller's number",
+    "BlackArk does not record or keep the audio or what is said, and BlackArk's own systems never keep a caller's number",
+  );
+  // Security Engineer, 1 Dec (P-a): the carrier's own call records are said, not hidden.
+  expect(text).toContain(
+    "The communications provider that carries the calls keeps its call records, including the caller's number",
   );
   expect(text).toContain(
     "Phone line: while your company has it, and for 1 week after it ends",

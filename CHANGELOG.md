@@ -9,7 +9,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ## Unreleased
 
 - **No outside service is named on any screen (Amgad, 1 Dec, standing rule).** The app-connection pages, the phone estimate, the Ark Private Server offer and the server's messages now say "BlackArk's connection service", "the app directory" and "the payment provider", in English and Greek. Model providers whose keys a customer brings, and apps a customer connects, keep their names. A test fails the build if a name comes back.
-- **The phone line in the privacy notice (Amgad, 1 Dec).** A new row says what BlackArk keeps for a phone line (the line, the balance, each call's reference and minutes, the billing country and the email for the low-balance notice) and that it never keeps the audio, what is said or a caller's number. Kept while the company has the line and for 1 week after.
+- **The phone line in the privacy notice (Amgad, 1 Dec).** A new row says what BlackArk keeps for a phone line (the line, the balance, each call's reference and minutes, the billing country and the email for the low-balance notice) and that BlackArk never keeps the audio or what is said, that its own systems never keep a caller's number, and that the communications provider keeps its call records for billing. Kept while the company has the line and for 1 week after.
 - **The low-balance phone email is on, in the v1.3 wording (Amgad, 1 Dec).** It now says "add €23.40 of phone time (excl. VAT)" / "προσθέστε 23,40 € χρόνου ομιλίας (χωρίς ΦΠΑ)" instead of "5 hours". **Live set-up:** in blackark.uk's `config.php`, set `'phone_low_email' => true`.
 
 ## 0.1.61

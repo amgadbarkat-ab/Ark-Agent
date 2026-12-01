@@ -21,7 +21,9 @@
  *   the customer chose "automatic top-up: yes" remembers that choice and the Stripe customer.
  *
  * Kept: the customer id, the Stripe subscription and session ids, the plan, seats, add-ons, the
- * period end and the latest key. No card data, no name, no email, no address.
+ * period end and the latest key. No card data, no name and no address. For a phone customer only,
+ * the billing country (to choose the low-balance email's language) and, while `phone_low_email` is
+ * on, the email address paid with (to send that email).
  */
 
 declare(strict_types=1);
