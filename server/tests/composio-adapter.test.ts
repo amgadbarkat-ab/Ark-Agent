@@ -49,7 +49,7 @@ import {
 const NO_SCHEME: BrokerConnection = {
   kind: "unsupported",
   reason:
-    "Composio published no authentication scheme for this app, so there is no flow this deployment could run, and its own OAuth client is not something this deployment can register.",
+    "The connection service published no authentication scheme for this app, so there is no flow this deployment could run, and its own OAuth client is not something this deployment can register.",
 };
 
 /** A vendor method nothing in a given test should reach, which says so rather than answering. */
@@ -236,7 +236,8 @@ const ourGmailConfig = async () => ({ items: [OUR_GMAIL] });
  */
 const NO_CONFIG_REMEDY =
   /removing the app on its Plugins page and adding it again creates one/;
-const DISABLED_REMEDY = /can enable it in Composio's dashboard/;
+const DISABLED_REMEDY =
+  /can enable it in [Tt]he connection service's dashboard/;
 const NO_PAGE_REMEDY =
   /connected by entering a credential rather than by visiting a page/;
 
@@ -646,7 +647,8 @@ describe("holding the catalogue", () => {
             // The real first failure here is a key that is unset or wrong, and the operator who
             // fixes it presses the button again within seconds. A cached refusal would keep
             // refusing for ten minutes with nothing left to fix.
-            if (calls === 1) throw new Error("Composio refused the catalogue.");
+            if (calls === 1)
+              throw new Error("The connection service refused the catalogue.");
             return { items: [GMAIL] };
           },
         },
@@ -1100,7 +1102,7 @@ describe("telling this deployment's auth configs from anybody else's", () => {
           list: async () => ({ items: MIXED }),
           delete: async (id: string) => {
             if (id === "ac_ours_spare") {
-              throw new Error("Composio refused that one.");
+              throw new Error("The connection service refused that one.");
             }
           },
         },
@@ -1146,7 +1148,9 @@ describe("telling this deployment's auth configs from anybody else's", () => {
     expect(refusal.message).not.toMatch(A_CRASH);
     // The count of what is standing and the marker that would claim it, which together are the
     // whole remedy: an operator can look at one config and see which of the two readings it is.
-    expect(refusal.message).toMatch(/Composio holds 1 for linear/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service holds 1 for linear/,
+    );
     expect(refusal.message).toMatch(/\(OpenBot\)/);
     /*
      * AND NOTHING WAS DELETED, which is the half this refusal is not allowed to trade away. The
@@ -1190,7 +1194,9 @@ describe("telling this deployment's auth configs from anybody else's", () => {
     expect(refusal).toBeInstanceOf(BrokerRefusalError);
     expect(refusal.message).not.toMatch(A_CRASH);
     // The renamed-config reading, which is the one this refusal already carried.
-    expect(refusal.message).toMatch(/Composio holds 1 for linear/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service holds 1 for linear/,
+    );
     expect(refusal.message).toMatch(/\(OpenBot\)/);
     // And the row that was never sorted, whose remedy is the same dashboard and whose existence is
     // what stops the sentence promising a removal that would go through.
@@ -1227,7 +1233,7 @@ describe("telling this deployment's auth configs from anybody else's", () => {
           delete: async (id: string) => {
             if (deleted.includes(id)) {
               throw new Error(
-                `Composio holds no auth config with the id ${id}.`,
+                `the connection service holds no auth config with the id ${id}.`,
               );
             }
             deleted.push(id);
@@ -1253,7 +1259,7 @@ describe("telling this deployment's auth configs from anybody else's", () => {
           list: async () => ({ items: [OURS, OURS, OURS_SPARE] }),
           delete: async (id: string) => {
             if (id === "ac_ours_spare") {
-              throw new Error("Composio refused that one.");
+              throw new Error("The connection service refused that one.");
             }
           },
         },
@@ -2079,7 +2085,8 @@ describe("withdrawing one person's grants", () => {
             items: [{ id: "ca_1" }, { id: "ca_2" }, { id: "ca_3" }],
           }),
           delete: async (id: string) => {
-            if (id === "ca_2") throw new Error("Composio refused that one.");
+            if (id === "ca_2")
+              throw new Error("The connection service refused that one.");
             deleted.push(id);
             return WITHDRAWN;
           },
@@ -2102,7 +2109,8 @@ describe("withdrawing one person's grants", () => {
         connectedAccounts: {
           list: async () => ({ items: [{ id: "ca_1" }, { id: "ca_2" }] }),
           delete: async (id: string) => {
-            if (id === "ca_2") throw new Error("Composio refused that one.");
+            if (id === "ca_2")
+              throw new Error("The connection service refused that one.");
             return WITHDRAWN;
           },
         },
@@ -2238,7 +2246,7 @@ describe("withdrawing one person's grants", () => {
     expectOnlyRefusal(
       everythingSaidBy(failure).join("\n"),
       "configName",
-      "row 1 of Composio's authorization configs for gmail",
+      "row 1 of the connection service's authorization configs for gmail",
     );
   });
 
@@ -2420,7 +2428,9 @@ describe("withdrawing one person's grants", () => {
     expect(refusal.message).not.toMatch(A_CRASH);
     // The count standing and the marker that would have claimed it, which is the same pair
     // `deleteAuthConfig` hands an operator for the same state and the same one act in a dashboard.
-    expect(refusal.message).toMatch(/Composio holds 1 for gmail/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service holds 1 for gmail/,
+    );
     expect(refusal.message).toMatch(/\(OpenBot\)/);
   });
 
@@ -2499,7 +2509,7 @@ describe("withdrawing one person's grants", () => {
           delete: async (id: string) => {
             if (deleted.includes(id)) {
               throw new Error(
-                `Composio holds no connected account with the id ${id}.`,
+                `the connection service holds no connected account with the id ${id}.`,
               );
             }
             deleted.push(id);
@@ -2532,7 +2542,8 @@ describe("withdrawing one person's grants", () => {
             items: [{ id: "ca_1" }, { id: "ca_1" }, { id: "ca_2" }],
           }),
           delete: async (id: string) => {
-            if (id === "ca_2") throw new Error("Composio refused this one.");
+            if (id === "ca_2")
+              throw new Error("The connection service refused this one.");
             return WITHDRAWN;
           },
         },
@@ -2628,7 +2639,9 @@ describe("withdrawing one person's grants", () => {
     expect(failure).toBeInstanceOf(BrokerRefusalError);
     expect(failure.message).not.toMatch(A_CRASH);
     // The renamed-config reading, which this refusal already carried.
-    expect(failure.message).toMatch(/Composio holds 1 for gmail/);
+    expect(failure.message).toMatch(
+      /[Tt]he connection service holds 1 for gmail/,
+    );
     expect(failure.message).toMatch(/\(OpenBot\)/);
     // And the row that was never sorted, which is what makes the rename alone insufficient.
     expect(failure.message).toMatch(/cannot read/);
@@ -2980,7 +2993,7 @@ describe("what a vendor failure becomes on its way out of the seam", () => {
       method: "revokeAccount",
       kind: "an outage",
       because:
-        "The delete did not answer. The vendor's own bare message travels on untouched, naming nothing, because there is nothing else to say: the account may be standing at Composio and this deployment cannot tell whether the request landed. Its caller is undoing its own work rather than a person pressing a button, and what it is owed is the failure itself.",
+        "The delete did not answer. The vendor's own bare message travels on untouched, naming nothing, because there is nothing else to say: the account may be standing at the connection service and this deployment cannot tell whether the request landed. Its caller is undoing its own work rather than a person pressing a button, and what it is owed is the failure itself.",
     },
     /*
      * THE TWO REASONS BELOW USED TO BE FALSE, AND THIS IS THE CASE THE ALLOW-LIST CANNOT CATCH BY
@@ -3235,7 +3248,10 @@ describe("each vendor condition reaches the reader as its own remedy", () => {
   /** The vendor's error as it arrives: a name, and a message nothing here reads. */
   function raising(name: string): () => Promise<never> {
     return async (): Promise<never> => {
-      throw Object.assign(new Error(`${name} came out of Composio.`), { name });
+      throw Object.assign(
+        new Error(`${name} came out of the connection service.`),
+        { name },
+      );
     };
   }
 
@@ -3328,7 +3344,8 @@ describe("each vendor condition reaches the reader as its own remedy", () => {
     {
       name: "ComposioAclOnlyForSharedError",
       raisedBy: "connectedAccounts.link",
-      remedy: /changing how linear is shared in Composio's own dashboard/,
+      remedy:
+        /changing how linear is shared in [Tt]he connection service's own dashboard/,
       ask: whileLinking,
     },
     {
@@ -3359,13 +3376,14 @@ describe("each vendor condition reaches the reader as its own remedy", () => {
     {
       name: "ComposioToolNotFoundError",
       raisedBy: "tools.getRawComposioToolBySlug",
-      remedy: /records what Composio publishes now/,
+      remedy: /records what [Tt]he connection service publishes now/,
       ask: whileResolving,
     },
     {
       name: "ComposioToolVersionRequiredError",
       raisedBy: "tools.execute",
-      remedy: /replaces "latest" with a version Composio will accept/,
+      remedy:
+        /replaces "latest" with a version [Tt]he connection service will accept/,
       ask: whileRunning,
     },
   ];
@@ -3406,7 +3424,9 @@ describe("each vendor condition reaches the reader as its own remedy", () => {
     expect(sentence).not.toBeNull();
     // The refresh stays, because a withdrawn action is the commonest of them and the refresh is
     // the only act that settles that reading.
-    expect(sentence).toMatch(/records what Composio publishes now/);
+    expect(sentence).toMatch(
+      /records what [Tt]he connection service publishes now/,
+    );
     // What was missing is the other reading, and the fact that separates the two — which is
     // something an administrator can go and look at.
     expect(sentence).toMatch(
@@ -3482,7 +3502,8 @@ describe("what the delete loop keeps of the failures it meets", () => {
             items: [{ id: "ca_1" }, { id: "ca_2" }, { id: "ca_3" }],
           }),
           delete: async (id: string) => {
-            if (id !== "ca_1") throw new Error(`Composio refused ${id}.`);
+            if (id !== "ca_1")
+              throw new Error(`The connection service refused ${id}.`);
             return WITHDRAWN;
           },
         },
@@ -3501,7 +3522,10 @@ describe("what the delete loop keeps of the failures it meets", () => {
     expect(cause).toBeInstanceOf(AggregateError);
     expect(
       (cause as AggregateError).errors.map((one) => (one as Error).message),
-    ).toEqual(["Composio refused ca_2.", "Composio refused ca_3."]);
+    ).toEqual([
+      "The connection service refused ca_2.",
+      "The connection service refused ca_3.",
+    ]);
   });
 
   test("a single refusal is still carried as itself rather than wrapped", async () => {
@@ -3511,7 +3535,8 @@ describe("what the delete loop keeps of the failures it meets", () => {
         connectedAccounts: {
           list: async () => ({ items: [{ id: "ca_1" }, { id: "ca_2" }] }),
           delete: async (id: string) => {
-            if (id === "ca_2") throw new Error("Composio refused that one.");
+            if (id === "ca_2")
+              throw new Error("The connection service refused that one.");
             return WITHDRAWN;
           },
         },
@@ -3523,7 +3548,9 @@ describe("what the delete loop keeps of the failures it meets", () => {
       broker.revoke({ userId: "user_1", toolkit: "gmail" }),
     );
 
-    expect((failure.cause as Error).message).toBe("Composio refused that one.");
+    expect((failure.cause as Error).message).toBe(
+      "The connection service refused that one.",
+    );
   });
 
   /**
@@ -3585,7 +3612,7 @@ describe("what the delete loop keeps of the failures it meets", () => {
         authConfigs: {
           list: async () => ({ items: [OURS, OURS_SPARE] }),
           delete: async (id: string) => {
-            throw new Error(`Composio refused ${id}.`);
+            throw new Error(`The connection service refused ${id}.`);
           },
         },
       }),
@@ -3601,7 +3628,10 @@ describe("what the delete loop keeps of the failures it meets", () => {
       (failure.cause as AggregateError).errors.map(
         (one) => (one as Error).message,
       ),
-    ).toEqual(["Composio refused ac_ours.", "Composio refused ac_ours_spare."]);
+    ).toEqual([
+      "The connection service refused ac_ours.",
+      "The connection service refused ac_ours_spare.",
+    ]);
   });
 });
 
@@ -4553,7 +4583,7 @@ describe("what a malformed field of a row actually costs", () => {
        * built on and the only part of either that a swap moves.
        */
       says: "catalogueSlug",
-      at: "row 1 of Composio's app catalogue",
+      at: "row 1 of the connection service's app catalogue",
     },
     {
       fault: "a logo that is not an address",
@@ -4574,7 +4604,7 @@ describe("what a malformed field of a row actually costs", () => {
       row: { slug: "gmail", name: null, meta: {} },
       // The position rather than the word, for the reason the slug row above gives at length.
       says: "catalogueName",
-      at: "row 1 of Composio's app catalogue",
+      at: "row 1 of the connection service's app catalogue",
     },
     {
       fault: "a description that is not text",
@@ -4706,7 +4736,9 @@ describe("what a malformed field of a row actually costs", () => {
       expect(refusal.message).toMatch(names);
       // And NOT the sentence for a category object whose name Composio omitted, which is the other
       // fault and the other thing to go looking at.
-      expect(refusal.message).not.toMatch(/Composio sent nothing/);
+      expect(refusal.message).not.toMatch(
+        /[Tt]he connection service sent nothing/,
+      );
     });
   }
 
@@ -4734,7 +4766,7 @@ describe("what a malformed field of a row actually costs", () => {
     expect(refusal).toBeInstanceOf(BrokerRefusalError);
     expect((refusal.cause as Error).message).toMatch(/blank space/);
     expect((refusal.cause as Error).message).not.toMatch(
-      /Composio sent a string where/,
+      /[Tt]he connection service sent a string where/,
     );
   });
 
@@ -4903,7 +4935,7 @@ describe("what a malformed field of a row actually costs", () => {
     expectOnlyRefusal(
       everythingSaidBy(refusal).join("\n"),
       "configName",
-      "row 2 of Composio's authorization configs for linear",
+      "row 2 of the connection service's authorization configs for linear",
     );
     /*
      * AND THE CONFIG THAT WAS READABLE IS GONE, WHICH THIS ASSERTED THE OPPOSITE OF ON PURPOSE AND
@@ -4920,7 +4952,9 @@ describe("what a malformed field of a row actually costs", () => {
     expect(deleted).toEqual([["ac_ours", { revoke_on_delete: true }]]);
     // And the remedy for the row that is left is the dashboard rather than the button just pressed,
     // because the next press meets exactly the same unreadable row.
-    expect(refusal.message).toMatch(/Composio's own dashboard/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service's own dashboard/,
+    );
   });
 
   test("a config with no id stops the removal, and no delete is sent", async () => {
@@ -4950,7 +4984,7 @@ describe("what a malformed field of a row actually costs", () => {
     expectOnlyRefusal(
       everythingSaidBy(refusal).join("\n"),
       "configId",
-      "row 1 of Composio's authorization configs for linear",
+      "row 1 of the connection service's authorization configs for linear",
       // Every row of this listing is one nothing could sort, so the top sentence is that state's
       // own and the id fault is what hangs off it. Named rather than tolerated, because a chain
       // carrying a sibling nobody declared is the shape this helper exists to redden.
@@ -5310,7 +5344,7 @@ describe("what a malformed field of a row actually costs", () => {
     expect(refusal).toBeInstanceOf(BrokerRefusalError);
     expect(refusal.message).not.toMatch(/no authorization config was created/);
     expect(refusal.message).toMatch(
-      /whether an authorization config for linear now stands at Composio is not something this deployment can tell/,
+      /whether an authorization config for linear now stands at [Tt]he connection service is not something this deployment can tell/,
     );
   });
 
@@ -6273,7 +6307,9 @@ describe("listings Composio pages, read to the end", () => {
     expect(refusal.message).toMatch(
       /sent a number where the cursor to the next page/,
     );
-    expect(refusal.message).toMatch(/Composio's app catalogue/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service's app catalogue/,
+    );
   });
 
   test("an action cursor this deployment cannot follow refuses rather than truncates", async () => {
@@ -6317,7 +6353,9 @@ describe("listings Composio pages, read to the end", () => {
     expect(refusal).toBeInstanceOf(BrokerRefusalError);
     expect(refusal.message).not.toMatch(A_CRASH);
     expect(refusal.message).toMatch(/sent a string where the rows/);
-    expect(refusal.message).toMatch(/Composio's app catalogue/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service's app catalogue/,
+    );
   });
 
   /**
@@ -6344,7 +6382,9 @@ describe("listings Composio pages, read to the end", () => {
     expect(refusal.message).not.toMatch(A_CRASH);
     expect(refusal.message).toMatch(/sent a list where a page of/);
     expect(refusal.message).not.toMatch(/where the rows of/);
-    expect(refusal.message).toMatch(/Composio's app catalogue/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service's app catalogue/,
+    );
   });
 
   /** The same shape on the other raw listing, whose consequence is a set of tools rather than a page. */
@@ -6409,7 +6449,9 @@ describe("listings Composio pages, read to the end", () => {
     expect(refusal.message).toMatch(
       new RegExp(`answered ${PAGES_BEFORE_REFUSING} pages`),
     );
-    expect(refusal.message).toMatch(/Composio's app catalogue/);
+    expect(refusal.message).toMatch(
+      /[Tt]he connection service's app catalogue/,
+    );
   });
 
   test("a catalogue row whose metadata is not an object refuses", async () => {
@@ -7685,7 +7727,7 @@ describe("connecting one person with the secret they typed", () => {
         error: {
           error: {
             message:
-              "Composio could not use that credential for linear (request req_9f3c).",
+              "The connection service could not use that credential for linear (request req_9f3c).",
           },
         },
         request: {
@@ -8025,7 +8067,9 @@ describe("taking back the one account a verification just made", () => {
     expect(refusal.message).toMatch(/success: false/);
     // The two facts the caller has to be able to act on: the account stands, and the credential
     // behind it was never withdrawn.
-    expect(refusal.message).toMatch(/still standing at Composio/);
+    expect(refusal.message).toMatch(
+      /still standing at [Tt]he connection service/,
+    );
     expect(refusal.message).not.toMatch(
       /upgrading this deployment's @composio\/core/,
     );

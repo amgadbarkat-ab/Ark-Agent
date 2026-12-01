@@ -602,7 +602,7 @@ export class BrokerRefusalError extends Error {
 export class BrokerUnconfiguredError extends BrokerRefusalError {
   constructor() {
     super(
-      "Composio is not configured for this deployment, so nothing was asked. Set COMPOSIO_API_KEY to make the brokered apps available; until it is set there is nothing to connect, nothing to grant and no Composio tool for a digital employee to call, and the admin Plugins page shows one row under More apps that goes nowhere.",
+      "The connection service is not configured for this deployment, so nothing was asked. Set COMPOSIO_API_KEY to make the brokered apps available; until it is set there is nothing to connect, nothing to grant and no the connection service tool for a digital employee to call, and the admin Plugins page shows one row under More apps that goes nowhere.",
     );
     this.name = "BrokerUnconfiguredError";
   }
@@ -668,13 +668,13 @@ export class BrokerReturnUrlError extends BrokerRefusalError {
 export function brokerReturnUrl(returnUrl: string): string {
   if (returnUrl.trim() === "") {
     throw new BrokerReturnUrlError(
-      "This deployment built no address for Composio to send you back to, so the connection was not begun rather than begun with nowhere to land. Set OPENBOT_APP_URL to the address this deployment's pages are served from, and connecting an app will have a return leg.",
+      "This deployment built no address for the connection service to send you back to, so the connection was not begun rather than begun with nowhere to land. Set OPENBOT_APP_URL to the address this deployment's pages are served from, and connecting an app will have a return leg.",
     );
   }
   const address = webAddress(returnUrl);
   if (address === null) {
     throw new BrokerReturnUrlError(
-      "The address Composio would send you back to is not a web address, so a consent granted there would end on Composio's own page with no way back here. Set OPENBOT_APP_URL to this deployment's own origin including the scheme — https://openbot.example.com rather than openbot.example.com.",
+      "The address the connection service would send you back to is not a web address, so a consent granted there would end on the connection service's own page with no way back here. Set OPENBOT_APP_URL to this deployment's own origin including the scheme — https://openbot.example.com rather than openbot.example.com.",
     );
   }
   return address.href;

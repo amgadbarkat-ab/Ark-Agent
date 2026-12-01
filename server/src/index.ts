@@ -894,7 +894,7 @@ const pluginStore = createPluginStore({
 if (composio) {
   void backfillComposioLogos(database, composio.broker).catch(() => {
     console.warn(
-      "Composio app logos could not be updated. Existing icons remain available; missing logos will be retried on the next restart.",
+      "Connection-service app logos could not be updated. Existing icons remain available; missing logos will be retried on the next restart.",
     );
   });
 }

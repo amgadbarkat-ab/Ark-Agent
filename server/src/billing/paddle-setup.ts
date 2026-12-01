@@ -110,7 +110,7 @@ export async function setupPaddle(options: {
         | undefined;
       // The detail is Paddle's sentence about the request; it never contains our key.
       throw new Error(
-        `Paddle refused ${method} ${path} (${response.status}): ${error?.detail ?? error?.code ?? "no reason given"}`,
+        `The payment provider refused ${method} ${path} (${response.status}): ${error?.detail ?? error?.code ?? "no reason given"}`,
       );
     }
     return parsed;

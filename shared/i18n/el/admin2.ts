@@ -164,11 +164,11 @@ export const EL_ADMIN2: Record<string, string> = {
     "Τα δείγματα παραμέτρων δεν είναι διαθέσιμα.",
   "Fix the JSON fields before previewing.":
     "Διορθώστε τα πεδία JSON πριν από την προεπισκόπηση.",
-  "Composio's app directory could not be read.":
-    "Δεν ήταν δυνατή η ανάγνωση του καταλόγου εφαρμογών της Composio.",
-  'Nothing in Composio\'s directory matches "{query}".':
-    "Τίποτα στον κατάλογο της Composio δεν ταιριάζει με «{query}».",
-  "Composio returned no apps.": "Η Composio δεν επέστρεψε εφαρμογές.",
+  "The app directory could not be read.":
+    "Δεν ήταν δυνατή η ανάγνωση του καταλόγου εφαρμογών.",
+  'Nothing in the app directory matches "{query}".':
+    "Τίποτα στον κατάλογο εφαρμογών δεν ταιριάζει με «{query}».",
+  "The app directory has no apps.": "Ο κατάλογος εφαρμογών δεν έχει εφαρμογές.",
   "{count} actions": "{count} ενέργειες",
   // Tool page
   "The call goes out as soon as a digital employee makes it, after the boundaries are checked.":
@@ -216,14 +216,14 @@ export const EL_ADMIN2: Record<string, string> = {
     "Αυτός ο πάροχος απαντά ως αυτός που ρωτά. Η εγκατάσταση καταχωρίζει έναν πελάτη OAuth και ο καθένας συνδέει τον δικό του λογαριασμό, οπότε ο ψηφιακός υπάλληλος βλέπει μόνο ό,τι βλέπει εκείνος.",
   "Built into this deployment. There is no vendor to reach and no credential to hold — a call runs as whoever asked.":
     "Ενσωματωμένο στην εγκατάσταση. Δεν υπάρχει πάροχος ούτε διαπιστευτήριο — η κλήση εκτελείται ως αυτός που ρώτησε.",
-  "Reached through Composio, which holds each person's own account.":
-    "Μέσω Composio, που κρατά τον λογαριασμό κάθε ατόμου.",
+  "Reached through BlackArk's connection service, which holds each person's own account.":
+    "Μέσω της υπηρεσίας συνδέσεων της BlackArk, που κρατά τον λογαριασμό κάθε ατόμου.",
   "What this deployment presents to the vendor. One credential, used for everybody.":
     "Τι παρουσιάζει η εγκατάσταση στον πάροχο. Ένα διαπιστευτήριο για όλους.",
   "Not set": "Δεν έχει οριστεί",
   "Not registered": "Δεν έχει καταχωριστεί",
-  "Connected, so a digital employee granted these tools uses your {title} as you. Disconnecting ends the account at Composio, not just here.":
-    "Συνδεδεμένο, οπότε ένας ψηφιακός υπάλληλος με αυτά τα εργαλεία χρησιμοποιεί το {title} σας ως εσείς. Η αποσύνδεση τερματίζει τον λογαριασμό στη Composio, όχι μόνο εδώ.",
+  "Connected, so a digital employee granted these tools uses your {title} as you. Disconnecting ends the account at BlackArk's connection service, not just here.":
+    "Συνδεδεμένο, οπότε ένας ψηφιακός υπάλληλος με αυτά τα εργαλεία χρησιμοποιεί το {title} σας ως εσείς. Η αποσύνδεση τερματίζει τον λογαριασμό στην υπηρεσία συνδέσεων της BlackArk, όχι μόνο εδώ.",
   "Connect your own account to try this connector. {reassurance}":
     "Συνδέστε τον δικό σας λογαριασμό για να δοκιμάσετε αυτή τη σύνδεση. {reassurance}",
   "Connected, so a digital employee granted these tools uses your {title} as you. Everybody else connects their own.":

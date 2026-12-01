@@ -204,15 +204,17 @@ describe("configuration", () => {
     const text = (config: Partial<StripeConfig>) =>
       stripeConfigProblems({ ...baseConfig, ...config }).join(" ");
     expect(text({ secretKey: "pk_test_publishable" })).toMatch(
-      /STRIPE_SECRET_KEY is not a Stripe secret/,
+      /STRIPE_SECRET_KEY is not a secret or restricted key for the payment provider/,
     );
     expect(text({ webhookSecret: "pdl_ntfset_x" })).toMatch(
       /STRIPE_WEBHOOK_SECRET/,
     );
     expect(text({ prices: { agent: "pri_01" } })).toMatch(
-      /not a Stripe price id/,
+      /not a price id for the payment provider/,
     );
-    expect(text({ prices: {} })).toMatch(/No plan has a Stripe price/);
+    expect(text({ prices: {} })).toMatch(
+      /No plan has a price at the payment provider/,
+    );
     expect(
       text({ prices: { agent: "price_same", team: "price_same" } }),
     ).toMatch(/same price/);

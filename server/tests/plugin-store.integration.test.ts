@@ -4101,7 +4101,7 @@ async function seedComposioGmail(
   await database.insert(mcpServers).values({
     id: "gmail",
     title: "Gmail",
-    vendor: "Composio",
+    vendor: "the connection service",
     url: options.url ?? "composio://gmail",
     provenance: "composio",
     authScheme: options.authScheme ?? null,
@@ -4258,7 +4258,7 @@ test("a Composio app is listed through the Composio transport, not dialled as MC
   await database.insert(mcpServers).values({
     id: "gmail",
     title: "Gmail",
-    vendor: "Composio",
+    vendor: "the connection service",
     url: "composio://gmail",
     provenance: "composio",
   });
@@ -4489,7 +4489,7 @@ test("a Composio call whose url names no app is refused rather than falling back
       botId: "bot_helper",
       actorId: "user_asker",
     }),
-  ).rejects.toThrow(/no Composio app in its url/i);
+  ).rejects.toThrow(/no connection-service app in its url/i);
 
   expect(reached).toEqual([]);
 });
@@ -4710,7 +4710,7 @@ test("a version a model supplied cannot stand in for an action with none recorde
     /Refreshing this app's tools on its Plugins page recovers it only if/,
   );
   expect(result.text).toMatch(
-    /Where Composio publishes none, no refresh will make it callable/,
+    /Where [Tt]he connection service publishes none, no refresh will make it callable/,
   );
 });
 
@@ -4955,7 +4955,7 @@ test("an action's effect, destructive marker and version round-trip", async () =
   await database.insert(mcpServers).values({
     id: "gmail",
     title: "Gmail",
-    vendor: "Composio",
+    vendor: "the connection service",
     url: "composio://gmail",
     provenance: "composio",
   });
@@ -5175,7 +5175,7 @@ test("refreshing a Composio app records each action's effect, destructive marker
   await database.insert(mcpServers).values({
     id: "gmail",
     title: "Gmail",
-    vendor: "Composio",
+    vendor: "the connection service",
     url: "composio://gmail",
     provenance: "composio",
   });
@@ -5338,7 +5338,9 @@ describe("a refresh whose transport refused to ask anybody", () => {
      * difference between "nobody could be asked" and "the app was asked and offers nothing", and
      * those send an operator to different places.
      */
-    expect(row?.lastError).toContain("Composio is not configured");
+    expect(row?.lastError).toContain(
+      "The connection service is not configured",
+    );
     expect(row?.lastError).not.toBe("The vendor would not answer.");
     // And no refresh stamp, because nothing was listed: the column says when this deployment last
     // learned what the app offers, and it did not learn it here.
@@ -5531,7 +5533,7 @@ describe("a row that resolves to two servers at once", () => {
     await database.insert(mcpServers).values({
       id: "notion",
       title: "Notion",
-      vendor: "Composio",
+      vendor: "the connection service",
       url: "composio://notion",
       provenance: "composio",
     });
@@ -6456,7 +6458,7 @@ test("an app with nothing recorded against it can be refreshed to no actions at 
   await database.insert(mcpServers).values({
     id: "gmail",
     title: "Gmail",
-    vendor: "Composio",
+    vendor: "the connection service",
     url: "composio://gmail",
     provenance: "composio",
     lastError: "Whatever was wrong last time.",
@@ -6963,7 +6965,8 @@ test("a brokered connection outlives a revoke that failed, and a second attempt 
   let broken = true;
   const { broker } = brokerSpy({
     revoke: async () => {
-      if (broken) throw new Error("Composio would not answer (502).");
+      if (broken)
+        throw new Error("The connection service would not answer (502).");
       return true;
     },
   });
@@ -6977,7 +6980,7 @@ test("a brokered connection outlives a revoke that failed, and a second attempt 
       by: "user_asker",
       reason: "self",
     }),
-  ).rejects.toThrow("Composio would not answer (502).");
+  ).rejects.toThrow("The connection service would not answer (502).");
 
   expect(await store.brokeredConnection(pair)).not.toBeNull();
   // No row in the trail either. "Their account was disconnected" is a claim about the vendor, and

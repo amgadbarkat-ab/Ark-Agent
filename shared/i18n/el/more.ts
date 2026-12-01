@@ -267,8 +267,8 @@ export const EL_MORE: Record<string, string> = {
     "Συνδέθηκε με κλειδί που δώσατε. Έγινε δεκτό χωρίς έλεγχο στο {title}, που δεν διέθετε τότε ασφαλή τρόπο δοκιμής — αυτό αφορά την εφαρμογή, όχι το κλειδί σας.",
   "Connected with a key you provided. It was accepted without being checked against {title}.":
     "Συνδέθηκε με κλειδί που δώσατε. Έγινε δεκτό χωρίς έλεγχο στο {title}.",
-  "Removed from Composio. Your key still works at {title} — rotate it there if you meant to end its access.":
-    "Αφαιρέθηκε από τη Composio. Το κλειδί σας λειτουργεί ακόμη στο {title} — αλλάξτε το εκεί αν θέλατε να τερματίσετε την πρόσβαση.",
+  "Removed from BlackArk's connection service. Your key still works at {title} — rotate it there if you meant to end its access.":
+    "Αφαιρέθηκε από την υπηρεσία συνδέσεων της BlackArk. Το κλειδί σας λειτουργεί ακόμη στο {title} — αλλάξτε το εκεί αν θέλατε να τερματίσετε την πρόσβαση.",
   "This app is connected with a key you already hold, not a trip to {title}'s consent screen. Connect asks for it.":
     "Αυτή η εφαρμογή συνδέεται με κλειδί που ήδη έχετε, όχι μέσω της οθόνης συναίνεσης του {title}. Η Σύνδεση σας το ζητά.",
   "Connected through {title}'s consent screen. {connectedDescription}":

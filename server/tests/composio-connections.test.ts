@@ -210,7 +210,7 @@ const refreshedToolkit = `refreshed-${suite}`;
 const refreshedId = `composio-${refreshedToolkit}`;
 /** The row that does answer for it: at the same url, and sorting before `composio-`. */
 const refreshedTwinId = `aa-refreshed-${suite}`;
-/** The one action Composio publishes for it: a read, asking for nothing, at a version. */
+/** The one action [Tt]he connection service publishes for it: a read, asking for nothing, at a version. */
 const refreshedAction = "REFRESHED_GET_ME";
 /**
  * THE APP WHOSE ROW RECORDS NO SCHEME AT ALL, which is neither a key app nor a consent one.
@@ -331,7 +331,7 @@ const renamedProbeAction = "RENAMEDPROBE_GET_ME";
 const decoyToolkit = `decoy-${suite}`;
 const decoyId = `composio-${renamedProbedToolkit}`;
 const decoyAction = "DECOY_GET_SOMETHING_ELSE";
-/** The account Composio answers with when the key that was just typed is attached. */
+/** The account [Tt]he connection service answers with when the key that was just typed is attached. */
 const madeAccountId = `ca_${suite}`;
 /**
  * AN ACCOUNT THE VENDOR HOLDS THAT THIS DEPLOYMENT NEVER MADE, which is the drift a sweep destroys.
@@ -777,7 +777,7 @@ const store = createPluginStore({
   policy: () => policy,
 });
 
-/** Every action Composio was asked to run, so "was this call made" is an assertion and not a guess. */
+/** Every action [Tt]he connection service was asked to run, so "was this call made" is an assertion and not a guess. */
 const reached: string[] = [];
 
 const answered: ComposioResult = { data: {}, error: null, successful: true };
@@ -914,7 +914,7 @@ async function addApp() {
   await database.insert(mcpServers).values({
     id: toolkit,
     title: "Revocable App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${toolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -1014,7 +1014,7 @@ async function addRenamedApp() {
   await database.insert(mcpServers).values({
     id: renamedProbedId,
     title: "Renamed Probed App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${renamedProbedToolkit}`,
     provenance: "composio",
     authScheme: "API_KEY",
@@ -1645,7 +1645,7 @@ test("both acts that end a brokered connection file it under the app", async () 
   await database.insert(mcpServers).values({
     id: renamedId,
     title: "Revocable App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${toolkit}`,
     provenance: "composio",
   });
@@ -2034,7 +2034,7 @@ test("the probe skips an argument-less write for the read that sorts after it", 
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Stripe",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2081,7 +2081,7 @@ test("an app whose only read takes an argument has no probe", async () => {
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Needs An Argument",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2142,7 +2142,7 @@ test.each([
     await database.insert(mcpServers).values({
       id: probeAppId,
       title: "Composes Its Schema",
-      vendor: "Composio",
+      vendor: "BlackArk",
       url: `composio://${probeAppId}`,
       provenance: "composio",
     });
@@ -2171,7 +2171,7 @@ test("an action whose composed schema requires nothing is still a probe candidat
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Composes And Asks Nothing",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2257,7 +2257,7 @@ test("the chooser passes over a versionless read for the one it could call", asy
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Thin Listing",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2310,7 +2310,7 @@ test("the probe skips a read the vendor also calls destructive", async () => {
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Two Reads",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2376,7 +2376,7 @@ test("the probe prefers the identity read over the read that sorts first", async
   await database.insert(mcpServers).values({
     id: probeAppId,
     title: "Two Safe Reads",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probeAppId}`,
     provenance: "composio",
   });
@@ -2672,7 +2672,7 @@ test("a probe never spends a key on the action of a row the composed id would hi
   await database.insert(mcpServers).values({
     id: decoyId,
     title: "Decoy App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${decoyToolkit}`,
     provenance: "composio",
     authScheme: "API_KEY",
@@ -2998,7 +2998,7 @@ test("a connection is listed once where two server rows name its app", async () 
   await database.insert(mcpServers).values({
     id: twinId,
     title: "Revocable App, added a second time",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${toolkit}`,
     provenance: "composio",
   });
@@ -3036,7 +3036,7 @@ test("a re-check reads the app's scheme off the same row the listing names it by
   await database.insert(mcpServers).values({
     id: schemeTwinId,
     title: "Probed App, as it was recorded before",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probedToolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -3075,7 +3075,7 @@ test("a confirm reads the app's scheme off the same row the listing names it by"
   await database.insert(mcpServers).values({
     id: schemeTwinId,
     title: "Probed App, as it was recorded before",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probedToolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -3132,7 +3132,7 @@ test("a connect reads the app's scheme off the same row the listing names it by"
   await database.insert(mcpServers).values({
     id: schemeTwinId,
     title: "Probed App, as it was recorded before",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${probedToolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -3232,14 +3232,14 @@ test("a connection is listed under the row the database orders first", async () 
       {
         id: fixture.unitFirst,
         title: `Ordered App at ${fixture.toolkit}, as one row spells it`,
-        vendor: "Composio",
+        vendor: "BlackArk",
         url: `composio://${fixture.toolkit}`,
         provenance: "composio",
       },
       {
         id: fixture.other,
         title: `Ordered App at ${fixture.toolkit}, as the other spells it`,
-        vendor: "Composio",
+        vendor: "BlackArk",
         url: `composio://${fixture.toolkit}`,
         provenance: "composio",
       },
@@ -3325,7 +3325,7 @@ test("enabling an app records its scheme where the readers read it", async () =>
   await database.insert(mcpServers).values({
     id: answeringTwinId,
     title: "Answering App, as it was recorded before",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${answeringToolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -3402,7 +3402,7 @@ test("enabling an app lists its actions where the readers look for them", async 
   await database.insert(mcpServers).values({
     id: refreshedTwinId,
     title: "Refreshed App, as it was recorded before",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${refreshedToolkit}`,
     provenance: "composio",
     authScheme: "API_KEY",
@@ -3472,7 +3472,7 @@ test("a confirm writes no verdict for an app whose scheme it cannot read", async
   await database.insert(mcpServers).values({
     id: unschemedId,
     title: "Unschemed App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${unschemedToolkit}`,
     provenance: "composio",
   });
@@ -3556,7 +3556,7 @@ test("how an app connects is answered the same way for either of its rows", asyn
   await database.insert(mcpServers).values({
     id: answeringTwinId,
     title: "Answering App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${answeringToolkit}`,
     provenance: "composio",
     authScheme: "API_KEY",
@@ -3566,7 +3566,7 @@ test("how an app connects is answered the same way for either of its rows", asyn
   await database.insert(mcpServers).values({
     id: answeringId,
     title: "Answering App",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${answeringToolkit}`,
     provenance: "composio",
     authScheme: "OAUTH2",
@@ -3614,7 +3614,7 @@ test("a duplicate row recording no-auth does not take the gate off an app", asyn
   await database.insert(mcpServers).values({
     id: noAuthTwinId,
     title: "Revocable App, as another row records it",
-    vendor: "Composio",
+    vendor: "BlackArk",
     url: `composio://${toolkit}`,
     provenance: "composio",
     authScheme: "NO_AUTH",
@@ -4725,7 +4725,7 @@ test("enabling an app over a row somebody typed leaves a row that says it is bro
     provenance: "composio",
     // The broker, because that is who this deployment is now talking to for this row, and the
     // column is what the first-party rule is checked against.
-    vendor: "Composio",
+    vendor: "BlackArk",
   });
 
   // Asked through the same function every gate asks, rather than by comparing the columns again:
@@ -4883,7 +4883,9 @@ test("a connect whose check could not reach the vendor keeps the account and acc
       // Recorded before it throws, so "the call was attempted" is an assertion below rather than an
       // assumption: what is under test is how the answer is READ, not whether one was asked for.
       reached.push(slug);
-      throw new Error("Composio could not be reached: connect ETIMEDOUT");
+      throw new Error(
+        "the connection service could not be reached: connect ETIMEDOUT",
+      );
     },
   });
 
@@ -4984,7 +4986,9 @@ test("a re-check that could not reach the vendor leaves the last check's record 
   useAnsweringClient({
     execute: async ({ slug }) => {
       reached.push(slug);
-      throw new Error("Composio could not be reached: connect ETIMEDOUT");
+      throw new Error(
+        "the connection service could not be reached: connect ETIMEDOUT",
+      );
     },
   });
 

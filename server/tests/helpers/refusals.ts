@@ -29,9 +29,9 @@ export const A_CRASH =
 const SLUG = "[a-z0-9][a-z0-9_-]*";
 
 /** Any row of the listing each family of refusals is written over, for the sibling sweep below. */
-const CONFIG_ROW = `row \\d+ of Composio's authorization configs for ${SLUG}`;
+const CONFIG_ROW = `row \\d+ of the connection service's authorization configs for ${SLUG}`;
 const ACCOUNT_ROW = `row \\d+ of its ${SLUG} accounts for this person`;
-const CATALOGUE_ROW = "row \\d+ of Composio's app catalogue";
+const CATALOGUE_ROW = "row \\d+ of the connection service's app catalogue";
 const APP = SLUG;
 
 /**
@@ -88,14 +88,15 @@ const TABLE = {
   /** `authorize`: this deployment holds no config for the app at all. */
   noConfigRemedy: () =>
     /removing the app on its Plugins page and adding it again creates one/,
-  /** `authorize`: a config of this deployment's exists and Composio calls it disabled. */
-  disabledRemedy: () => /can enable it in Composio's dashboard/,
+  /** `authorize`: a config of this deployment's exists and [Tt]he connection service calls it disabled. */
+  disabledRemedy: () =>
+    /can enable it in [Tt]he connection service's dashboard/,
   /** `authorize`: the app is connected by entering a credential, so there is no page to visit. */
   noPageRemedy: () =>
     /connected by entering a credential rather than by visiting a page/,
   /** `authorize`: rows nothing could sort, told beside the two remedies above rather than instead. */
   unreadableAmongEnabled: () =>
-    /reading those rows in Composio's own dashboard is what says whether there is one here to connect against at all/,
+    /reading those rows in [Tt]he connection service's own dashboard is what says whether there is one here to connect against at all/,
   /*
    * THE FOUR CALLERS OPEN THE UNREADABLE-LISTING REFUSAL IN THE SAME WORDS AND END IT IN THEIR OWN.
    * "Composio described N of its authorization configs for X in a way this deployment cannot read
@@ -105,7 +106,7 @@ const TABLE = {
    */
   /** `deleteAuthConfig`: nothing was deleted and the app has not been withdrawn. */
   unreadableNothingRemoved: () =>
-    /reading those rows in Composio's own dashboard is what says whether anything this deployment made is still standing/,
+    /reading those rows in [Tt]he connection service's own dashboard is what says whether anything this deployment made is still standing/,
   /** `authorize`: nobody was sent anywhere. */
   unreadableNobodySent: () =>
     /nothing it can show is its own to connect an account against and nobody was sent anywhere/,

@@ -29,7 +29,7 @@ if (!key) {
 }
 if (!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) {
   console.error(
-    "STRIPE_SECRET_KEY is not a test key. Stripe is set up in test mode only; nothing was sent.",
+    "STRIPE_SECRET_KEY is not a test key. The payment provider is set up in test mode only; nothing was sent.",
   );
   process.exit(2);
 }

@@ -22,11 +22,11 @@ import {
 import { PHONE_RATES } from "../../../../shared/phone-rates";
 
 const LINE_LABELS: Record<EstimateLine["key"], string> = {
-  number: "A local phone number (Twilio)",
-  incoming: "Incoming call minutes (Twilio)",
-  outgoing: "Outgoing call minutes (Twilio), not in the current feature",
-  streams: "Live audio stream (Twilio Media Streams)",
-  speech: "Speech (OpenAI Realtime)",
+  number: "A local phone number",
+  incoming: "Incoming call minutes",
+  outgoing: "Outgoing call minutes, not in the current feature",
+  streams: "Live audio stream",
+  speech: "Speech, a month",
 };
 
 function range(line: { low: number; high: number }): string {
@@ -238,7 +238,7 @@ export function PhoneEstimator() {
             <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground text-xs">
               <li>
                 {t(
-                  "Billed separately from ArkAgent. Twilio and OpenAI amounts are their list prices, converted at 1 EUR = {rate} USD (ECB, {fxDate}); rates as of {date}.",
+                  "Billed separately from ArkAgent. Phone and speech amounts are list prices, converted at 1 EUR = {rate} USD (ECB, {fxDate}); rates as of {date}.",
                   {
                     rate: String(PHONE_RATES.eurUsd),
                     fxDate: PHONE_RATES.eurUsdDate,

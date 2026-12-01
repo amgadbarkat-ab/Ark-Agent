@@ -130,7 +130,7 @@ function brokerRefusal(
  * another project, is the likeliest reason Composio will not talk to this deployment at all.
  */
 const DIRECTORY_UNAVAILABLE =
-  "Composio would not answer with its app directory, and said nothing about why. Check that COMPOSIO_API_KEY is this project's key, and check Composio's status if it persists.";
+  "The connection service would not answer with its app directory, and said nothing about why. Check that COMPOSIO_API_KEY is this project's key, and check the connection service's status if it persists.";
 
 /**
  * The Plugins surface: what this deployment has added, and which Bots may use it.
@@ -565,7 +565,7 @@ export function createPluginRoutes(
           JSON.stringify({
             type: "mcp-server-not-removed",
             server: serverId,
-            note: "Removing a server failed for a reason neither this deployment nor Composio put a sentence to. The administrator was answered 502 with the generic sentence, and the server row is still there.",
+            note: "Removing a server failed for a reason neither this deployment nor the connection service put a sentence to. The administrator was answered 502 with the generic sentence, and the server row is still there.",
             error: reasonWithoutStatement(error),
           }),
         );
@@ -573,7 +573,7 @@ export function createPluginRoutes(
 
       const refusal = brokerRefusal(
         error,
-        "Removing this app did not finish, and neither this deployment nor Composio said why, so the app is still here rather than gone with grants of its own left live at the vendor. Press Remove again: every account is withdrawn at Composio before anything here is deleted, so repeating it is safe and asks only for what is left. Check this deployment's Composio key if it persists.",
+        "Removing this app did not finish, and neither this deployment nor the connection service said why, so the app is still here rather than gone with grants of its own left live at the vendor. Press Remove again: every account is withdrawn at the connection service before anything here is deleted, so repeating it is safe and asks only for what is left. Check this deployment's connection-service key if it persists.",
       );
       return context.json({ error: refusal.error }, refusal.status);
     }
@@ -787,7 +787,7 @@ export function createPluginRoutes(
       return context.json(
         {
           error: slug
-            ? `${slug} is not an app Composio lists for this deployment.`
+            ? `${slug} is not an app the connection service lists for this deployment.`
             : "An app is required.",
         },
         400,
@@ -924,7 +924,7 @@ export function createPluginRoutes(
           JSON.stringify({
             type: "composio-app-not-enabled",
             slug: app.slug,
-            note: "Enabling a brokered app failed for a reason neither this deployment nor Composio put a sentence to. The administrator was answered 502 with the generic sentence.",
+            note: "Enabling a brokered app failed for a reason neither this deployment nor the connection service put a sentence to. The administrator was answered 502 with the generic sentence.",
             error: reasonWithoutStatement(error),
           }),
         );
@@ -932,7 +932,7 @@ export function createPluginRoutes(
 
       const refusal = brokerRefusal(
         error,
-        `${app.name} could not be enabled, and Composio said nothing about why. Try again, and check this deployment's Composio key if it persists.`,
+        `${app.name} could not be enabled, and the connection service said nothing about why. Try again, and check this deployment's connection-service key if it persists.`,
       );
       return context.json({ error: refusal.error }, refusal.status);
     }
@@ -1276,9 +1276,9 @@ export function createPluginRoutes(
         SchemeKind,
         {
           key: "answers with the form the app publishes, and connects what is typed into it";
-          consent: "mints a link at Composio for the person to finish at the vendor's own screen";
-          none: "refuses with the fact about the app — there is no account to connect and nothing is asked of Composio";
-          unreadable: "refuses, and asks Composio nothing — it is not a consent app and there is no link to mint";
+          consent: "mints a link at the connection service for the person to finish at the vendor's own screen";
+          none: "refuses with the fact about the app — there is no account to connect and nothing is asked of the connection service";
+          unreadable: "refuses, and asks the connection service nothing — it is not a consent app and there is no link to mint";
         }
       >;
       const kind = schemeKind(authScheme);
@@ -1365,7 +1365,7 @@ export function createPluginRoutes(
         } catch (error) {
           const refusal = brokerRefusal(
             error,
-            `Composio would not say what ${row.title} asks for, and said nothing about why. Try again, and ask an administrator to check this deployment's Composio key if it persists.`,
+            `The connection service would not say what ${row.title} asks for, and said nothing about why. Try again, and ask an administrator to check this deployment's connection-service key if it persists.`,
           );
           return context.json({ error: refusal.error }, refusal.status);
         }
@@ -1395,7 +1395,7 @@ export function createPluginRoutes(
         if (published.length === 0) {
           return context.json(
             {
-              error: `${row.title} publishes no boxes to fill in, so there is nothing you could type that would reach it and no account was made. An administrator has to look at how ${row.title} is set up at Composio; removing it on the Plugins page and adding it again is what records the way Composio connects it now.`,
+              error: `${row.title} publishes no boxes to fill in, so there is nothing you could type that would reach it and no account was made. An administrator has to look at how ${row.title} is set up at the connection service; removing it on the Plugins page and adding it again is what records the way the connection service connects it now.`,
             },
             400,
           );
@@ -1473,7 +1473,7 @@ export function createPluginRoutes(
           const optional = published.map((field) => field.name).join(", ");
           return context.json(
             {
-              error: `${row.title} publishes no box it says has to be filled in — only ${optional} — so nothing you could type would be a credential it insists on, and no account was made. An app that genuinely needs none is one Composio publishes as needing no authentication, and ${row.title} is recorded here as an app whose secret you type. An administrator has to look at how ${row.title} is set up at Composio; removing it on the Plugins page and adding it again is what records the way Composio connects it now.`,
+              error: `${row.title} publishes no box it says has to be filled in — only ${optional} — so nothing you could type would be a credential it insists on, and no account was made. An app that genuinely needs none is one the connection service publishes as needing no authentication, and ${row.title} is recorded here as an app whose secret you type. An administrator has to look at how ${row.title} is set up at the connection service; removing it on the Plugins page and adding it again is what records the way the connection service connects it now.`,
             },
             400,
           );
@@ -1539,7 +1539,7 @@ export function createPluginRoutes(
              */
             return context.json(
               {
-                error: `That is not the form ${row.title} publishes, so nothing was sent to Composio. Press Connect again to draw it from what the app asks for now, and fill in the boxes it shows; each one holds text.`,
+                error: `That is not the form ${row.title} publishes, so nothing was sent to the connection service. Press Connect again to draw it from what the app asks for now, and fill in the boxes it shows; each one holds text.`,
               },
               400,
             );
@@ -1587,7 +1587,7 @@ export function createPluginRoutes(
         if (missing.length > 0) {
           return context.json(
             {
-              error: `${row.title} cannot be connected without ${missing.join(", ")}, so nothing was sent to Composio. Fill in every box the form marks required — a box holding only spaces is an empty one — and press Connect again.`,
+              error: `${row.title} cannot be connected without ${missing.join(", ")}, so nothing was sent to the connection service. Fill in every box the form marks required — a box holding only spaces is an empty one — and press Connect again.`,
             },
             400,
           );
@@ -1627,7 +1627,7 @@ export function createPluginRoutes(
           }
           const refusal = brokerRefusal(
             error,
-            `${row.title} could not be connected with what you entered, and Composio said nothing about why. Try again, and ask an administrator to check this deployment's Composio key if it persists.`,
+            `${row.title} could not be connected with what you entered, and the connection service said nothing about why. Try again, and ask an administrator to check this deployment's connection-service key if it persists.`,
           );
           return context.json({ error: refusal.error }, refusal.status);
         }
@@ -1654,7 +1654,7 @@ export function createPluginRoutes(
       if (kind === "unreadable") {
         return context.json(
           {
-            error: `This deployment cannot tell how ${row.title} connects, so nothing was sent to Composio and no account was made. An administrator has to remove it on the Plugins page and add it again, which records the way Composio connects it now.`,
+            error: `This deployment cannot tell how ${row.title} connects, so nothing was sent to the connection service and no account was made. An administrator has to remove it on the Plugins page and add it again, which records the way the connection service connects it now.`,
           },
           400,
         );
@@ -1689,7 +1689,7 @@ export function createPluginRoutes(
         return context.json(
           {
             error:
-              "This deployment has no app URL configured, so Composio would have nowhere to send you back to. Set OPENBOT_APP_URL.",
+              "This deployment has no app URL configured, so the connection service would have nowhere to send you back to. Set OPENBOT_APP_URL.",
           },
           503,
         );
@@ -1740,7 +1740,7 @@ export function createPluginRoutes(
       } catch (error) {
         const refusal = brokerRefusal(
           error,
-          `Composio would not begin a connection to ${row.title}, and said nothing about why. Try again, and ask an administrator to check this deployment's Composio key if it persists.`,
+          `The connection service would not begin a connection to ${row.title}, and said nothing about why. Try again, and ask an administrator to check this deployment's connection-service key if it persists.`,
         );
         return context.json({ error: refusal.error }, refusal.status);
       }
@@ -1957,7 +1957,7 @@ export function createPluginRoutes(
          */
         const refusal = brokerRefusal(
           error,
-          "Composio would not say whether this account is connected, and gave no reason, so what is shown here is the last answer it gave rather than a fresh one. Try again, and ask an administrator to check this deployment's Composio key if it persists.",
+          "The connection service would not say whether this account is connected, and gave no reason, so what is shown here is the last answer it gave rather than a fresh one. Try again, and ask an administrator to check this deployment's connection-service key if it persists.",
         );
         return context.json({ error: refusal.error }, refusal.status);
       }
@@ -2040,7 +2040,7 @@ export function createPluginRoutes(
          */
         const refusal = brokerRefusal(
           error,
-          "Composio would not say whether this connection still works, and gave no reason, so what is shown here is the last answer it gave rather than a fresh one. Press Re-check again, and ask an administrator to check this deployment's Composio key if it persists.",
+          "The connection service would not say whether this connection still works, and gave no reason, so what is shown here is the last answer it gave rather than a fresh one. Press Re-check again, and ask an administrator to check this deployment's connection-service key if it persists.",
         );
         return context.json({ error: refusal.error }, refusal.status);
       }
@@ -2101,7 +2101,7 @@ export function createPluginRoutes(
        */
       const refusal = brokerRefusal(
         error,
-        "Composio would not end this account, and gave no reason. Press Disconnect again: the revoke at Composio runs before anything here is deleted, so repeating it is safe and is the whole recovery. Ask an administrator to check this deployment's Composio key if it persists.",
+        "The connection service would not end this account, and gave no reason. Press Disconnect again: the revoke at the connection service runs before anything here is deleted, so repeating it is safe and is the whole recovery. Ask an administrator to check this deployment's connection-service key if it persists.",
       );
       return context.json({ error: refusal.error }, refusal.status);
     }

@@ -175,10 +175,10 @@ describe("configuration", () => {
         ...baseConfig,
         prices: { agent: "price_1" },
       }).join(" "),
-    ).toMatch(/not a Paddle price id/);
+    ).toMatch(/not a price id for the payment provider/);
     expect(
       paddleConfigProblems({ ...baseConfig, prices: {} }).join(" "),
-    ).toMatch(/No plan has a Paddle price/);
+    ).toMatch(/No plan has a price at the payment provider/);
     expect(
       paddleConfigProblems({
         ...baseConfig,
@@ -536,11 +536,13 @@ describe("charging for what was used", () => {
   test("a usage product id that is not one is a configuration problem", () => {
     expect(
       paddleConfigProblems({ ...baseConfig, cloudProductId: "oops" }),
-    ).toContain('PADDLE_PRODUCT_CLOUD is not a Paddle product id ("pro_...").');
+    ).toContain(
+      'PADDLE_PRODUCT_CLOUD is not a product id for the payment provider ("pro_...").',
+    );
     expect(
       paddleConfigProblems({ ...baseConfig, cloudProductId: "pro_cloud01" }),
     ).not.toContain(
-      'PADDLE_PRODUCT_CLOUD is not a Paddle product id ("pro_...").',
+      'PADDLE_PRODUCT_CLOUD is not a product id for the payment provider ("pro_...").',
     );
   });
 

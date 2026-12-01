@@ -1572,7 +1572,7 @@ export function createPluginStore(options: PluginStoreOptions) {
        */
       if (!access.toolkit) {
         throw new PluginInvariantError(
-          `${row.id} resolves to a brokered credential with no Composio app in its url.`,
+          `${row.id} resolves to a brokered credential with no connection-service app in its url.`,
         );
       }
 
@@ -2597,7 +2597,7 @@ export function createPluginStore(options: PluginStoreOptions) {
     if (!existing) return;
     if (accessFor(existing, null).credential !== "brokered") return;
     throw new CustomServerRefusedError(
-      `${serverId} is a Composio app this deployment has enabled, and people may have connected their accounts to it. Remove the app first — which ends those accounts at Composio — and the name is then free.`,
+      `${serverId} is a connection-service app this deployment has enabled, and people may have connected their accounts to it. Remove the app first — which ends those accounts at the connection service — and the name is then free.`,
     );
   }
 
@@ -2901,7 +2901,7 @@ export function createPluginStore(options: PluginStoreOptions) {
        */
       if (input.id === "composio") {
         throw new CustomServerRefusedError(
-          "composio is the name of this deployment's own Composio screen, so a server added there could never be opened. Choose another.",
+          "composio is the name of this deployment's own connection-service screen, so a server added there could never be opened. Choose another.",
         );
       }
 
@@ -2931,7 +2931,7 @@ export function createPluginStore(options: PluginStoreOptions) {
        */
       if (input.id.startsWith("composio-")) {
         throw new CustomServerRefusedError(
-          `Names beginning composio- belong to the Composio apps this deployment enables, so ${input.id} is not a name a server added by URL can take. Choose another.`,
+          `Names beginning composio- belong to the connection-service apps this deployment enables, so ${input.id} is not a name a server added by URL can take. Choose another.`,
         );
       }
       if (!/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/.test(input.id)) {
@@ -3153,7 +3153,7 @@ export function createPluginStore(options: PluginStoreOptions) {
       const url = `composio://${input.slug}`;
       if (toolkitOf(url) !== input.slug) {
         throw new CustomServerRefusedError(
-          `${input.slug} is not a name a Composio app can have. An app is named in letters, numbers, underscores and hyphens, because that name is read back out of this row's url to decide which app a call is against.`,
+          `${input.slug} is not a name a connection-service app can have. An app is named in letters, numbers, underscores and hyphens, because that name is read back out of this row's url to decide which app a call is against.`,
         );
       }
 
@@ -3219,7 +3219,7 @@ export function createPluginStore(options: PluginStoreOptions) {
           logo: input.logo ?? null,
           // The broker, whoever publishes the app behind it. `vendor` is what the first-party rule
           // is checked against, and Composio is who this deployment is actually talking to.
-          vendor: "Composio",
+          vendor: "BlackArk",
           url,
           provenance: "composio",
           // Nothing for the vault to hold. A brokered call runs as the person asking, on their own
@@ -3282,7 +3282,7 @@ export function createPluginStore(options: PluginStoreOptions) {
              * dials.
              */
             provenance: "composio",
-            vendor: "Composio",
+            vendor: "BlackArk",
             addedBy: input.by,
             updatedAt: new Date(),
             /*
@@ -6670,7 +6670,7 @@ export function createPluginStore(options: PluginStoreOptions) {
           nothing: "writes nothing and files nothing; answers the held row beside a null probe";
           answered: "records verified under the probe's name, and files the check";
           complained: "records unchecked under the probe's name, files the check, then reports what the app said";
-          unreachable: "writes nothing and files nothing; refuses with Composio's own sentence";
+          unreachable: "writes nothing and files nothing; refuses with the connection service's own sentence";
         }
       >;
       if ((await brokeredAppKind(input.toolkit)) !== "key") {
@@ -6727,7 +6727,7 @@ export function createPluginStore(options: PluginStoreOptions) {
        */
       if (probed.outcome === "unreachable") {
         throw new PluginRefusedError(
-          `${input.toolkit} could not be checked just now: ${probed.sentence} Nothing here changed — your connection is still recorded exactly as the last check left it — so pressing Re-check again when Composio is answering is the whole of the retry.`,
+          `${input.toolkit} could not be checked just now: ${probed.sentence} Nothing here changed — your connection is still recorded exactly as the last check left it — so pressing Re-check again when the connection service is answering is the whole of the retry.`,
           null,
         );
       }

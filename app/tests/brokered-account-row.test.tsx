@@ -940,7 +940,9 @@ test("a key app nobody has connected says it will ask for a key, not send you of
    * sentence than the truth; it is a different act from the one about to happen.
    */
   expect(
-    view.queryByText(/takes you to Composio and then to the vendor to consent/),
+    view.queryByText(
+      /takes you to BlackArk's connection service and then to the vendor to consent/,
+    ),
   ).toBeNull();
 });
 
@@ -1414,7 +1416,9 @@ test("a check that did not come back clean says so, without ruling on the key", 
       /did not come back clean — that may be the key, and it may be Gmail itself/,
     ),
   ).toBeTruthy();
-  expect(view.getByText(/The account still stands at Composio/)).toBeTruthy();
+  expect(
+    view.getByText(/The account still stands at BlackArk's connection service/),
+  ).toBeTruthy();
   /*
    * AND NEVER A VERDICT ABOUT THE CREDENTIAL. The pair behind this sentence is written off
    * Composio's `{ data, error, successful }` envelope, which carries no status and no error code —
@@ -1648,7 +1652,9 @@ test("disconnecting a key names the step this deployment cannot take", () => {
 
   // The account ends at Composio and the key does not end anywhere. Saying "disconnected" and
   // stopping would leave somebody believing they had ended access they still have live.
-  expect(view.getByText(/Removed from Composio/)).toBeTruthy();
+  expect(
+    view.getByText(/Removed from BlackArk's connection service/),
+  ).toBeTruthy();
   expect(
     view.getByText(/Your key still works at Gmail — rotate it there/),
   ).toBeTruthy();
@@ -1687,7 +1693,9 @@ test("a key re-checked and then disconnected stops claiming it was checked", asy
   await userEvent.click(view.getByRole("button", { name: "Disconnect" }));
 
   await waitFor(() =>
-    expect(view.queryByText(/Removed from Composio/)).toBeTruthy(),
+    expect(
+      view.queryByText(/Removed from BlackArk's connection service/),
+    ).toBeTruthy(),
   );
   // The account is gone; the answer the re-check gave was about it and must go with it.
   expect(view.queryByText(/last checked/)).toBeNull();
@@ -2043,7 +2051,9 @@ test("a rejected key still says so on a page that has only read, and still offer
   expect(
     await view.findByText(/was made with your key and did not come back clean/),
   ).toBeTruthy();
-  expect(view.getByText(/still stands at Composio/)).toBeTruthy();
+  expect(
+    view.getByText(/still stands at BlackArk's connection service/),
+  ).toBeTruthy();
   // And never the sentence that is false here.
   expect(
     view.queryByText(/accepted without being checked against Gmail/),
@@ -2636,7 +2646,9 @@ test("a re-check that spent nothing leaves the rejection the record still names"
   expect(
     view.getByText(/was made with your key and did not come back clean/),
   ).toBeTruthy();
-  expect(view.getByText(/still stands at Composio/)).toBeTruthy();
+  expect(
+    view.getByText(/still stands at BlackArk's connection service/),
+  ).toBeTruthy();
   // Never the absolution, which is the other app's state and not this one's.
   expect(
     view.queryByText(/accepted without being checked against Gmail/),

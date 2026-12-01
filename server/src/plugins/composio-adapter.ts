@@ -283,7 +283,7 @@ type VendorAccountStatus =
  * settings for an hour and an operator upgrading a package.
  */
 const VENDOR_SHAPE_REMEDY =
-  "That is a change in what Composio answers rather than a setting an operator can correct, so upgrading this deployment's @composio/core is what fixes it.";
+  "That is a change in what the connection service answers rather than a setting an operator can correct, so upgrading this deployment's @composio/core is what fixes it.";
 
 /**
  * WHAT COMPOSIO PUT SOMEWHERE, NAMED IN A SENTENCE A READER CAN ACT ON.
@@ -579,7 +579,7 @@ async function everyRowOf<Row>(
     if (follow === null) {
       if (typeof next === "string") return rows;
       throw new BrokerRefusalError(
-        `Composio sent ${sent(next)} where the cursor to the next page of ${listing.noun} belongs, so ${listing.consequence}: there are more of them than arrived and no cursor this deployment can ask for the rest with. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service sent ${sent(next)} where the cursor to the next page of ${listing.noun} belongs, so ${listing.consequence}: there are more of them than arrived and no cursor this deployment can ask for the rest with. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
 
@@ -590,7 +590,7 @@ async function everyRowOf<Row>(
      */
     if (followed.has(follow)) {
       throw new BrokerRefusalError(
-        `Composio answered the same page of ${listing.noun} twice, so ${listing.consequence}: following its cursor did not advance, so the rest of them cannot be reached. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service answered the same page of ${listing.noun} twice, so ${listing.consequence}: following its cursor did not advance, so the rest of them cannot be reached. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
     followed.add(follow);
@@ -606,7 +606,7 @@ async function everyRowOf<Row>(
      */
     if (followed.size >= PAGE_CEILING) {
       throw new BrokerRefusalError(
-        `Composio has answered ${PAGE_CEILING} pages of ${listing.noun}, ${rows.length} rows in all, and is still offering another, so ${listing.consequence}: this deployment stops there rather than read on, because what is left cannot be told from a listing that never ends. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service has answered ${PAGE_CEILING} pages of ${listing.noun}, ${rows.length} rows in all, and is still offering another, so ${listing.consequence}: this deployment stops there rather than read on, because what is left cannot be told from a listing that never ends. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
     cursor = follow;
@@ -663,12 +663,12 @@ async function pageOf<Row>(
     Array.isArray(answered)
   ) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(answered)} where a page of ${listing.noun} belongs, so ${listing.consequence}: what came back is not a listing at all. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(answered)} where a page of ${listing.noun} belongs, so ${listing.consequence}: what came back is not a listing at all. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   if (!Array.isArray(answered.items)) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(answered.items)} where the rows of ${listing.noun} belong, so ${listing.consequence}: what came back is not a listing at all. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(answered.items)} where the rows of ${listing.noun} belong, so ${listing.consequence}: what came back is not a listing at all. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   return { items: answered.items as Row[], nextCursor: answered.next_cursor };
@@ -760,14 +760,14 @@ function labelsOf(value: unknown, where: string): string[] {
   const listed = value ?? [];
   if (!Array.isArray(listed)) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(value)} where ${where} belong. This deployment reads that list to decide which flow the app gets, and an app that publishes no scheme at all is ordinary and shows as one nothing here can connect — so a list that is not a list would show as that same app, missing from the picker for a reason nobody could act on. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(value)} where ${where} belong. This deployment reads that list to decide which flow the app gets, and an app that publishes no scheme at all is ordinary and shows as one nothing here can connect — so a list that is not a list would show as that same app, missing from the picker for a reason nobody could act on. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   return listed.map((entry: unknown, index: number) => {
     const scheme = textOf(entry);
     if (scheme === null) {
       throw new BrokerRefusalError(
-        `Composio sent ${sent(entry)} where scheme ${index + 1} of ${where} belongs, and a scheme is the word this deployment matches against the flows it knows how to run. Leaving out the ones that are not words makes a shorter list, which reads exactly like a shorter list the app published. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service sent ${sent(entry)} where scheme ${index + 1} of ${where} belongs, and a scheme is the word this deployment matches against the flows it knows how to run. Leaving out the ones that are not words makes a shorter list, which reads exactly like a shorter list the app published. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
     return scheme;
@@ -797,7 +797,7 @@ function labelsOf(value: unknown, where: string): string[] {
  */
 function unreadableForm(was: unknown, where: string): BrokerRefusalError {
   return new BrokerRefusalError(
-    `Composio sent ${sent(was)} where ${where} belongs, and this deployment reads that answer to draw the boxes a person types their credential into. An app that asks for nothing and an answer this deployment cannot read would be the same empty form, and submitting an empty form makes a connection carrying no credential at all that Composio accepts and the first tool call discovers — so no form was drawn. ${VENDOR_SHAPE_REMEDY}`,
+    `The connection service sent ${sent(was)} where ${where} belongs, and this deployment reads that answer to draw the boxes a person types their credential into. An app that asks for nothing and an answer this deployment cannot read would be the same empty form, and submitting an empty form makes a connection carrying no credential at all that the connection service accepts and the first tool call discovers — so no form was drawn. ${VENDOR_SHAPE_REMEDY}`,
   );
 }
 
@@ -842,7 +842,7 @@ export function connectionOf(row: VendorToolkit): BrokerConnection {
   );
   const managed = labelsOf(
     row.composio_managed_auth_schemes,
-    `the authentication schemes Composio holds ${at}'s own credentials for`,
+    `the authentication schemes the connection service holds ${at}'s own credentials for`,
   );
 
   /*
@@ -859,7 +859,7 @@ export function connectionOf(row: VendorToolkit): BrokerConnection {
   const flagged = flagOf(row.no_auth, false);
   if (flagged === null) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(row.no_auth)} where its flag saying whether ${at} needs authenticating at all belongs, and that one field decides the whole of the flow: an app flagged this way is one Composio REFUSES an authorization config for, whatever else it publishes beside the flag. A value this deployment cannot read is not the app's silence on the question, so it is not read as one. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row.no_auth)} where its flag saying whether ${at} needs authenticating at all belongs, and that one field decides the whole of the flow: an app flagged this way is one the connection service REFUSES an authorization config for, whatever else it publishes beside the flag. A value this deployment cannot read is not the app's silence on the question, so it is not read as one. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -888,7 +888,7 @@ export function connectionOf(row: VendorToolkit): BrokerConnection {
     kind: "unsupported",
     reason: published.length
       ? `${published.join(", ")} needs an OAuth application registered by whoever runs this deployment, and this deployment holds no place to put its own OAuth client for a brokered app.`
-      : "Composio published no authentication scheme for this app, so there is no flow this deployment could run, and its own OAuth client is not something this deployment can register.",
+      : "The connection service published no authentication scheme for this app, so there is no flow this deployment could run, and its own OAuth client is not something this deployment can register.",
   };
 }
 
@@ -926,25 +926,25 @@ export function connectionOf(row: VendorToolkit): BrokerConnection {
  * dereference is not a guard anything should rest on.
  */
 function appOf(row: VendorToolkit, position: number): BrokerApp {
-  const at = `row ${position + 1} of Composio's app catalogue`;
+  const at = `row ${position + 1} of the connection service's app catalogue`;
 
   if (typeof row !== "object" || row === null || Array.isArray(row)) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(row)} where ${at} belongs, and a catalogue row is an object carrying an app's slug and name. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row)} where ${at} belongs, and a catalogue row is an object carrying an app's slug and name. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
   const slug = textOf(row.slug);
   if (slug === null) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(row.slug)} where the slug of ${at} belongs. The slug is the only name this deployment has for an app — it is what enabling one records and what every later call names — so the directory was not shown, rather than shown with an app nothing could be done with. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row.slug)} where the slug of ${at} belongs. The slug is the only name this deployment has for an app — it is what enabling one records and what every later call names — so the directory was not shown, rather than shown with an app nothing could be done with. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
   const name = textOf(row.name);
   if (name === null) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(row.name)} where the name of ${at} belongs, and ${slug} is a slug rather than a title, so there is nothing to show an administrator choosing between apps. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row.name)} where the name of ${at} belongs, and ${slug} is a slug rather than a title, so there is nothing to show an administrator choosing between apps. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -973,7 +973,7 @@ function appOf(row: VendorToolkit, position: number): BrokerApp {
     Array.isArray(rawMeta)
   ) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(row.meta)} where ${slug}'s description, logo, categories and action count belong. Every one of those is a thing an app is allowed to publish none of, so a row whose metadata is not readable at all would show as a real app that publishes nothing rather than as the answer this deployment could not read. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row.meta)} where ${slug}'s description, logo, categories and action count belong. Every one of those is a thing an app is allowed to publish none of, so a row whose metadata is not readable at all would show as a real app that publishes nothing rather than as the answer this deployment could not read. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   const meta = rawMeta as {
@@ -986,14 +986,14 @@ function appOf(row: VendorToolkit, position: number): BrokerApp {
   const description = meta.description ?? "";
   if (typeof description !== "string") {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(meta.description)} where ${slug}'s description belongs. An app that publishes none is ordinary and reads as a gap on the page; an app whose description is not text is an answer this deployment cannot show. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(meta.description)} where ${slug}'s description belongs. An app that publishes none is ordinary and reads as a gap on the page; an app whose description is not text is an answer this deployment cannot show. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
   const logo = meta.logo ?? null;
   if (typeof logo !== "string" && logo !== null) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(meta.logo)} where ${slug}'s logo belongs, and this deployment puts that value in an image address. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(meta.logo)} where ${slug}'s logo belongs, and this deployment puts that value in an image address. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -1023,20 +1023,20 @@ function appOf(row: VendorToolkit, position: number): BrokerApp {
   const listed = meta.categories ?? [];
   if (!Array.isArray(listed)) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(meta.categories)} where ${slug}'s categories belong, and the catalogue shows an app's categories as the words a person chooses by. An app in no category is ordinary; a list of them that is not a list is an answer this deployment cannot show. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(meta.categories)} where ${slug}'s categories belong, and the catalogue shows an app's categories as the words a person chooses by. An app in no category is ordinary; a list of them that is not a list is an answer this deployment cannot show. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   const categories = listed.map((entry: unknown, index: number) => {
     const at = `${slug}'s category ${index + 1}`;
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new BrokerRefusalError(
-        `Composio sent ${sent(entry)} where ${at} belongs, and a category is an object carrying the word a person picks an app by. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service sent ${sent(entry)} where ${at} belongs, and a category is an object carrying the word a person picks an app by. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
     const label = textOf((entry as { name?: unknown }).name);
     if (label === null) {
       throw new BrokerRefusalError(
-        `Composio sent ${sent((entry as { name?: unknown }).name)} where the name of ${at} belongs. The catalogue shows an app's categories as the words a person chooses by, so a category with no name is a blank one of those. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service sent ${sent((entry as { name?: unknown }).name)} where the name of ${at} belongs. The catalogue shows an app's categories as the words a person chooses by, so a category with no name is a blank one of those. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
     return label;
@@ -1054,7 +1054,7 @@ function appOf(row: VendorToolkit, position: number): BrokerApp {
   const actionCount = meta.tools_count ?? 0;
   if (typeof actionCount !== "number" || !Number.isFinite(actionCount)) {
     throw new BrokerRefusalError(
-      `Composio sent ${sent(meta.tools_count)} where ${slug}'s action count belongs. The count is shown BEFORE anybody enables an app, because it is the difference between a small addition and a rewrite of what a model sees, so a figure derived from a value that is not a number is the one number here nobody would think to question. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(meta.tools_count)} where ${slug}'s action count belongs. The count is shown BEFORE anybody enables an app, because it is the difference between a small addition and a rewrite of what a model sees, so a figure derived from a value that is not a number is the one number here nobody would think to question. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -1180,13 +1180,13 @@ function readableConfigs(
   const slotOf = new Map<string, number>();
 
   rows.forEach((row, position) => {
-    const at = `row ${position + 1} of Composio's authorization configs for ${toolkit}`;
+    const at = `row ${position + 1} of the connection service's authorization configs for ${toolkit}`;
 
     const id = textOf(row.id);
     if (id === null) {
       settled.push(
         new BrokerRefusalError(
-          `Composio sent ${sent(row.id)} where the id of ${at} belongs, and the id is the whole of what a deletion names. Nothing was sent for that row, because a delete without one asks Composio to remove whatever it cares to while this deployment records that the app was withdrawn. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service sent ${sent(row.id)} where the id of ${at} belongs, and the id is the whole of what a deletion names. Nothing was sent for that row, because a delete without one asks the connection service to remove whatever it cares to while this deployment records that the app was withdrawn. ${VENDOR_SHAPE_REMEDY}`,
         ),
       );
       return;
@@ -1218,7 +1218,7 @@ function readableConfigs(
         slotOf.set(id, settled.length);
         settled.push(
           new BrokerRefusalError(
-            `Composio sent ${sent(row.name)} where the name of ${at} belongs, and the name is the only thing that says whether this deployment made a config or an operator built it by hand in Composio's dashboard. Neither guess is safe: one splits this app's connections across two configs, and the other deletes a config nobody here chose along with every account connected against it. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service sent ${sent(row.name)} where the name of ${at} belongs, and the name is the only thing that says whether this deployment made a config or an operator built it by hand in the connection service's dashboard. Neither guess is safe: one splits this app's connections across two configs, and the other deletes a config nobody here chose along with every account connected against it. ${VENDOR_SHAPE_REMEDY}`,
           ),
         );
       }
@@ -1299,7 +1299,7 @@ function withdrawableAccounts(
     if (id === null) {
       nameless.push(
         new BrokerRefusalError(
-          `Composio sent ${sent(row.id)} where the id of row ${position + 1} of its ${toolkit} accounts for this person belongs, and the id is the whole of what a withdrawal names. Nothing was sent for that account, because a delete without one is a request this deployment cannot describe, after which the audit trail would record that this person's access had ended while their grant stood. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service sent ${sent(row.id)} where the id of row ${position + 1} of its ${toolkit} accounts for this person belongs, and the id is the whole of what a withdrawal names. Nothing was sent for that account, because a delete without one is a request this deployment cannot describe, after which the audit trail would record that this person's access had ended while their grant stood. ${VENDOR_SHAPE_REMEDY}`,
         ),
       );
       return;
@@ -1376,18 +1376,18 @@ function withdrawalDeclined(
   if (answer === null || answer === undefined) return null;
   if (typeof answer !== "object" || Array.isArray(answer)) {
     return new BrokerRefusalError(
-      `Composio sent ${sent(answer)} where its reply to the withdrawal of one of this person's ${toolkit} accounts belongs, so there is no field in it saying whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing rather than counted as ended. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(answer)} where its reply to the withdrawal of one of this person's ${toolkit} accounts belongs, so there is no field in it saying whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing rather than counted as ended. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
   const verdict = (answer as { success?: unknown }).success;
   if (verdict === true) return null;
   if (verdict === false) {
     return new BrokerRefusalError(
-      `Composio answered the withdrawal of one of this person's ${toolkit} accounts with success: false, so it did not delete the account and started no revocation of the grant behind it. Nothing was asked of the provider for that account, whatever this deployment would otherwise have recorded. Disconnecting again asks Composio for it a second time.`,
+      `The connection service answered the withdrawal of one of this person's ${toolkit} accounts with success: false, so it did not delete the account and started no revocation of the grant behind it. Nothing was asked of the provider for that account, whatever this deployment would otherwise have recorded. Disconnecting again asks the connection service for it a second time.`,
     );
   }
   return new BrokerRefusalError(
-    `Composio sent ${sent(verdict)} where its verdict on the withdrawal of one of this person's ${toolkit} accounts belongs, and that field is the only thing in the reply that says whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing rather than counted as ended. ${VENDOR_SHAPE_REMEDY}`,
+    `The connection service sent ${sent(verdict)} where its verdict on the withdrawal of one of this person's ${toolkit} accounts belongs, and that field is the only thing in the reply that says whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing rather than counted as ended. ${VENDOR_SHAPE_REMEDY}`,
   );
 }
 
@@ -1439,7 +1439,7 @@ function actionOf(
   position: number,
   toolkit: string,
 ): ComposioAction {
-  const at = `row ${position + 1} of Composio's action list for ${toolkit}`;
+  const at = `row ${position + 1} of the connection service's action list for ${toolkit}`;
 
   /*
    * THE CONTAINER, FOR THE REASON {@link appOf}'S ROW GUARD IS BACK ONE FUNCTION UP. `ToolSchema`
@@ -1450,14 +1450,14 @@ function actionOf(
    */
   if (typeof row !== "object" || row === null || Array.isArray(row)) {
     throw new Error(
-      `Composio sent ${sent(row)} where ${at} belongs, and an action is an object carrying the name a call to it uses, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row)} where ${at} belongs, and an action is an object carrying the name a call to it uses, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
   const slug = textOf(row.slug);
   if (slug === null) {
     throw new Error(
-      `Composio sent ${sent(row.slug)} where the slug of ${at} belongs, and the slug is what calling the action names, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(row.slug)} where the slug of ${at} belongs, and the slug is what calling the action names, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -1490,7 +1490,7 @@ function actionOf(
   const description = row.description ?? undefined;
   if (description !== undefined && typeof description !== "string") {
     throw new Error(
-      `Composio sent ${sent(description)} where the description of ${at} belongs, and that value is written into this app's tools and read back as text, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(description)} where the description of ${at} belongs, and that value is written into this app's tools and read back as text, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -1506,14 +1506,14 @@ function actionOf(
     (typeof inputParameters !== "object" || Array.isArray(inputParameters))
   ) {
     throw new Error(
-      `Composio sent ${sent(inputParameters)} where the input schema of ${at} belongs, and this deployment stores that value as the action's schema and shows it to a model as Composio's own. An action offered with a schema that is not one is a call nothing can get right, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(inputParameters)} where the input schema of ${at} belongs, and this deployment stores that value as the action's schema and shows it to a model as the connection service's own. An action offered with a schema that is not one is a call nothing can get right, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
   const version = row.version ?? undefined;
   if (version !== undefined && typeof version !== "string") {
     throw new Error(
-      `Composio sent ${sent(version)} where the version of ${at} belongs, and the version is what a later call to this action asks Composio for, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
+      `The connection service sent ${sent(version)} where the version of ${at} belongs, and the version is what a later call to this action asks the connection service for, so the list was not refreshed and the tools already held are untouched. ${VENDOR_SHAPE_REMEDY}`,
     );
   }
 
@@ -1642,7 +1642,7 @@ function vendorRefusal(
      */
     case "ComposioMultipleConnectedAccountsError":
       return refusal(
-        `Composio answered that this person already holds a connected account for ${app}, so ${outcome}. That is a settled state at Composio rather than a moment that passes — asking again meets the same answer — and what clears it is disconnecting the account they already hold, on this deployment's Connected accounts page, before another is attached.`,
+        `The connection service answered that this person already holds a connected account for ${app}, so ${outcome}. That is a settled state at the connection service rather than a moment that passes — asking again meets the same answer — and what clears it is disconnecting the account they already hold, on this deployment's Connected accounts page, before another is attached.`,
       );
 
     /*
@@ -1654,7 +1654,7 @@ function vendorRefusal(
      */
     case "ComposioAclOnlyForSharedError":
       return refusal(
-        `Composio refused account-sharing rules on an account that is not a shared one, so ${outcome}. This deployment attaches every account to one person and asks for no sharing, so the rules are on the authorization config rather than on anything sent from here: an operator changing how ${app} is shared in Composio's own dashboard is what clears it.`,
+        `The connection service refused account-sharing rules on an account that is not a shared one, so ${outcome}. This deployment attaches every account to one person and asks for no sharing, so the rules are on the authorization config rather than on anything sent from here: an operator changing how ${app} is shared in the connection service's own dashboard is what clears it.`,
       );
 
     /*
@@ -1668,7 +1668,7 @@ function vendorRefusal(
      */
     case "ComposioFailedToCreateConnectedAccountLink":
       return refusal(
-        `Composio would not mint a connect link for ${app} and said nothing about why, so ${outcome}. Nobody was sent to a consent screen and no consent was spent. This deployment's key and its authorization config for the app were both read through successfully moments earlier, so neither of those is what to check; Composio's status page is.`,
+        `The connection service would not mint a connect link for ${app} and said nothing about why, so ${outcome}. Nobody was sent to a consent screen and no consent was spent. This deployment's key and its authorization config for the app were both read through successfully moments earlier, so neither of those is what to check; the connection service's status page is.`,
       );
 
     /*
@@ -1681,7 +1681,7 @@ function vendorRefusal(
      */
     case "ValidationError":
       return refusal(
-        `This deployment's @composio/core refused the request or Composio's answer against its own schema, so ${outcome} — either before Composio was asked or after it had replied. Nothing an operator can set corrects that and the key is not what to check: upgrading this deployment's @composio/core is what fixes it.`,
+        `This deployment's @composio/core refused the request or the connection service's answer against its own schema, so ${outcome} — either before the connection service was asked or after it had replied. Nothing an operator can set corrects that and the key is not what to check: upgrading this deployment's @composio/core is what fixes it.`,
       );
 
     /*
@@ -1692,7 +1692,7 @@ function vendorRefusal(
      */
     case "ComposioRequestCancelledError":
       return refusal(
-        `The request was cancelled before Composio answered, so ${outcome} as far as this deployment can tell — and how far it had got when the cancellation landed is exactly what it cannot tell. Nothing is wrong at Composio and nothing needs setting here; asking for it again is what settles which of the two it was.`,
+        `The request was cancelled before the connection service answered, so ${outcome} as far as this deployment can tell — and how far it had got when the cancellation landed is exactly what it cannot tell. Nothing is wrong at the connection service and nothing needs setting here; asking for it again is what settles which of the two it was.`,
       );
 
     /*
@@ -1704,7 +1704,7 @@ function vendorRefusal(
      */
     case "ComposioConnectedAccountNotFoundError":
       return refusal(
-        `Composio holds no connected account for this person and ${app}, so ${outcome}. A grant withdrawn at the provider and an account removed in Composio's own dashboard both read exactly like this, and a retry reaches neither: connecting ${app} again on this deployment's Connected accounts page is what restores it.`,
+        `The connection service holds no connected account for this person and ${app}, so ${outcome}. A grant withdrawn at the provider and an account removed in the connection service's own dashboard both read exactly like this, and a retry reaches neither: connecting ${app} again on this deployment's Connected accounts page is what restores it.`,
       );
 
     /*
@@ -1734,7 +1734,7 @@ function vendorRefusal(
      */
     case "ComposioToolNotFoundError":
       return refusal(
-        `Composio would not hand that action over at the version this deployment recorded for it, so ${outcome}. This deployment's @composio/core reports an action Composio has withdrawn and a request for one that failed — a timeout, a dropped connection, a 500, a refused key — under one condition and says nothing that tells the two apart, so neither can this deployment. Refreshing ${app}'s tools on its Plugins page records what Composio publishes now, which settles it where the action is gone; where every action of every app is failing the same way, it is the request rather than the action, and Composio's status page is where that shows.`,
+        `The connection service would not hand that action over at the version this deployment recorded for it, so ${outcome}. This deployment's @composio/core reports an action the connection service has withdrawn and a request for one that failed — a timeout, a dropped connection, a 500, a refused key — under one condition and says nothing that tells the two apart, so neither can this deployment. Refreshing ${app}'s tools on its Plugins page records what the connection service publishes now, which settles it where the action is gone; where every action of every app is failing the same way, it is the request rather than the action, and the connection service's status page is where that shows.`,
       );
 
     /*
@@ -1745,7 +1745,7 @@ function vendorRefusal(
      */
     case "ComposioToolVersionRequiredError":
       return refusal(
-        `Composio refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so ${outcome}. A dated version is recorded when an app's actions are listed, so refreshing ${app}'s tools on its Plugins page replaces "latest" with a version Composio will accept.`,
+        `The connection service refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so ${outcome}. A dated version is recorded when an app's actions are listed, so refreshing ${app}'s tools on its Plugins page replaces "latest" with a version the connection service will accept.`,
       );
 
     /*
@@ -1777,7 +1777,7 @@ function vendorRefusal(
     case "TypeError": {
       const about = call.app === null ? "" : ` for ${call.app}`;
       return refusal(
-        `Composio's answer${about} was a shape this deployment's @composio/core could not read, so ${outcome}. The failure was raised inside the vendor's own package as it read the reply, so the request went out and Composio answered it: neither the key nor anything on this deployment's pages is what to check. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service's answer${about} was a shape this deployment's @composio/core could not read, so ${outcome}. The failure was raised inside the vendor's own package as it read the reply, so the request went out and the connection service answered it: neither the key nor anything on this deployment's pages is what to check. ${VENDOR_SHAPE_REMEDY}`,
       );
     }
 
@@ -1834,7 +1834,7 @@ function everyRefusal(refused: unknown[]): unknown {
   if (refused.length === 1) return refused[0];
   return new AggregateError(
     refused,
-    `Composio refused ${refused.length} of the requests this call made.`,
+    `The connection service refused ${refused.length} of the requests this call made.`,
   );
 }
 
@@ -2770,7 +2770,7 @@ export function buildComposioClient(
    */
   const fetchDirectory = async (): Promise<BrokerApp[]> => {
     const listing: Listing = {
-      noun: "Composio's app catalogue",
+      noun: "The connection service's app catalogue",
       consequence: "the directory was not shown",
     };
     const toolkits = await everyRowOf<VendorToolkit>(listing, (cursor) =>
@@ -2832,7 +2832,7 @@ export function buildComposioClient(
        */
       if (!Number.isInteger(page.limit) || page.limit < 1) {
         throw new Error(
-          `A page of ${page.limit} rows is not a page Composio can be asked for, so ${toolkit}'s action list was not refreshed and the tools already held are untouched. The page a listing asks for is required on this seam so that no layer supplies one quietly, and a request for no rows is a fault to report rather than one to correct on a caller's behalf.`,
+          `A page of ${page.limit} rows is not a page the connection service can be asked for, so ${toolkit}'s action list was not refreshed and the tools already held are untouched. The page a listing asks for is required on this seam so that no layer supplies one quietly, and a request for no rows is a fault to report rather than one to correct on a caller's behalf.`,
         );
       }
 
@@ -2941,7 +2941,7 @@ export function buildComposioClient(
         const answeredSlug = textOf(answeredApp.slug);
         if (answeredSlug === null) {
           throw new Error(
-            `Composio sent ${sent(answeredApp.slug)} where the slug of the app ${call.slug} belongs to should be, so nothing was run: a name this deployment cannot read is not one it can compare with ${call.toolkit}. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service sent ${sent(answeredApp.slug)} where the slug of the app ${call.slug} belongs to should be, so nothing was run: a name this deployment cannot read is not one it can compare with ${call.toolkit}. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         ran = answeredSlug;
@@ -2960,7 +2960,7 @@ export function buildComposioClient(
          * this deployment cannot show that the call is about the app it was gated on.
          */
         throw new Error(
-          `${call.slug} was not sent to Composio: this connection is for ${call.toolkit}, and Composio resolves that action to ${
+          `${call.slug} was not sent to the connection service: this connection is for ${call.toolkit}, and the connection service resolves that action to ${
             ran ?? "no app at all"
           }. Refreshing this app's tools on its Plugins page recovers it where the action was recorded against a url that has since changed.`,
         );
@@ -3116,7 +3116,7 @@ export function buildComposioClient(
        */
       if (unreadable.length > 0) {
         throw new BrokerRefusalError(
-          `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of them is already its own is not something it can tell — and the app was not enabled, rather than a second config being created beside one that may already be there. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of them is already its own is not something it can tell — and the app was not enabled, rather than a second config being created beside one that may already be there. ${VENDOR_SHAPE_REMEDY}`,
           { cause: everyRefusal(unreadable) },
         );
       }
@@ -3169,7 +3169,7 @@ export function buildComposioClient(
 
       const created = await askVendor(
         {
-          outcome: `the app is not enabled, and whether an authorization config for ${toolkit} now stands at Composio is not something this deployment can tell`,
+          outcome: `the app is not enabled, and whether an authorization config for ${toolkit} now stands at the connection service is not something this deployment can tell`,
           app: toolkit,
         },
         () => vendor.authConfigs.create(toolkit, options),
@@ -3191,7 +3191,7 @@ export function buildComposioClient(
        */
       if (textOf(created?.id) === null) {
         throw new BrokerRefusalError(
-          `Composio answered the creation of an authorization config for ${toolkit} with ${sent(created?.id)} where the new config's id belongs, so this deployment cannot show that the config it just asked for exists and the app is not enabled. The request went out and Composio replied to it, so one may well be standing there: enabling ${toolkit} again finds it rather than making a second, because a config whose name ends with ${CONFIG_SUFFIX} is one this deployment claims. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service answered the creation of an authorization config for ${toolkit} with ${sent(created?.id)} where the new config's id belongs, so this deployment cannot show that the config it just asked for exists and the app is not enabled. The request went out and the connection service replied to it, so one may well be standing there: enabling ${toolkit} again finds it rather than making a second, because a config whose name ends with ${CONFIG_SUFFIX} is one this deployment claims. ${VENDOR_SHAPE_REMEDY}`,
         );
       }
 
@@ -3280,10 +3280,10 @@ export function buildComposioClient(
          */
         const alsoUnreadable =
           unreadable.length > 0
-            ? ` Composio also described ${unreadable.length} more of its ${toolkit} authorization configs with no id or no name, so one of those may be this deployment's own under an answer it could not read: until those are read in Composio's own dashboard too, neither reading settles what is standing and the removal does not go through on the strength of the one above alone.`
+            ? ` the connection service also described ${unreadable.length} more of its ${toolkit} authorization configs with no id or no name, so one of those may be this deployment's own under an answer it could not read: until those are read in the connection service's own dashboard too, neither reading settles what is standing and the removal does not go through on the strength of the one above alone.`
             : "";
         throw new BrokerRefusalError(
-          `Removing ${toolkit} found none of this deployment's own authorization configs at Composio, and Composio holds ${held.length} for ${toolkit} whose name does not carry ${CONFIG_SUFFIX} — so nothing was deleted and the app has not been withdrawn, rather than a config this deployment cannot show is its own being deleted along with every account connected against it. Nothing here can tell one of ours, renamed in Composio's dashboard, from an operator's own work. If it is this deployment's, the grants made against it are still live, and renaming it to end with ${CONFIG_SUFFIX} lets removing the app again withdraw them. If it is an operator's, only taking it out of that dashboard leaves this app with nothing standing, after which the removal goes through.${alsoUnreadable}`,
+          `Removing ${toolkit} found none of this deployment's own authorization configs at the connection service, and the connection service holds ${held.length} for ${toolkit} whose name does not carry ${CONFIG_SUFFIX} — so nothing was deleted and the app has not been withdrawn, rather than a config this deployment cannot show is its own being deleted along with every account connected against it. Nothing here can tell one of ours, renamed in the connection service's dashboard, from an operator's own work. If it is this deployment's, the grants made against it are still live, and renaming it to end with ${CONFIG_SUFFIX} lets removing the app again withdraw them. If it is an operator's, only taking it out of that dashboard leaves this app with nothing standing, after which the removal goes through.${alsoUnreadable}`,
           unreadable.length > 0
             ? { cause: everyRefusal(unreadable) }
             : undefined,
@@ -3311,7 +3311,7 @@ export function buildComposioClient(
        */
       if (ours.length === 0 && unreadable.length > 0) {
         throw new BrokerRefusalError(
-          `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so whether any of them is this deployment's own is not something it can tell and nothing was deleted. The app has not been withdrawn, rather than a config this deployment cannot show is its own being deleted along with every account connected against it: reading those rows in Composio's own dashboard is what says whether anything this deployment made is still standing. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so whether any of them is this deployment's own is not something it can tell and nothing was deleted. The app has not been withdrawn, rather than a config this deployment cannot show is its own being deleted along with every account connected against it: reading those rows in the connection service's own dashboard is what says whether anything this deployment made is still standing. ${VENDOR_SHAPE_REMEDY}`,
           { cause: everyRefusal(unreadable) },
         );
       }
@@ -3363,11 +3363,11 @@ export function buildComposioClient(
         }
         if (unreadable.length > 0) {
           left.push(
-            `Composio described ${unreadable.length} more of its ${toolkit} authorization configs with no id or no name, so nothing here can tell whether one of those is this deployment's own under an answer it could not read: reading them in Composio's own dashboard is what says whether anything this deployment made is still standing.`,
+            `The connection service described ${unreadable.length} more of its ${toolkit} authorization configs with no id or no name, so nothing here can tell whether one of those is this deployment's own under an answer it could not read: reading them in the connection service's own dashboard is what says whether anything this deployment made is still standing.`,
           );
         }
         throw new BrokerRefusalError(
-          `Composio removed ${removed} of this deployment's ${ours.length} authorization configs for ${toolkit} and the app has not been fully withdrawn. ${left.join(" ")}`,
+          `The connection service removed ${removed} of this deployment's ${ours.length} authorization configs for ${toolkit} and the app has not been fully withdrawn. ${left.join(" ")}`,
           { cause: everyRefusal([...refused, ...unreadable]) },
         );
       }
@@ -3419,12 +3419,12 @@ export function buildComposioClient(
          */
         if (unreadable.length > 0) {
           throw new BrokerRefusalError(
-            `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so there is nothing it can show is its own to connect an account against and nobody was sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so there is nothing it can show is its own to connect an account against and nobody was sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
             { cause: everyRefusal(unreadable) },
           );
         }
         throw new BrokerRefusalError(
-          `This deployment has no authorization config at Composio for ${toolkit}, so there is nothing to connect an account against. An administrator removing the app on its Plugins page and adding it again creates one.`,
+          `This deployment has no authorization config at the connection service for ${toolkit}, so there is nothing to connect an account against. An administrator removing the app on its Plugins page and adding it again creates one.`,
         );
       }
 
@@ -3501,7 +3501,7 @@ export function buildComposioClient(
         const disabled = ours.length - unsettled.length;
         if (disabled > 0) {
           left.push(
-            `Composio calls ${disabled} of this deployment's ${ours.length} authorization configs for ${toolkit} disabled, and an administrator can enable it in Composio's dashboard, or remove the app on its Plugins page and add it again.`,
+            `The connection service calls ${disabled} of this deployment's ${ours.length} authorization configs for ${toolkit} disabled, and an administrator can enable it in the connection service's dashboard, or remove the app on its Plugins page and add it again.`,
           );
         }
         if (unsettled.length > 0) {
@@ -3534,7 +3534,7 @@ export function buildComposioClient(
               ? `${shown.join(", ")} and ${unnamed} other word${unnamed === 1 ? "" : "s"}`
               : shown.join(", ");
           left.push(
-            `Composio describes ${unsettled.length} of this deployment's ${ours.length} authorization configs for ${toolkit} as ${said}, which ${words.length === 1 ? "is" : "are"} neither ENABLED nor DISABLED, so whether a connection begun against one could complete is not something this deployment can tell. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service describes ${unsettled.length} of this deployment's ${ours.length} authorization configs for ${toolkit} as ${said}, which ${words.length === 1 ? "is" : "are"} neither ENABLED nor DISABLED, so whether a connection begun against one could complete is not something this deployment can tell. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         /*
@@ -3549,11 +3549,11 @@ export function buildComposioClient(
          */
         if (unreadable.length > 0) {
           left.push(
-            `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of THOSE is a config of this deployment's that Composio calls enabled is outside what either reading settles: reading those rows in Composio's own dashboard is what says whether there is one here to connect against at all. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of THOSE is a config of this deployment's that the connection service calls enabled is outside what either reading settles: reading those rows in the connection service's own dashboard is what says whether there is one here to connect against at all. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         throw new BrokerRefusalError(
-          `No authorization config this deployment holds at Composio for ${toolkit} could be shown to be enabled, so no link was made: consent spent against a config that turns out to be disabled attaches nothing and cannot be spent again without sending this person round the loop a second time. ${left.join(" ")}`,
+          `No authorization config this deployment holds at the connection service for ${toolkit} could be shown to be enabled, so no link was made: consent spent against a config that turns out to be disabled attaches nothing and cannot be spent again without sending this person round the loop a second time. ${left.join(" ")}`,
           unreadable.length > 0
             ? { cause: everyRefusal(unreadable) }
             : undefined,
@@ -3611,7 +3611,7 @@ export function buildComposioClient(
         typeof redirectUrl !== "string"
       ) {
         throw new BrokerRefusalError(
-          `Composio sent ${sent(redirectUrl)} where the page to send this person to for ${toolkit} belongs, so nobody was sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service sent ${sent(redirectUrl)} where the page to send this person to for ${toolkit} belongs, so nobody was sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
         );
       }
       /*
@@ -3642,7 +3642,7 @@ export function buildComposioClient(
          * connection, so it is handed to the browser that asked and then forgotten.
          */
         throw new BrokerRefusalError(
-          `Composio began a connection to ${toolkit} but answered with no page to visit, so there is nothing to send this person to. An app that is connected by entering a credential rather than by visiting a page cannot be connected from here.`,
+          `The connection service began a connection to ${toolkit} but answered with no page to visit, so there is nothing to send this person to. An app that is connected by entering a credential rather than by visiting a page cannot be connected from here.`,
         );
       }
       return { redirectUrl: page };
@@ -3757,10 +3757,10 @@ export function buildComposioClient(
          */
         const alsoUnreadable =
           unreadable.length > 0
-            ? ` Composio also described ${unreadable.length} of its ${toolkit} authorization configs in a way this deployment cannot read, so any grant of theirs on one of those is outside the question either reading settles, and renaming the config above is not on its own enough to end everything they hold: reading those rows in Composio's own dashboard is what says whether anything is left.`
+            ? ` the connection service also described ${unreadable.length} of its ${toolkit} authorization configs in a way this deployment cannot read, so any grant of theirs on one of those is outside the question either reading settles, and renaming the config above is not on its own enough to end everything they hold: reading those rows in the connection service's own dashboard is what says whether anything is left.`
             : "";
         throw new BrokerRefusalError(
-          `Disconnecting ${toolkit} found none of this deployment's own authorization configs at Composio, and Composio holds ${held.length} for ${toolkit} whose name does not carry ${CONFIG_SUFFIX} — so nothing was withdrawn and this person's access has not ended, rather than their connection being forgotten here while their grant stands. Nothing here can tell one of ours, renamed in Composio's dashboard, from an operator's own work. If it is this deployment's, this person's grants on it are live, and renaming it to end with ${CONFIG_SUFFIX} lets disconnecting again withdraw them. If it is an operator's, this deployment granted nothing through it and only that dashboard can end what it holds.${alsoUnreadable}`,
+          `Disconnecting ${toolkit} found none of this deployment's own authorization configs at the connection service, and the connection service holds ${held.length} for ${toolkit} whose name does not carry ${CONFIG_SUFFIX} — so nothing was withdrawn and this person's access has not ended, rather than their connection being forgotten here while their grant stands. Nothing here can tell one of ours, renamed in the connection service's dashboard, from an operator's own work. If it is this deployment's, this person's grants on it are live, and renaming it to end with ${CONFIG_SUFFIX} lets disconnecting again withdraw them. If it is an operator's, this deployment granted nothing through it and only that dashboard can end what it holds.${alsoUnreadable}`,
           unreadable.length > 0
             ? { cause: everyRefusal(unreadable) }
             : undefined,
@@ -3776,7 +3776,7 @@ export function buildComposioClient(
        */
       if (ours.length === 0 && unreadable.length > 0) {
         throw new BrokerRefusalError(
-          `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so whether this person holds a grant on one of this deployment's own could not be told and nothing was withdrawn. Their access has not been shown to end. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so whether this person holds a grant on one of this deployment's own could not be told and nothing was withdrawn. Their access has not been shown to end. ${VENDOR_SHAPE_REMEDY}`,
           { cause: everyRefusal(unreadable) },
         );
       }
@@ -3816,7 +3816,7 @@ export function buildComposioClient(
        */
       if (ids.length === 0 && nameless.length === 0 && unreadable.length > 0) {
         throw new BrokerRefusalError(
-          `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, and this person holds no account on any of the ones it could read, so nothing was withdrawn and their access has not been shown to end. Whether they hold a grant on one of THOSE is outside what either reading settles and disconnecting again meets the same answer: reading those rows in Composio's own dashboard is what says whether anything is left. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, and this person holds no account on any of the ones it could read, so nothing was withdrawn and their access has not been shown to end. Whether they hold a grant on one of THOSE is outside what either reading settles and disconnecting again meets the same answer: reading those rows in the connection service's own dashboard is what says whether anything is left. ${VENDOR_SHAPE_REMEDY}`,
           { cause: everyRefusal(unreadable) },
         );
       }
@@ -3900,7 +3900,7 @@ export function buildComposioClient(
         }
         if (nameless.length > 0) {
           left.push(
-            `Composio described ${nameless.length} of them with no id at all, so this deployment has no way to name those in a withdrawal and disconnecting again meets them unchanged: removing them in Composio's own dashboard is what ends them.`,
+            `The connection service described ${nameless.length} of them with no id at all, so this deployment has no way to name those in a withdrawal and disconnecting again meets them unchanged: removing them in the connection service's own dashboard is what ends them.`,
           );
         }
         /*
@@ -3913,11 +3913,11 @@ export function buildComposioClient(
          */
         if (unreadable.length > 0) {
           left.push(
-            `Composio also described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so any grant of theirs on one of those was never in the question and disconnecting again meets the same answer: reading those configs in Composio's own dashboard is what says whether anything is left.`,
+            `The connection service also described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so any grant of theirs on one of those was never in the question and disconnecting again meets the same answer: reading those configs in the connection service's own dashboard is what says whether anything is left.`,
           );
         }
         throw new BrokerRefusalError(
-          `Composio withdrew ${ids.length - refused.length} of this person's ${accountsHeld} accounts for ${toolkit} and their access to it has not been shown to end. ${left.join(" ")}`,
+          `The connection service withdrew ${ids.length - refused.length} of this person's ${accountsHeld} accounts for ${toolkit} and their access to it has not been shown to end. ${left.join(" ")}`,
           { cause: everyRefusal([...refused, ...nameless, ...unreadable]) },
         );
       }
@@ -3988,7 +3988,7 @@ export function buildComposioClient(
       ) {
         throw unreadableForm(
           detail,
-          `Composio's own description of ${toolkit}`,
+          `The connection service's own description of ${toolkit}`,
         );
       }
 
@@ -4104,7 +4104,7 @@ export function buildComposioClient(
        */
       if (mode === undefined || mode === null) {
         throw new BrokerRefusalError(
-          `Composio no longer publishes a ${authScheme} connection for ${toolkit}, and ${toolkit}'s authorization config here was created as ${authScheme}, so there is nothing to ask this person for — and an empty form is a box they cannot fill in and a connection carrying no credential at all. An administrator removing the app on its Plugins page and adding it again is what records the scheme Composio publishes for it now.`,
+          `The connection service no longer publishes a ${authScheme} connection for ${toolkit}, and ${toolkit}'s authorization config here was created as ${authScheme}, so there is nothing to ask this person for — and an empty form is a box they cannot fill in and a connection carrying no credential at all. An administrator removing the app on its Plugins page and adding it again is what records the scheme the connection service publishes for it now.`,
         );
       }
       /*
@@ -4205,7 +4205,7 @@ export function buildComposioClient(
           const visible = flagOf(row?.user_visible, true);
           if (visible === null) {
             throw new BrokerRefusalError(
-              `${toolkit} describes ${textOf(row?.displayName) ?? textOf(row?.name) ?? "one of the values it asks for"} with ${sent(row?.user_visible)} where the flag saying whether that field is shown to the person filling the form in belongs. A field Composio hides is one Composio fills in itself, so a flag this deployment cannot read is the difference between a form and a form with a box nobody can answer. ${VENDOR_SHAPE_REMEDY}`,
+              `${toolkit} describes ${textOf(row?.displayName) ?? textOf(row?.name) ?? "one of the values it asks for"} with ${sent(row?.user_visible)} where the flag saying whether that field is shown to the person filling the form in belongs. A field the connection service hides is one the connection service fills in itself, so a flag this deployment cannot read is the difference between a form and a form with a box nobody can answer. ${VENDOR_SHAPE_REMEDY}`,
             );
           }
           return visible;
@@ -4260,7 +4260,7 @@ export function buildComposioClient(
            */
           if (name === "status") {
             throw new BrokerRefusalError(
-              `${toolkit} publishes a field called ${name}, which is the word this deployment uses to tell Composio what state a connection is being created in, so a value typed into it either overwrites that word or is never sent at all. Neither is a box worth drawing. ${VENDOR_SHAPE_REMEDY}`,
+              `${toolkit} publishes a field called ${name}, which is the word this deployment uses to tell the connection service what state a connection is being created in, so a value typed into it either overwrites that word or is never sent at all. Neither is a box worth drawing. ${VENDOR_SHAPE_REMEDY}`,
             );
           }
           /*
@@ -4293,7 +4293,7 @@ export function buildComposioClient(
           const required = flagOf(row.required, false);
           if (required === null) {
             throw new BrokerRefusalError(
-              `${toolkit} describes ${name} with ${sent(row.required)} where the flag saying whether that field has to be filled in belongs. Read as a no — which is what a value this deployment cannot read would otherwise become — a field ${toolkit} requires is drawn as one a person may leave blank, and what they submit is an account Composio accepts with the credential missing out of it. ${VENDOR_SHAPE_REMEDY}`,
+              `${toolkit} describes ${name} with ${sent(row.required)} where the flag saying whether that field has to be filled in belongs. Read as a no — which is what a value this deployment cannot read would otherwise become — a field ${toolkit} requires is drawn as one a person may leave blank, and what they submit is an account the connection service accepts with the credential missing out of it. ${VENDOR_SHAPE_REMEDY}`,
             );
           }
 
@@ -4419,11 +4419,11 @@ export function buildComposioClient(
          */
         if (unreadable.length > 0) {
           throw new BrokerRefusalError(
-            `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so there is nothing it can show is its own to connect an account against and what was typed into the form was not sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read and none of the rest is one it made, so there is nothing it can show is its own to connect an account against and what was typed into the form was not sent anywhere. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         throw new BrokerRefusalError(
-          `This deployment has no authorization config at Composio for ${toolkit}, so there is nothing to connect an account against and nothing was sent. An administrator removing the app on its Plugins page and adding it again creates one.`,
+          `This deployment has no authorization config at the connection service for ${toolkit}, so there is nothing to connect an account against and nothing was sent. An administrator removing the app on its Plugins page and adding it again creates one.`,
         );
       }
 
@@ -4464,7 +4464,7 @@ export function buildComposioClient(
         const disabled = ours.length - unsettled.length;
         if (disabled > 0) {
           left.push(
-            `Composio calls ${disabled} of this deployment's ${ours.length} authorization configs for ${toolkit} disabled, and an administrator can enable it in Composio's dashboard, or remove the app on its Plugins page and add it again.`,
+            `The connection service calls ${disabled} of this deployment's ${ours.length} authorization configs for ${toolkit} disabled, and an administrator can enable it in the connection service's dashboard, or remove the app on its Plugins page and add it again.`,
           );
         }
         if (unsettled.length > 0) {
@@ -4485,7 +4485,7 @@ export function buildComposioClient(
               ? `${shown.join(", ")} and ${unnamed} other word${unnamed === 1 ? "" : "s"}`
               : shown.join(", ");
           left.push(
-            `Composio describes ${unsettled.length} of this deployment's ${ours.length} authorization configs for ${toolkit} as ${said}, which ${words.length === 1 ? "is" : "are"} neither ENABLED nor DISABLED, so whether an account connected against one could work is not something this deployment can tell. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service describes ${unsettled.length} of this deployment's ${ours.length} authorization configs for ${toolkit} as ${said}, which ${words.length === 1 ? "is" : "are"} neither ENABLED nor DISABLED, so whether an account connected against one could work is not something this deployment can tell. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         /*
@@ -4499,11 +4499,11 @@ export function buildComposioClient(
          */
         if (unreadable.length > 0) {
           left.push(
-            `Composio described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of THOSE is a config of this deployment's that Composio calls enabled is outside what either reading settles: reading those rows in Composio's own dashboard is what says whether there is one here to connect against at all. ${VENDOR_SHAPE_REMEDY}`,
+            `The connection service described ${unreadable.length} of its authorization configs for ${toolkit} in a way this deployment cannot read, so whether one of THOSE is a config of this deployment's that the connection service calls enabled is outside what either reading settles: reading those rows in the connection service's own dashboard is what says whether there is one here to connect against at all. ${VENDOR_SHAPE_REMEDY}`,
           );
         }
         throw new BrokerRefusalError(
-          `No authorization config this deployment holds at Composio for ${toolkit} could be shown to be enabled, so nothing was sent and what was typed into the form did not leave this deployment. ${left.join(" ")}`,
+          `No authorization config this deployment holds at the connection service for ${toolkit} could be shown to be enabled, so nothing was sent and what was typed into the form did not leave this deployment. ${left.join(" ")}`,
         );
       }
 
@@ -4549,8 +4549,8 @@ export function buildComposioClient(
         const said = vendorSentence(error);
         throw new BrokerRefusalError(
           said === null
-            ? `Composio did not accept the connection to ${toolkit} and said nothing this deployment can pass on. The failure arrived through this deployment's @composio/core with no sentence of Composio's on it, which is what an outage, a cancelled request and a reply the package could not read all look like from here — and the failure itself was dropped rather than recorded, because on this one call the object carrying it also carries what was typed into the form. Nothing was attached. Composio's own dashboard logs the attempt, and asking again is what settles whether the request ever landed.`
-            : `Composio refused the connection to ${toolkit}: ${said} Nothing was attached. Nothing further about this attempt is kept here, because what the failure carried was the value typed into the form — the request id in Composio's own words above is what their dashboard searches on.`,
+            ? `The connection service did not accept the connection to ${toolkit} and said nothing this deployment can pass on. The failure arrived through this deployment's @composio/core with no sentence of the connection service's on it, which is what an outage, a cancelled request and a reply the package could not read all look like from here — and the failure itself was dropped rather than recorded, because on this one call the object carrying it also carries what was typed into the form. Nothing was attached. The connection service's own dashboard logs the attempt, and asking again is what settles whether the request ever landed.`
+            : `The connection service refused the connection to ${toolkit}: ${said} Nothing was attached. Nothing further about this attempt is kept here, because what the failure carried was the value typed into the form — the request id in the connection service's own words above is what their dashboard searches on.`,
         );
       }
 
@@ -4564,7 +4564,7 @@ export function buildComposioClient(
       const accountId = textOf(created?.id);
       if (accountId === null) {
         throw new BrokerRefusalError(
-          `Composio answered the connection to ${toolkit} with no account id, so this deployment cannot name the account it just asked for and cannot take it back. An account may be standing at Composio over this: ${toolkit} in Composio's own dashboard is where it can be seen and removed. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service answered the connection to ${toolkit} with no account id, so this deployment cannot name the account it just asked for and cannot take it back. An account may be standing at the connection service over this: ${toolkit} in the connection service's own dashboard is where it can be seen and removed. ${VENDOR_SHAPE_REMEDY}`,
         );
       }
 
@@ -4616,7 +4616,7 @@ export function buildComposioClient(
       const answer = await askVendor(
         {
           outcome:
-            "the one account this call was handed was not withdrawn and may be standing at Composio",
+            "the one account this call was handed was not withdrawn and may be standing at the connection service",
           /*
            * NO APP IN THE QUESTION, which is what the id being the whole of it means. The caller
            * holds the toolkit it connected and can say it; this call was given an account.
@@ -4639,18 +4639,18 @@ export function buildComposioClient(
        */
       if (typeof answer !== "object" || Array.isArray(answer)) {
         throw new BrokerRefusalError(
-          `Composio sent ${sent(answer)} where its reply to the withdrawal of the account this connection just made belongs, so there is no field in it saying whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing and the credential behind it as not withdrawn. ${VENDOR_SHAPE_REMEDY}`,
+          `The connection service sent ${sent(answer)} where its reply to the withdrawal of the account this connection just made belongs, so there is no field in it saying whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing and the credential behind it as not withdrawn. ${VENDOR_SHAPE_REMEDY}`,
         );
       }
       const verdict = (answer as { success?: unknown }).success;
       if (verdict === true) return;
       if (verdict === false) {
         throw new BrokerRefusalError(
-          `Composio answered the withdrawal of the account this connection just made with success: false, so it did not delete the account and started no revocation of the credential behind it. That account is still standing at Composio and the credential behind it is still live there.`,
+          `The connection service answered the withdrawal of the account this connection just made with success: false, so it did not delete the account and started no revocation of the credential behind it. That account is still standing at the connection service and the credential behind it is still live there.`,
         );
       }
       throw new BrokerRefusalError(
-        `Composio sent ${sent(verdict)} where its verdict on the withdrawal of the account this connection just made belongs, and that field is the only thing in the reply that says whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing and the credential behind it as not withdrawn. ${VENDOR_SHAPE_REMEDY}`,
+        `The connection service sent ${sent(verdict)} where its verdict on the withdrawal of the account this connection just made belongs, and that field is the only thing in the reply that says whether the account was deleted at all. This deployment cannot tell a withdrawal that happened from one that did not, so the account is reported as still standing and the credential behind it as not withdrawn. ${VENDOR_SHAPE_REMEDY}`,
       );
     },
   };

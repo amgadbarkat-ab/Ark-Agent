@@ -60,7 +60,7 @@ export function billingFromEnvironment(
       (apiKey.startsWith("pdl_sdbx_") ? "sandbox" : "production");
     if (!deployment.appUrl) {
       throw new Error(
-        "ARK_BILLING_PROVIDER=paddle needs this deployment's public address (APP_URL), because Paddle sends customers back to a page on it.",
+        "ARK_BILLING_PROVIDER=paddle needs this deployment's public address (APP_URL), because the payment provider sends customers back to a page on it.",
       );
     }
     const prices: Record<string, string> = {};
@@ -102,7 +102,7 @@ export function billingFromEnvironment(
      */
     if (stripeEnvironmentOf(secretKey) === "live") {
       throw new Error(
-        "STRIPE_SECRET_KEY is a live key, and Stripe is supported in test mode only for now. Use a test key (sk_test_... or rk_test_...); docs/ark/26-stripe.md says what is left before live.",
+        "STRIPE_SECRET_KEY is a live key, and the payment provider is supported in test mode only for now. Use a test key (sk_test_... or rk_test_...); docs/ark/26-stripe.md says what is left before live.",
       );
     }
     const prices: Record<string, string> = {};

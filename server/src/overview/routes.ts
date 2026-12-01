@@ -84,7 +84,7 @@ export function attentionFrom(
       id: "charges-uncertain",
       severity: "action",
       title: "Cloud charges need your decision",
-      detail: `${plural(counts.charges.uncertain, "month", "months")} where the payment service did not say whether it took the money. Look at Paddle's own record, then settle each one.`,
+      detail: `${plural(counts.charges.uncertain, "month", "months")} where the payment service did not say whether it took the money. Look at the payment provider's own record, then settle each one.`,
       to: "/admin/cloud",
     });
   }
@@ -93,7 +93,7 @@ export function attentionFrom(
       id: "charges-stuck",
       severity: "action",
       title: "Cloud charges stuck while being sent",
-      detail: `${plural(counts.charges.stuck, "charge", "charges")} started over an hour ago and never recorded an answer. They are not retried; check Paddle, then settle them.`,
+      detail: `${plural(counts.charges.stuck, "charge", "charges")} started over an hour ago and never recorded an answer. They are not retried; check the payment provider, then settle them.`,
       to: "/admin/cloud",
     });
   }

@@ -1072,7 +1072,9 @@ describe("listing an app's actions", () => {
 
     // The two refusals send an operator to different places — one to this deployment's
     // configuration, one to the row — so they must not share a sentence.
-    await expect(refused).rejects.toThrow(/does not name a Composio app/i);
+    await expect(refused).rejects.toThrow(
+      /does not name a connection-service app/i,
+    );
 
     const thrown = (await refused.catch((error: unknown) => error)) as Error;
     expect(thrown.message).not.toMatch(/not configured/i);
@@ -1177,7 +1179,7 @@ describe("listing an app's actions", () => {
      * whatever sits there — below, two words naming nothing, in place of a remedy.
      */
     const authored =
-      'Composio refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so gmail\'s action list was not refreshed and the tools already held are untouched. A dated version is recorded when an app\'s actions are listed, so refreshing gmail\'s tools on its Plugins page replaces "latest" with a version Composio will accept.';
+      'The connection service refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so gmail\'s action list was not refreshed and the tools already held are untouched. A dated version is recorded when an app\'s actions are listed, so refreshing gmail\'s tools on its Plugins page replaces "latest" with a version the connection service will accept.';
 
     useComposioClient(
       recording({
@@ -1210,7 +1212,9 @@ describe("listing an app's actions", () => {
     useComposioClient(
       recording({
         listActions: async () => {
-          throw unwrapped("Composio holds no auth config for gmail.");
+          throw unwrapped(
+            "The connection service holds no auth config for gmail.",
+          );
         },
       }).client,
     );
@@ -1220,7 +1224,9 @@ describe("listing an app's actions", () => {
       (error: unknown) => (error as Error).message,
     );
 
-    expect(message).toBe("Composio holds no auth config for gmail.");
+    expect(message).toBe(
+      "The connection service holds no auth config for gmail.",
+    );
     // The error carries the whole HTTP response beside the sentence. None of it belongs on an
     // admin page, in an audit row, or in a model's context.
     expect(message).not.toContain("must-not-appear");
@@ -1767,13 +1773,16 @@ describe("listing an app's actions", () => {
     for (const thrown of [
       Object.assign(
         new Error(
-          "Composio's gmail gateway rejected the query: from: is not a search operator.",
+          "The connection service's gmail gateway rejected the query: from: is not a search operator.",
         ),
         { issues: ["from: is not a search operator."] },
       ),
-      Object.assign(new Error("Composio rejected the request for gmail."), {
-        issues: [{ field: "query", reason: "required" }],
-      }),
+      Object.assign(
+        new Error("The connection service rejected the request for gmail."),
+        {
+          issues: [{ field: "query", reason: "required" }],
+        },
+      ),
     ]) {
       useComposioClient(
         recording({
@@ -2047,7 +2056,7 @@ describe("calling one action", () => {
     expect(result.text).not.toContain(
       "Refresh this app's tools on its Plugins page and try again.",
     );
-    expect(result.text).toMatch(/only if Composio publishes/i);
+    expect(result.text).toMatch(/only if [Tt]he connection service publishes/i);
   });
 
   test("the version goes out without its padding, and padding alone is no version", async () => {
@@ -3197,7 +3206,7 @@ describe("calling one action", () => {
      * that clears it, replaced by three words naming nothing.
      */
     const authored =
-      'Composio refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so GMAIL_FETCH_EMAILS was not run. A dated version is recorded when an app\'s actions are listed, so refreshing gmail\'s tools on its Plugins page replaces "latest" with a version Composio will accept.';
+      'The connection service refuses a call whose toolkit version is "latest", and that is the version travelling with this one, so GMAIL_FETCH_EMAILS was not run. A dated version is recorded when an app\'s actions are listed, so refreshing gmail\'s tools on its Plugins page replaces "latest" with a version the connection service will accept.';
 
     useComposioClient(
       recording({
