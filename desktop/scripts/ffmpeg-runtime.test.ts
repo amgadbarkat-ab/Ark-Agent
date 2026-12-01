@@ -10,6 +10,15 @@ test("the Windows installer ships a pinned LGPL FFmpeg with its licence and sour
   expect(manifest.archive.url).toEndWith(`/${manifest.archive.name}`);
   // Pinned from the first verified build (17 Nov, against BtbN's own checksums.sha256).
   expect(manifest.archive.sha256).toMatch(/^[0-9a-f]{64}$/);
+  // The licence and the corresponding source name exactly what ships (Security Engineer, 1 Dec):
+  // BtbN's lgpl builds use --enable-version3, and the source is the commit the build names.
+  expect(manifest.licence).toStartWith("LGPL-3.0-or-later");
+  const commit =
+    manifest.archive.name.match(/-g([0-9a-f]{7,})-/)?.[1] ?? "none";
+  expect(manifest.source).toContain(`FFmpeg/FFmpeg/tree/${commit}`);
+  expect(manifest.source).toContain(
+    manifest.release.split("/tag/")[1] ?? "none",
+  );
   const resources = windows.bundle.resources as Record<string, string>;
   for (const name of [
     "ffmpeg.exe",
