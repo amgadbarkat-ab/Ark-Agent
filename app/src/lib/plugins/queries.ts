@@ -359,7 +359,7 @@ export function composioAppsQueryOptions(query: string) {
     queryFn: async (): Promise<{ apps: ComposioApp[] }> => {
       const response = await client(
         `/api/plugins/composio/apps?q=${encodeURIComponent(query)}`,
-        { fallback: "Composio's app directory could not be read." },
+        { fallback: "The app directory could not be read." },
       );
       return response.json();
     },

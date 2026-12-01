@@ -135,9 +135,9 @@ function RouteComponent() {
         linkProps: { to: "/admin/plugins" },
       }}
       description={t(
-        "Composio's own directory. Adding an app makes its tools available to grant; each person still connects their own account before any of them reads anything.",
+        "BlackArk's app directory. Adding an app makes its tools available to grant; each person still connects their own account before any of them reads anything.",
       )}
-      title={t("Browse Composio")}
+      title={t("Browse the app directory")}
     >
       <PageSection
         description={t(
@@ -152,7 +152,7 @@ function RouteComponent() {
         ) : null}
 
         <Input
-          aria-label={t("Search Composio apps")}
+          aria-label={t("Search the app directory")}
           className="mt-4"
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t("Search by app name")}
@@ -168,16 +168,15 @@ function RouteComponent() {
              * thing an operator who reached this URL needs to read; the hardcoded line stays as
              * the fallback for a failure that arrived carrying no message of its own.
              */}
-            {apps.error.message ||
-              t("Composio's app directory could not be read.")}
+            {apps.error.message || t("The app directory could not be read.")}
           </p>
         ) : listed.length === 0 ? (
           <PageEmpty>
             {query
-              ? t('Nothing in Composio\'s directory matches "{query}".', {
+              ? t('Nothing in the app directory matches "{query}".', {
                   query: query,
                 })
-              : t("Composio returned no apps.")}
+              : t("The app directory has no apps.")}
           </PageEmpty>
         ) : (
           <PageRows>

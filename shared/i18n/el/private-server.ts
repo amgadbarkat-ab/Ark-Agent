@@ -5,8 +5,8 @@
  */
 export const EL_PRIVATE_SERVER: Record<string, string> = {
   "Ark Private Server": "Ark Private Server",
-  "A server BlackArk sets up for your business alone, to run an open model. Ready within 1 working day of payment. Prices exclude VAT and are billed monthly through Stripe. After you cancel, the server and its data are kept for 6 days, then deleted.":
-    "Ένας διακομιστής που η BlackArk στήνει μόνο για την επιχείρησή σας, για να τρέχει ένα ανοιχτό μοντέλο. Έτοιμος μέσα σε 1 εργάσιμη ημέρα από την πληρωμή. Οι τιμές είναι χωρίς ΦΠΑ και χρεώνονται μηνιαία μέσω Stripe. Αν τον ακυρώσετε, ο διακομιστής και τα δεδομένα του κρατούνται 6 ημέρες και μετά διαγράφονται.",
+  "A server BlackArk sets up for your business alone, to run an open model. Ready within 1 working day of payment. Prices exclude VAT and are billed monthly by BlackArk. After you cancel, the server and its data are kept for 6 days, then deleted.":
+    "Ένας διακομιστής που η BlackArk στήνει μόνο για την επιχείρησή σας, για να τρέχει ένα ανοιχτό μοντέλο. Έτοιμος μέσα σε 1 εργάσιμη ημέρα από την πληρωμή. Οι τιμές είναι χωρίς ΦΠΑ και χρεώνονται μηνιαία από την BlackArk. Αν τον ακυρώσετε, ο διακομιστής και τα δεδομένα του κρατούνται 6 ημέρες και μετά διαγράφονται.",
   "Activate ArkAgent first to order a private server.":
     "Ενεργοποιήστε πρώτα το ArkAgent για να παραγγείλετε ιδιωτικό διακομιστή.",
   "Suits {size} models, such as {models}.":

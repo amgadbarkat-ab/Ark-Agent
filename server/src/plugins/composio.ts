@@ -596,7 +596,7 @@ export async function listTools(connection: {
   const toolkit = toolkitOf(connection.url);
   if (!toolkit) {
     throw new Error(
-      `${connection.url} does not name a Composio app, so nothing was asked what it offers. A row reached through this transport is one whose provenance says composio, and its url has to be composio:// followed by an app slug; correct the url on the Plugins page.`,
+      `${connection.url} does not name a connection-service app, so nothing was asked what it offers. A row reached through this transport is one whose provenance says composio, and its url has to be composio:// followed by an app slug; correct the url on the Plugins page.`,
     );
   }
   if (!installed) {
@@ -610,7 +610,7 @@ export async function listTools(connection: {
      * that nothing was lost.
      */
     throw new Error(
-      `Composio is not configured for this deployment, so nothing could be asked what ${toolkit} offers. That is the expected answer until COMPOSIO_API_KEY is configured, and the actions already recorded for this app are kept rather than cleared.`,
+      `The connection service is not configured for this deployment, so nothing could be asked what ${toolkit} offers. That is the expected answer until COMPOSIO_API_KEY is configured, and the actions already recorded for this app are kept rather than cleared.`,
     );
   }
 
@@ -667,7 +667,7 @@ export async function listTools(connection: {
     actions.some((action) => schemaNode(action) === null)
   ) {
     throw new Error(
-      `Composio did not answer with an action list for ${toolkit}: what came back was not a list of actions at all. Nothing was refreshed and the actions already recorded for this app are kept.`,
+      `The connection service did not answer with an action list for ${toolkit}: what came back was not a list of actions at all. Nothing was refreshed and the actions already recorded for this app are kept.`,
     );
   }
 
@@ -742,7 +742,7 @@ export async function listTools(connection: {
   const unreadableSchema = read.find((row) => typeof row.verdict === "string");
   if (unreadableSchema) {
     throw new Error(
-      `Composio's action list for ${toolkit} carries an input schema for ${unreadableSchema.named} that this deployment could not read to the bottom: it ${unreadableSchema.verdict}. Whether an action stages a file is what decides whether this deployment can offer it at all — one that does is dropped, because a model can only invent the staging key it asks for — so a schema that settles neither is not one to publish an action from. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose schemas could not be read.`,
+      `The connection service's action list for ${toolkit} carries an input schema for ${unreadableSchema.named} that this deployment could not read to the bottom: it ${unreadableSchema.verdict}. Whether an action stages a file is what decides whether this deployment can offer it at all — one that does is dropped, because a model can only invent the staging key it asks for — so a schema that settles neither is not one to publish an action from. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose schemas could not be read.`,
     );
   }
 
@@ -789,7 +789,7 @@ export async function listTools(connection: {
     )
   ) {
     throw new Error(
-      `Composio's action list for ${toolkit} contained an action with no slug, which is the name this deployment would have to record it under and send back to call it. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing this one could not be read from.`,
+      `The connection service's action list for ${toolkit} contained an action with no slug, which is the name this deployment would have to record it under and send back to call it. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing this one could not be read from.`,
     );
   }
 
@@ -863,7 +863,7 @@ export async function listTools(connection: {
   });
   if (oddTags) {
     throw new Error(
-      `Composio's action list for ${toolkit} described ${oddTags.slug.trim()}'s tags as something other than a list of labels, and those labels are the only thing that says whether an action reads or writes and whether it destroys anything. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose effects could not be read.`,
+      `The connection service's action list for ${toolkit} described ${oddTags.slug.trim()}'s tags as something other than a list of labels, and those labels are the only thing that says whether an action reads or writes and whether it destroys anything. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose effects could not be read.`,
     );
   }
 
@@ -904,7 +904,7 @@ export async function listTools(connection: {
   });
   if (oddVersion) {
     throw new Error(
-      `Composio's action list for ${toolkit} described ${oddVersion.slug.trim()}'s version as something other than a version string, and the version is what this deployment has to send back to call the action at all. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose versions could not be read.`,
+      `The connection service's action list for ${toolkit} described ${oddVersion.slug.trim()}'s version as something other than a version string, and the version is what this deployment has to send back to call the action at all. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose versions could not be read.`,
     );
   }
 
@@ -951,7 +951,7 @@ export async function listTools(connection: {
   });
   if (oddDescription) {
     throw new Error(
-      `Composio's action list for ${toolkit} described ${oddDescription.slug.trim()}'s description as something other than text, and the description is what a model reads to decide whether to call the action at all. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose descriptions could not be read.`,
+      `The connection service's action list for ${toolkit} described ${oddDescription.slug.trim()}'s description as something other than text, and the description is what a model reads to decide whether to call the action at all. Nothing was refreshed and the actions already recorded for this app are kept rather than replaced by a listing whose descriptions could not be read.`,
     );
   }
 
@@ -1001,7 +1001,7 @@ export async function listTools(connection: {
    */
   if (actions.length > 0 && offered.length === 0) {
     throw new Error(
-      `Every one of the ${actions.length} actions Composio listed for ${toolkit} asks for a file upload, which this deployment cannot stage, so there is none it can offer. Recording that would say the app advertises nothing and delete every action, effect and version already held for it, so nothing was refreshed and those are kept.`,
+      `Every one of the ${actions.length} actions the connection service listed for ${toolkit} asks for a file upload, which this deployment cannot stage, so there is none it can offer. Recording that would say the app advertises nothing and delete every action, effect and version already held for it, so nothing was refreshed and those are kept.`,
     );
   }
 
@@ -1210,7 +1210,7 @@ function thrownSentence(error: unknown): string | null {
  * is a person's own two-click fix on the page named here.
  */
 export function unexplained(toolName: string): string {
-  return `${toolName} failed and Composio did not say why. Check that this app is still connected on its Plugins page, then try again.`;
+  return `${toolName} failed and the connection service did not say why. Check that this app is still connected on its Plugins page, then try again.`;
 }
 
 /**
@@ -1301,12 +1301,12 @@ function listingSentence(toolkit: string, error: unknown): string {
   if (authored !== null) return authored;
 
   if (isSchemaMismatch(error)) {
-    return `Composio's action list for ${toolkit} did not match the shape this deployment's @composio/core accepts, so the list was not refreshed and the tools already held are untouched. That is a vendor change rather than a setting: upgrading the package is the fix.`;
+    return `The connection service's action list for ${toolkit} did not match the shape this deployment's @composio/core accepts, so the list was not refreshed and the tools already held are untouched. That is a vendor change rather than a setting: upgrading the package is the fix.`;
   }
   return (
     vendorSentence(error) ??
     thrownSentence(error) ??
-    `Composio did not answer with an action list for ${toolkit}.`
+    `The connection service did not answer with an action list for ${toolkit}.`
   );
 }
 
@@ -1508,7 +1508,7 @@ function reportedFailure(
     return outcome === false
       ? { sentence: unexplained(toolName), answered: true }
       : {
-          sentence: `${toolName} was sent to Composio and Composio answered, but this deployment could not read what it said about the call: the answer's error was neither a sentence nor null, which is all Composio's own schema permits it to be, so nothing here can tell whether the action ran.`,
+          sentence: `${toolName} was sent to the connection service and the connection service answered, but this deployment could not read what it said about the call: the answer's error was neither a sentence nor null, which is all the connection service's own schema permits it to be, so nothing here can tell whether the action ran.`,
           answered: false,
         };
   }
@@ -1538,7 +1538,7 @@ function reportedFailure(
 
   if (typeof outcome !== "boolean") {
     return {
-      sentence: `${toolName} was sent to Composio and Composio answered, but this deployment could not read whether the call worked: the answer's successful was neither true nor false, which is all Composio's own schema permits it to be, so nothing here can tell whether the action ran.`,
+      sentence: `${toolName} was sent to the connection service and the connection service answered, but this deployment could not read whether the call worked: the answer's successful was neither true nor false, which is all the connection service's own schema permits it to be, so nothing here can tell whether the action ran.`,
       answered: false,
     };
   }
@@ -1653,11 +1653,13 @@ export async function askAction(
 
   const toolkit = toolkitOf(connection.url);
   if (!toolkit) {
-    return unreached(`${connection.url} does not name a Composio app.`);
+    return unreached(
+      `${connection.url} does not name a connection-service app.`,
+    );
   }
   if (!installed) {
     return unreached(
-      "Composio is not configured for this deployment, so this action cannot be called.",
+      "The connection service is not configured for this deployment, so this action cannot be called.",
     );
   }
 
@@ -1679,7 +1681,7 @@ export async function askAction(
      * condition under which it helps, which is the part nobody in this deployment controls.
      */
     return unreached(
-      `${toolName} has no recorded version, so it cannot be called: Composio requires a specific one and rejects "latest", so there is nothing to fall back on. Refreshing this app's tools on its Plugins page recovers it only if Composio publishes a version for this action. Where Composio publishes none, no refresh will make it callable.`,
+      `${toolName} has no recorded version, so it cannot be called: The connection service requires a specific one and rejects "latest", so there is nothing to fall back on. Refreshing this app's tools on its Plugins page recovers it only if the connection service publishes a version for this action. Where the connection service publishes none, no refresh will make it callable.`,
     );
   }
 
@@ -1708,7 +1710,7 @@ export async function askAction(
     typeof pinned === "string" && pinned.trim() !== "" ? pinned.trim() : null;
   if (pinned !== undefined && pinned !== null && account === null) {
     return unreached(
-      `This call names one account of this person's for ${toolName} to run in, and what it was handed is not an account id, so nothing was sent. An unpinned call runs in whichever account Composio picks, and a verdict written off that is a verdict about a different account.`,
+      `This call names one account of this person's for ${toolName} to run in, and what it was handed is not an account id, so nothing was sent. An unpinned call runs in whichever account the connection service picks, and a verdict written off that is a verdict about a different account.`,
     );
   }
 
@@ -1792,7 +1794,7 @@ export async function askAction(
      */
     if (isSchemaMismatch(error)) {
       return unreached(
-        `Composio was asked about ${toolName} and this deployment's @composio/core would not accept what came back: it did not match the shape that package parses with, so nothing here can say whether the action ran. That is a vendor change rather than a setting on this connection — upgrading the package is the fix.`,
+        `The connection service was asked about ${toolName} and this deployment's @composio/core would not accept what came back: it did not match the shape that package parses with, so nothing here can say whether the action ran. That is a vendor change rather than a setting on this connection — upgrading the package is the fix.`,
       );
     }
     /*
@@ -1831,7 +1833,7 @@ export async function askAction(
   const gap = envelopeGap(answer);
   if (gap !== null) {
     return unreached(
-      `${toolName} was sent to Composio and its client resolved, but this deployment could not read what it resolved with: Composio's own schema requires a { data, error, successful } envelope and ${gap}, so nothing here can tell whether the action ran. That is a change in what the vendor or this deployment's @composio/core answers with rather than a setting on this connection — upgrading the package is the fix.`,
+      `${toolName} was sent to the connection service and its client resolved, but this deployment could not read what it resolved with: The connection service's own schema requires a { data, error, successful } envelope and ${gap}, so nothing here can tell whether the action ran. That is a change in what the vendor or this deployment's @composio/core answers with rather than a setting on this connection — upgrading the package is the fix.`,
     );
   }
 
@@ -1882,7 +1884,7 @@ export async function askAction(
      * the answer is not a thing to record a verdict from, in either direction.
      */
     return unreached(
-      `${toolName} ran and Composio answered, but this deployment could not turn that answer into text: ${why}`,
+      `${toolName} ran and the connection service answered, but this deployment could not turn that answer into text: ${why}`,
     );
   }
 }

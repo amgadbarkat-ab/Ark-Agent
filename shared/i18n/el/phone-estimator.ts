@@ -10,8 +10,8 @@ export const EL_PHONE_ESTIMATOR: Record<string, string> = {
     "Ένας αριθμός σε ορισμένες χώρες, μεταξύ των οποίων η Ελλάδα, χρειάζεται πρώτα δικαιολογητικά στον πάροχο.",
   "An estimate only. Your phone company's charge for forwarding calls is not included, and speech can cost more on long calls.":
     "Μόνο εκτίμηση. Δεν περιλαμβάνεται η χρέωση της τηλεφωνικής σας εταιρείας για την προώθηση κλήσεων, και η ομιλία μπορεί να κοστίσει περισσότερο σε μεγάλες κλήσεις.",
-  "Billed separately from ArkAgent. Twilio and OpenAI amounts are their list prices, converted at 1 EUR = {rate} USD (ECB, {fxDate}); rates as of {date}.":
-    "Τιμολογείται χωριστά από το ArkAgent. Τα ποσά Twilio και OpenAI είναι οι τιμές καταλόγου τους, με μετατροπή 1 EUR = {rate} USD (ΕΚΤ, {fxDate})· τιμές της {date}.",
+  "Billed separately from ArkAgent. Phone and speech amounts are list prices, converted at 1 EUR = {rate} USD (ECB, {fxDate}); rates as of {date}.":
+    "Τιμολογείται χωριστά από το ArkAgent. Τα ποσά τηλεφωνίας και ομιλίας είναι τιμές καταλόγου, με μετατροπή 1 EUR = {rate} USD (ΕΚΤ, {fxDate})· τιμές της {date}.",
   "BlackArk add-on": "Πρόσθετη υπηρεσία BlackArk",
   "BlackArk add-on, excluding VAT": "Πρόσθετη υπηρεσία BlackArk, χωρίς ΦΠΑ",
   Country: "Χώρα",
@@ -40,13 +40,12 @@ export const EL_PHONE_ESTIMATOR: Record<string, string> = {
   "not published": "δεν δημοσιεύεται",
   "not published: ask BlackArk for a quote":
     "δεν δημοσιεύεται: ζητήστε προσφορά από την BlackArk",
-  "A local phone number (Twilio)": "Τοπικός αριθμός τηλεφώνου (Twilio)",
-  "Incoming call minutes (Twilio)": "Λεπτά εισερχόμενων κλήσεων (Twilio)",
-  "Outgoing call minutes (Twilio), not in the current feature":
-    "Λεπτά εξερχόμενων κλήσεων (Twilio), δεν περιλαμβάνονται στη σημερινή λειτουργία",
-  "Live audio stream (Twilio Media Streams)":
-    "Ζωντανή ροή ήχου (Twilio Media Streams)",
-  "Speech (OpenAI Realtime)": "Ομιλία (OpenAI Realtime)",
+  "A local phone number": "Τοπικός αριθμός τηλεφώνου",
+  "Incoming call minutes": "Λεπτά εισερχόμενων κλήσεων",
+  "Outgoing call minutes, not in the current feature":
+    "Λεπτά εξερχόμενων κλήσεων, δεν περιλαμβάνονται στη σημερινή λειτουργία",
+  "Live audio stream": "Ζωντανή ροή ήχου",
+  "Speech, a month": "Ομιλία, τον μήνα",
   "Choose a country from the list.": "Επιλέξτε χώρα από τη λίστα.",
   "Choose a speech model from the list.":
     "Επιλέξτε μοντέλο ομιλίας από τη λίστα.",

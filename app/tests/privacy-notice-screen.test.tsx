@@ -37,7 +37,19 @@ test("the public notice names the company, and shows every row of what is collec
   // a free trial started from the app (v0.1.58), Help & support requests, Ark Private Server (#149, 19 Nov),
   // staff sub-profiles (#149, 25 Nov) and
   // support email are the last six.
-  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(20);
+  // The phone line (Amgad, 1 Dec 2026) makes twenty rows.
+  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(21);
+  expect(text).toContain("Phone line, only if your company adds it");
+  expect(text).toContain(
+    "BlackArk does not record or keep the audio or what is said, and BlackArk's own systems never keep a caller's number",
+  );
+  // Security Engineer, 1 Dec (P-a): the carrier's own call records are said, not hidden.
+  expect(text).toContain(
+    "The communications provider that carries the calls keeps its call records, including the caller's number",
+  );
+  expect(text).toContain(
+    "Phone line: while your company has it, and for 1 week after it ends",
+  );
   expect(text).toContain("Cloud running");
   expect(text).toContain("The desktop app's daily check-in");
   expect(text).toContain("Help & support requests");
@@ -86,6 +98,7 @@ test("the public notice names the company, and shows every row of what is collec
     "one.com",
     "Anthropic",
     "OpenAI",
+    "Twilio",
     "Western Europe",
     "Lawyer to confirm",
   ]) {

@@ -166,8 +166,8 @@ export const EL_SCREENS2: Record<string, string> = {
     "Η εγκατάσταση απάντησε χωρίς σύνδεσμο συναίνεσης, οπότε δεν υπήρχε πού να σας στείλουμε και δεν συνδέθηκε τίποτα. Δοκιμάστε ξανά και ενημερώστε τον διαχειριστή αν συνεχίζεται.",
   "No digital employee can read this as you.":
     "Κανένας ψηφιακός υπάλληλος δεν μπορεί να το διαβάσει ως εσείς.",
-  "A digital employee granted its tools reads your {title} as you. Disconnecting ends the account at Composio, not just here.":
-    "Ένας ψηφιακός υπάλληλος με τα εργαλεία του διαβάζει το {title} σας ως εσείς. Η αποσύνδεση τερματίζει τον λογαριασμό στη Composio, όχι μόνο εδώ.",
+  "A digital employee granted its tools reads your {title} as you. Disconnecting ends the account at BlackArk's connection service, not just here.":
+    "Ένας ψηφιακός υπάλληλος με τα εργαλεία του διαβάζει το {title} σας ως εσείς. Η αποσύνδεση τερματίζει τον λογαριασμό στην υπηρεσία συνδέσεων της BlackArk, όχι μόνο εδώ.",
   "A digital employee reaches this one with a credential the deployment holds, the same for everybody.":
     "Ο ψηφιακός υπάλληλος έχει πρόσβαση εδώ με διαπιστευτήριο της εγκατάστασης, το ίδιο για όλους.",
   "This deployment has no connector by that name.":

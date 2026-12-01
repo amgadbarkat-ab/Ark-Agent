@@ -53,8 +53,8 @@ export const EL_SCREENS3: Record<string, string> = {
     "Το «{name}» ξεπερνά το όριο των {formatBytes} για συνημμένο.",
   "'{name}' was not added: a message can carry at most {MAX_ATTACHMENTS_PER_MESSAGE} attachments.":
     "Το «{name}» δεν προστέθηκε: ένα μήνυμα μπορεί να έχει το πολύ {MAX_ATTACHMENTS_PER_MESSAGE} συνημμένα.",
-  "A check against {title} was made with your key and did not come back clean — that may be the key, and it may be {title2} itself. The account still stands at Composio, so press Re-check to try again, or disconnect it here and connect again with a fresh key.":
-    "Ένας έλεγχος στο {title} έγινε με το κλειδί σας και δεν βγήκε καθαρός — μπορεί να φταίει το κλειδί ή το ίδιο το {title2}. Ο λογαριασμός παραμένει στη Composio, οπότε πατήστε Επανέλεγχος για να δοκιμάσετε ξανά ή αποσυνδέστε τον εδώ και συνδέστε τον ξανά με νέο κλειδί.",
+  "A check against {title} was made with your key and did not come back clean — that may be the key, and it may be {title2} itself. The account still stands at BlackArk's connection service, so press Re-check to try again, or disconnect it here and connect again with a fresh key.":
+    "Ένας έλεγχος στο {title} έγινε με το κλειδί σας και δεν βγήκε καθαρός — μπορεί να φταίει το κλειδί ή το ίδιο το {title2}. Ο λογαριασμός παραμένει στην υπηρεσία συνδέσεων της BlackArk, οπότε πατήστε Επανέλεγχος για να δοκιμάσετε ξανά ή αποσυνδέστε τον εδώ και συνδέστε τον ξανά με νέο κλειδί.",
   "A command is required.": "Απαιτείται εντολή.",
   "A title is required.": "Απαιτείται τίτλος.",
   "Key ID is required.": "Απαιτείται αναγνωριστικό κλειδιού.",
@@ -113,8 +113,8 @@ export const EL_SCREENS3: Record<string, string> = {
   "Asked a person": "Ρώτησε ένα άτομο",
   "A person approved": "Ένα άτομο ενέκρινε",
   "A person declined": "Ένα άτομο απέρριψε",
-  "{reassurance} Connecting takes you to Composio and then to the vendor to consent.":
-    "{reassurance} Η σύνδεση σας μεταφέρει στη Composio και μετά στον πάροχο για συναίνεση.",
+  "{reassurance} Connecting takes you to BlackArk's connection service and then to the vendor to consent.":
+    "{reassurance} Η σύνδεση σας μεταφέρει στην υπηρεσία συνδέσεων της BlackArk και μετά στον πάροχο για συναίνεση.",
   "no limit": "χωρίς όριο",
   "{activeBots} working now, no limit":
     "{activeBots} σε εργασία τώρα, χωρίς όριο",

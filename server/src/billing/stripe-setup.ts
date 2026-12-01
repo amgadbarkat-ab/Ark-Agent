@@ -84,7 +84,7 @@ function refusal(
     | undefined;
   // Stripe's message is about the request; it never contains our key.
   return new Error(
-    `Stripe refused ${method} ${path} (${answer.status}): ${error?.message ?? error?.code ?? "no reason given"}`,
+    `The payment provider refused ${method} ${path} (${answer.status}): ${error?.message ?? error?.code ?? "no reason given"}`,
   );
 }
 
@@ -93,8 +93,8 @@ function refuseLive(secretKey: string) {
   if (environment !== "test") {
     throw new Error(
       environment === "live"
-        ? "That is a live key. Stripe is set up in test mode only for now. Nothing was created."
-        : "That is not a Stripe secret key (sk_test_... or rk_test_...). Nothing was created.",
+        ? "That is a live key. The payment provider is set up in test mode only for now. Nothing was created."
+        : "That is not a secret key for the payment provider (sk_test_... or rk_test_...). Nothing was created.",
     );
   }
 }

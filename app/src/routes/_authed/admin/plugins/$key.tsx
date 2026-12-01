@@ -514,7 +514,7 @@ function RouteComponent() {
                 : auth === "brokered"
                   ? /* The row below says how, at length. This says whose account it is, which is the part that decides what an administrator has to do here — which is nothing. */
                     t(
-                      "Reached through Composio, which holds each person's own account.",
+                      "Reached through BlackArk's connection service, which holds each person's own account.",
                     )
                   : t(
                       "What this deployment presents to the vendor. One credential, used for everybody.",
@@ -579,13 +579,13 @@ function RouteComponent() {
                   <ItemTitle>{t("How this is reached")}</ItemTitle>
                   <ItemDescription>
                     {t(
-                      "This app is reached through Composio, which holds the account. This deployment sends one key and the name of whoever is asking, so each person connects their own and a Digital employee sees only what that person can see. There is no token to paste.",
+                      "This app is reached through BlackArk's connection service, which holds the account. This deployment sends one key and the name of whoever is asking, so each person connects their own and a Digital employee sees only what that person can see. There is no token to paste.",
                     )}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    {t("Through Composio")}
+                    {t("Through BlackArk")}
                   </span>
                 </ItemActions>
               </Item>
@@ -702,7 +702,7 @@ function RouteComponent() {
                        at Composio, so what it undoes is not the row here but the grant on this
                        person's mailbox, and connecting again is a fresh consent. */
                     connectedDescription={t(
-                      "Connected, so a digital employee granted these tools uses your {title} as you. Disconnecting ends the account at Composio, not just here.",
+                      "Connected, so a digital employee granted these tools uses your {title} as you. Disconnecting ends the account at BlackArk's connection service, not just here.",
                       { title: title },
                     )}
                     disconnectedDescription={t(

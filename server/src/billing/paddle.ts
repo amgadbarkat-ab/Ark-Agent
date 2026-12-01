@@ -90,7 +90,7 @@ export function paddleConfigProblems(config: PaddleConfig): string[] {
   for (const [plan, price] of Object.entries(config.prices)) {
     if (!/^pri_[a-z0-9]+$/.test(price)) {
       problems.push(
-        `The price for plan "${plan}" is not a Paddle price id ("pri_...").`,
+        `The price for plan "${plan}" is not a price id for the payment provider ("pri_...").`,
       );
     }
   }
@@ -99,12 +99,12 @@ export function paddleConfigProblems(config: PaddleConfig): string[] {
     !/^pro_[a-z0-9]+$/.test(config.cloudProductId)
   ) {
     problems.push(
-      'PADDLE_PRODUCT_CLOUD is not a Paddle product id ("pro_...").',
+      'PADDLE_PRODUCT_CLOUD is not a product id for the payment provider ("pro_...").',
     );
   }
   if (Object.keys(config.prices).length === 0) {
     problems.push(
-      "No plan has a Paddle price. Set PADDLE_PRICE_AGENT and the others.",
+      "No plan has a price at the payment provider. Set PADDLE_PRICE_AGENT and the others.",
     );
   }
   try {
@@ -203,7 +203,7 @@ export function paddleBilling(config: PaddleConfig): BillingProvider {
   const problems = paddleConfigProblems(config);
   if (problems.length > 0) {
     throw new Error(
-      `Paddle is not configured correctly. ${problems.join(" ")}`,
+      `The payment provider is not configured correctly. ${problems.join(" ")}`,
     );
   }
   const fetchImpl = config.fetchImpl ?? fetch;
@@ -243,7 +243,7 @@ export function paddleBilling(config: PaddleConfig): BillingProvider {
         "The payment service refused that. Try again, or contact us.",
         {
           cause: new Error(
-            `Paddle ${response.status}: ${detail.slice(0, 500)}`,
+            `The payment provider answered ${response.status}: ${detail.slice(0, 500)}`,
           ),
         },
       );
@@ -399,7 +399,7 @@ export function paddleBilling(config: PaddleConfig): BillingProvider {
         "The payment service refused that charge.",
         {
           cause: new Error(
-            `Paddle ${response.status}: ${detail.slice(0, 500)}`,
+            `The payment provider answered ${response.status}: ${detail.slice(0, 500)}`,
           ),
         },
       );

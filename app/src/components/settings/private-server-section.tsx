@@ -56,7 +56,7 @@ export function PrivateServerSection() {
   return (
     <PageSection
       description={t(
-        "A server BlackArk sets up for your business alone, to run an open model. Ready within 1 working day of payment. Prices exclude VAT and are billed monthly through Stripe. After you cancel, the server and its data are kept for 6 days, then deleted.",
+        "A server BlackArk sets up for your business alone, to run an open model. Ready within 1 working day of payment. Prices exclude VAT and are billed monthly by BlackArk. After you cancel, the server and its data are kept for 6 days, then deleted.",
       )}
       title={t("Ark Private Server")}
     >

@@ -446,8 +446,11 @@ subject() { php -r '$m = file_get_contents($argv[1]); preg_match("/^Subject: =\\
   && [[ "$(subject "$eml")" == "ArkAgent: απομένει λιγότερο από μία ώρα τηλεφωνίας / less than one hour of phone time left" ]] \
   && decoded "$eml" | head -1 | grep -q '^Αγαπητέ πελάτη,' && decoded "$eml" | grep -q '^Dear customer,' \
   && decoded "$eml" | grep -q 'περίπου 58 λεπτά' && decoded "$eml" | grep -q 'about 58 minutes' \
+  && decoded "$eml" | grep -qxF 'Για να συνεχίσει χωρίς διακοπή, προσθέστε 23,40 € χρόνου ομιλίας (χωρίς ΦΠΑ) εδώ:' \
+  && decoded "$eml" | grep -qxF 'To keep it running without a break, add €23.40 of phone time (excl. VAT) here:' \
+  && ! decoded "$eml" | grep -q -e '5 ώρες' -e '5 hours' \
   && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-phone$' \
-  && { pass=$((pass+1)); echo "ok   the last hour: one email, Greek first then English (GR), with Reply-To and the top-up link"; } || { fail=$((fail+1)); echo "FAIL low email: $(cat "$eml" 2>/dev/null | head -12)"; }
+  && { pass=$((pass+1)); echo "ok   the last hour: one email, Greek first then English (GR), the v1.3 wording (Amgad, 1 Dec), with Reply-To and the top-up link"; } || { fail=$((fail+1)); echo "FAIL low email: $(cat "$eml" 2>/dev/null | head -12)"; }
 # The same words in BlackArk's look (Amgad, 23 Nov): HTML beside the plain text, nothing added but the
 # company's tile and name, the Greek marked Greek and the English below it marked English.
 html="$(part "$eml" text/html)"
@@ -496,6 +499,7 @@ gulfcall="{\"action\":\"charge\",\"customerId\":\"demo-gulf\",\"callId\":\"CA$(p
 relay_call "$gulfcall" >/dev/null
 eml="$work/outbox/demo-gulf.eml"
 [[ "$(subject "$eml")" == "ArkAgent: less than one hour of phone time left" ]] && decoded "$eml" | head -1 | grep -q '^Dear customer,' && ! decoded "$eml" | grep -q 'Αγαπητέ' \
+  && decoded "$eml" | grep -qxF 'To keep it running without a break, add €23.40 of phone time (excl. VAT) here:' && ! decoded "$eml" | grep -q '5 hours' \
   && { pass=$((pass+1)); echo "ok   a GCC customer (AE) gets the English text only"; } || { fail=$((fail+1)); echo "FAIL GCC email: $(subject "$eml") / $(decoded "$eml" | head -3)"; }
 
 # The Control Board's read-only export (#149): signed both ways, each request taken once, nothing

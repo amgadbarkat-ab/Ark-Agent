@@ -248,7 +248,7 @@ function RouteComponent() {
       <PageShell
         backButton={back}
         description={t(
-          "Reached through Composio, which holds the account, so a digital employee sees only what you can see.",
+          "Reached through BlackArk's connection service, which holds the account, so a digital employee sees only what you can see.",
         )}
         title={server.title}
       >
@@ -267,11 +267,11 @@ function RouteComponent() {
                  Composio, so what it undoes is not the row here but the grant on your own mailbox,
                  and connecting again is a fresh consent. */
               connectedDescription={t(
-                "A digital employee granted its tools reads your {title} as you. Disconnecting ends the account at Composio, not just here.",
+                "A digital employee granted its tools reads your {title} as you. Disconnecting ends the account at BlackArk's connection service, not just here.",
                 { title: server.title },
               )}
               disconnectedDescription={tNow(
-                "{reassurance} Connecting takes you to Composio and then to the vendor to consent.",
+                "{reassurance} Connecting takes you to BlackArk's connection service and then to the vendor to consent.",
                 { reassurance: reassurance },
               )}
               /* What is true either way. The trip to Composio is not — an app whose key somebody

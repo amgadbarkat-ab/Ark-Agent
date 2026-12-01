@@ -747,7 +747,7 @@ function accountSentence(input: {
        */
       if (account.probe && !account.verified) {
         return tNow(
-          "A check against {title} was made with your key and did not come back clean — that may be the key, and it may be {title2} itself. The account still stands at Composio, so press Re-check to try again, or disconnect it here and connect again with a fresh key.",
+          "A check against {title} was made with your key and did not come back clean — that may be the key, and it may be {title2} itself. The account still stands at BlackArk's connection service, so press Re-check to try again, or disconnect it here and connect again with a fresh key.",
           { title: title, title2: title },
         );
       }
@@ -796,7 +796,7 @@ function accountSentence(input: {
      */
     if (account.disconnected) {
       return tNow(
-        "Removed from Composio. Your key still works at {title} — rotate it there if you meant to end its access.",
+        "Removed from BlackArk's connection service. Your key still works at {title} — rotate it there if you meant to end its access.",
         { title: title },
       );
     }

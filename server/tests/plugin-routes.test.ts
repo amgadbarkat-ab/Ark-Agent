@@ -1149,7 +1149,7 @@ describe("the Composio directory", () => {
      */
     const { app } = directoryApp(undefined, "admin", [], async () => {
       throw new BrokerRefusalError(
-        "Linear was not enabled: Composio holds no managed credentials for this toolkit, so there is no auth config for this deployment to create.",
+        "Linear was not enabled: The connection service holds no managed credentials for this toolkit, so there is no auth config for this deployment to create.",
       );
     });
 
@@ -1218,7 +1218,9 @@ describe("the Composio directory", () => {
     expect(response.status).toBe(409);
     const refusal = ((await response.json()) as { error: string }).error;
     expect(refusal).toContain("Two rows claim the url");
-    expect(refusal).not.toContain("Composio said nothing about why");
+    expect(refusal).not.toContain(
+      "the connection service said nothing about why",
+    );
   });
 
   test("a failure nobody explained is a 502 in the route's own words", async () => {
@@ -1265,7 +1267,9 @@ describe("the Composio directory", () => {
 
       expect(response.status).toBe(502);
       const refusal = ((await response.json()) as { error: string }).error;
-      expect(refusal).toContain("Composio said nothing about why");
+      expect(refusal).toContain(
+        "the connection service said nothing about why",
+      );
       // Never the thrown object's own text: on this path it is as likely to be a stack frame as a
       // sentence, and it is the console line that carries it to an operator.
       expect(refusal).not.toContain("Cannot read properties");
@@ -1573,7 +1577,7 @@ function brokeredApp(
     by: string;
     reason: string;
   }> = [];
-  /** Every time the route went and asked Composio what an app wants typed in. */
+  /** Every time the route went and asked [Tt]he connection service what an app wants typed in. */
   const asked: Array<{ toolkit: string; authScheme: string }> = [];
   /**
    * Every submission that reached the store, which is what the filter is asserted through.
@@ -3130,7 +3134,7 @@ describe("removing a server that could not be fully withdrawn", () => {
      * party being down: Composio answered, this deployment read the answer and decided.
      */
     const sentence =
-      "Composio removed 1 of this deployment's 2 authorization configs for slack and the app has " +
+      "the connection service removed 1 of this deployment's 2 authorization configs for slack and the app has " +
       "not been fully withdrawn. Removing it again asks only for what is left.";
     const response = await removalApp(async () => {
       throw new BrokerRefusalError(sentence);
@@ -3145,7 +3149,7 @@ describe("removing a server that could not be fully withdrawn", () => {
     // just pressed: a row Composio described with no id and no name will be exactly as unreadable
     // next time, so the sentence names the dashboard instead. A 500 named neither.
     const sentence =
-      "Composio described 1 of its authorization configs for slack in a way this deployment " +
+      "the connection service described 1 of its authorization configs for slack in a way this deployment " +
       "cannot read, so whether one of them is already its own is not something it can tell.";
     const response = await removalApp(async () => {
       throw new BrokerRefusalError(sentence);
@@ -3272,7 +3276,9 @@ describe("enabling an app whose row was written before the failure", () => {
     expect(refusal).toContain("was added");
     // And none of the vendor blame the generic tail carries.
     expect(refusal).not.toContain("could not be enabled");
-    expect(refusal).not.toContain("Composio said nothing about why");
+    expect(refusal).not.toContain(
+      "the connection service said nothing about why",
+    );
     expect(refusal).not.toContain("COMPOSIO_API_KEY");
   });
 });

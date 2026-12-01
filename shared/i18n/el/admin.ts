@@ -272,13 +272,14 @@ export const EL_ADMIN: Record<string, string> = {
     "Αφαιρείται από αυτή την εγκατάσταση. Κανένας ψηφιακός υπάλληλος δεν μπορεί πια να το σχεδιάσει, και δεν μπορεί να αναιρεθεί.",
   "Delete it": "Διαγραφή",
   // Plugins
-  "Composio's own directory. Adding an app makes its tools available to grant; each person still connects their own account before any of them reads anything.":
-    "Ο κατάλογος της Composio. Η προσθήκη μιας εφαρμογής κάνει τα εργαλεία της διαθέσιμα για παραχώρηση· κάθε άτομο συνδέει πρώτα τον δικό του λογαριασμό πριν διαβαστεί οτιδήποτε.",
-  "Browse Composio": "Περιήγηση στη Composio",
+  "BlackArk's app directory. Adding an app makes its tools available to grant; each person still connects their own account before any of them reads anything.":
+    "Ο κατάλογος εφαρμογών της BlackArk. Η προσθήκη μιας εφαρμογής κάνει τα εργαλεία της διαθέσιμα για παραχώρηση· κάθε άτομο συνδέει πρώτα τον δικό του λογαριασμό πριν διαβαστεί οτιδήποτε.",
+  "App directory": "Κατάλογος εφαρμογών",
+  "Browse the app directory": "Περιήγηση στον κατάλογο εφαρμογών",
   "Search by name. The directory is too long to read, and nothing here has been reviewed by this deployment.":
     "Αναζήτηση με όνομα. Ο κατάλογος είναι πολύ μεγάλος για ανάγνωση, και τίποτα εδώ δεν έχει ελεγχθεί από αυτή την εγκατάσταση.",
   Apps: "Εφαρμογές",
-  "Search Composio apps": "Αναζήτηση εφαρμογών Composio",
+  "Search the app directory": "Αναζήτηση στον κατάλογο εφαρμογών",
   "Search by app name": "Αναζήτηση με όνομα εφαρμογής",
   Added: "Προστέθηκε",
   Tool: "Εργαλείο",
@@ -308,9 +309,9 @@ export const EL_ADMIN: Record<string, string> = {
     "Δεν υπάρχει κάτι να ρυθμιστεί. Αυτά τα εργαλεία λειτουργούν μέσα στην εγκατάσταση, στα δικά της δεδομένα.",
   "Built in": "Ενσωματωμένο",
   "How this is reached": "Πώς γίνεται η πρόσβαση",
-  "This app is reached through Composio, which holds the account. This deployment sends one key and the name of whoever is asking, so each person connects their own and a Digital employee sees only what that person can see. There is no token to paste.":
-    "Η πρόσβαση γίνεται μέσω Composio, που κρατά τον λογαριασμό. Η εγκατάσταση στέλνει ένα κλειδί και το όνομα αυτού που ρωτά, οπότε ο καθένας συνδέει τον δικό του και ο ψηφιακός υπάλληλος βλέπει μόνο ό,τι βλέπει εκείνος. Δεν χρειάζεται να επικολλήσετε διακριτικό.",
-  "Through Composio": "Μέσω Composio",
+  "This app is reached through BlackArk's connection service, which holds the account. This deployment sends one key and the name of whoever is asking, so each person connects their own and a Digital employee sees only what that person can see. There is no token to paste.":
+    "Η πρόσβαση γίνεται μέσω της υπηρεσίας συνδέσεων της BlackArk, που κρατά τον λογαριασμό. Η εγκατάσταση στέλνει ένα κλειδί και το όνομα αυτού που ρωτά, οπότε ο καθένας συνδέει τον δικό του και ο ψηφιακός υπάλληλος βλέπει μόνο ό,τι βλέπει εκείνος. Δεν χρειάζεται να επικολλήσετε διακριτικό.",
+  "Through BlackArk": "Μέσω BlackArk",
   "Access token": "Διακριτικό πρόσβασης",
   "Sent as a bearer token on every call to this vendor.":
     "Στέλνεται ως bearer token σε κάθε κλήση προς αυτόν τον πάροχο.",
@@ -376,13 +377,13 @@ export const EL_ADMIN: Record<string, string> = {
   "Everything in the catalogue is connected.":
     "Όλα τα στοιχεία του καταλόγου είναι συνδεδεμένα.",
   "Not added": "Δεν έχει προστεθεί",
-  "A directory this deployment has not reviewed, reached through Composio.":
-    "Κατάλογος που δεν έχει ελέγξει αυτή η εγκατάσταση, μέσω Composio.",
+  "A directory this deployment has not reviewed, reached through BlackArk's connection service.":
+    "Κατάλογος που δεν έχει ελέγξει αυτή η εγκατάσταση, μέσω της υπηρεσίας συνδέσεων της BlackArk.",
   "More apps": "Περισσότερες εφαρμογές",
   "A few hundred apps, reached as whoever is asking. Each person connects their own account.":
     "Μερικές εκατοντάδες εφαρμογές, με πρόσβαση ως αυτός που ρωτά. Ο καθένας συνδέει τον δικό του λογαριασμό.",
-  "Add your Composio key to enable a catalogue of tools. Set COMPOSIO_API_KEY on this deployment.":
-    "Προσθέστε το κλειδί Composio για να ενεργοποιηθεί ένας κατάλογος εργαλείων. Ορίστε το COMPOSIO_API_KEY σε αυτή την εγκατάσταση.",
+  "The app directory is not set up on this deployment yet.":
+    "Ο κατάλογος εφαρμογών δεν έχει ρυθμιστεί ακόμη σε αυτή την εγκατάσταση.",
   // Audit
   "Every action a digital employee took, and every one this deployment's policy refused.":
     "Κάθε ενέργεια ψηφιακού υπαλλήλου, και κάθε ενέργεια που απέρριψε η πολιτική της εγκατάστασης.",

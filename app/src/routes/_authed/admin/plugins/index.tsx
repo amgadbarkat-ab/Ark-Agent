@@ -257,7 +257,7 @@ function RouteComponent() {
 
           <PageSection
             description={t(
-              "A directory this deployment has not reviewed, reached through Composio.",
+              "A directory this deployment has not reviewed, reached through BlackArk's connection service.",
             )}
             title={t("More apps")}
           >
@@ -279,7 +279,7 @@ function RouteComponent() {
                     <IconPlug className="size-4" />
                   </RowMark>
                   <ItemContent>
-                    <ItemTitle>{t("Browse Composio")}</ItemTitle>
+                    <ItemTitle>{t("Browse the app directory")}</ItemTitle>
                     <ItemDescription>
                       {t(
                         "A few hundred apps, reached as whoever is asking. Each person connects their own account.",
@@ -298,10 +298,10 @@ function RouteComponent() {
                     <IconPlug className="size-4" />
                   </RowMark>
                   <ItemContent>
-                    <ItemTitle>Composio</ItemTitle>
+                    <ItemTitle>{t("App directory")}</ItemTitle>
                     <ItemDescription>
                       {t(
-                        "Add your Composio key to enable a catalogue of tools. Set COMPOSIO_API_KEY on this deployment.",
+                        "The app directory is not set up on this deployment yet.",
                       )}
                     </ItemDescription>
                   </ItemContent>

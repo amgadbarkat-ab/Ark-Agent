@@ -452,8 +452,8 @@ export const EL_SERVER_LABELS: Record<string, string> = {
   "There is no such memory.": "Δεν υπάρχει τέτοια ανάμνηση.",
   "The prices changed while you were looking. Read them again.":
     "Οι τιμές άλλαξαν όσο τις κοιτάζατε. Διαβάστε τις ξανά.",
-  "Composio is not configured for this deployment, so nothing was asked. Set COMPOSIO_API_KEY to make the brokered apps available; until it is set there is nothing to connect, nothing to grant and no Composio tool for a digital employee to call, and the admin Plugins page shows one row under More apps that goes nowhere.":
-    "Η Composio δεν έχει ρυθμιστεί για αυτή την εγκατάσταση, οπότε δεν ρωτήθηκε τίποτα. Ορίστε το COMPOSIO_API_KEY για να γίνουν διαθέσιμες οι εφαρμογές μέσω μεσάζοντα· μέχρι τότε δεν υπάρχει τίποτα για σύνδεση ή παραχώρηση ούτε εργαλείο Composio για κάποιον ψηφιακό υπάλληλο, και η σελίδα Πρόσθετα δείχνει μία γραμμή στις Περισσότερες εφαρμογές που δεν οδηγεί πουθενά.",
+  "The connection service is not configured for this deployment, so nothing was asked. Set COMPOSIO_API_KEY to make the brokered apps available; until it is set there is nothing to connect, nothing to grant and no the connection service tool for a digital employee to call, and the admin Plugins page shows one row under More apps that goes nowhere.":
+    "Η υπηρεσία συνδέσεων δεν έχει ρυθμιστεί για αυτή την εγκατάσταση, οπότε δεν ρωτήθηκε τίποτα. Ορίστε το COMPOSIO_API_KEY για να γίνουν διαθέσιμες οι εφαρμογές μέσω μεσάζοντα· μέχρι τότε δεν υπάρχει τίποτα για σύνδεση ή παραχώρηση ούτε εργαλείο της υπηρεσίας συνδέσεων για κάποιον ψηφιακό υπάλληλο, και η σελίδα Πρόσθετα δείχνει μία γραμμή στις Περισσότερες εφαρμογές που δεν οδηγεί πουθενά.",
   "No component is called {name}.": "Κανένα στοιχείο δεν ονομάζεται {name}.",
   "Agent {id} was not found.": "Ο ψηφιακός υπάλληλος {id} δεν βρέθηκε.",
   "Agent {id} cannot be managed by this actor.":

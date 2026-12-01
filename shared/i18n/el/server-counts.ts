@@ -4,14 +4,14 @@
  * `{plural} …` ones in server.ts, so `translateSentence` picks them first.
  */
 export const EL_SERVER_COUNTS: Record<string, string> = {
-  "{count} month where the payment service did not say whether it took the money. Look at Paddle's own record, then settle each one.":
-    "{count} μήνας όπου η υπηρεσία πληρωμών δεν είπε αν πήρε τα χρήματα. Δείτε το αρχείο της Paddle και διευθετήστε τον.",
-  "{count} months where the payment service did not say whether it took the money. Look at Paddle's own record, then settle each one.":
-    "{count} μήνες όπου η υπηρεσία πληρωμών δεν είπε αν πήρε τα χρήματα. Δείτε το αρχείο της Paddle και διευθετήστε τον καθένα.",
-  "{count} charge started over an hour ago and never recorded an answer. They are not retried; check Paddle, then settle them.":
-    "{count} χρέωση ξεκίνησε πριν από πάνω από μία ώρα και δεν κατέγραψε απάντηση. Δεν ξαναδοκιμάζεται· ελέγξτε την Paddle και διευθετήστε τη.",
-  "{count} charges started over an hour ago and never recorded an answer. They are not retried; check Paddle, then settle them.":
-    "{count} χρεώσεις ξεκίνησαν πριν από πάνω από μία ώρα και δεν κατέγραψαν απάντηση. Δεν ξαναδοκιμάζονται· ελέγξτε την Paddle και διευθετήστε τις.",
+  "{count} month where the payment service did not say whether it took the money. Look at the payment provider's own record, then settle each one.":
+    "{count} μήνας όπου η υπηρεσία πληρωμών δεν είπε αν πήρε τα χρήματα. Δείτε το αρχείο του παρόχου πληρωμών και διευθετήστε τον.",
+  "{count} months where the payment service did not say whether it took the money. Look at the payment provider's own record, then settle each one.":
+    "{count} μήνες όπου η υπηρεσία πληρωμών δεν είπε αν πήρε τα χρήματα. Δείτε το αρχείο του παρόχου πληρωμών και διευθετήστε τον καθένα.",
+  "{count} charge started over an hour ago and never recorded an answer. They are not retried; check the payment provider, then settle them.":
+    "{count} χρέωση ξεκίνησε πριν από πάνω από μία ώρα και δεν κατέγραψε απάντηση. Δεν ξαναδοκιμάζεται· ελέγξτε τον πάροχο πληρωμών και διευθετήστε τη.",
+  "{count} charges started over an hour ago and never recorded an answer. They are not retried; check the payment provider, then settle them.":
+    "{count} χρεώσεις ξεκίνησαν πριν από πάνω από μία ώρα και δεν κατέγραψαν απάντηση. Δεν ξαναδοκιμάζονται· ελέγξτε τον πάροχο πληρωμών και διευθετήστε τις.",
   "{count} listing is not visible to anyone until you approve or reject it.":
     "{count} καταχώριση δεν είναι ορατή σε κανέναν μέχρι να την εγκρίνετε ή να την απορρίψετε.",
   "{count} listings are not visible to anyone until you approve or reject them.":

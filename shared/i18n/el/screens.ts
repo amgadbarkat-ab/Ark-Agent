@@ -88,8 +88,8 @@ export const EL_SCREENS: Record<string, string> = {
   Account: "Λογαριασμός",
   "Whether you have connected this account could not be loaded, so nothing about it is shown here rather than something that may be wrong. Reload the page, and tell an administrator if it persists.":
     "Δεν ήταν δυνατό να φορτωθεί αν έχετε συνδέσει αυτόν τον λογαριασμό, οπότε δεν εμφανίζεται τίποτα αντί για κάτι που μπορεί να είναι λάθος. Ανανεώστε τη σελίδα και ενημερώστε τον διαχειριστή αν συνεχίζεται.",
-  "Reached through Composio, which holds the account, so a digital employee sees only what you can see.":
-    "Η πρόσβαση γίνεται μέσω Composio, που κρατά τον λογαριασμό, οπότε ο ψηφιακός υπάλληλος βλέπει μόνο ό,τι βλέπετε εσείς.",
+  "Reached through BlackArk's connection service, which holds the account, so a digital employee sees only what you can see.":
+    "Η πρόσβαση γίνεται μέσω της υπηρεσίας συνδέσεων της BlackArk, που κρατά τον λογαριασμό, οπότε ο ψηφιακός υπάλληλος βλέπει μόνο ό,τι βλέπετε εσείς.",
   "This is not a service you connect for yourself.":
     "Αυτή δεν είναι υπηρεσία που συνδέετε μόνοι σας.",
   "Finish signing in in your web browser. This page updates by itself when you are connected.":

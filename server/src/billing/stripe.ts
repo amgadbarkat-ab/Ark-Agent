@@ -78,7 +78,7 @@ export function stripeConfigProblems(config: StripeConfig): string[] {
   const problems: string[] = [];
   if (!stripeEnvironmentOf(config.secretKey)) {
     problems.push(
-      'STRIPE_SECRET_KEY is not a Stripe secret or restricted key ("sk_test_...", "rk_test_..." or the live ones).',
+      'STRIPE_SECRET_KEY is not a secret or restricted key for the payment provider ("sk_test_...", "rk_test_..." or the live ones).',
     );
   }
   if (!/^whsec_[A-Za-z0-9]+$/.test(config.webhookSecret)) {
@@ -90,7 +90,7 @@ export function stripeConfigProblems(config: StripeConfig): string[] {
   for (const [plan, price] of Object.entries(config.prices)) {
     if (!PRICE_ID.test(price)) {
       problems.push(
-        `The price for plan "${plan}" is not a Stripe price id ("price_...").`,
+        `The price for plan "${plan}" is not a price id for the payment provider ("price_...").`,
       );
     }
     // One price for two plans would make a notification's plan a coin toss.
@@ -102,7 +102,7 @@ export function stripeConfigProblems(config: StripeConfig): string[] {
   }
   if (Object.keys(config.prices).length === 0) {
     problems.push(
-      "No plan has a Stripe price. Set STRIPE_PRICE_AGENT and the others.",
+      "No plan has a price at the payment provider. Set STRIPE_PRICE_AGENT and the others.",
     );
   }
   return problems;
@@ -182,7 +182,7 @@ export function stripeBilling(config: StripeConfig): BillingProvider {
   const problems = stripeConfigProblems(config);
   if (problems.length > 0) {
     throw new Error(
-      `Stripe is not configured correctly. ${problems.join(" ")}`,
+      `The payment provider is not configured correctly. ${problems.join(" ")}`,
     );
   }
   const environment = stripeEnvironmentOf(
