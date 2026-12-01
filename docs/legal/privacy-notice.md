@@ -5,8 +5,8 @@
 
 ## Who we are
 
-Ark is run by **Value Data IKE**, a private company (ΙΚΕ) registered in Greece that trades as **BlackArk**
-("we", "us", "Ark"), [registration number in the Greek commercial registry (ΓΕΜΗ)], of [registered address]. For the personal data described here, Value Data IKE is the **controller**, except where a company
+Ark is run by **Value Data IKE**, trading as **BlackArk** ("we", "us", "Ark"). For the personal data
+described here, Value Data IKE is the **controller**, except where a company
 has bought Ark for its staff: for what those staff put into Ark, the company is the controller and Black
 Ark acts for it as a processor (see "If your employer or organisation uses Ark").
 

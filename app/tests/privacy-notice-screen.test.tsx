@@ -71,6 +71,9 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).not.toContain("N months");
   expect(text).not.toContain("Data Protection Officer");
   expect(text).toContain("Hellenic Data Protection Authority");
+  // Amgad, 1 Dec: the company by name only, and no placeholder left anywhere.
+  expect(text).toContain("Ark is run by Value Data IKE, trading as BlackArk");
+  expect(text).not.toMatch(/\[[^\]]*\]/);
   for (const name of [
     "Azure",
     "Microsoft",
