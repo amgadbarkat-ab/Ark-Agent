@@ -8,7 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code.
+- **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code. The desktop app's Anthropic setup now writes `claude-sonnet-4-6` too; an existing install picks it up on its first start after updating.
+- **NVIDIA as a model provider, with your own key (Amgad, 2 Dec).** Settings → Models → Add now offers NVIDIA (`https://integrate.api.nvidia.com/v1`). The person types their own key in the app; the model list comes from NVIDIA's own answer, so no model is built in. Mercury (Inception, `https://api.inceptionlabs.ai/v1`) was already there and suggests `mercury-3`.
 
 ## 0.1.63
 

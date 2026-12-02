@@ -57,6 +57,19 @@ describe("the provider catalogue", () => {
     ).toBe(false);
   });
 
+  // Amgad, 2 Dec 2026 (via COO): presets for NVIDIA and Inception, each with the person's own key.
+  test("NVIDIA and Inception (Mercury) are presets at their own addresses, with the person's own key", () => {
+    const nvidia = providerById("nvidia");
+    expect(nvidia?.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
+    expect(nvidia?.protocol).toBe("openai");
+    expect(nvidia?.keyRequired).toBe(true);
+    expect(nvidia?.baseUrlEditable).toBe(false);
+    const inception = providerById("inception");
+    expect(inception?.baseUrl).toBe("https://api.inceptionlabs.ai/v1");
+    expect(inception?.keyRequired).toBe(true);
+    expect(inception?.suggestedModels).toContain("mercury-3");
+  });
+
   test("Claude is offered with an API key, and the note says a subscription will not work", () => {
     const anthropic = providerById("anthropic");
     expect(anthropic?.keyRequired).toBe(true);

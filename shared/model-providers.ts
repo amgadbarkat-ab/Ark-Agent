@@ -162,6 +162,23 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
       "Free access is small and its terms change. Check the limits on your account.",
     ],
   },
+  {
+    // Amgad, 2 Dec 2026 (via COO): NVIDIA's hosted catalogue, with the person's own key. No model is
+    // built in: the list comes from NVIDIA's own answer, so a model it retires drops out of it.
+    id: "nvidia",
+    name: "NVIDIA",
+    tier: "free",
+    protocol: "openai",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    baseUrlEditable: false,
+    keyRequired: true,
+    keyHelpUrl: "https://build.nvidia.com/",
+    suggestedModels: [],
+    summary: "Open models hosted by NVIDIA, with your own key.",
+    notes: [
+      "Check the limits and terms on your NVIDIA account before using it with customer data.",
+    ],
+  },
 
   // ---- paid, with the person's own key ------------------------------------------------------
   {

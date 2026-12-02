@@ -158,6 +158,10 @@ export const EL_SCREENS3: Record<string, string> = {
     "Γρήγορα ανοιχτά μοντέλα με περιορισμένο δωρεάν όριο, με δικό σας κλειδί.",
   "Free access is small and its terms change. Check the limits on your account.":
     "Η δωρεάν πρόσβαση είναι μικρή και οι όροι της αλλάζουν. Ελέγξτε τα όρια του λογαριασμού σας.",
+  "Open models hosted by NVIDIA, with your own key.":
+    "Ανοιχτά μοντέλα που φιλοξενεί η NVIDIA, με δικό σας κλειδί.",
+  "Check the limits and terms on your NVIDIA account before using it with customer data.":
+    "Ελέγξτε τα όρια και τους όρους του λογαριασμού σας NVIDIA πριν το χρησιμοποιήσετε με δεδομένα πελατών.",
   "Anthropic (Claude)": "Anthropic (Claude)",
   "Claude, billed by Anthropic to your own API account.":
     "Claude, με χρέωση από την Anthropic στον δικό σας λογαριασμό API.",
