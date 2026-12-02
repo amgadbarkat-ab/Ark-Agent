@@ -9,10 +9,13 @@
  *   subscription it is an item on that subscription, changed at once and prorated; charged now, and
  *   only applied if that charge succeeds (`pending_if_incomplete`), so a sub-profile is never active
  *   unpaid. A customer without one pays on a Stripe checkout first.
+ * - Free sub-profiles (Amgad, 2 Dec 2026): a customer named in `subprofiles_free` has that many
+ *   counted as paid until its date, never bought or charged; `quantity` beyond them is bought as above.
  * - Without `quantity`: only how many are paid now.
  * - `members`: the team as the app has it (name, email, role, status, created, number of employees),
  *   passed to the Control Board for BlackArk's team to see. Never kept here.
- * Answers {"paid": n, "status": "none"|"active"|"checkout"|"past_due"|…, "checkoutUrl": null|"https://…"}.
+ * Answers {"paid": n, "status": "none"|"active"|"checkout"|"past_due"|…, "checkoutUrl": null|"https://…"},
+ * and "free": n when some are free.
  * Each change of the paid number or status, and each changed team list, goes to the board (signed).
  */
 
@@ -82,8 +85,11 @@ ark_board_flush($db, 5);
 ark_subprofile_table($db);
 
 $before = ark_subprofile_paid($db, $customer);
+// Free ones first (ark_subprofile_free): only what the customer asks beyond them is bought.
+$free = ark_subprofile_free($customer);
+$want = $quantity === null ? null : max(0, $quantity - $free);
 $checkoutUrl = null;
-if ($quantity !== null && $quantity !== $before['paid']) {
+if ($want !== null && $want !== $before['paid']) {
     /*
      * Changing what the customer pays (security review of v0.1.54, F7). A licence key or activation
      * code proves only that the caller holds one, and an old email can hold one. So:
@@ -105,7 +111,7 @@ if ($quantity !== null && $quantity !== $before['paid']) {
         // ended (v0.1.57): an old trial code someone kept must not claim them before the customer.
         team_answer(403, ['error' => 'Activate this ArkAgent with its current licence key first.', 'code' => 'proof_ended']);
     }
-    if ($quantity > $before['paid'] + ARK_SUBPROFILE_STEP) {
+    if ($want > $before['paid'] + ARK_SUBPROFILE_STEP) {
         team_answer(400, ['error' => 'Add at most ' . ARK_SUBPROFILE_STEP . ' sub-profiles at a time.', 'code' => 'too_many_at_once']);
     }
     $db->prepare('DELETE FROM team_changes WHERE at < ?')->execute([time() - 86400]);
@@ -125,10 +131,10 @@ if ($quantity !== null && $quantity !== $before['paid']) {
     $read = $db->prepare('SELECT * FROM subprofile_plans WHERE customer_id = ?');
     $read->execute([$customer]);
     $plan = $read->fetch() ?: null;
-    $change = ['quantity' => $quantity, 'proration_behavior' => 'always_invoice', 'payment_behavior' => 'pending_if_incomplete'];
+    $change = ['quantity' => $want, 'proration_behavior' => 'always_invoice', 'payment_behavior' => 'pending_if_incomplete'];
     if ($plan && (string) $plan['item_id'] !== '') {
         ark_stripe_api('/v1/subscription_items/' . rawurlencode((string) $plan['item_id']), $change);
-    } elseif ($quantity > 0) {
+    } elseif ($want > 0) {
         $find = $db->prepare("SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active' AND subscription_id LIKE 'sub_%' ORDER BY updated_at DESC LIMIT 1");
         $find->execute([$customer]);
         $licence = (string) $find->fetchColumn();
@@ -154,7 +160,7 @@ if ($quantity !== null && $quantity !== $before['paid']) {
                 'locale' => 'el',
                 'metadata' => $meta,
                 'subscription_data' => ['metadata' => $meta],
-                'line_items' => [['price' => $price, 'quantity' => $quantity]],
+                'line_items' => [['price' => $price, 'quantity' => $want]],
             ];
             if (ark_config('stripe_automatic_tax', false)) {
                 $form['automatic_tax'] = ['enabled' => 'true'];
@@ -222,4 +228,5 @@ if (is_array($members) && count($members) <= ARK_SUBPROFILE_MAX + 5) {
     }
 }
 
-team_answer(200, ['paid' => $after['paid'], 'status' => $after['status'], 'checkoutUrl' => $checkoutUrl]);
+team_answer(200, ['paid' => $after['paid'] + $free, 'status' => $after['status'], 'checkoutUrl' => $checkoutUrl]
+    + ($free > 0 ? ['free' => $free] : []));

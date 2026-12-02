@@ -8,6 +8,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **blackark.uk: free sub-profiles for a customer's trial (Amgad, 2 Dec).** `config.php` can give one customer a number of sub-profiles free until a date (`subprofiles_free`). They count as paid with no checkout or charge. Beyond them only the extra ones are bought. After the date the app suspends them until they are paid. Uploaded with `checkin/`, no app release.
+- **Signing: a licence key can carry Ark Team's tier.** `bun scripts/ark-trial.ts sign-license … --max-agents 5|10|20`. The app has read it since v0.1.49; a key without it counts as 5 per seat. With a trial file, this gives a trial at Ark Team 10 or 20 (docs/trials/README.md).
+
 ## 0.1.62
 
 - **No outside service is named on any screen (Amgad, 1 Dec, standing rule).** The app-connection pages, the phone estimate, the Ark Private Server offer and the server's messages now say "BlackArk's connection service", "the app directory" and "the payment provider", in English and Greek. Model providers whose keys a customer brings, and apps a customer connects, keep their names. A test fails the build if a name comes back.
