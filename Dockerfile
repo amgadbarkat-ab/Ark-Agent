@@ -37,10 +37,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=node-toolchain /usr/local /usr/local
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Ubuntu's own package server, or Ubuntu's official mirror when it does not answer, for each step
+# below that installs packages (docker/apt-sources-fallback).
+COPY --chmod=0755 docker/apt-sources-fallback /usr/local/sbin/apt-sources-fallback
+RUN apt-sources-fallback update && apt-get install -y --no-install-recommends \
       ca-certificates curl unzip xz-utils \
   && ln -s bun /usr/local/bin/bunx \
   && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+  && apt-sources-fallback restore \
   && rm -rf /root/.cache /tmp/* /var/lib/apt/lists/* \
   # PINNED, BECAUSE THE CHART NAMES THESE NUMBERS. `computers.podSecurityContext` runs a computer
   # pod as 1001, and without `--uid` that is only where these happen to land today: `ubuntu:24.04`
@@ -173,8 +177,9 @@ COPY docker/s6 /etc/s6-overlay
 # `DATABASE_URL` points wherever you like. The trade is the one you would expect: a database inside
 # a container lives and dies with that container unless /var/lib/postgresql is a mounted volume, and
 # the audit trail is the thing you would be losing.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-sources-fallback update && apt-get install -y --no-install-recommends \
       postgresql-16 postgresql-16-pgvector \
+  && apt-sources-fallback restore \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /var/lib/postgresql/data /var/run/postgresql \
   && chown -R postgres:postgres /var/lib/postgresql /var/run/postgresql
@@ -199,7 +204,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # which is why per-Bot computers and gVisor are not optional extras next to this feature. Run the
 # image with `--security-opt no-new-privileges` where the platform allows, which turns setuid off
 # entirely for anything not named here.
-RUN apt-get update && apt-get install -y --no-install-recommends sudo \
+RUN apt-sources-fallback update && apt-get install -y --no-install-recommends sudo \
+  && apt-sources-fallback restore \
   && rm -rf /var/lib/apt/lists/* \
   && printf '%s\n' \
     'pwuser ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg, /usr/bin/apt-key, /usr/bin/apt-cache' \

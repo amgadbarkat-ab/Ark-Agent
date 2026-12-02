@@ -1,0 +1,43 @@
+#!/bin/sh
+# Ubuntu's packages for an image build: from Ubuntu's own server, and from Ubuntu's official mirror on
+# Azure only when that server does not answer (1 Dec 2026: archive.ubuntu.com was down for hours and
+# stopped v0.1.62; Amgad chose this fallback). Every package is still checked with Ubuntu's signing
+# key, which the sources name and which this does not touch.
+#
+#   apt-sources-fallback update    apt-get update, switching this build step to the mirror if needed
+#   apt-sources-fallback restore   put the image's sources back, at the end of the same step
+#
+# The mirror is for that one step: a finished image installs from Ubuntu's own servers.
+set -eu
+
+SOURCES="${APT_SOURCES_FILE:-/etc/apt/sources.list.d/ubuntu.sources}"
+SAVED="${APT_SOURCES_SAVED:-/var/lib/apt/ubuntu.sources.before-mirror}"
+LOG="${APT_UPDATE_LOG:-/var/lib/apt/update.log}"
+MIRROR="http://azure.archive.ubuntu.com"
+
+case "${1:-}" in
+  update)
+    # apt-get update exits 0 even when it fetched nothing, so its output is read as well.
+    if apt-get -o Acquire::Retries=3 update >"$LOG" 2>&1 \
+      && ! grep -qE '^(W: Failed to fetch|E: )' "$LOG"; then
+      cat "$LOG"
+      rm -f "$LOG"
+      exit 0
+    fi
+    cat "$LOG" >&2
+    rm -f "$LOG"
+    echo "Ubuntu's package server did not answer: this build step uses Ubuntu's official mirror, $MIRROR." >&2
+    cp "$SOURCES" "$SAVED"
+    sed -i "s|http://archive.ubuntu.com|$MIRROR|g; s|http://security.ubuntu.com|$MIRROR|g" "$SOURCES"
+    apt-get -o Acquire::Retries=3 update
+    ;;
+  restore)
+    if [ -f "$SAVED" ]; then
+      mv "$SAVED" "$SOURCES"
+    fi
+    ;;
+  *)
+    echo "Use: apt-sources-fallback update | restore" >&2
+    exit 2
+    ;;
+esac

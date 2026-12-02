@@ -21,10 +21,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=node-toolchain /usr/local /usr/local
 COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Ubuntu's own package server, or Ubuntu's official mirror when it does not answer, for each step
+# below that installs packages (docker/apt-sources-fallback).
+COPY --chmod=0755 docker/apt-sources-fallback /usr/local/sbin/apt-sources-fallback
+RUN apt-sources-fallback update && apt-get install -y --no-install-recommends \
       ca-certificates curl unzip xz-utils \
   && ln -s bun /usr/local/bin/bunx \
   && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium \
+  && apt-sources-fallback restore \
   && rm -rf /root/.cache /tmp/* /var/lib/apt/lists/*
 
 WORKDIR /app
