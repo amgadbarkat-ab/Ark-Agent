@@ -419,7 +419,14 @@ export function createTeamService(dependencies: {
           409,
         );
       const auth = await dependencies.authContext();
-      const kept = await soleUser();
+      /*
+       * Kept only when that one person was never on a team: the owner of a single-user install from
+       * before teams. A former sub-profile left alone in a surviving database (its administrator
+       * deleted, then the app reinstalled; DT Lab, 2 Dec 2026) is not the owner, and keeping them
+       * collided with their own row, refusing set-up for ever.
+       */
+      const sole = await soleUser();
+      const kept = sole && !(await member(sole)) ? sole : null;
       let userId: string;
       let made = false;
       if (kept) userId = kept;

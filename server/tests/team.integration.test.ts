@@ -222,6 +222,43 @@ describe("a customer's team", () => {
     ).rejects.toThrow("already has its administrator");
   });
 
+  /*
+   * DT Lab, 2 Dec 2026 (#109): a reinstall over a surviving database whose administrator was deleted
+   * and whose one remaining person is a former sub-profile. That person is not the install's owner:
+   * set-up makes a new administrator beside them instead of being refused for ever.
+   */
+  test("a database whose only person is a sub-profile still gets its administrator", async () => {
+    const id = `user-${randomUUID()}`;
+    await database
+      .insert(users)
+      .values({
+        id,
+        email: `staff-${randomUUID()}@shop.example`,
+        name: "staff",
+      });
+    made.users.push(id);
+    await database
+      .insert(teamMembers)
+      .values({ userId: id, kind: "subprofile", status: "removed" });
+    const { team } = await service(billing(), id);
+    expect(await team.setupNeeded()).toBe(true);
+    const email = `owner-${randomUUID()}@shop.example`;
+    const admin = await team.setup({
+      name: "Owner",
+      email,
+      password: "the-owners-password",
+    });
+    expect(admin.userId).not.toBe(id);
+    expect(await team.setupNeeded()).toBe(false);
+    const [kept] = await database
+      .select()
+      .from(teamMembers)
+      .where(eq(teamMembers.userId, id));
+    expect(kept?.kind).toBe("subprofile");
+    const [staff] = await database.select().from(users).where(eq(users.id, id));
+    expect(staff?.email).not.toBe(email);
+  });
+
   test("an install with its one person keeps that person, and their password is replaced, never doubled", async () => {
     const id = `user-${randomUUID()}`;
     await database
