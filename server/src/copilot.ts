@@ -242,7 +242,7 @@ export function runtimeModelForEnvironment(
     provider === packageModel.provider
       ? packageModel.defaultModel
       : provider === "anthropic"
-        ? "claude-sonnet-4-5"
+        ? "claude-sonnet-4-6"
         : "gpt-5.6-terra";
   const selectedModelApplies =
     provider === "anthropic" ||

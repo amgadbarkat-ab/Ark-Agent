@@ -56,7 +56,7 @@ at `agent-langgraph` on a laptop.
 | `ANTHROPIC_BASE_URL` | unset                              | Anthropic-compatible endpoint that key is spent against.            |
 | `GOOGLE_API_KEY`     | unset                              | Google key when `BOT_PROVIDER=google`.                              |
 | `GOOGLE_GENERATIVE_AI_BASE_URL` | unset                   | Google-compatible endpoint that key is spent against.               |
-| `BOT_MODEL`          | provider default from Bot code/env | Model for the framework Bot (`agent-langgraph`). Provider defaults are `gpt-5.5`, `claude-sonnet-4-5`, and `gemini-2.5-flash`. |
+| `BOT_MODEL`          | provider default from Bot code/env | Model for the framework Bot (`agent-langgraph`). Provider defaults are `gpt-5.5`, `claude-sonnet-4-6`, and `gemini-2.5-flash`. |
 | `BOT_CONTEXT_TOKENS` | unset                              | The window, in tokens, of the model on this computer. The desktop app writes it for the model it runs. Set, every Bot (`agent-bot`, `agent-langgraph` and the default harness `agent-langgraph-agui`) sends the model only the tools a turn needs; unset, every tool is sent with every message. |
 | `AGENT_BOT_MODEL`    | `gpt-5.5`                          | Model for the proof-of-concept Bot (`agent-bot`), kept separate because it speaks `/v1/chat/completions` directly and refuses a model it cannot use. |
 | `BOT_HISTORY_TURNS`  | `12`                               | How many of the person's latest messages the built-in agent (`agent-bot`) shows the model each turn. `0` shows all of them. |

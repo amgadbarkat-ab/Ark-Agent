@@ -15,6 +15,8 @@ export const EL_TEAM: Record<string, string> = {
   "That email and password do not match.":
     "Το email και ο κωδικός δεν ταιριάζουν.",
   "The account could not be made.": "Ο λογαριασμός δεν δημιουργήθηκε.",
+  "This ArkAgent already has its administrator. Sign in with the administrator's email and password.":
+    "Αυτό το ArkAgent έχει ήδη διαχειριστή. Συνδεθείτε με το email και τον κωδικό του διαχειριστή.",
   "Too many wrong passwords. Try again in 15 minutes.":
     "Πάρα πολλοί λάθος κωδικοί. Δοκιμάστε ξανά σε 15 λεπτά.",
   "Make the administrator's account in the ArkAgent window on this computer.":

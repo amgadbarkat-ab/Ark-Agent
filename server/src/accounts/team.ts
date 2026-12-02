@@ -419,7 +419,14 @@ export function createTeamService(dependencies: {
           409,
         );
       const auth = await dependencies.authContext();
-      const kept = await soleUser();
+      /*
+       * Kept only when that one person was never on a team: the owner of a single-user install from
+       * before teams. A former sub-profile left alone in a surviving database (its administrator
+       * deleted, then the app reinstalled; DT Lab, 2 Dec 2026) is not the owner, and keeping them
+       * collided with their own row, refusing set-up for ever.
+       */
+      const sole = await soleUser();
+      const kept = sole && !(await member(sole)) ? sole : null;
       let userId: string;
       let made = false;
       if (kept) userId = kept;
@@ -451,6 +458,43 @@ export function createTeamService(dependencies: {
           "This ArkAgent already has its administrator.",
           409,
         );
+      }
+      /*
+       * Sub-profiles from before this administrator (a surviving database whose administrator was
+       * deleted) do not come back to life with their old passwords on the next billing sync: they
+       * are removed as `remove` would, and the new administrator adds staff again if they want them
+       * (Security Engineer, 2 Dec 2026, M1).
+       */
+      const leftover = (
+        await database
+          .select({ userId: teamMembers.userId })
+          .from(teamMembers)
+          .where(
+            and(
+              eq(teamMembers.kind, "subprofile"),
+              ne(teamMembers.status, "removed"),
+            ),
+          )
+      ).map((row) => row.userId);
+      if (leftover.length) {
+        await database
+          .update(teamMembers)
+          .set({ status: "removed", updatedAt: now() })
+          .where(inArray(teamMembers.userId, leftover));
+        await database
+          .delete(subprofileAgents)
+          .where(inArray(subprofileAgents.userId, leftover));
+        await database
+          .delete(sessions)
+          .where(inArray(sessions.userId, leftover));
+        await database
+          .delete(accounts)
+          .where(
+            and(
+              inArray(accounts.userId, leftover),
+              eq(accounts.providerId, "credential"),
+            ),
+          );
       }
       if (kept)
         await auth.internalAdapter.updateUser(userId, {
