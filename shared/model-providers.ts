@@ -176,6 +176,7 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
     suggestedModels: [],
     summary: "Open models hosted by NVIDIA, with your own key.",
     notes: [
+      "Free access is small and its terms change. Check the limits on your account.",
       "Check the limits and terms on your NVIDIA account before using it with customer data.",
     ],
   },

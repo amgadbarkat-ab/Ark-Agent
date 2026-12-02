@@ -81,6 +81,23 @@ export function PasswordSignIn() {
           const body = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
+          /*
+           * DT Lab, 2 Dec 2026: an ArkAgent reinstalled over its engine's surviving database already
+           * has its administrator. Asked again, the server says so, and the screen becomes signing
+           * in instead of a form that can only be refused.
+           */
+          if (
+            response.status === 409 &&
+            (await setup.refetch()).data === false
+          ) {
+            setAgain("");
+            setError(
+              t(
+                "This ArkAgent already has its administrator. Sign in with the administrator's email and password.",
+              ),
+            );
+            return;
+          }
           setError(
             body?.error
               ? sentenceNow(body.error)
@@ -88,6 +105,8 @@ export function PasswordSignIn() {
           );
           return;
         }
+        // Made: a sign-in that fails after this is retried as a sign-in, never as a second set-up.
+        queryClient.setQueryData(["team", "setup"], false);
       }
       await signIn();
     } finally {
