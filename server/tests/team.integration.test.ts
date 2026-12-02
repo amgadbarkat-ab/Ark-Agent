@@ -229,17 +229,22 @@ describe("a customer's team", () => {
    */
   test("a database whose only person is a sub-profile still gets its administrator", async () => {
     const id = `user-${randomUUID()}`;
-    await database
-      .insert(users)
-      .values({
-        id,
-        email: `staff-${randomUUID()}@shop.example`,
-        name: "staff",
-      });
+    await database.insert(users).values({
+      id,
+      email: `staff-${randomUUID()}@shop.example`,
+      name: "staff",
+    });
     made.users.push(id);
     await database
       .insert(teamMembers)
-      .values({ userId: id, kind: "subprofile", status: "removed" });
+      .values({ userId: id, kind: "subprofile", status: "active" });
+    await database.insert(accounts).values({
+      id: randomUUID(),
+      userId: id,
+      providerId: "credential",
+      accountId: id,
+      password: hash("the-staff-password"),
+    });
     const { team } = await service(billing(), id);
     expect(await team.setupNeeded()).toBe(true);
     const email = `owner-${randomUUID()}@shop.example`;
@@ -255,6 +260,16 @@ describe("a customer's team", () => {
       .from(teamMembers)
       .where(eq(teamMembers.userId, id));
     expect(kept?.kind).toBe("subprofile");
+    // Security Engineer, 2 Dec (M1): a leftover sub-profile does not come back to life with its old
+    // password. The new administrator adds staff again if they want them.
+    expect(kept?.status).toBe("removed");
+    const passwords = await database
+      .select()
+      .from(accounts)
+      .where(
+        and(eq(accounts.userId, id), eq(accounts.providerId, "credential")),
+      );
+    expect(passwords).toEqual([]);
     const [staff] = await database.select().from(users).where(eq(users.id, id));
     expect(staff?.email).not.toBe(email);
   });

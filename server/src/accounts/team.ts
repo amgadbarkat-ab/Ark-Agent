@@ -459,6 +459,43 @@ export function createTeamService(dependencies: {
           409,
         );
       }
+      /*
+       * Sub-profiles from before this administrator (a surviving database whose administrator was
+       * deleted) do not come back to life with their old passwords on the next billing sync: they
+       * are removed as `remove` would, and the new administrator adds staff again if they want them
+       * (Security Engineer, 2 Dec 2026, M1).
+       */
+      const leftover = (
+        await database
+          .select({ userId: teamMembers.userId })
+          .from(teamMembers)
+          .where(
+            and(
+              eq(teamMembers.kind, "subprofile"),
+              ne(teamMembers.status, "removed"),
+            ),
+          )
+      ).map((row) => row.userId);
+      if (leftover.length) {
+        await database
+          .update(teamMembers)
+          .set({ status: "removed", updatedAt: now() })
+          .where(inArray(teamMembers.userId, leftover));
+        await database
+          .delete(subprofileAgents)
+          .where(inArray(subprofileAgents.userId, leftover));
+        await database
+          .delete(sessions)
+          .where(inArray(sessions.userId, leftover));
+        await database
+          .delete(accounts)
+          .where(
+            and(
+              inArray(accounts.userId, leftover),
+              eq(accounts.providerId, "credential"),
+            ),
+          );
+      }
       if (kept)
         await auth.internalAdapter.updateUser(userId, {
           name: person.name,
