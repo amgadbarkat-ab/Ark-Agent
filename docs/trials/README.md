@@ -199,6 +199,42 @@ On the customer's computer: the file goes into the import folder before the firs
 After the administrator is made, they type the licence key in **Settings → Plan → Activation**.
 Keep the file and the key off chat and GitHub. They are the customer's access.
 
+## Signing on Windows (2 Dec 2026)
+
+BlackArk's signing computer is a Windows PC. It needs:
+
+1. **Bun 1.3.14**, the version this repository builds with. In PowerShell:
+   `powershell -c "iex \"& {$(irm https://bun.sh/install.ps1)} -Version 1.3.14\""`.
+   Then open a new PowerShell window and check `bun --version`.
+2. **A copy of this repository's `main`.** On GitHub, **Code → Download ZIP**, unpacked for example to
+   `C:\BlackArk\Ark-Agent-main`. Git is not needed, and neither is `bun install`: the signing tool
+   uses only what is in the folder.
+3. **The two private keys** in `%USERPROFILE%\.arklicense\`: `ark-trial-private.pem` and
+   `ark-license-private.pem`.
+
+Then, from the unpacked folder:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\windows\sign-trial-with-licence.ps1 `
+  -Source <the approved .arktrial or draft .json> `
+  -Starts 2026-12-02T00:00:00+02:00 -Ends 2027-01-01T00:00:00+02:00 -Name eurodiagnosi-2026-12-02
+```
+
+It does three things:
+- signs a new trial file from the approved profile, with only the dates changed;
+- signs the Ark Team 20 licence for the same customer, ending at the same moment, with the licence key;
+- checks both against the keys the app trusts.
+
+It prints no key. The files land in `%USERPROFILE%\.arklicense\out\`. The script checks that only
+that Windows account can open the folder, and stops otherwise.
+
+- **`-Source`** is the profile BlackArk signed and approved. A `.arktrial` must be signed by a trial
+  key the app trusts. A draft `.json` is taken only with `-Draft`.
+- **Before handing anything over,** read the customer, the dates and the employees it prints against
+  what was agreed.
+- **If any step fails,** both outputs are deleted.
+- **Hand over only what the last line names,** after "Both check out".
+
 ## Shop and delivery connectors (from v0.1.43)
 
 Every install has them, under **Settings → Connect your Data → Shop and delivery**. At the setup

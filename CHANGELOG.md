@@ -9,6 +9,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ## Unreleased
 
 - **blackark.uk: free sub-profiles for a customer's trial (Amgad, 2 Dec).** `config.php` can give one customer a number of sub-profiles free until a date (`subprofiles_free`). They count as paid with no checkout or charge. Beyond them only the extra ones are bought. After the date the app suspends them until they are paid. Uploaded with `checkin/`, no app release.
+- **Signing on Windows, in one step (2 Dec).** `scripts/windows/sign-trial-with-licence.ps1` signs a new trial file from the approved profile with only the dates new (`resign-profile`), then the licence for the same customer ending at the same moment (`sign-license-for-trial`, written only to a file), and checks both against the keys the app and blackark.uk trust (`check-trial-licence`). It prints no key.
 - **Signing: a licence key can carry Ark Team's tier.** `bun scripts/ark-trial.ts sign-license … --max-agents 5|10|20`. The app has read it since v0.1.49; a key without it counts as 5 per seat. With a trial file, this gives a trial at Ark Team 10 or 20 (docs/trials/README.md).
 
 ## 0.1.62
