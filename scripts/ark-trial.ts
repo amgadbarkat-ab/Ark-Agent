@@ -21,7 +21,7 @@
  *       needed where there is no setup session.
  *
  *   bun scripts/ark-trial.ts sign-license --customer <id> --period-end <date> [--plan team]
- *       [--seats 1] [--addons phone] [--renew-url https://…] [--key <pem>]
+ *       [--seats 1] [--max-agents 5|10|20] [--addons phone] [--renew-url https://…] [--key <pem>]
  *       Prints a paid licence key (v0.1.42), valid until the period end plus 7 days' grace. Signed
  *       with the licence key; until BlackArk makes a separate one, that is the trial key
  *       (shared/license-public-key.ts). Typing the same key again on a reinstall works.
@@ -59,7 +59,7 @@ import {
   LICENSE_GRACE_DAYS,
   readActivationCode,
 } from "../shared/activation";
-import { planById } from "../shared/plans";
+import { type AgentsPerSeat, isAgentsPerSeat, planById } from "../shared/plans";
 import {
   CODE_PREFIX,
   encodeBase64Url,
@@ -342,6 +342,11 @@ function signLicense(args: string[]) {
   const seats = Number(option(args, "--seats") ?? "1");
   if (!Number.isInteger(seats) || seats < 1) fail("--seats is a whole number.");
   const periodEnd = Date.parse(dateOption(args, "--period-end"));
+  // Ark Team's tier (Amgad, 2 Dec 2026): read by the app since v0.1.49; absent counts as 5 per seat.
+  const tier = option(args, "--max-agents");
+  if (tier !== undefined && !isAgentsPerSeat(Number(tier))) {
+    fail("--max-agents is one of Ark Team's tiers: 5, 10 or 20.");
+  }
   const renewUrl = option(args, "--renew-url");
   if (renewUrl && !renewUrl.startsWith("https://")) {
     fail("--renew-url must start with https://.");
@@ -355,6 +360,9 @@ function signLicense(args: string[]) {
       issuedAt: new Date().toISOString(),
       plan: plan as ActivationCode["plan"],
       seats,
+      ...(tier !== undefined
+        ? { maxAgents: Number(tier) as AgentsPerSeat }
+        : {}),
       validUntil: new Date(
         periodEnd + LICENSE_GRACE_DAYS * 24 * 60 * 60 * 1000,
       ).toISOString(),

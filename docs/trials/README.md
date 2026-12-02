@@ -150,11 +150,10 @@ in **Settings → Plan → Activation**. The same box also takes the unlock code
 **Which key signs what:**
 
 - **Trial activation codes:** the trial key.
-- **Licence keys:** the keys in `shared/license-public-key.ts`. Today that is the trial key. A
-  separate licence key for the payment server is a later step:
-  1. Make it with `keygen --dir ~/.arklicense`.
-  2. Add its public half to that file.
-  3. Remove the trial key from that file in a later release.
+- **Licence keys:** the licence key, `--key ~/.arklicense/ark-license-private.pem`. The app also
+  accepts the trial key for a licence (`shared/license-public-key.ts`). blackark.uk does not: it
+  takes a licence as proof only with its own `license_public_key`. A licence signed with the trial
+  key opens the app, but sub-profiles, Help & support and the renewal check are refused.
 
 **What the server refuses:**
 
@@ -169,6 +168,36 @@ in **Settings → Plan → Activation**. The same box also takes the unlock code
 **Renewal:** the app POSTs `{customerId, installId, version, nonce, validUntil}` to the key's
 `renewUrl` once a day. If the answer is `{"key": "ARK1-…"}` with a newer signed licence key for the
 same customer, the app takes it. If the answer is `{}`, nothing changes.
+
+## A trial at a larger Ark Team size (Amgad, 2 Dec 2026)
+
+A trial file's limit is the number of employees in its roster, and it carries no Ark Team size. For
+a trial at Ark Team 10 or 20 with room for employees the customer makes:
+
+1. **The trial file** names the employees BlackArk sets up, with the trial's dates and
+   `"createBlocked": true`. Its employees keep their signed role and instructions; their names can
+   change.
+2. **A licence key for the same customer**, signed with the licence key, at the tier, ending with the
+   trial. The licence's `validUntil` is the period end plus 7 days, so give `--period-end` 7 days
+   before the trial's `endsAt`:
+
+   ```
+   bun scripts/ark-trial.ts sign-license --customer <same id as the file> --period-end <endsAt minus 7 days> \
+     --seats 1 --max-agents 20 --key ~/.arklicense/ark-license-private.pem > <customer>.licence.txt
+   ```
+
+   An active licence lifts the file's block, and the limit becomes the tier times the seats. The
+   customer makes the extra employees with **New digital employee**, with their own names and
+   instructions. Settings → Plan shows a paid licence until that date, not a trial.
+3. **Free sub-profiles during the trial**, if agreed: in blackark.uk's `config.php`,
+   `'subprofiles_free' => ['<customer id>' => ['count' => 2, 'until' => '<the trial's endsAt>']]`.
+   Up to that count, sub-profiles are active with no checkout or charge until `until`. Beyond the
+   count, only the extra ones are paid for. After `until` the free ones count as unpaid, and the app
+   suspends them until they are paid, as after a failed renewal.
+
+On the customer's computer: the file goes into the import folder before the first start (above).
+After the administrator is made, they type the licence key in **Settings → Plan → Activation**.
+Keep the file and the key off chat and GitHub. They are the customer's access.
 
 ## Shop and delivery connectors (from v0.1.43)
 
