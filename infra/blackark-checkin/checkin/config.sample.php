@@ -102,6 +102,11 @@ return [
     'stripe_meter_key' => '',
     // Let Stripe add VAT at checkout (Stripe Tax must be set up in the dashboard first).
     'stripe_automatic_tax' => false,
+    // Sub-profiles a customer gets free while its trial lasts (Amgad, 2 Dec 2026): no checkout, no charge,
+    // until the date; beyond the count only the extra ones are paid for. Empty: none for anybody.
+    // Example: 'subprofiles_free' => ['<customer id>' => ['count' => 2, 'until' => '2027-01-01T00:00:00+02:00']],
+    'subprofiles_free' => [],
+
     // The secret the phone relay signs its balance and charge requests with: 32+ random characters,
     // the same as BILLING_SECRET in the relay's .env. Make it with: php -r 'echo bin2hex(random_bytes(32));'
     'relay_secret' => '',

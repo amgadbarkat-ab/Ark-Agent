@@ -85,6 +85,12 @@ return [
   'phone_low_email_reply_to' => 'general@blackark.example',
   'mail_outbox_dir' => __DIR__ . '/../outbox',
   'selfserve_trial_secret_key' => '$selfserve_secret',
+  // Free sub-profiles for one customer while a trial lasts (Amgad, 2 Dec): demo-clinic has 2 until a
+  // date to come; demo-shop's ended, so its paid tests below show an ended allowance changes nothing.
+  'subprofiles_free' => [
+    'demo-clinic' => ['count' => 2, 'until' => '2099-01-01T00:00:00+02:00'],
+    'demo-shop' => ['count' => 2, 'until' => '2020-01-01T00:00:00+02:00'],
+  ],
 ];
 PHP
 
@@ -976,6 +982,19 @@ got="$(ask_team "$(team_body demo-shop "$(profile_proof "$good")" ',"quantity":2
 php -r '$d = json_decode($argv[1], true); exit($d["paid"] === 0 && $d["status"] === "checkout" && $d["checkoutUrl"] === "https://checkout.stripe.com/c/pay/cs_test_fake" ? 0 : 1);' "$got" \
   && grep -q 'line_items%5B0%5D%5Bprice%5D=price_sub15' <(sent_to /v1/checkout/sessions) && grep -q 'line_items%5B0%5D%5Bquantity%5D=2' <(sent_to /v1/checkout/sessions) && grep -q 'metadata%5Bkind%5D=subprofiles' <(sent_to /v1/checkout/sessions) \
   && { pass=$((pass+1)); echo "ok   without Ark Team: 2 sub-profiles open a checkout on the EUR 15 price by lookup key, nothing paid yet"; } || { fail=$((fail+1)); echo "FAIL team checkout: $got $(last)"; }
+# Free sub-profiles while a trial lasts (Amgad, 2 Dec, for one customer): up to the count set in
+# config.php, no checkout and no charge; beyond it only the extra ones are paid for.
+checkouts_before="$(grep -c '^/fakestripe/v1/checkout/sessions ' "$work/fake/sent.log")"
+got="$(ask_team "$(team_body demo-clinic "$(profile_proof "$other")")")"
+[[ "$got" == '{"paid":2,"status":"none","checkoutUrl":null,"free":2}' ]] \
+  && { pass=$((pass+1)); echo "ok   a customer given 2 free sub-profiles has 2 that count, with nothing bought"; } || { fail=$((fail+1)); echo "FAIL free read: $got"; }
+got="$(ask_team "$(team_body demo-clinic "$(profile_proof "$other")" ',"quantity":2')")"
+[[ "$got" == '{"paid":2,"status":"none","checkoutUrl":null,"free":2}' ]] && [[ "$(grep -c '^/fakestripe/v1/checkout/sessions ' "$work/fake/sent.log")" == "$checkouts_before" ]] \
+  && { pass=$((pass+1)); echo "ok   asking for 2 of them opens no checkout and asks nothing of Stripe"; } || { fail=$((fail+1)); echo "FAIL free request: $got"; }
+got="$(ask_team "$(team_body demo-clinic "$(profile_proof "$other")" ',"quantity":3')")"
+php -r '$d = json_decode($argv[1], true); exit($d["paid"] === 2 && $d["free"] === 2 && $d["checkoutUrl"] === "https://checkout.stripe.com/c/pay/cs_test_fake" ? 0 : 1);' "$got" \
+  && grep -q 'line_items%5B0%5D%5Bquantity%5D=1' <(sent_to /v1/checkout/sessions) && grep -q 'client_reference_id=demo-clinic' <(sent_to /v1/checkout/sessions) \
+  && { pass=$((pass+1)); echo "ok   a third one is paid for on its own: the checkout is for 1, not 3"; } || { fail=$((fail+1)); echo "FAIL free plus one: $got $(sent_to /v1/checkout/sessions)"; }
 touch "$work/fake/checkout_done"
 got="$(ask_team "$(team_body demo-shop "$(profile_proof "$good")" ',"members":[{"name":"Maria","email":"maria@shop.example","role":"admin","status":"active","createdAt":"2026-11-24T10:00:00Z","agents":5},{"name":"Nikos","email":"nikos@shop.example","role":"subprofile","status":"pending_payment","createdAt":"2026-11-24T11:00:00Z","agents":2}]')")"
 [[ "$got" == '{"paid":2,"status":"active","checkoutUrl":null}' ]] && grep -q '"kind":"subprofiles"' "$orders" && grep -q '"quantity":2' "$orders" \

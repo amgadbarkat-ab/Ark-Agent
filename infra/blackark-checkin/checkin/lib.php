@@ -1390,6 +1390,27 @@ function ark_subprofile_table(PDO $db): void
  * How many sub-profiles this customer has paid for, asked of Stripe (never a copy kept here): the
  * item's quantity while its subscription is active, otherwise 0. A checkout left open finishes here.
  */
+/**
+ * Sub-profiles BlackArk gives one customer free of charge while its trial lasts (Amgad, 2 Dec 2026,
+ * for Eurodiagnosi's 30-day trial): `'subprofiles_free' => ['<customer id>' => ['count' => 2,
+ * 'until' => '<ISO date with offset>']]` in config.php. They count as paid until `until`, and are not
+ * bought, charged or sent to Stripe. After it, the count is 0 again, so the app suspends any of them
+ * the customer has not paid for since. 0 to ARK_SUBPROFILE_STEP; anything malformed counts as 0.
+ */
+function ark_subprofile_free(string $customer, ?int $now = null): int
+{
+    $all = ark_config('subprofiles_free', []);
+    $one = is_array($all) ? ($all[$customer] ?? null) : null;
+    if (!is_array($one) || !is_int($one['count'] ?? null) || !is_string($one['until'] ?? null)) {
+        return 0;
+    }
+    $until = strtotime($one['until']);
+    if ($until === false || ($now ?? time()) >= $until) {
+        return 0;
+    }
+    return max(0, min(ARK_SUBPROFILE_STEP, $one['count']));
+}
+
 function ark_subprofile_paid(PDO $db, string $customer): array
 {
     ark_subprofile_table($db);
