@@ -1,8 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readActivationCode } from "../shared/activation";
+import { readProfileFile } from "../shared/trial";
 
 /**
  * `sign-license --max-agents` (Amgad, 2 Dec 2026, for Eurodiagnosi): a licence key can carry Ark Team's
@@ -25,7 +26,9 @@ function run(...args: string[]) {
 }
 
 const key = join(dir, "keys", "ark-trial-private.pem");
-expect(run("keygen", "--dir", join(dir, "keys")).code).toBe(0);
+const made = run("keygen", "--dir", join(dir, "keys"));
+expect(made.code).toBe(0);
+const publicKey = made.out.split("\n").at(-1) ?? "";
 
 test("an Ark Team 20 licence for one seat, ending a week before its grace ends", () => {
   const signed = run(
@@ -80,4 +83,198 @@ test("only Ark Team's tiers are accepted", () => {
   expect(signed.code).not.toBe(0);
   expect(signed.out).toBe("");
   expect(signed.err).toContain("5, 10 or 20");
+});
+
+/**
+ * `resign-profile` (Amgad, 2 Dec 2026): a new trial for the same customer from the profile BlackArk
+ * already approved, a signed `.arktrial` or its draft, with only the dates and the issue time new.
+ */
+test("re-signing keeps every field but the dates and the issue time", () => {
+  const example = join(
+    import.meta.dir,
+    "..",
+    "docs",
+    "trials",
+    "profile-draft-example.json",
+  );
+  const draft = JSON.parse(readFileSync(example, "utf8"));
+  draft.issuedAt = "2026-11-15T10:00:00.000Z";
+  const draftPath = join(dir, "old.json");
+  writeFileSync(draftPath, JSON.stringify(draft));
+  const old = join(dir, "old.arktrial");
+  expect(run("sign-profile", draftPath, "--out", old, "--key", key).code).toBe(
+    0,
+  );
+  const fresh = join(dir, "new.arktrial");
+  const signed = run(
+    "resign-profile",
+    old,
+    "--starts",
+    "2026-12-02T00:00:00+02:00",
+    "--ends",
+    "2027-01-01T00:00:00+02:00",
+    "--out",
+    fresh,
+    "--key",
+    key,
+  );
+  expect(signed.code).toBe(0);
+  expect(signed.out).toContain("30 days");
+  const before = readProfileFile(readFileSync(old, "utf8")).profile;
+  const after = readProfileFile(readFileSync(fresh, "utf8")).profile;
+  expect(after.startsAt).toBe("2026-12-01T22:00:00.000Z");
+  expect(after.endsAt).toBe("2026-12-31T22:00:00.000Z");
+  expect(Date.parse(after.issuedAt)).toBeGreaterThan(
+    Date.parse(before.issuedAt),
+  );
+  const { startsAt: _s, endsAt: _e, issuedAt: _i, ...rest } = after;
+  const { startsAt: _s2, endsAt: _e2, issuedAt: _i2, ...was } = before;
+  expect(rest).toEqual(was);
+});
+
+test("re-signing refuses an end before the start", () => {
+  const signed = run(
+    "resign-profile",
+    join(dir, "old.arktrial"),
+    "--starts",
+    "2027-01-01T00:00:00+02:00",
+    "--ends",
+    "2026-12-02T00:00:00+02:00",
+    "--out",
+    join(dir, "bad.arktrial"),
+    "--key",
+    key,
+  );
+  expect(signed.code).not.toBe(0);
+});
+
+/**
+ * For the signing computer (Windows, 2 Dec 2026): the licence key is written straight to a file, so
+ * it never passes through a console, and the pair is checked before anyone carries it to a customer.
+ */
+test("--out writes the licence key to a file and prints no key", () => {
+  const out = join(dir, "pair.licence.txt");
+  const signed = run(
+    "sign-license",
+    "--customer",
+    "example-customer",
+    "--period-end",
+    "2026-12-25T00:00:00+02:00",
+    "--seats",
+    "1",
+    "--max-agents",
+    "20",
+    "--out",
+    out,
+    "--key",
+    key,
+  );
+  expect(signed.code).toBe(0);
+  expect(signed.out).not.toContain("ARK1-");
+  const written = readFileSync(out, "utf8").trim();
+  expect(readActivationCode(written).code).toMatchObject({ maxAgents: 20 });
+});
+
+test("check-trial-licence accepts a matching pair and names what it checked", () => {
+  const checked = run(
+    "check-trial-licence",
+    join(dir, "new.arktrial"),
+    join(dir, "pair.licence.txt"),
+    "--trial-public-key",
+    publicKey,
+    "--licence-public-key",
+    publicKey,
+  );
+  expect(checked.code).toBe(0);
+  expect(checked.out).toContain("example-customer");
+  expect(checked.out).toContain("20 digital employees");
+  expect(checked.out).not.toContain("ARK1-");
+});
+
+test("check-trial-licence refuses a licence signed by another key", () => {
+  const checked = run(
+    "check-trial-licence",
+    join(dir, "new.arktrial"),
+    join(dir, "pair.licence.txt"),
+    "--trial-public-key",
+    publicKey,
+  );
+  expect(checked.code).not.toBe(0);
+  expect(checked.err).toContain("licence");
+});
+
+test("check-trial-licence refuses a licence that ends on another day than the trial", () => {
+  const other = join(dir, "other.licence.txt");
+  run(
+    "sign-license",
+    "--customer",
+    "example-customer",
+    "--period-end",
+    "2026-12-20T00:00:00+02:00",
+    "--max-agents",
+    "20",
+    "--out",
+    other,
+    "--key",
+    key,
+  );
+  const checked = run(
+    "check-trial-licence",
+    join(dir, "new.arktrial"),
+    other,
+    "--trial-public-key",
+    publicKey,
+    "--licence-public-key",
+    publicKey,
+  );
+  expect(checked.code).not.toBe(0);
+  expect(checked.err).toContain("end");
+});
+
+test("sign-license-for-trial makes the licence from the trial file: same customer, same end", () => {
+  const out = join(dir, "for-trial.licence.txt");
+  const signed = run(
+    "sign-license-for-trial",
+    join(dir, "new.arktrial"),
+    "--max-agents",
+    "20",
+    "--out",
+    out,
+    "--key",
+    key,
+  );
+  expect(signed.code).toBe(0);
+  expect(signed.out).not.toContain("ARK1-");
+  const { code } = readActivationCode(readFileSync(out, "utf8").trim());
+  expect(code).toMatchObject({
+    action: "license",
+    customer: "example-customer",
+    plan: "team",
+    seats: 1,
+    maxAgents: 20,
+    validUntil: "2026-12-31T22:00:00.000Z",
+  });
+  const checked = run(
+    "check-trial-licence",
+    join(dir, "new.arktrial"),
+    out,
+    "--trial-public-key",
+    publicKey,
+    "--licence-public-key",
+    publicKey,
+  );
+  expect(checked.code).toBe(0);
+});
+
+test("sign-license-for-trial needs --out, so the key is never printed", () => {
+  const signed = run(
+    "sign-license-for-trial",
+    join(dir, "new.arktrial"),
+    "--max-agents",
+    "20",
+    "--key",
+    key,
+  );
+  expect(signed.code).not.toBe(0);
+  expect(signed.out).not.toContain("ARK1-");
 });
