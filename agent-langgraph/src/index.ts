@@ -156,7 +156,7 @@ if (REASONING_EFFORT && !USE_RESPONSES_API) {
 }
 
 function defaultModelFor(provider: string): string {
-  if (provider === "anthropic") return "claude-sonnet-4-5";
+  if (provider === "anthropic") return "claude-sonnet-4-6";
   if (provider === "google") return "gemini-2.5-flash";
   return "gpt-5.5";
 }

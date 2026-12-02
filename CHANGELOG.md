@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code.
+
 ## 0.1.63
 
 - **blackark.uk: free sub-profiles for a customer's trial (Amgad, 2 Dec).** `config.php` can give one customer a number of sub-profiles free until a date (`subprofiles_free`). They count as paid with no checkout or charge. Beyond them only the extra ones are bought. After the date the app suspends them until they are paid. Uploaded with `checkin/`, no app release.

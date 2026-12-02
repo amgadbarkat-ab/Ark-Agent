@@ -21,7 +21,7 @@ async function configuredModel() {
   const provider = process.env.BOT_PROVIDER?.trim() || "openai";
   const model =
     process.env.BOT_MODEL?.trim() ||
-    (provider === "anthropic" ? "claude-sonnet-4-5" : "gpt-4o-mini");
+    (provider === "anthropic" ? "claude-sonnet-4-6" : "gpt-4o-mini");
   const baseVariable =
     provider === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
   const baseURL = process.env[baseVariable]?.trim();

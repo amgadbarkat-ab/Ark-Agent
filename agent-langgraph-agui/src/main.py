@@ -130,7 +130,7 @@ def _model():
     provider = _resolve_provider(provider)
     if not configured_model:
         model = {
-            "anthropic": "claude-sonnet-4-5",
+            "anthropic": "claude-sonnet-4-6",
             "google_genai": "gemini-2.5-flash",
         }.get(provider, model)
     prefix, separator, _ = model.partition(":")
