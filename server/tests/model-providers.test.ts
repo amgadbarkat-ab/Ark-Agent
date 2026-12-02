@@ -31,7 +31,7 @@ const packageModel = {
 };
 const anthropicModel = {
   provider: "anthropic" as const,
-  defaultModel: "claude-sonnet-4-5",
+  defaultModel: "claude-sonnet-4-6",
 };
 
 describe("deployment API-key provider selection", () => {
@@ -84,7 +84,7 @@ describe("deployment API-key provider selection", () => {
       agents: "agents: []",
       channels: "channels: []",
       model:
-        "model: { provider: anthropic, credential_secret_ref: primary-model, default_model: claude-sonnet-4-5 }",
+        "model: { provider: anthropic, credential_secret_ref: primary-model, default_model: claude-sonnet-4-6 }",
       knowledge: "sources: []",
       themeCss: "",
     });
@@ -98,7 +98,7 @@ describe("deployment API-key provider selection", () => {
     expect(
       runtimeModelForEnvironment(packageModel, {
         BOT_PROVIDER: " anthropic ",
-        BOT_MODEL: " claude-sonnet-4-5 ",
+        BOT_MODEL: " claude-sonnet-4-6 ",
         OPENAI_BASE_URL: "",
       }),
     ).toEqual(anthropicModel);
@@ -239,7 +239,7 @@ test.each([
       });
       const model = runtimeModelForEnvironment(packageModel, {
         BOT_PROVIDER: "anthropic",
-        BOT_MODEL: "claude-sonnet-4-5",
+        BOT_MODEL: "claude-sonnet-4-6",
       });
       let encryptedValue = await encryptSecret(
         encryptionKey,
@@ -307,7 +307,7 @@ test.each([
         "stored-anthropic-two",
       ]);
       expect(
-        requests.every((entry) => entry.body?.model === "claude-sonnet-4-5"),
+        requests.every((entry) => entry.body?.model === "claude-sonnet-4-6"),
       ).toBe(true);
       expect(requests[1]?.body?.messages).toEqual(
         expect.arrayContaining([
@@ -324,7 +324,7 @@ test.each([
 test.each([
   {
     provider: "anthropic" as const,
-    defaultModel: "claude-sonnet-4-5",
+    defaultModel: "claude-sonnet-4-6",
     expectedUrl: "https://api.anthropic.com/v1/messages",
   },
   {
@@ -450,7 +450,7 @@ test("the production selector speaks native Anthropic and rereads its key", asyn
       expect(entry.authorization).toBeNull();
       expect(entry.version).toBe("2023-06-01");
       expect(entry.body).toMatchObject({
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-4-6",
         max_tokens: expect.any(Number),
         messages: [
           { role: "user", content: "Choose bank tools; return JSON." },
