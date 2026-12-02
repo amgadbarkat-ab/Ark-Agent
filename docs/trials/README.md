@@ -225,8 +225,15 @@ It does three things:
 - signs the Ark Team 20 licence for the same customer, ending at the same moment, with the licence key;
 - checks both against the keys the app trusts.
 
-It prints no key. The files land in `%USERPROFILE%\.arklicense\out\`, which only that Windows
-account can open.
+It prints no key. The files land in `%USERPROFILE%\.arklicense\out\`. The script checks that only
+that Windows account can open the folder, and stops otherwise.
+
+- **`-Source`** is the profile BlackArk signed and approved. A `.arktrial` must be signed by a trial
+  key the app trusts. A draft `.json` is taken only with `-Draft`.
+- **Before handing anything over,** read the customer, the dates and the employees it prints against
+  what was agreed.
+- **If any step fails,** both outputs are deleted.
+- **Hand over only what the last line names,** after "Both check out".
 
 ## Shop and delivery connectors (from v0.1.43)
 

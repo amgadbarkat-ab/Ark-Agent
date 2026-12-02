@@ -11,10 +11,11 @@
  *       Checks a draft profile and writes <customer>.arktrial next to it (or to --out).
  *       issuedAt is set to now when the draft has none.
  *
- *   bun scripts/ark-trial.ts resign-profile <file.arktrial | draft.json> --starts <date> --ends <date>
- *       [--key <pem>] [--out <file>]
+ *   bun scripts/ark-trial.ts resign-profile <file.arktrial | draft.json --draft> --starts <date>
+ *       --ends <date> [--key <pem>] [--out <file>]
  *       Signs a new trial for the same customer from the approved profile: only the dates and the
  *       issue time change (Amgad, 2 Dec 2026). A newer profile replaces the older one on import.
+ *       A .arktrial must be signed by a trial key the app trusts; a draft needs --draft.
  *
  *   bun scripts/ark-trial.ts sign-code --customer <id> --action extend --until <date> [--key <pem>]
  *   bun scripts/ark-trial.ts sign-code --customer <id> --action end|paid [--key <pem>]
@@ -258,12 +259,32 @@ function resignProfile(args: string[]) {
   }
   const text = readFileSync(resolve(sourcePath), "utf8");
   let source: Record<string, unknown>;
+  let signed: ReturnType<typeof readProfileFile> | null = null;
   try {
-    source = readProfileFile(text).profile as unknown as Record<
-      string,
-      unknown
-    >;
+    signed = readProfileFile(text);
   } catch {
+    signed = null;
+  }
+  if (signed) {
+    // Only what BlackArk signed is re-signed as it is (Security Engineer, 2 Dec 2026: R1).
+    if (
+      !signedByAny(
+        trialKeysFrom(args),
+        signed.file.profile,
+        signed.file.signature,
+      )
+    ) {
+      fail(
+        `${basename(sourcePath)} is not signed by BlackArk's trial key: nothing was re-signed.`,
+      );
+    }
+    source = signed.profile as unknown as Record<string, unknown>;
+  } else {
+    if (!args.includes("--draft")) {
+      fail(
+        `${basename(sourcePath)} is not a signed trial file. To sign a draft you have reviewed, add --draft.`,
+      );
+    }
     source = JSON.parse(text) as Record<string, unknown>;
   }
   const startsAt = dateOption(args, "--starts");
@@ -303,7 +324,8 @@ function signDraft(
     option(args, "--out") ??
       join(defaultDir, `${profile.customer.id}.arktrial`),
   );
-  writeFileSync(out, `${JSON.stringify(file, null, 2)}\n`);
+  writeFileSync(out, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(out, 0o600);
   console.log(`Signed ${basename(out)} for ${profile.customer.name}:`);
   console.log(
     `  ${profile.startsAt} to ${profile.endsAt} (${trialLengthDays(profile.startsAt, profile.endsAt)} days), plan ${profile.plan}`,
@@ -311,6 +333,12 @@ function signDraft(
   console.log(
     `  ${profile.roster.length} employees, making more ${profile.createBlocked ? "blocked" : "allowed"}`,
   );
+  for (const entry of profile.roster) {
+    console.log(
+      `    - ${entry.name} (${entry.title})${entry.lead ? ", lead" : ""}`,
+    );
+  }
+  console.log(`  customer id: ${profile.customer.id}`);
   console.log(`  check-in: ${profile.checkInUrl ?? "none"}`);
   console.log(
     `  paid add-ons: ${profile.addons?.join(", ") ?? "none (phone answering stays off)"}`,
@@ -383,6 +411,12 @@ function printActivation(code: ActivationCode, args: string[]) {
   console.log(full);
 }
 
+/** The trial keys this repository's app trusts, or --trial-public-key (for tests only). */
+function trialKeysFrom(args: string[]) {
+  const given = option(args, "--trial-public-key");
+  return (given ? [given] : [...TRIAL_PUBLIC_KEYS]).map(publicKeyFromBase64);
+}
+
 /**
  * The licence that goes with a trial file (Amgad, 2 Dec 2026): the file's customer and plan, ending at
  * the file's own end, at Ark Team's tier. Written only to --out, never printed.
@@ -432,11 +466,7 @@ function checkTrialLicence(args: string[]) {
   if (!profilePath || !licencePath || licencePath.startsWith("--")) {
     fail("Use: check-trial-licence <file.arktrial> <licence file>");
   }
-  const trialKeys = (
-    option(args, "--trial-public-key")
-      ? [option(args, "--trial-public-key") as string]
-      : [...TRIAL_PUBLIC_KEYS]
-  ).map(publicKeyFromBase64);
+  const trialKeys = trialKeysFrom(args);
   const licenceKey = publicKeyFromBase64(
     option(args, "--licence-public-key") ?? LICENSE_SIGNING_PUBLIC_KEY,
   );

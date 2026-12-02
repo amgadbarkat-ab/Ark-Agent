@@ -1,5 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readActivationCode } from "../shared/activation";
@@ -117,9 +123,12 @@ test("re-signing keeps every field but the dates and the issue time", () => {
     fresh,
     "--key",
     key,
+    "--trial-public-key",
+    publicKey,
   );
   expect(signed.code).toBe(0);
   expect(signed.out).toContain("30 days");
+  expect(signed.out).toContain("Front Desk");
   const before = readProfileFile(readFileSync(old, "utf8")).profile;
   const after = readProfileFile(readFileSync(fresh, "utf8")).profile;
   expect(after.startsAt).toBe("2026-12-01T22:00:00.000Z");
@@ -144,8 +153,50 @@ test("re-signing refuses an end before the start", () => {
     join(dir, "bad.arktrial"),
     "--key",
     key,
+    "--trial-public-key",
+    publicKey,
   );
   expect(signed.code).not.toBe(0);
+});
+
+/** Security Engineer, 2 Dec (R1): only what BlackArk signed, or a draft named as one, is re-signed. */
+test("re-signing refuses a trial file that BlackArk's trial key did not sign", () => {
+  const signed = run(
+    "resign-profile",
+    join(dir, "old.arktrial"),
+    "--starts",
+    "2026-12-02T00:00:00+02:00",
+    "--ends",
+    "2027-01-01T00:00:00+02:00",
+    "--out",
+    join(dir, "unsigned-source.arktrial"),
+    "--key",
+    key,
+  );
+  expect(signed.code).not.toBe(0);
+  expect(signed.err).toContain("not signed");
+});
+
+test("re-signing takes a draft only with --draft", () => {
+  const args = [
+    "resign-profile",
+    join(dir, "old.json"),
+    "--starts",
+    "2026-12-02T00:00:00+02:00",
+    "--ends",
+    "2027-01-01T00:00:00+02:00",
+    "--out",
+    join(dir, "from-draft.arktrial"),
+    "--key",
+    key,
+  ];
+  expect(run(...args).code).not.toBe(0);
+  expect(run(...args, "--draft").code).toBe(0);
+});
+
+test("a signed trial file is readable by its owner only", () => {
+  const mode = statSync(join(dir, "new.arktrial")).mode & 0o777;
+  expect(mode).toBe(0o600);
 });
 
 /**

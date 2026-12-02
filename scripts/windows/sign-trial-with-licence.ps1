@@ -5,7 +5,8 @@
 #     -Source <the approved .arktrial or draft .json> `
 #     -Starts 2026-12-02T00:00:00+02:00 -Ends 2027-01-01T00:00:00+02:00 -Name eurodiagnosi-2026-12-02
 #
-# 1. resign-profile: a new trial file from the approved profile, with only the dates new.
+# 1. resign-profile: a new trial file from the approved profile, with only the dates new. A .arktrial
+#    must be one BlackArk signed; a draft .json needs -Draft. Read the employees it prints.
 # 2. sign-license-for-trial: the licence key for the same customer, ending when the trial ends,
 #    signed with the licence key (the one blackark.uk checks). Written to a file, never shown.
 # 3. check-trial-licence: both checked against the keys the app trusts before anyone carries them.
@@ -18,6 +19,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Ends,
   [Parameter(Mandatory = $true)][string]$Name,
   [ValidateSet(5, 10, 20)][int]$MaxAgents = 20,
+  [switch]$Draft,
   [int]$Seats = 1,
   [string]$KeyDir = (Join-Path $HOME '.arklicense'),
   [string]$TrialKey = '',
@@ -39,9 +41,16 @@ foreach ($path in @($Source, $TrialKey, $LicenceKey, $tool)) {
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-# Only this Windows account may open the folder, and what is made in it.
-& icacls $OutDir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Could not limit $OutDir to $($env:USERNAME)." }
+# Only this Windows account may open the folder, and what is made in it. Checked afterwards: an
+# entry set on the folder before is kept by icacls, so any other account there stops the script.
+# By the account's SID, so there is no doubt which account is meant.
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+& icacls $OutDir /inheritance:r /grant:r "*$($sid.Value):(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not limit $OutDir to this account." }
+$others = (Get-Acl -LiteralPath $OutDir).Access | Where-Object {
+  $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value
+}
+if ($others) { throw "$OutDir can also be opened by $($others.IdentityReference -join ', '). Give a new -OutDir." }
 
 $trialOut = Join-Path $OutDir "$Name.arktrial"
 $licenceOut = Join-Path $OutDir "$Name.licence.txt"
@@ -54,9 +63,19 @@ function Invoke-ArkTrial {
   if ($LASTEXITCODE -ne 0) { throw "ark-trial.ts $($args[0]) stopped. Nothing is ready to hand over." }
 }
 
-Invoke-ArkTrial resign-profile $Source --starts $Starts --ends $Ends --out $trialOut --key $TrialKey
-Invoke-ArkTrial sign-license-for-trial $trialOut --max-agents $MaxAgents --seats $Seats --out $licenceOut --key $LicenceKey
-Invoke-ArkTrial check-trial-licence $trialOut $licenceOut
+$draftFlag = @()
+if ($Draft) { $draftFlag = @('--draft') }
+try {
+  Invoke-ArkTrial resign-profile $Source --starts $Starts --ends $Ends --out $trialOut --key $TrialKey @draftFlag
+  Invoke-ArkTrial sign-license-for-trial $trialOut --max-agents $MaxAgents --seats $Seats --out $licenceOut --key $LicenceKey
+  Invoke-ArkTrial check-trial-licence $trialOut $licenceOut
+} catch {
+  # Nothing half-made is left behind to be mistaken for a checked pair.
+  foreach ($path in @($trialOut, $licenceOut)) {
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+  }
+  throw
+}
 
 Write-Host ''
 Write-Host 'Ready. Take these two files to the customer''s computer by USB or a password manager, never by chat or email:'
