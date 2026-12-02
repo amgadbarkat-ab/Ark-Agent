@@ -18,7 +18,15 @@ const RETIRED = [
 ];
 
 const root = join(import.meta.dir, "..");
-const SKIP = new Set(["node_modules", ".git", "dist", "tests", "test", "__pycache__", ".venv"]);
+const SKIP = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "tests",
+  "test",
+  "__pycache__",
+  ".venv",
+]);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -28,7 +36,10 @@ function sources(dir: string): string[] {
     if (info.isDirectory()) return sources(path);
     if (!/\.(ts|tsx|py|json|ya?ml|toml)$/.test(entry)) return [];
     if (/\.test\.|_test\.py$|^test_/.test(entry)) return [];
-    if (/(^|\/)(bun\.lock|package-lock\.json|uv\.lock|poetry\.lock)$/.test(path)) return [];
+    if (
+      /(^|\/)(bun\.lock|package-lock\.json|uv\.lock|poetry\.lock)$/.test(path)
+    )
+      return [];
     return [path];
   });
 }
