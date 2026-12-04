@@ -23,12 +23,24 @@ export type PhoneLineHours = Partial<
 >;
 
 export const phoneLine = pgTable("phone_line", {
-  /** Always "line": one line per install. */
+  /**
+   * "line" for the first number; each further number the business orders (Amgad, 4 Dec 2026) is a
+   * line of its own, `line-<8 hex>`, with its own token from BlackArk's relay.
+   */
   id: text("id").primaryKey(),
+  /** The administrator's label for the number, such as "Reception". */
+  name: text("name").notNull().default(""),
   relayUrl: text("relay_url").notNull(),
+  /** The first of the employees who answer; kept for the lines saved before groups. */
   agentId: text("agent_id")
     .notNull()
     .references(() => agents.id, { onDelete: "cascade" }),
+  /**
+   * Everyone who answers this number, in order (Amgad, 4 Dec 2026: a call centre). Each new call goes
+   * to the one with the fewest live calls; empty for a line saved before groups, which `agentId`
+   * answers alone.
+   */
+  agentIds: jsonb("agent_ids").$type<string[]>().notNull().default([]),
   /** Whose employee answers, and whose callbacks they are. */
   ownerUserId: text("owner_user_id")
     .notNull()
@@ -56,6 +68,8 @@ export const phoneCalls = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** Twilio's call id; one row per call. */
     callId: text("call_id").notNull().unique(),
+    /** Which of the business's numbers the call came in on; null for calls before several lines. */
+    lineId: text("line_id"),
     agentId: text("agent_id").references(() => agents.id, {
       onDelete: "set null",
     }),

@@ -1,10 +1,13 @@
 /**
  * The business's phone line (#109), for an administrator, on Settings, then Connect your Data.
  *
- * Calls to the business's number are forwarded to a Twilio number, which BlackArk's relay passes to
- * this computer. One digital employee answers, in the speech service the customer chose, with the
- * customer's own key. The line token and the speech key are typed into masked fields once and stored
- * encrypted on this computer; neither is shown again. Below the form: the call log and callbacks.
+ * Calls to the business's number are forwarded to a number BlackArk provides, which BlackArk's relay
+ * passes to this computer. Digital employees answer, in the speech service the customer chose, with
+ * the customer's own key. The line token and the speech key are typed into masked fields once and
+ * stored encrypted on this computer; neither is shown again. Below the numbers: the call log.
+ *
+ * A call centre (Amgad, 4 Dec 2026): each number is answered by one or more employees, each new call
+ * going to the least busy, and a business can have more than one number, each with its own token.
  */
 import { IconPhone } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -30,10 +33,11 @@ import { queryClient } from "@/query-client";
 import { PhoneEstimator } from "./phone-estimator";
 
 type Form = {
+  name: string;
   relayUrl: string;
   lineToken: string;
   speechKey: string;
-  agentId: string;
+  agentIds: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -48,10 +52,11 @@ type Form = {
 export const BLACKARK_RELAY_URL = "https://blackark-phone.blackark.workers.dev";
 
 const EMPTY: Form = {
+  name: "",
   relayUrl: BLACKARK_RELAY_URL,
   lineToken: "",
   speechKey: "",
-  agentId: "",
+  agentIds: [],
   speechModel: "gpt-realtime",
   voice: "marin",
   greeting: "",
@@ -67,8 +72,9 @@ function formFrom(line: PhoneLine): Form {
   const saturday = line.hours?.["6"];
   return {
     ...EMPTY,
+    name: line.name,
     relayUrl: line.relayUrl,
-    agentId: line.agentId,
+    agentIds: line.agentIds?.length ? line.agentIds : [line.agentId],
     speechModel: line.speechModel,
     voice: line.voice,
     greeting: line.greeting,
@@ -115,54 +121,19 @@ export function PhoneLineSection() {
 
 function PhoneLineSettings() {
   const t = useT();
-  const id = useId();
   const line = useQuery(phoneLineQueryOptions());
   const calls = useQuery(phoneCallsQueryOptions());
   const employees = useQuery(agentListQueryOptions());
-  const save = useMutation(savePhoneLineMutationOptions(queryClient));
-  const remove = useMutation(removePhoneLineMutationOptions(queryClient));
   const done = useMutation(callbackDoneMutationOptions(queryClient));
-  const [form, setForm] = useState<Form>(EMPTY);
-  const [editing, setEditing] = useState(false);
-  const held = line.data?.line ?? null;
-
-  useEffect(() => {
-    if (held && !editing) setForm(formFrom(held));
-  }, [held, editing]);
-
-  const set = (field: keyof Form) => (value: string | boolean) =>
-    setForm((current) => ({ ...current, [field]: value }));
-
-  const text = (
-    name: keyof Form,
-    label: string,
-    options: { type?: string; placeholder?: string } = {},
-  ) => (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={`${id}-${name}`}>{label}</Label>
-      <Input
-        autoComplete={options.type === "password" ? "new-password" : "off"}
-        id={`${id}-${name}`}
-        onChange={(event) => set(name)(event.target.value)}
-        placeholder={options.placeholder}
-        spellCheck={false}
-        type={options.type ?? "text"}
-        value={String(form[name])}
-      />
-    </div>
+  const [adding, setAdding] = useState(false);
+  const lines = line.data?.lines ?? (line.data?.line ? [line.data.line] : []);
+  const balance = lines.find((one) => one.balance)?.balance ?? null;
+  const names = new Map(
+    (employees.data ?? []).map((employee) => [employee.id, employee.name]),
   );
-
-  const statusText = !held
-    ? t("Not set up.")
-    : held.status === "connected"
-      ? t("Answering calls.")
-      : held.status === "connecting"
-        ? t("Connecting to the relay…")
-        : held.status === "refused"
-          ? t("Not answering.")
-          : t("Switched off.");
-
-  const showForm = !held || editing;
+  const lineNames = new Map(
+    lines.map((one, index) => [one.id, numberLabel(t, one, index)]),
+  );
 
   return (
     <section aria-label={t("Phone line")} className="mt-8">
@@ -173,168 +144,47 @@ function PhoneLineSettings() {
         <div className="flex items-start gap-3">
           <IconPhone aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm" role="status">
-              {statusText}
-            </p>
-            {held?.problem ? (
-              <p className="mt-1 text-destructive text-xs">{t(held.problem)}</p>
-            ) : null}
-            {held?.balance ? (
-              <PhoneBalanceNotice balance={held.balance} />
-            ) : null}
+            {balance ? <PhoneBalanceNotice balance={balance} /> : null}
             <p className="mt-1 text-muted-foreground text-xs">
               {t(
-                "One digital employee answers the business's line: it greets the caller, answers within its instructions, takes callbacks and puts the caller through to a person. It makes no calls, and nothing is recorded.",
+                "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They make no calls, and nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.",
               )}
             </p>
           </div>
-          {held && !editing ? (
-            <div className="flex shrink-0 gap-2">
-              <Button
-                onClick={() => setEditing(true)}
-                size="sm"
-                variant="outline"
-              >
-                {t("Change")}
-              </Button>
-              <Button
-                disabled={remove.isPending}
-                onClick={() => remove.mutate()}
-                size="sm"
-                variant="ghost"
-              >
-                {t("Remove")}
-              </Button>
-            </div>
-          ) : null}
         </div>
 
-        {showForm ? (
-          <form
-            className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              save.mutate(
-                {
-                  relayUrl: form.relayUrl.trim(),
-                  ...(form.lineToken.trim()
-                    ? { lineToken: form.lineToken.trim() }
-                    : {}),
-                  ...(form.speechKey.trim()
-                    ? { speechKey: form.speechKey.trim() }
-                    : {}),
-                  agentId: form.agentId,
-                  speechModel: form.speechModel.trim(),
-                  voice: form.voice.trim(),
-                  greeting: form.greeting.trim(),
-                  hours: hoursFrom(form),
-                  enabled: form.enabled,
-                },
-                {
-                  onSuccess: () => {
-                    setForm((current) => ({
-                      ...current,
-                      lineToken: "",
-                      speechKey: "",
-                    }));
-                    setEditing(false);
-                  },
-                },
-              );
-            }}
-          >
-            {text("relayUrl", t("Relay address"), {
-              placeholder: BLACKARK_RELAY_URL,
-            })}
-            {text(
-              "lineToken",
-              held ? t("Line token (leave empty to keep)") : t("Line token"),
-              {
-                type: "password",
-              },
-            )}
-            {text(
-              "speechKey",
-              held
-                ? t("Speech key (leave empty to keep)")
-                : t("Speech key (OpenAI)"),
-              {
-                type: "password",
-              },
-            )}
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`${id}-agent`}>{t("Who answers")}</Label>
-              <select
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                id={`${id}-agent`}
-                onChange={(event) => set("agentId")(event.target.value)}
-                value={form.agentId}
-              >
-                <option value="">{t("Choose a digital employee")}</option>
-                {(employees.data ?? []).map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {text("speechModel", t("Speech model"), {
-              placeholder: "gpt-realtime",
-            })}
-            {text("voice", t("Voice"), { placeholder: "marin" })}
-            <div className="@min-[36rem]:col-span-2">
-              {text("greeting", t("Greeting"), {
-                placeholder: "Καλημέρα σας. Πώς μπορώ να βοηθήσω;",
-              })}
-            </div>
-            {text("weekdayFrom", t("Monday to Friday, from"), {
-              placeholder: "09:00",
-            })}
-            {text("weekdayTo", t("Monday to Friday, until"), {
-              placeholder: "17:00",
-            })}
-            {text("saturdayFrom", t("Saturday, from"), { placeholder: "" })}
-            {text("saturdayTo", t("Saturday, until"), { placeholder: "" })}
-            <label className="flex items-center gap-2 text-sm @min-[36rem]:col-span-2">
-              <input
-                checked={form.enabled}
-                onChange={(event) => set("enabled")(event.target.checked)}
-                type="checkbox"
-              />
-              {t("Answer calls")}
-            </label>
-            <div className="flex items-end gap-2">
-              <Button disabled={save.isPending} size="sm" type="submit">
-                {t("Save")}
-              </Button>
-              {editing ? (
-                <Button
-                  onClick={() => setEditing(false)}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("Cancel")}
-                </Button>
-              ) : null}
-            </div>
-            <p className="text-muted-foreground text-xs @min-[36rem]:col-span-2">
+        {lines.map((one, index) => (
+          <LineCard
+            employees={employees.data ?? []}
+            key={one.id}
+            label={numberLabel(t, one, index)}
+            line={one}
+            names={names}
+          />
+        ))}
+        {lines.length === 0 || adding ? (
+          <LineCard
+            employees={employees.data ?? []}
+            hasSpeechKey={lines.length > 0}
+            label={lines.length === 0 ? t("Your number") : t("New number")}
+            line={null}
+            names={names}
+            onClose={lines.length > 0 ? () => setAdding(false) : undefined}
+          />
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button onClick={() => setAdding(true)} size="sm" variant="outline">
+              {t("Add another number")}
+            </Button>
+            <p className="text-muted-foreground text-xs">
               {t(
-                "Outside the hours, the employee says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.",
+                "Each further number is ordered from BlackArk, which gives its own line token.",
               )}
             </p>
-            {save.error ? (
-              <p
-                className="text-destructive text-sm @min-[36rem]:col-span-2"
-                role="alert"
-              >
-                {save.error.message}
-              </p>
-            ) : null}
-          </form>
-        ) : null}
+          </div>
+        )}
 
-        {held ? (
+        {lines.length > 0 ? (
           <div className="mt-6">
             <h3 className="text-xs font-medium text-muted-foreground">
               {t("Calls")}
@@ -362,6 +212,19 @@ function PhoneLineSettings() {
                           : ""}
                       </span>
                     </div>
+                    {lines.length > 1 ||
+                    (call.agentId && names.has(call.agentId)) ? (
+                      <p className="mt-1 text-muted-foreground text-xs">
+                        {[
+                          lines.length > 1 && call.lineId
+                            ? lineNames.get(call.lineId)
+                            : null,
+                          call.agentId ? names.get(call.agentId) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    ) : null}
                     {call.summary ? (
                       <p className="mt-1">{call.summary}</p>
                     ) : null}
@@ -396,13 +259,289 @@ function PhoneLineSettings() {
             )}
           </div>
         ) : null}
-        {remove.error ? (
-          <p className="mt-2 text-destructive text-sm" role="alert">
-            {remove.error.message}
-          </p>
-        ) : null}
       </div>
     </section>
+  );
+}
+
+/** A number's name, or "Number 2" for one the administrator has not named. */
+function numberLabel(
+  t: ReturnType<typeof useT>,
+  line: PhoneLine,
+  index: number,
+): string {
+  return line.name.trim() || t("Number {n}", { n: index + 1 });
+}
+
+/** One of the business's numbers: who answers it and its status, and its form when changed or new. */
+function LineCard({
+  line,
+  label,
+  employees,
+  names,
+  hasSpeechKey = false,
+  onClose,
+}: {
+  line: PhoneLine | null;
+  label: string;
+  employees: { id: string; name: string }[];
+  names: Map<string, string>;
+  /** A new number may leave the speech key empty: the business's key is kept from its first. */
+  hasSpeechKey?: boolean;
+  onClose?: () => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const save = useMutation(savePhoneLineMutationOptions(queryClient));
+  const remove = useMutation(removePhoneLineMutationOptions(queryClient));
+  const [form, setForm] = useState<Form>(line ? formFrom(line) : EMPTY);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (line && !editing) setForm(formFrom(line));
+  }, [line, editing]);
+
+  const set = (field: keyof Form) => (value: string | boolean) =>
+    setForm((current) => ({ ...current, [field]: value }));
+
+  const toggle = (agentId: string) =>
+    setForm((current) => ({
+      ...current,
+      agentIds: current.agentIds.includes(agentId)
+        ? current.agentIds.filter((one) => one !== agentId)
+        : [...current.agentIds, agentId],
+    }));
+
+  const text = (
+    name: keyof Form,
+    label: string,
+    options: { type?: string; placeholder?: string } = {},
+  ) => (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={`${id}-${name}`}>{label}</Label>
+      <Input
+        autoComplete={options.type === "password" ? "new-password" : "off"}
+        id={`${id}-${name}`}
+        onChange={(event) => set(name)(event.target.value)}
+        placeholder={options.placeholder}
+        spellCheck={false}
+        type={options.type ?? "text"}
+        value={String(form[name])}
+      />
+    </div>
+  );
+
+  const statusText = !line
+    ? t("Not set up.")
+    : line.status === "connected"
+      ? t("Answering calls.")
+      : line.status === "connecting"
+        ? t("Connecting to the relay…")
+        : line.status === "refused"
+          ? t("Not answering.")
+          : t("Switched off.");
+
+  const showForm = !line || editing;
+  const answering = line
+    ? (line.agentIds?.length ? line.agentIds : [line.agentId])
+        .map((agentId) => names.get(agentId))
+        .filter(Boolean)
+        .join(", ")
+    : "";
+
+  return (
+    <fieldset
+      aria-label={label}
+      className="mt-4 rounded-md border border-border p-3"
+    >
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-sm">{label}</p>
+          <p className="text-sm" role="status">
+            {statusText}
+          </p>
+          {line && answering ? (
+            <p className="mt-1 text-muted-foreground text-xs">
+              {t("Answered by {names}", { names: answering })}
+            </p>
+          ) : null}
+          {line?.problem ? (
+            <p className="mt-1 text-destructive text-xs">{t(line.problem)}</p>
+          ) : null}
+        </div>
+        {line && !editing ? (
+          <div className="flex shrink-0 gap-2">
+            <Button
+              onClick={() => setEditing(true)}
+              size="sm"
+              variant="outline"
+            >
+              {t("Change")}
+            </Button>
+            <Button
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(line.id)}
+              size="sm"
+              variant="ghost"
+            >
+              {t("Remove")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {showForm ? (
+        <form
+          aria-label={label}
+          className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save.mutate(
+              {
+                lineId: line?.id ?? null,
+                form: {
+                  name: form.name.trim(),
+                  relayUrl: form.relayUrl.trim(),
+                  ...(form.lineToken.trim()
+                    ? { lineToken: form.lineToken.trim() }
+                    : {}),
+                  ...(form.speechKey.trim()
+                    ? { speechKey: form.speechKey.trim() }
+                    : {}),
+                  agentId: form.agentIds[0] ?? "",
+                  agentIds: form.agentIds,
+                  speechModel: form.speechModel.trim(),
+                  voice: form.voice.trim(),
+                  greeting: form.greeting.trim(),
+                  hours: hoursFrom(form),
+                  enabled: form.enabled,
+                },
+              },
+              {
+                onSuccess: () => {
+                  setForm((current) => ({
+                    ...current,
+                    lineToken: "",
+                    speechKey: "",
+                  }));
+                  setEditing(false);
+                  onClose?.();
+                },
+              },
+            );
+          }}
+        >
+          {text("name", t("Name of this number"), {
+            placeholder: t("Reception"),
+          })}
+          {text("relayUrl", t("Relay address"), {
+            placeholder: BLACKARK_RELAY_URL,
+          })}
+          {text(
+            "lineToken",
+            line ? t("Line token (leave empty to keep)") : t("Line token"),
+            { type: "password" },
+          )}
+          {text(
+            "speechKey",
+            line || hasSpeechKey
+              ? t("Speech key (leave empty to keep)")
+              : t("Speech key (OpenAI)"),
+            { type: "password" },
+          )}
+          <fieldset className="flex flex-col gap-1 @min-[36rem]:col-span-2">
+            <legend className="text-sm font-medium">{t("Who answers")}</legend>
+            {employees.length === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                {t("Choose a digital employee")}
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {employees.map((employee) => (
+                  <label
+                    className="flex items-center gap-2 text-sm"
+                    key={employee.id}
+                  >
+                    <input
+                      checked={form.agentIds.includes(employee.id)}
+                      onChange={() => toggle(employee.id)}
+                      type="checkbox"
+                    />
+                    {employee.name}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "Tick one or more. Each new call goes to the one with the fewest calls at that moment.",
+              )}
+            </p>
+          </fieldset>
+          {text("speechModel", t("Speech model"), {
+            placeholder: "gpt-realtime",
+          })}
+          {text("voice", t("Voice"), { placeholder: "marin" })}
+          <div className="@min-[36rem]:col-span-2">
+            {text("greeting", t("Greeting"), {
+              placeholder: "Καλημέρα σας. Πώς μπορώ να βοηθήσω;",
+            })}
+          </div>
+          {text("weekdayFrom", t("Monday to Friday, from"), {
+            placeholder: "09:00",
+          })}
+          {text("weekdayTo", t("Monday to Friday, until"), {
+            placeholder: "17:00",
+          })}
+          {text("saturdayFrom", t("Saturday, from"), { placeholder: "" })}
+          {text("saturdayTo", t("Saturday, until"), { placeholder: "" })}
+          <label className="flex items-center gap-2 text-sm @min-[36rem]:col-span-2">
+            <input
+              checked={form.enabled}
+              onChange={(event) => set("enabled")(event.target.checked)}
+              type="checkbox"
+            />
+            {t("Answer calls")}
+          </label>
+          <div className="flex items-end gap-2">
+            <Button disabled={save.isPending} size="sm" type="submit">
+              {t("Save")}
+            </Button>
+            {editing || onClose ? (
+              <Button
+                onClick={() => {
+                  setEditing(false);
+                  onClose?.();
+                }}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t("Cancel")}
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-muted-foreground text-xs @min-[36rem]:col-span-2">
+            {t(
+              "Outside the hours, the employee says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.",
+            )}
+          </p>
+          {save.error ? (
+            <p
+              className="text-destructive text-sm @min-[36rem]:col-span-2"
+              role="alert"
+            >
+              {save.error.message}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
+      {remove.error ? (
+        <p className="mt-2 text-destructive text-sm" role="alert">
+          {remove.error.message}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }
 

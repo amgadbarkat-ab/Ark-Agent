@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Phone: a call centre (Amgad, 4 Dec, for Eurodiagnosi).** A number can be answered by several digital employees: each new call goes to the one with the fewest calls at that moment, so five employees take five calls at once, one each, and a sixth caller is still answered. A business can also have more than one number, each a line of its own with the token BlackArk gives for it and its own employees; a further number keeps the business's speech key when none is typed. Settings shows each number, who answers it, and in the call log which number and which employee took each call. A line saved before this keeps working unchanged.
+
 ## 0.1.64
 
 - **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code. The desktop app's Anthropic setup now writes `claude-sonnet-4-6` too; an existing install picks it up on its first start after updating.

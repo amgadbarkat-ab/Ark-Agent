@@ -7,8 +7,14 @@ export type PhoneLineHours = Partial<
 >;
 
 export type PhoneLine = {
+  /** "line" for the first number; each further number has its own (Amgad, 4 Dec 2026). */
+  id: string;
+  /** The administrator's label for the number, such as "Reception". */
+  name: string;
   relayUrl: string;
   agentId: string;
+  /** Everyone who answers this number; each new call goes to the least busy. */
+  agentIds: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -31,6 +37,9 @@ export type PhoneBalance = {
 
 export type PhoneCall = {
   id: string;
+  /** Which number it came in on, and who answered; null for calls before several numbers. */
+  lineId: string | null;
+  agentId: string | null;
   fromNumber: string;
   startedAt: string;
   durationSeconds: number | null;
@@ -51,7 +60,12 @@ export const phoneLineKeys = {
 };
 
 /** Whether the paid add-on is on for this business, and the line when it is. */
-export type PhoneLineState = { allowed: boolean; line: PhoneLine | null };
+export type PhoneLineState = {
+  allowed: boolean;
+  line: PhoneLine | null;
+  /** Every number, the first first. */
+  lines: PhoneLine[];
+};
 
 export function phoneLineQueryOptions() {
   return queryOptions({

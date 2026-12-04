@@ -1,14 +1,20 @@
 /**
- * The business's phone line (#109), for administrators: set it up, switch it off, remove it, and
- * read the call log. Mounted at `/api/phone-line`.
+ * The business's phone lines (#109), for administrators: set them up, switch them off, remove them,
+ * and read the call log. Mounted at `/api/phone-line`. `/` is the first number, as before several
+ * numbers; `/lines` and `/lines/:id` are every number (Amgad, 4 Dec 2026: a call centre).
  *
  * The line token and the speech key go in once, in masked fields, and are never sent back.
  */
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AppVariables, requireAdmin } from "../auth/guards";
-import { PhoneLineRefusedError, type PhoneLineService } from "./service";
+import {
+  isLineId,
+  MAX_ANSWERING,
+  PhoneLineRefusedError,
+  type PhoneLineService,
+} from "./service";
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const day = z
@@ -19,7 +25,9 @@ const body = z.strictObject({
   relayUrl: z.string().trim().url().max(300),
   lineToken: z.string().trim().min(20).max(200).optional(),
   speechKey: z.string().trim().min(10).max(400).optional(),
+  name: z.string().trim().max(60).optional(),
   agentId: z.string().min(1).max(200),
+  agentIds: z.array(z.string().min(1).max(200)).max(MAX_ANSWERING).optional(),
   speechModel: z
     .string()
     .trim()
@@ -57,32 +65,78 @@ export function createPhoneLineRoutes(options: {
     return context.json({
       allowed,
       line: allowed ? await phoneLine.settings() : null,
+      lines: allowed ? await phoneLine.lines() : [],
     });
   });
 
-  routes.put("/", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
+  const INVALID =
+    "Check the relay address, the employee, the voice, the greeting and the hours.";
+
+  /** Saves one line from the request, or answers why not. */
+  async function saveFrom(
+    context: Context<{ Variables: AppVariables }>,
+    write: (
+      input: z.infer<typeof body>,
+    ) => ReturnType<PhoneLineService["save"]>,
+  ) {
     const parsed = body.safeParse(await context.req.json().catch(() => null));
-    if (!parsed.success) {
-      return context.json(
-        {
-          error:
-            "Check the relay address, the employee, the voice, the greeting and the hours.",
-        },
-        400,
-      );
-    }
+    if (!parsed.success) return context.json({ error: INVALID }, 400);
     try {
-      return context.json({
-        line: await phoneLine.save(context.var.actor.id, parsed.data),
-      });
+      return context.json({ line: await write(parsed.data) });
     } catch (error) {
       if (error instanceof PhoneLineRefusedError) {
         return context.json({ error: error.message }, 400);
       }
       throw error;
     }
+  }
+
+  routes.put("/", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    return saveFrom(context, (input) =>
+      phoneLine.save(context.var.actor.id, input),
+    );
+  });
+
+  routes.get("/lines", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const allowed = await phoneLine.allowed();
+    return context.json({
+      allowed,
+      lines: allowed ? await phoneLine.lines() : [],
+    });
+  });
+
+  /** A further number the business ordered, with the token BlackArk gave for it. */
+  routes.post("/lines", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    return saveFrom(context, (input) =>
+      phoneLine.add(context.var.actor.id, input),
+    );
+  });
+
+  routes.put("/lines/:id", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const id = context.req.param("id");
+    if (!isLineId(id)) return context.json({ error: "No such line." }, 404);
+    if (!(await phoneLine.lines()).some((line) => line.id === id))
+      return context.json({ error: "No such line." }, 404);
+    return saveFrom(context, (input) =>
+      phoneLine.save(context.var.actor.id, input, id),
+    );
+  });
+
+  routes.delete("/lines/:id", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const id = context.req.param("id");
+    if (!isLineId(id)) return context.json({ error: "No such line." }, 404);
+    await phoneLine.remove(context.var.actor.id, id);
+    return context.body(null, 204);
   });
 
   routes.delete("/", requireUser, async (context) => {

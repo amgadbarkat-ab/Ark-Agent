@@ -7,7 +7,10 @@ export type PhoneLineForm = {
   relayUrl: string;
   lineToken?: string;
   speechKey?: string;
+  name: string;
+  /** The first of `agentIds`, for servers from before groups. */
   agentId: string;
+  agentIds: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -15,15 +18,27 @@ export type PhoneLineForm = {
   enabled: boolean;
 };
 
+/** Saves a number: a new one (`lineId` null, with the token BlackArk gave for it) or a change. */
 export function savePhoneLineMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (form: PhoneLineForm) =>
+    mutationFn: async ({
+      lineId,
+      form,
+    }: {
+      lineId: string | null;
+      form: PhoneLineForm;
+    }) =>
       (
-        await client("/api/phone-line", {
-          method: "PUT",
-          body: form,
-          fallback: "The phone line could not be saved",
-        })
+        await client(
+          lineId
+            ? `/api/phone-line/lines/${encodeURIComponent(lineId)}`
+            : "/api/phone-line/lines",
+          {
+            method: lineId ? "PUT" : "POST",
+            body: form,
+            fallback: "The phone line could not be saved",
+          },
+        )
       ).json(),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: phoneLineKeys.all }),
@@ -32,8 +47,8 @@ export function savePhoneLineMutationOptions(queryClient: QueryClient) {
 
 export function removePhoneLineMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async () => {
-      await client("/api/phone-line", {
+    mutationFn: async (lineId: string) => {
+      await client(`/api/phone-line/lines/${encodeURIComponent(lineId)}`, {
         method: "DELETE",
         fallback: "The phone line could not be removed",
       });

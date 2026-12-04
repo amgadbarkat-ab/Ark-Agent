@@ -79,4 +79,27 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η φόρτωση της τηλεφωνικής γραμμής",
   "Could not load the call log":
     "Δεν ήταν δυνατή η φόρτωση του αρχείου κλήσεων",
+  // A call centre on the phone lines (Amgad, 4 Dec 2026).
+  "Add another number": "Προσθήκη άλλου αριθμού",
+  "Answered by {names}": "Απαντούν: {names}",
+  "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They make no calls, and nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.":
+    "Ψηφιακοί υπάλληλοι απαντούν στους αριθμούς της επιχείρησης: χαιρετούν όποιον καλεί, απαντούν μέσα στις οδηγίες τους, κρατούν αιτήματα επανάκλησης και μεταφέρουν την κλήση σε άνθρωπο. Δεν κάνουν κλήσεις και τίποτα δεν ηχογραφείται. Όταν απαντούν περισσότεροι σε έναν αριθμό, κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις.",
+  "Each further number is ordered from BlackArk, which gives its own line token.":
+    "Κάθε επιπλέον αριθμός παραγγέλνεται από την BlackArk, που δίνει το δικό του κλειδί γραμμής.",
+  "Name of this number": "Όνομα αυτού του αριθμού",
+  "New number": "Νέος αριθμός",
+  "Number {n}": "Αριθμός {n}",
+  Reception: "Υποδοχή",
+  "Tick one or more. Each new call goes to the one with the fewest calls at that moment.":
+    "Επιλέξτε έναν ή περισσότερους. Κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις εκείνη τη στιγμή.",
+  "Your number": "Ο αριθμός σας",
+  "Choose at least one digital employee to answer.":
+    "Επιλέξτε τουλάχιστον έναν ψηφιακό υπάλληλο να απαντά.",
+  "At most 20 digital employees answer one number.":
+    "Σε έναν αριθμό απαντούν το πολύ 20 ψηφιακοί υπάλληλοι.",
+  "This computer answers at most 20 numbers.":
+    "Αυτός ο υπολογιστής απαντά σε το πολύ 20 αριθμούς.",
+  "Enter the line token BlackArk gave for this number.":
+    "Συμπληρώστε το κλειδί γραμμής που έδωσε η BlackArk για αυτόν τον αριθμό.",
+  "No such line.": "Δεν υπάρχει τέτοια γραμμή.",
 };
