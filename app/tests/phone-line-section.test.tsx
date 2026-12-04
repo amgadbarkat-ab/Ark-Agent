@@ -60,6 +60,25 @@ function serve() {
         lines: [reception],
       });
     if (url === "/api/phone-line/calls") return Response.json({ calls: [] });
+    if (url === "/api/phone-line/numbers")
+      return Response.json({
+        available: true,
+        monthlyCents: 500,
+        buyUrl: "https://blackark.uk/checkin/buy/?customer=demo-shop&number=1",
+        numbers: [
+          {
+            id: "0123456789abcdef",
+            status: "ready",
+            number: "+302100000099",
+            orderedAt: "2026-12-04T10:00:00Z",
+            readyAt: "2026-12-05T09:00:00Z",
+            lineId: null,
+          },
+        ],
+        error: null,
+      });
+    if (url === "/api/phone-line/numbers/0123456789abcdef/set-up")
+      return Response.json({ line: { ...reception, id: "line-0000abcd" } });
     if (url === "/api/agents") return Response.json({ agents: employees });
     if (url === "/api/phone-line/lines" && method === "POST")
       return Response.json({ line: { ...reception, id: "line-0000abcd" } });
@@ -91,7 +110,11 @@ test("a further number is added with its token and the employees ticked for it",
   const user = userEvent.setup({ document });
   const screen = renderSection();
   await user.click(
-    await screen.findByRole("button", { name: "Add another number" }, SLOW),
+    await screen.findByRole(
+      "button",
+      { name: "Add a number with a line token" },
+      SLOW,
+    ),
   );
   const form = await screen.findByRole("form", { name: "New number" }, SLOW);
   await user.type(
@@ -126,3 +149,34 @@ test("a further number is added with its token and the employees ticked for it",
   // No speech key typed: the business's key is kept from its first number.
   expect(posted).not.toHaveProperty("speechKey");
 });
+
+test("a number bought in the app is set up with the employees ticked, and no token is asked for", async () => {
+  const sent = serve();
+  const user = userEvent.setup({ document });
+  const screen = renderSection();
+  expect(
+    await screen.findByText(
+      "€5 a month per number, excl. VAT, paid on BlackArk's page. Calls use the same phone balance.",
+      {},
+      SLOW,
+    ),
+  ).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "Set it up" }));
+  const form = await screen.findByRole("form", { name: "+302100000099" }, SLOW);
+  expect(within(form).queryByLabelText("Line token")).toBeNull();
+  await user.click(within(form).getByLabelText("Maria"));
+  await user.type(within(form).getByLabelText("Greeting"), "Αποτελέσματα.");
+  await user.click(within(form).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(
+      sent.some(
+        (one) =>
+          one.method === "POST" &&
+          one.url === "/api/phone-line/numbers/0123456789abcdef/set-up",
+      ),
+    ).toBe(true),
+  );
+  const posted = sent.find((one) => one.url.endsWith("/set-up"))?.body;
+  expect(posted).toMatchObject({ agentIds: ["a3"], greeting: "Αποτελέσματα." });
+  expect(posted).not.toHaveProperty("lineToken");
+}, 15_000);

@@ -15,12 +15,15 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatEur } from "@/lib/account/queries";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { openInBrowser } from "@/lib/external-links";
 import { dateLocale, useT } from "@/lib/i18n";
 import {
   callbackDoneMutationOptions,
   removePhoneLineMutationOptions,
   savePhoneLineMutationOptions,
+  setUpPhoneNumberMutationOptions,
 } from "@/lib/phone-line/mutations";
 import {
   type PhoneBalance,
@@ -28,8 +31,10 @@ import {
   type PhoneLineHours,
   phoneCallsQueryOptions,
   phoneLineQueryOptions,
+  phoneNumbersQueryOptions,
 } from "@/lib/phone-line/queries";
 import { queryClient } from "@/query-client";
+
 import { PhoneEstimator } from "./phone-estimator";
 
 type Form = {
@@ -125,7 +130,9 @@ function PhoneLineSettings() {
   const calls = useQuery(phoneCallsQueryOptions());
   const employees = useQuery(agentListQueryOptions());
   const done = useMutation(callbackDoneMutationOptions(queryClient));
+  const ordered = useQuery(phoneNumbersQueryOptions());
   const [adding, setAdding] = useState(false);
+  const [settingUp, setSettingUp] = useState<string | null>(null);
   const lines = line.data?.lines ?? (line.data?.line ? [line.data.line] : []);
   const balance = lines.find((one) => one.balance)?.balance ?? null;
   const names = new Map(
@@ -162,6 +169,79 @@ function PhoneLineSettings() {
             names={names}
           />
         ))}
+        {ordered.data?.available ? (
+          <div className="mt-4 flex flex-col gap-2">
+            {ordered.data.numbers.map((order) =>
+              order.status === "ready" && !order.lineId ? (
+                settingUp === order.id ? (
+                  <LineCard
+                    employees={employees.data ?? []}
+                    hasSpeechKey={lines.length > 0}
+                    key={order.id}
+                    label={order.number ?? t("New number")}
+                    line={null}
+                    names={names}
+                    onClose={() => setSettingUp(null)}
+                    orderId={order.id}
+                  />
+                ) : (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-3 text-sm"
+                    key={order.id}
+                  >
+                    <span>
+                      {t("{number} is ready. Choose who answers it.", {
+                        number: order.number ?? t("Your new number"),
+                      })}
+                    </span>
+                    <Button
+                      onClick={() => setSettingUp(order.id)}
+                      size="sm"
+                      variant="default"
+                    >
+                      {t("Set it up")}
+                    </Button>
+                  </div>
+                )
+              ) : order.status === "setting_up" ? (
+                <p className="text-muted-foreground text-sm" key={order.id}>
+                  {t(
+                    "A number ordered on {date}: BlackArk is setting it up, within 1 working day.",
+                    { date: new Date(order.orderedAt).toLocaleDateString() },
+                  )}
+                </p>
+              ) : null,
+            )}
+            {ordered.data.monthlyCents && ordered.data.buyUrl ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={() => {
+                    const address = ordered.data?.buyUrl;
+                    if (!address) return;
+                    if (!openInBrowser(address))
+                      window.open(address, "_blank", "noopener,noreferrer");
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("Order another number")}
+                </Button>
+                <p className="text-muted-foreground text-xs">
+                  {t(
+                    "{price} a month per number, excl. VAT, paid on BlackArk's page. Calls use the same phone balance.",
+                    { price: formatEur(ordered.data.monthlyCents) },
+                  )}
+                </p>
+              </div>
+            ) : null}
+            {ordered.data.error ? (
+              <p className="text-destructive text-xs">
+                {t(ordered.data.error)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         {lines.length === 0 || adding ? (
           <LineCard
             employees={employees.data ?? []}
@@ -174,12 +254,10 @@ function PhoneLineSettings() {
         ) : (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">
-              {t("Add another number")}
+              {t("Add a number with a line token")}
             </Button>
             <p className="text-muted-foreground text-xs">
-              {t(
-                "Each further number is ordered from BlackArk, which gives its own line token.",
-              )}
+              {t("For a number BlackArk gave you its line token for by hand.")}
             </p>
           </div>
         )}
@@ -281,6 +359,7 @@ function LineCard({
   names,
   hasSpeechKey = false,
   onClose,
+  orderId,
 }: {
   line: PhoneLine | null;
   label: string;
@@ -289,10 +368,13 @@ function LineCard({
   /** A new number may leave the speech key empty: the business's key is kept from its first. */
   hasSpeechKey?: boolean;
   onClose?: () => void;
+  /** A number bought in the app and set up by BlackArk: its token comes from BlackArk, not a field. */
+  orderId?: string;
 }) {
   const t = useT();
   const id = useId();
   const save = useMutation(savePhoneLineMutationOptions(queryClient));
+  const setUp = useMutation(setUpPhoneNumberMutationOptions(queryClient));
   const remove = useMutation(removePhoneLineMutationOptions(queryClient));
   const [form, setForm] = useState<Form>(line ? formFrom(line) : EMPTY);
   const [editing, setEditing] = useState(false);
@@ -396,6 +478,35 @@ function LineCard({
           className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
+            const done = {
+              onSuccess: () => {
+                setForm((current) => ({
+                  ...current,
+                  lineToken: "",
+                  speechKey: "",
+                }));
+                setEditing(false);
+                onClose?.();
+              },
+            };
+            const values = {
+              name: form.name.trim(),
+              relayUrl: form.relayUrl.trim(),
+              ...(form.speechKey.trim()
+                ? { speechKey: form.speechKey.trim() }
+                : {}),
+              agentId: form.agentIds[0] ?? "",
+              agentIds: form.agentIds,
+              speechModel: form.speechModel.trim(),
+              voice: form.voice.trim(),
+              greeting: form.greeting.trim(),
+              hours: hoursFrom(form),
+              enabled: form.enabled,
+            };
+            if (orderId) {
+              setUp.mutate({ orderId, form: values }, done);
+              return;
+            }
             save.mutate(
               {
                 lineId: line?.id ?? null,
@@ -437,11 +548,13 @@ function LineCard({
           {text("relayUrl", t("Relay address"), {
             placeholder: BLACKARK_RELAY_URL,
           })}
-          {text(
-            "lineToken",
-            line ? t("Line token (leave empty to keep)") : t("Line token"),
-            { type: "password" },
-          )}
+          {orderId
+            ? null
+            : text(
+                "lineToken",
+                line ? t("Line token (leave empty to keep)") : t("Line token"),
+                { type: "password" },
+              )}
           {text(
             "speechKey",
             line || hasSpeechKey
@@ -504,7 +617,11 @@ function LineCard({
             {t("Answer calls")}
           </label>
           <div className="flex items-end gap-2">
-            <Button disabled={save.isPending} size="sm" type="submit">
+            <Button
+              disabled={save.isPending || setUp.isPending}
+              size="sm"
+              type="submit"
+            >
               {t("Save")}
             </Button>
             {editing || onClose ? (
@@ -526,12 +643,12 @@ function LineCard({
               "Outside the hours, the employee says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.",
             )}
           </p>
-          {save.error ? (
+          {save.error || setUp.error ? (
             <p
               className="text-destructive text-sm @min-[36rem]:col-span-2"
               role="alert"
             >
-              {save.error.message}
+              {(save.error ?? setUp.error)?.message}
             </p>
           ) : null}
         </form>

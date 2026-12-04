@@ -9,6 +9,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ## Unreleased
 
 - **Phone: a call centre (Amgad, 4 Dec, for Eurodiagnosi).** A number can be answered by several digital employees: each new call goes to the one with the fewest calls at that moment, so five employees take five calls at once, one each, and a sixth caller is still answered. A business can also have more than one number, each a line of its own with the token BlackArk gives for it and its own employees; a further number keeps the business's speech key when none is typed. Settings shows each number, who answers it, and in the call log which number and which employee took each call. A line saved before this keeps working unchanged.
+- **Phone: order more numbers in the app (Amgad, 4 Dec).** Settings, Phone line shows the monthly price of one more number and opens BlackArk's payment page for it. Each paid number is set up by BlackArk within 1 working day; the app then offers it ready, and the administrator ticks who answers it. Its line token comes from BlackArk to this install alone, with its proof, and is never shown. Calls on every number use the same phone balance. blackark.uk: `checkin/phone/numbers/` (new), the buy page's `&number=1`, the webhook's `phone_number` orders, and a Phone numbers list in `checkin/admin/` where staff attach each number and its line token. Not sold until `stripe_buy.number` and `phone_number_monthly_cents` are set in `config.php`.
 
 ## 0.1.64
 

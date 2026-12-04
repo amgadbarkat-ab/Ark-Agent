@@ -9,6 +9,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AppVariables, requireAdmin } from "../auth/guards";
+import { PhoneNumberNotReadyError, type PhoneNumberService } from "./numbers";
 import {
   isLineId,
   MAX_ANSWERING,
@@ -52,7 +53,7 @@ const body = z.strictObject({
 });
 
 export function createPhoneLineRoutes(options: {
-  phoneLine: PhoneLineService;
+  phoneLine: PhoneLineService & { numbers?: PhoneNumberService };
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
 }) {
   const { phoneLine, requireUser } = options;
@@ -144,6 +145,50 @@ export function createPhoneLineRoutes(options: {
     if (denied) return denied;
     await phoneLine.remove(context.var.actor.id);
     return context.body(null, 204);
+  });
+
+  /**
+   * More numbers bought in the app (Amgad, 4 Dec 2026): the price, the buy link and each order, with
+   * no token; and a ready number made a line here, with the token only this server ever holds.
+   */
+  routes.get("/numbers", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    if (!phoneLine.numbers || !(await phoneLine.allowed()))
+      return context.json({
+        available: false,
+        monthlyCents: null,
+        buyUrl: null,
+        numbers: [],
+        error: null,
+      });
+    return context.json(await phoneLine.numbers.view());
+  });
+
+  routes.post("/numbers/:id/set-up", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const id = context.req.param("id");
+    const numbers = phoneLine.numbers;
+    if (!numbers || !/^[0-9a-f]{16}$/.test(id))
+      return context.json({ error: "No such number." }, 404);
+    const parsed = body
+      .omit({ lineToken: true })
+      .safeParse(await context.req.json().catch(() => null));
+    if (!parsed.success) return context.json({ error: INVALID }, 400);
+    try {
+      return context.json({
+        line: await numbers.setUp(context.var.actor.id, id, parsed.data),
+      });
+    } catch (error) {
+      if (
+        error instanceof PhoneLineRefusedError ||
+        error instanceof PhoneNumberNotReadyError
+      ) {
+        return context.json({ error: error.message }, 400);
+      }
+      throw error;
+    }
   });
 
   routes.get("/calls", requireUser, async (context) => {

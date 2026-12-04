@@ -57,7 +57,41 @@ export const phoneLineKeys = {
   all: ["phone-line"] as const,
   line: () => [...phoneLineKeys.all, "line"] as const,
   calls: () => [...phoneLineKeys.all, "calls"] as const,
+  numbers: () => [...phoneLineKeys.all, "numbers"] as const,
 };
+
+/** A further number ordered from BlackArk (Amgad, 4 Dec 2026). Never its token. */
+export type PhoneNumberOrder = {
+  id: string;
+  status: "setting_up" | "ready" | "cancelled";
+  number: string | null;
+  orderedAt: string;
+  readyAt: string | null;
+  /** The line set up here from it, or null while it is not. */
+  lineId: string | null;
+};
+
+export type PhoneNumbers = {
+  available: boolean;
+  /** One more number's monthly price, in cents excl. VAT; null while BlackArk does not sell it. */
+  monthlyCents: number | null;
+  buyUrl: string | null;
+  numbers: PhoneNumberOrder[];
+  error: string | null;
+};
+
+export function phoneNumbersQueryOptions() {
+  return queryOptions({
+    queryKey: phoneLineKeys.numbers(),
+    queryFn: async (): Promise<PhoneNumbers> =>
+      (
+        await client("/api/phone-line/numbers", {
+          fallback: "Could not load the phone numbers",
+        })
+      ).json(),
+    refetchInterval: 60_000,
+  });
+}
 
 /** Whether the paid add-on is on for this business, and the line when it is. */
 export type PhoneLineState = {

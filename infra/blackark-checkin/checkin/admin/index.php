@@ -161,6 +161,34 @@ if (in_array($action, ['server_attach', 'server_stop'], true)) {
         }
     }
 }
+if ($action === 'number_attach') {
+    // One more phone number (Amgad, 4 Dec 2026): staff bought the number, added its line to the relay
+    // (deploy.sh add-line, then bill-line to this customer), and attach the number and its line token.
+    if (empty($_SESSION['signed_in']) || !hash_equals($_SESSION['csrf'] ?? '', (string) ($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        exit('Sign in again.');
+    }
+    ark_phone_numbers_table($db);
+    $subscription = (string) ($_POST['subscription'] ?? '');
+    $find = $db->prepare('SELECT status FROM phone_numbers WHERE subscription_id = ?');
+    $find->execute([$subscription]);
+    $current = $find->fetchColumn();
+    $number = trim((string) ($_POST['number'] ?? ''));
+    $token = trim((string) ($_POST['line_token'] ?? ''));
+    if ($current === false) {
+        $error = 'No such order.';
+    } elseif ($current === 'cancelled') {
+        $error = 'This number was cancelled.';
+    } elseif (preg_match('/^\+[1-9][0-9]{6,14}$/', $number) !== 1) {
+        $error = 'Give the number in +E.164 form, for example +302101234567.';
+    } elseif (strlen($token) < 20 || strlen($token) > 200 || preg_match('/[^\x21-\x7e]/', $token)) {
+        $error = 'The line token is 20 to 200 visible characters, as the relay printed it.';
+    } else {
+        $db->prepare("UPDATE phone_numbers SET status = 'ready', number = ?, line_token = ?, ready_at = ?, updated_at = ? WHERE subscription_id = ?")
+            ->execute([$number, $token, time(), time(), $subscription]);
+        $notice = 'Attached. The customer\'s app offers the number within a few minutes.';
+    }
+}
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -360,6 +388,44 @@ $signedIn = !empty($_SESSION['signed_in']);
             <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
             <input type="hidden" name="subscription" value="<?= h($order['subscription_id']) ?>">
             <button type="submit">Mark stopped</button>
+          </form>
+          <?php endif; ?>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  </div>
+<?php
+    ark_phone_numbers_table($db);
+    $numberOrders = $db->query('SELECT * FROM phone_numbers ORDER BY ordered_at DESC')->fetchAll();
+?>
+  <h2>Phone numbers</h2>
+  <p class="note">Each further number a customer paid for, beyond the one in the phone add-on. Buy the number, add its line to the relay (<code>./deploy.sh add-line</code>, then <code>bill-line</code> to this customer), then attach the number and the line token the relay printed. The token is not shown again; the customer's app offers the number once it is attached.</p>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Customer</th><th>Order</th><th>Status</th><th>Ordered</th><th>Paid until</th><th>Number</th><th></th></tr></thead>
+    <tbody>
+    <?php if (!$numberOrders): ?>
+      <tr><td colspan="7" class="muted">No order yet.</td></tr>
+    <?php endif; ?>
+    <?php foreach ($numberOrders as $numberOrder): ?>
+      <tr>
+        <td><?= h($numberOrder['customer_id']) ?></td>
+        <td><?= h($numberOrder['subscription_id']) ?></td>
+        <td<?= $numberOrder['status'] === 'setting_up' ? ' class="flag"' : '' ?>><?= h($numberOrder['status']) ?></td>
+        <td><?= athens(gmdate('c', (int) $numberOrder['ordered_at'])) ?></td>
+        <td><?= $numberOrder['paid_until'] ? athens(gmdate('c', (int) $numberOrder['paid_until'])) : '–' ?></td>
+        <td><?= $numberOrder['number'] ? h($numberOrder['number']) . ' · token set' : '–' ?></td>
+        <td>
+          <?php if (in_array($numberOrder['status'], ['setting_up', 'ready'], true)): ?>
+          <form method="post" action="./" class="attach">
+            <input type="hidden" name="action" value="number_attach">
+            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+            <input type="hidden" name="subscription" value="<?= h($numberOrder['subscription_id']) ?>">
+            <input name="number" placeholder="+30…" aria-label="Number" required>
+            <input name="line_token" type="password" placeholder="Line token" aria-label="Line token" autocomplete="off" required>
+            <button type="submit">Attach</button>
           </form>
           <?php endif; ?>
         </td>

@@ -14,6 +14,9 @@
  *                            for a GPU tier its one-time activation, in one subscription checkout;
  *                            the prices found by their lookup keys and checked against
  *                            servers-catalogue.php, so nothing is charged that the app did not show
+ *   ?customer=<id>&number=1  one more phone number (Amgad, 4 Dec 2026), for a customer who has the
+ *                            phone add-on: its monthly price, in a subscription of its own; BlackArk
+ *                            then sets the number up and attaches it in checkin/admin/
  *   ?customer=<id>&support=247  24/7 Priority Support (Amgad, 24 Nov): EUR 100 a month plus VAT, the
  *                            price found by its lookup key and checked against the offer the app
  *                            shows; the name, email and an optional company are asked on Stripe's
@@ -21,6 +24,7 @@
  *   ?done=1                  where a top-up returns after paying
  *   ?done=server             where a private server order returns after paying
  *   ?done=support            where a 24/7 support order returns after paying
+ *   ?done=number             where an order for one more phone number returns after paying
  *
  * The customer id is the ArkAgent one (lower-case letters, digits, hyphens), carried to Stripe as
  * client_reference_id so the webhook knows whose key and balance it is. From v0.1.57 every link but a
@@ -62,6 +66,9 @@ if (($_GET['done'] ?? '') === 'server') {
 if (($_GET['done'] ?? '') === 'team') {
     page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Τα νέα προφίλ προσωπικού ενεργοποιούνται μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Ομάδα.', 'Thank you. The new staff sub-profiles are active as soon as Stripe confirms the payment, within a few minutes. ArkAgent shows it in Settings, Team.');
 }
+if (($_GET['done'] ?? '') === 'number') {
+    page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η BlackArk ετοιμάζει τον νέο αριθμό μέσα σε 1 εργάσιμη ημέρα. Το ArkAgent δείχνει πότε είναι έτοιμος, στις Ρυθμίσεις, στην Τηλεφωνική γραμμή, όπου επιλέγετε ποιοι ψηφιακοί υπάλληλοι απαντούν.', 'Thank you. BlackArk sets up the new number within 1 working day. ArkAgent shows when it is ready, in Settings, Phone line, where you choose which digital employees answer it.');
+}
 if (($_GET['done'] ?? '') === 'support') {
     page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η υποστήριξη 24/7 είναι ενεργή μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Βοήθεια και υποστήριξη.', 'Thank you. 24/7 support is active as soon as Stripe confirms the payment, within a few minutes. ArkAgent shows it in Settings, Help & support.');
 }
@@ -83,7 +90,7 @@ $base = rtrim((string) ark_config('public_base_url', 'https://blackark.uk/checki
  */
 $proven = ark_buy_token_ok($customer, $_GET['e'] ?? null, $_GET['t'] ?? null);
 // Only a real top-up is exempt: `topup` beside `support` or `server` is not one (F-E).
-$topupOnly = isset($_GET['topup']) && !isset($_GET['support']) && !isset($_GET['server']);
+$topupOnly = isset($_GET['topup']) && !isset($_GET['support']) && !isset($_GET['server']) && !isset($_GET['number']);
 if (!$proven && !$topupOnly && ark_config('buy_requires_token', true)) {
     page(403, 'ArkAgent', 'Αυτός ο σύνδεσμος αγοράς έληξε ή δεν προέρχεται από το ArkAgent. Ενημερώστε το ArkAgent στην τελευταία έκδοση και ανοίξτε ξανά την «Αγορά άδειας» μέσα στο ArkAgent.', 'This buy link has run out or did not come from ArkAgent. Update ArkAgent to the latest version, then open "Buy a licence" in ArkAgent again.');
 }
@@ -120,6 +127,42 @@ if (($_GET['support'] ?? '') === '247') {
     $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
     if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
         error_log('ark-buy: Stripe did not open a 24/7 support checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
+        page(502, 'ArkAgent', 'Η σελίδα πληρωμής δεν άνοιξε. Δοκιμάστε ξανά σε λίγο.', 'The payment page did not open. Try again shortly.');
+    }
+    header('Location: ' . $url, true, 303);
+    exit;
+}
+
+if (isset($_GET['number'])) {
+    // One more phone number (Amgad, 4 Dec 2026): only for a customer who already has the phone add-on,
+    // whose balance pays its calls; one number per checkout, in a subscription of its own.
+    $db = ark_db();
+    if (!ark_has_phone_addon($db, $customer)) {
+        page(404, 'ArkAgent', 'Δεν βρέθηκε πρόσθετο τηλεφωνίας για αυτόν τον πελάτη.', 'No phone add-on was found for this customer.');
+    }
+    $price = ark_phone_number_price();
+    if ($price === null || ark_phone_number_cents() === null) {
+        page(503, 'ArkAgent', 'Οι αγορές δεν είναι ακόμη διαθέσιμες.', 'Buying is not available yet.');
+    }
+    $meta = ['kind' => 'phone_number', 'customer_id' => $customer, 'proven' => $proven ? '1' : '0'];
+    $form = [
+        'mode' => 'subscription',
+        'client_reference_id' => $customer,
+        'success_url' => $base . '/buy/?done=number',
+        'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
+        'locale' => 'el',
+        'metadata' => $meta,
+        // On the subscription too, so its invoices and its end are known for what they are.
+        'subscription_data' => ['metadata' => $meta],
+        'line_items' => [['price' => $price, 'quantity' => 1]],
+    ];
+    if (ark_config('stripe_automatic_tax', false)) {
+        $form['automatic_tax'] = ['enabled' => 'true'];
+    }
+    $session = ark_stripe_api('/v1/checkout/sessions', $form);
+    $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
+    if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
+        error_log('ark-buy: Stripe did not open a phone number checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
         page(502, 'ArkAgent', 'Η σελίδα πληρωμής δεν άνοιξε. Δοκιμάστε ξανά σε λίγο.', 'The payment page did not open. Try again shortly.');
     }
     header('Location: ' . $url, true, 303);

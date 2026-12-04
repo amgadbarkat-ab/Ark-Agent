@@ -30,6 +30,11 @@ export const phoneLine = pgTable("phone_line", {
   id: text("id").primaryKey(),
   /** The administrator's label for the number, such as "Reception". */
   name: text("name").notNull().default(""),
+  /**
+   * The order on blackark.uk this number came from, when it was bought in the app (its short id from
+   * phone/numbers/); null for the first number and for a token typed in by hand.
+   */
+  orderId: text("order_id"),
   relayUrl: text("relay_url").notNull(),
   /** The first of the employees who answer; kept for the lines saved before groups. */
   agentId: text("agent_id")

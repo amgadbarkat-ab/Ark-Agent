@@ -342,6 +342,62 @@ if ($supportRow !== null || ($supportMeta['kind'] ?? '') === 'support_247') {
 }
 
 /*
+ * One more phone number (Amgad, 4 Dec 2026): a subscription the buy page opened with metadata kind
+ * "phone_number". Kept in phone_numbers, never in licenses, so it signs no licence key. A paid checkout
+ * records the order as "setting_up" (BlackArk buys the number and adds its line to the relay by hand,
+ * then attaches it in checkin/admin/); each paid invoice moves "paid until"; the subscription's end
+ * marks it cancelled, and the app no longer receives its token. Handled here, before the licence events.
+ */
+ark_phone_numbers_table($db);
+$numberRow = null;
+if ($subscription !== '') {
+    $read = $db->prepare('SELECT * FROM phone_numbers WHERE subscription_id = ?');
+    $read->execute([$subscription]);
+    $numberRow = $read->fetch() ?: null;
+}
+$numberMeta = (array) ($object['metadata'] ?? []);
+if (($numberMeta['kind'] ?? '') !== 'phone_number') {
+    $numberMeta = (array) ($object['subscription_details']['metadata'] ?? ($object['parent']['subscription_details']['metadata'] ?? []));
+}
+if ($numberRow !== null || ($numberMeta['kind'] ?? '') === 'phone_number') {
+    switch ($event['type']) {
+        case 'checkout.session.completed':
+        case 'checkout.session.async_payment_succeeded':
+            $customer = strtolower(trim((string) ($object['client_reference_id'] ?? '')));
+            $paid = in_array($object['payment_status'] ?? '', ['paid', 'no_payment_required'], true);
+            if (!$paid || preg_match('/^sub_[A-Za-z0-9_]+$/', $subscription) !== 1
+                || preg_match('/^[a-z0-9][a-z0-9-]{1,63}$/', $customer) !== 1) {
+                reply(200, 'Number order not paid yet, or not complete.');
+            }
+            $db->prepare('INSERT OR IGNORE INTO phone_numbers (subscription_id, customer_id, status, session_id, ordered_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$subscription, $customer, 'setting_up', (string) ($object['id'] ?? ''), $now, $now]);
+            error_log('ark-phone: one more number ordered for ' . $customer . ': buy it, add its line to the relay, then attach it in checkin/admin/.');
+            reply(200, 'Number ordered.');
+        case 'invoice.paid':
+            if ($numberRow !== null) {
+                $periodEnd = 0;
+                foreach ((array) ($object['lines']['data'] ?? []) as $line) {
+                    $periodEnd = max($periodEnd, (int) ($line['period']['end'] ?? 0));
+                }
+                if ($periodEnd > (int) $numberRow['paid_until']) {
+                    $db->prepare('UPDATE phone_numbers SET paid_until = ?, updated_at = ? WHERE subscription_id = ?')
+                        ->execute([$periodEnd, $now, $subscription]);
+                }
+            }
+            reply(200, 'Number paid.');
+        case 'customer.subscription.deleted':
+            if ($numberRow !== null) {
+                $db->prepare("UPDATE phone_numbers SET status = 'cancelled', updated_at = ? WHERE subscription_id = ?")
+                    ->execute([$now, $subscription]);
+            }
+            reply(200, 'Number cancelled.');
+        default:
+            reply(200, 'Number event ignored.');
+    }
+}
+
+/*
  * Ark Private Server (#149, 19 Nov): a subscription the buy page opened with metadata kind
  * "private_server". Kept in private_servers, never in licenses, so it signs no licence key and a
  * licence's end never touches it. A paid checkout records the order as "setting_up" (BlackArk orders

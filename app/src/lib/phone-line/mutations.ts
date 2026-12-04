@@ -45,6 +45,31 @@ export function savePhoneLineMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** A number BlackArk set up: made a line here with the employees chosen. Its token stays on the server. */
+export function setUpPhoneNumberMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      orderId,
+      form,
+    }: {
+      orderId: string;
+      form: Omit<PhoneLineForm, "lineToken">;
+    }) =>
+      (
+        await client(
+          `/api/phone-line/numbers/${encodeURIComponent(orderId)}/set-up`,
+          {
+            method: "POST",
+            body: form,
+            fallback: "The phone number could not be set up",
+          },
+        )
+      ).json(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: phoneLineKeys.all }),
+  });
+}
+
 export function removePhoneLineMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (lineId: string) => {

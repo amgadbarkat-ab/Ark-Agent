@@ -68,6 +68,8 @@ export type PhoneLineInput = {
 export type PhoneLineView = {
   id: string;
   name: string;
+  /** The order on blackark.uk this number came from, when it was bought in the app. */
+  orderId: string | null;
   relayUrl: string;
   agentId: string;
   agentIds: string[];
@@ -327,6 +329,7 @@ export function createPhoneLineService(
     return {
       id: row.id,
       name: row.name,
+      orderId: row.orderId,
       relayUrl: row.relayUrl,
       agentId: row.agentId,
       agentIds: group(row),
@@ -345,6 +348,7 @@ export function createPhoneLineService(
     actorUserId: string,
     input: PhoneLineInput,
     lineId: string = FIRST_LINE,
+    orderId?: string,
   ): Promise<PhoneLineView> {
     if (!isLineId(lineId)) throw new PhoneLineRefusedError("No such line.");
     if (!(await dependencies.allowed())) {
@@ -412,6 +416,7 @@ export function createPhoneLineService(
     const values = {
       id: lineId,
       name: (input.name ?? existing?.name ?? "").trim().slice(0, 60),
+      orderId: orderId ?? existing?.orderId ?? null,
       relayUrl: input.relayUrl,
       agentId: answering[0] as string,
       agentIds: answering,
@@ -451,6 +456,8 @@ export function createPhoneLineService(
   async function add(
     actorUserId: string,
     input: PhoneLineInput,
+    /** The order on blackark.uk, for a number bought in the app (numbers.ts). */
+    orderId?: string,
   ): Promise<PhoneLineView> {
     const rows = await loadAll();
     if (rows.length >= MAX_LINES) {
@@ -466,7 +473,7 @@ export function createPhoneLineService(
     const lineId = rows.some((row) => row.id === FIRST_LINE)
       ? `line-${randomBytes(4).toString("hex")}`
       : FIRST_LINE;
-    return save(actorUserId, input, lineId);
+    return save(actorUserId, input, lineId, orderId);
   }
 
   async function remove(
