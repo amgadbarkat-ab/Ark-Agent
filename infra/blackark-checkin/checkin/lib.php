@@ -1098,10 +1098,43 @@ function ark_phone_numbers_table(PDO $db): void
         paid_until INTEGER,
         number TEXT,
         line_token TEXT,
+        install_id TEXT,
         ready_at INTEGER,
         updated_at INTEGER NOT NULL
     )');
     $db->exec('CREATE INDEX IF NOT EXISTS phone_numbers_customer ON phone_numbers (customer_id, ordered_at)');
+}
+
+/**
+ * A line token sealed at rest (Security Engineer, 4 Dec 2026, N2): a copy of the database alone does
+ * not answer anybody's calls. The key comes from `relay_secret`, which only config.php holds. Null
+ * while there is no relay secret to seal with.
+ */
+function ark_seal_line_token(string $token): ?string
+{
+    $secret = (string) ark_config('relay_secret', '');
+    if (strlen($secret) < 32) {
+        return null;
+    }
+    $key = sodium_crypto_generichash('ark-phone-number-line-token', $secret, SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
+    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    return 's1:' . base64_encode($nonce . sodium_crypto_secretbox($token, $nonce, $key));
+}
+
+/** The token sealed by ark_seal_line_token, or null when it cannot be opened. */
+function ark_open_line_token(?string $sealed): ?string
+{
+    $secret = (string) ark_config('relay_secret', '');
+    if ($sealed === null || strncmp($sealed, 's1:', 3) !== 0 || strlen($secret) < 32) {
+        return null;
+    }
+    $raw = base64_decode(substr($sealed, 3), true);
+    if ($raw === false || strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
+        return null;
+    }
+    $key = sodium_crypto_generichash('ark-phone-number-line-token', $secret, SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
+    $open = sodium_crypto_secretbox_open(substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $key);
+    return $open === false ? null : $open;
 }
 
 /** The Stripe price of one more number, or null while it is not set up in config.php. */

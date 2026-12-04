@@ -118,4 +118,8 @@ export const EL_PHONE_LINE: Record<string, string> = {
   "This number is not ready yet. BlackArk sets it up within 1 working day of payment.":
     "Ο αριθμός δεν είναι ακόμη έτοιμος. Η BlackArk τον ετοιμάζει μέσα σε 1 εργάσιμη ημέρα από την πληρωμή.",
   "No such number.": "Δεν υπάρχει τέτοιος αριθμός.",
+  "{number} is answered by another computer of your business.":
+    "Στον αριθμό {number} απαντά άλλος υπολογιστής της επιχείρησής σας.",
+  "This number is answered by another computer of your business. Set it up there.":
+    "Σε αυτόν τον αριθμό απαντά άλλος υπολογιστής της επιχείρησής σας. Ρυθμίστε τον εκεί.",
 };

@@ -183,11 +183,24 @@ if ($action === 'number_attach') {
         $error = 'Give the number in +E.164 form, for example +302101234567.';
     } elseif (strlen($token) < 20 || strlen($token) > 200 || preg_match('/[^\x21-\x7e]/', $token)) {
         $error = 'The line token is 20 to 200 visible characters, as the relay printed it.';
+    } elseif (($sealed = ark_seal_line_token($token)) === null) {
+        $error = 'Set relay_secret in config.php first: line tokens are kept sealed with it.';
     } else {
-        $db->prepare("UPDATE phone_numbers SET status = 'ready', number = ?, line_token = ?, ready_at = ?, updated_at = ? WHERE subscription_id = ?")
-            ->execute([$number, $token, time(), time(), $subscription]);
+        // A new token frees the number for whichever install takes it next (N1).
+        $db->prepare("UPDATE phone_numbers SET status = 'ready', number = ?, line_token = ?, install_id = NULL, ready_at = ?, updated_at = ? WHERE subscription_id = ?")
+            ->execute([$number, $sealed, time(), time(), $subscription]);
         $notice = 'Attached. The customer\'s app offers the number within a few minutes.';
     }
+}
+if ($action === 'number_relay_removed') {
+    if (empty($_SESSION['signed_in']) || !hash_equals($_SESSION['csrf'] ?? '', (string) ($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        exit('Sign in again.');
+    }
+    ark_phone_numbers_table($db);
+    $db->prepare("UPDATE phone_numbers SET number = NULL, updated_at = ? WHERE subscription_id = ? AND status = 'cancelled'")
+        ->execute([time(), (string) ($_POST['subscription'] ?? '')]);
+    $notice = 'Noted: the line is gone from the relay.';
 }
 
 if (empty($_SESSION['csrf'])) {
@@ -416,8 +429,17 @@ $signedIn = !empty($_SESSION['signed_in']);
         <td<?= $numberOrder['status'] === 'setting_up' ? ' class="flag"' : '' ?>><?= h($numberOrder['status']) ?></td>
         <td><?= athens(gmdate('c', (int) $numberOrder['ordered_at'])) ?></td>
         <td><?= $numberOrder['paid_until'] ? athens(gmdate('c', (int) $numberOrder['paid_until'])) : '–' ?></td>
-        <td><?= $numberOrder['number'] ? h($numberOrder['number']) . ' · token set' : '–' ?></td>
+        <td><?= $numberOrder['number'] ? h($numberOrder['number']) . ($numberOrder['status'] === 'cancelled' ? '' : ' · token set') : '–' ?></td>
         <td>
+          <?php if ($numberOrder['status'] === 'cancelled' && $numberOrder['number']): ?>
+          <p class="flag">Cancelled: remove its line at the relay (<code>./deploy.sh remove-line</code>), then mark it done.</p>
+          <form method="post" action="./">
+            <input type="hidden" name="action" value="number_relay_removed">
+            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+            <input type="hidden" name="subscription" value="<?= h($numberOrder['subscription_id']) ?>">
+            <button type="submit">Removed at the relay</button>
+          </form>
+          <?php endif; ?>
           <?php if (in_array($numberOrder['status'], ['setting_up', 'ready'], true)): ?>
           <form method="post" action="./" class="attach">
             <input type="hidden" name="action" value="number_attach">

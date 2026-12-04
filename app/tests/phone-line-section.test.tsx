@@ -73,6 +73,7 @@ function serve() {
             orderedAt: "2026-12-04T10:00:00Z",
             readyAt: "2026-12-05T09:00:00Z",
             lineId: null,
+            elsewhere: false,
           },
         ],
         error: null,

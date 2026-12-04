@@ -964,9 +964,19 @@ grep -q 'line token' <(attach_number "$csrf" "+302100000099" "short") \
 page="$(attach_number "$csrf" "+302100000099" "line-token-for-the-new-number-000001")"
 grep -q 'Attached' <<<"$page" && ! grep -q 'line-token-for-the-new-number-000001' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff attach the number, and its line token is not shown back"; } || { fail=$((fail+1)); echo "FAIL number attach"; }
+# Security Engineer, 4 Dec (N1): never to a proof that ended, and only to the one install that took it.
+list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$ended")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0] ?? null; exit($n === null || $n["lineToken"] === null ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   a trial file that ended never gets a line token"; } || { fail=$((fail+1)); echo "FAIL ended proof got the token: $list"; }
 list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
 php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["number"] === "+302100000099" && $n["lineToken"] === "line-token-for-the-new-number-000001" ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   once attached, the paying customer gets the number and its line token"; } || { fail=$((fail+1)); echo "FAIL ready number: $list"; }
+elsewhere="$(curl -s -X POST --data '{"customerId":"demo-shop","installId":"7e8f9001-0000-4000-8000-0000000000e2","proof":'"$(profile_proof "$good")"'}' "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["lineToken"] === null && $n["elsewhere"] === true ? 0 : 1);' "$elsewhere" \
+  && { pass=$((pass+1)); echo "ok   another computer of the same customer sees the number, but never its token"; } || { fail=$((fail+1)); echo "FAIL second install got the token: $elsewhere"; }
+# N2: sealed at rest, never kept in plain text.
+php -r '$d = new PDO("sqlite:" . $argv[1]); $t = (string) $d->query("SELECT line_token FROM phone_numbers WHERE subscription_id = '"'"'sub_num_1'"'"'")->fetchColumn(); exit($t !== "" && !str_contains($t, "line-token-for-the-new-number") ? 0 : 1);' "$db" \
+  && { pass=$((pass+1)); echo "ok   the line token is kept sealed, not in plain text"; } || { fail=$((fail+1)); echo "FAIL token in plain text"; }
 other_list="$(curl -s -X POST --data "$(num_body demo-clinic "$(profile_proof "$other")")" "$numbers")"
 ! grep -q 'line-token-for-the-new-number' <<<"$other_list" && php -r 'exit(json_decode($argv[1], true)["numbers"] === [] ? 0 : 1);' "$other_list" \
   && { pass=$((pass+1)); echo "ok   another customer never sees it"; } || { fail=$((fail+1)); echo "FAIL other customer sees number: $other_list"; }
@@ -974,6 +984,11 @@ send_event '{"id":"evt_num_3","type":"customer.subscription.deleted","data":{"ob
 list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
 php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "cancelled" && $n["lineToken"] === null ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   a cancelled number is shown as cancelled, and its token is no longer sent"; } || { fail=$((fail+1)); echo "FAIL cancelled number: $list"; }
+[[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); var_export($d->query("SELECT line_token FROM phone_numbers WHERE subscription_id = '"'"'sub_num_1'"'"'")->fetchColumn());' "$db")" == "NULL" ]] \
+  && { pass=$((pass+1)); echo "ok   a cancelled number's token is erased"; } || { fail=$((fail+1)); echo "FAIL cancelled token kept"; }
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+grep -q 'remove its line at the relay' <<<"$page" \
+  && { pass=$((pass+1)); echo "ok   staff are told to remove a cancelled number's line at the relay"; } || { fail=$((fail+1)); echo "FAIL no relay removal note"; }
 
 # 24/7 Priority Support (Amgad, 24 Nov): the app's offer and plan, the checkout by lookup key, the
 # webhook's plan, and each change reaching the Control Board as an order, even when it is down.

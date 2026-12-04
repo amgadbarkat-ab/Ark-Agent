@@ -18,7 +18,7 @@ const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const INSTALL = "7e8f9001-0000-4000-8000-0000000000e1";
 const TOKEN = "line-token-for-the-new-number-000001";
 const BUY =
-  "https://blackark.uk/checkin/buy/?customer=demo-shop&e=1&t=x&number=1";
+  "https://blackark.example/checkin/buy/?customer=demo-shop&e=1&t=x&number=1";
 const SETTING_UP = {
   id: "0123456789abcdef",
   status: "setting_up",
@@ -185,6 +185,53 @@ describe("more phone numbers, bought in the app (Amgad, 4 Dec)", () => {
       id: line.id,
       input: { lineToken: TOKEN },
     });
+  });
+
+  test("a number another computer of this customer answers is shown, and cannot be set up here", async () => {
+    await activate();
+    const { service } = harness([
+      { ...READY, lineToken: null, elsewhere: true },
+    ]);
+    const view = await service.view();
+    expect(view.numbers[0]).toMatchObject({ status: "ready", elsewhere: true });
+    await expect(service.setUp("admin", READY.id, input())).rejects.toThrow(
+      "another computer",
+    );
+  });
+
+  test("a buy link that is not this customer's page on BlackArk's own host is not offered", async () => {
+    await activate();
+    for (const buyUrl of [
+      "https://blackark.example/checkin/buy/?customer=demo-clinic&number=1",
+      "https://evil.example/checkin/buy/?customer=demo-shop&number=1",
+    ]) {
+      const { service } = harness([]);
+      const view = await (async () => {
+        const local = createPhoneNumberService(database, {
+          phoneLine: {
+            lines: async () => [],
+            add: async () => {
+              throw new Error("not here");
+            },
+            save: async () => {
+              throw new Error("not here");
+            },
+          },
+          version: "0.1.65",
+          url: "https://blackark.example/checkin/phone/numbers/",
+          now: () => 0,
+          send: (async () =>
+            Response.json({
+              monthlyCents: 500,
+              buyUrl,
+              numbers: [],
+            })) as unknown as typeof fetch,
+        });
+        void service;
+        return local.view();
+      })();
+      expect(view.buyUrl).toBeNull();
+    }
   });
 
   test("an answer that is not BlackArk's shape, or a buy link that is not https, is not used", () => {

@@ -172,7 +172,16 @@ function PhoneLineSettings() {
         {ordered.data?.available ? (
           <div className="mt-4 flex flex-col gap-2">
             {ordered.data.numbers.map((order) =>
-              order.status === "ready" && !order.lineId ? (
+              order.status === "ready" && order.elsewhere ? (
+                <p className="text-muted-foreground text-sm" key={order.id}>
+                  {t(
+                    "{number} is answered by another computer of your business.",
+                    {
+                      number: order.number ?? t("Your new number"),
+                    },
+                  )}
+                </p>
+              ) : order.status === "ready" && !order.lineId ? (
                 settingUp === order.id ? (
                   <LineCard
                     employees={employees.data ?? []}

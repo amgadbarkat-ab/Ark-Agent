@@ -388,8 +388,10 @@ if ($numberRow !== null || ($numberMeta['kind'] ?? '') === 'phone_number') {
             reply(200, 'Number paid.');
         case 'customer.subscription.deleted':
             if ($numberRow !== null) {
-                $db->prepare("UPDATE phone_numbers SET status = 'cancelled', updated_at = ? WHERE subscription_id = ?")
+                // Its token is erased: nobody may take it any more (Security Engineer, 4 Dec, N2).
+                $db->prepare("UPDATE phone_numbers SET status = 'cancelled', line_token = NULL, install_id = NULL, updated_at = ? WHERE subscription_id = ?")
                     ->execute([$now, $subscription]);
+                error_log('ark-phone: number ' . (string) ($numberRow['number'] ?? '') . ' of ' . (string) $numberRow['customer_id'] . ' cancelled: remove its line at the relay.');
             }
             reply(200, 'Number cancelled.');
         default:

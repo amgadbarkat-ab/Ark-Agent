@@ -9,7 +9,11 @@
  *    "numbers": [{"id", "status", "number", "orderedAt", "paidUntil", "readyAt", "lineToken"}]}
  * Each number this customer ordered beyond the first: being set up by BlackArk, ready or cancelled.
  * Once BlackArk has attached it, a ready number carries the number and the line token the relay
- * printed for it; only to the customer's own installs, because the token answers its calls.
+ * printed for it, because the token answers its calls (Security Engineer, 4 Dec 2026, N1):
+ *   - only to a proof that has not ended;
+ *   - only to one install: the first that takes it is bound to it, and every other computer of the
+ *     customer sees the number with `"elsewhere": true` and no token. Re-attaching it in
+ *     checkin/admin/ (a new token) frees it.
  * Anything without proof: 403.
  *
  * At most `numbers_per_install_per_hour` (default 60) and `numbers_per_address_per_hour` (default
@@ -61,11 +65,33 @@ if ($ok !== true) {
 }
 
 ark_phone_numbers_table($db);
+$current = ark_install_proof_ok($body['proof'] ?? null, $customer, 0) === true;
 $find = $db->prepare('SELECT * FROM phone_numbers WHERE customer_id = ? ORDER BY ordered_at, subscription_id');
 $find->execute([$customer]);
 $numbers = [];
 foreach ($find->fetchAll() as $row) {
     $ready = $row['status'] === 'ready';
+    $token = null;
+    $elsewhere = false;
+    if ($ready && $current) {
+        if ($row['install_id'] === null) {
+            // The first install to take a ready number is the one that answers it.
+            $bind = $db->prepare('UPDATE phone_numbers SET install_id = ?, updated_at = ? WHERE subscription_id = ? AND install_id IS NULL');
+            $bind->execute([$install, time(), $row['subscription_id']]);
+            if ($bind->rowCount() === 1) {
+                $row['install_id'] = $install;
+            } else {
+                $again = $db->prepare('SELECT install_id FROM phone_numbers WHERE subscription_id = ?');
+                $again->execute([$row['subscription_id']]);
+                $row['install_id'] = $again->fetchColumn();
+            }
+        }
+        if ($row['install_id'] === $install) {
+            $token = ark_open_line_token($row['line_token']);
+        } else {
+            $elsewhere = true;
+        }
+    }
     $numbers[] = [
         // Not the Stripe id: a short stable id the app keeps beside the line it made from it.
         'id' => substr(hash('sha256', 'phone-number:' . $row['subscription_id']), 0, 16),
@@ -74,7 +100,8 @@ foreach ($find->fetchAll() as $row) {
         'orderedAt' => gmdate('c', (int) $row['ordered_at']),
         'paidUntil' => $row['paid_until'] ? gmdate('c', (int) $row['paid_until']) : null,
         'readyAt' => $ready && $row['ready_at'] ? gmdate('c', (int) $row['ready_at']) : null,
-        'lineToken' => $ready ? $row['line_token'] : null,
+        'lineToken' => $token,
+        'elsewhere' => $elsewhere,
     ];
 }
 numbers_answer(200, [

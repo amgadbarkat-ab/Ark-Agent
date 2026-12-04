@@ -69,6 +69,8 @@ export type PhoneNumberOrder = {
   readyAt: string | null;
   /** The line set up here from it, or null while it is not. */
   lineId: string | null;
+  /** Another computer of this business answers it, so it cannot be set up here. */
+  elsewhere: boolean;
 };
 
 export type PhoneNumbers = {

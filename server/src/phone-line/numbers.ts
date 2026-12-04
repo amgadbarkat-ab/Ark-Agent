@@ -30,6 +30,8 @@ type Order = {
   paidUntil: string | null;
   readyAt: string | null;
   lineToken: string | null;
+  /** Ready, but answered by another computer of this customer: no token comes here (N1). */
+  elsewhere: boolean;
 };
 
 type Answer = { monthlyCents: number | null; buyUrl: string; numbers: Order[] };
@@ -43,6 +45,8 @@ export type NumberView = {
   readyAt: string | null;
   /** The line set up here from this number, or null while it is not. */
   lineId: string | null;
+  /** Another computer of this customer answers it, so it cannot be set up here. */
+  elsewhere: boolean;
 };
 
 export type PhoneNumbersView = {
@@ -61,13 +65,33 @@ const text = (value: unknown, max: number): string | null =>
     ? value
     : null;
 
-/** BlackArk's answer, or null when it is not one; orders that are not well formed are left out. */
-export function readNumbersAnswer(body: unknown): Answer | null {
+/**
+ * BlackArk's answer, or null when it is not one; orders that are not well formed are left out. With
+ * `expect`, the buy link must be this customer's page on BlackArk's own host (Security Engineer,
+ * 4 Dec 2026), as for the licence's buy link.
+ */
+export function readNumbersAnswer(
+  body: unknown,
+  expect?: { host: string; customerId: string },
+): Answer | null {
   if (!body || typeof body !== "object") return null;
   const raw = body as Record<string, unknown>;
   const buyUrl = text(raw.buyUrl, 400);
   if (!buyUrl?.startsWith("https://") || !Array.isArray(raw.numbers))
     return null;
+  if (expect) {
+    let link: URL;
+    try {
+      link = new URL(buyUrl);
+    } catch {
+      return null;
+    }
+    if (
+      link.host !== expect.host ||
+      link.searchParams.get("customer") !== expect.customerId
+    )
+      return null;
+  }
   const cents = raw.monthlyCents;
   const numbers: Order[] = [];
   for (const one of raw.numbers.slice(0, 50)) {
@@ -98,6 +122,7 @@ export function readNumbersAnswer(body: unknown): Answer | null {
         status === "ready" && lineToken && lineToken.length >= 20
           ? lineToken
           : null,
+      elsewhere: status === "ready" && o.elsewhere === true,
     });
   }
   return {
@@ -164,7 +189,10 @@ export function createPhoneNumberService(
             : "BlackArk could not be reached. Try again in a few minutes.";
         return cached?.answer ?? null;
       }
-      const answer = readNumbersAnswer(await response.json().catch(() => null));
+      const answer = readNumbersAnswer(
+        await response.json().catch(() => null),
+        { host: new URL(url).host, customerId: who.customerId },
+      );
       if (!answer) {
         lastError = "BlackArk's answer could not be read. Try again later.";
         return cached?.answer ?? null;
@@ -200,6 +228,7 @@ export function createPhoneNumberService(
           orderedAt: order.orderedAt,
           readyAt: order.readyAt,
           lineId: lines.find((line) => line.orderId === order.id)?.id ?? null,
+          elsewhere: order.elsewhere,
         })),
         error: available ? lastError : null,
       };
@@ -217,6 +246,11 @@ export function createPhoneNumberService(
       const order = (await ask(true))?.numbers.find(
         (one) => one.id === orderId,
       );
+      if (order?.status === "ready" && order.elsewhere) {
+        throw new PhoneNumberNotReadyError(
+          "This number is answered by another computer of your business. Set it up there.",
+        );
+      }
       if (order?.status !== "ready" || !order.lineToken) {
         throw new PhoneNumberNotReadyError(
           "This number is not ready yet. BlackArk sets it up within 1 working day of payment.",
