@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **Signing: a re-signed trial can add named employees (Amgad, 4 Dec, for Eurodiagnosi).** `resign-profile … --add-employees <file.json>`, and `-AddEmployees` on the Windows script, append employees after everyone already approved, who stay as they were. `docs/trials/phone-agents-el.json` holds five phone agents built on the Front Desk role, for Eurodiagnosi's call centre (15 named + 5 = Ark Team 20). No app change.
+
 ## 0.1.64
 
 - **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code. The desktop app's Anthropic setup now writes `claude-sonnet-4-6` too; an existing install picks it up on its first start after updating.

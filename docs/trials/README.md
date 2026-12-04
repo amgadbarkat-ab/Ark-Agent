@@ -235,6 +235,28 @@ that Windows account can open the folder, and stops otherwise.
 - **If any step fails,** both outputs are deleted.
 - **Hand over only what the last line names,** after "Both check out".
 
+### Adding named employees when re-signing (Amgad, 4 Dec 2026)
+
+`-AddEmployees <file.json>` (or `--add-employees` on `resign-profile`) adds named employees to the
+re-signed trial, after everyone already approved, who stay exactly as they were. The file is a JSON
+list of roster entries. A key that is already in the profile stops the signing.
+
+For Eurodiagnosi's call centre, `docs/trials/phone-agents-el.json` holds five phone agents, `phone-1`
+to `phone-5`, built on the official Front Desk role. With the 15 named employees already in the profile,
+that is 20, the size of the Ark Team 20 licence.
+
+- **Read their names and instructions before signing.** A named employee's role and instructions are
+  locked in the app, so the customer cannot change them.
+- **The file can be edited before signing,** for example to give the agents other names.
+- **After set-up,** in Settings, Phone line, tick the five on the number. Each call then goes to
+  the one with the fewest calls at that moment.
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\windows\sign-trial-with-licence.ps1 `
+  -Source <the approved .arktrial> -AddEmployees docs\trials\phone-agents-el.json `
+  -Starts <start> -Ends <end, 30 days later> -Name eurodiagnosi-<start date>
+```
+
 ## Shop and delivery connectors (from v0.1.43)
 
 Every install has them, under **Settings → Connect your Data → Shop and delivery**. At the setup
