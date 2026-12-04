@@ -124,6 +124,7 @@ export function createAgentLimit(dependencies: {
               inUse,
               agentsPerSeat: view.agentsPerSeat ?? 5,
               trial: view.state === "trial",
+              planId: view.planId,
             }),
     };
   }

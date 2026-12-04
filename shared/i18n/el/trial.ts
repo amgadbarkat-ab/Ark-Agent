@@ -12,6 +12,8 @@ export const EL_TRIAL: Record<string, string> = {
     "Το πρόγραμμα Ark Team επιτρέπει {limit} ψηφιακούς υπαλλήλους σε αυτόν τον υπολογιστή και υπάρχουν ήδη {inUse}. Για περισσότερους, περάστε στους {next} ψηφιακούς υπαλλήλους ανά άτομο ({price} ανά άτομο τον μήνα) από την πύλη χρεώσεων ή προσθέστε ένα άτομο στη συνδρομή σας.",
   "Your Ark Team plan allows {limit} digital employees on this computer, and {inUse} are set up. To add more, add a person to your subscription in the billing portal: each person adds {perSeat}.":
     "Το πρόγραμμα Ark Team επιτρέπει {limit} ψηφιακούς υπαλλήλους σε αυτόν τον υπολογιστή και υπάρχουν ήδη {inUse}. Για περισσότερους, προσθέστε ένα άτομο στη συνδρομή σας από την πύλη χρεώσεων: κάθε άτομο προσθέτει {perSeat}.",
+  "Your ArkAgent plan includes one digital employee, and {inUse} are set up. To add more, choose Ark Team: 5, 10 or 20 digital employees per person, from {price} per person a month.":
+    "Το πρόγραμμα ArkAgent περιλαμβάνει έναν ψηφιακό υπάλληλο, και έχουν ρυθμιστεί {inUse}. Για περισσότερους, επιλέξτε Ark Team: 5, 10 ή 20 ψηφιακούς υπαλλήλους ανά άτομο, από {price} ανά άτομο τον μήνα.",
   "Your trial allows {limit} digital employees on this computer, and {inUse} are set up. To have more, choose Ark Team with 10 or 20 digital employees per person when you buy.":
     "Η δοκιμή σας επιτρέπει {limit} ψηφιακούς υπαλλήλους σε αυτόν τον υπολογιστή και υπάρχουν ήδη {inUse}. Για περισσότερους, επιλέξτε Ark Team με 10 ή 20 ψηφιακούς υπαλλήλους ανά άτομο όταν αγοράσετε.",
 

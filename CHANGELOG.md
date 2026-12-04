@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **ArkAgent, one digital employee for €50 a month (Amgad, 4 Dec).** BlackArk's buy page now offers ArkAgent beside Ark Team's 5, 10 and 20 tiers, so a customer whose trial ended can buy one digital employee alone, with or without the phone add-on. An ArkAgent licence allows exactly one digital employee; adding a second says to choose Ark Team. An install already above it keeps every employee and only cannot add more. Not offered until `stripe_buy.agent` is set in `config.php`, with the same price in `stripe_prices` as `['plan' => 'agent', 'seats' => 1]`.
+
 ## 0.1.64
 
 - **The default Claude model is `claude-sonnet-4-6` (DT Lab, 2 Dec).** `claude-sonnet-4-5` retired on 30 Nov 2026, and it was still the default of the LangGraph, LangGraph (AG-UI) and Mastra agents and of the copilot. So on an Anthropic setup with no model chosen in the app, the first message failed with a 404 ("model … was not found"). A model chosen in Settings → Models was never affected. A test now fails the build if a retired Claude model name appears in the code. The desktop app's Anthropic setup now writes `claude-sonnet-4-6` too; an existing install picks it up on its first start after updating.

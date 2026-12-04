@@ -88,6 +88,9 @@ return [
     // seat; v0.1.49), the phone add-on (monthly), and one prepaid EUR 23.40 phone block (a one-off price
     // of EUR 23.40). The old single price is not offered here.
     'stripe_buy' => [
+        // ArkAgent (Amgad, 4 Dec 2026): one digital employee, EUR 50 a month. Empty: not offered.
+        // Its price also goes in stripe_prices above as ['plan' => 'agent', 'seats' => 1].
+        'agent' => '',
         'tiers' => [
             5 => 'price_1Ud8FzKhgJyODeua2SX1TNos',
             10 => 'price_1UdCIJKhgJyODeuaUPHF4RnX',

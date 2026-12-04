@@ -65,13 +65,13 @@ return [
   'license_renew_url' => 'https://blackark.example/checkin/renew/',
   'renew_per_install_per_hour' => 30,
   'stripe_webhook_secret' => 'whsec_test',
-  'stripe_prices' => ['price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone']],
+  'stripe_prices' => ['price_agent' => ['plan' => 'agent', 'seats' => 1], 'price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone']],
   'public_base_url' => 'https://blackark.example/checkin',
   'buy_url' => 'https://blackark.example/checkin/buy/',
   'stripe_api_key' => 'rk_test_fake',
   'stripe_meter_key' => 'rk_test_meter',
   'stripe_api_base' => 'http://127.0.0.1:18766/fakestripe',
-  'stripe_buy' => ['tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h'],
+  'stripe_buy' => ['agent' => 'price_agent', 'tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h'],
   'relay_secret' => 'relay-secret-for-tests-0123456789abcdef',
   'buy_link_secret' => 'buy-link-secret-for-tests-0123456789abcdef',
   // Off for the older tests, which use unsigned links as apps before v0.1.57 do; on is the default.
@@ -786,6 +786,22 @@ grep -q 'tier=5&amp;phone=1' <<<"$choose" && grep -q 'tier=10&amp;phone=1' <<<"$
   && grep -q 'price%5D=price_tier20' <(last) && grep -q 'price%5D=price_phone' <(last) && grep -q 'price%5D=price_block5h' <(last) \
   && { pass=$((pass+1)); echo "ok   the 20 tier with the phone add-on and its first €23.40 block"; } || { fail=$((fail+1)); echo "FAIL tier + phone: $(last)"; }
 expect "a tier that is not sold is refused" 400 "$buy?customer=demo-buy&tier=15"
+
+# ArkAgent, one digital employee for EUR 50 a month (Amgad, 4 Dec 2026): offered beside Ark Team's
+# tiers, bought on its own price, and signed as the agent plan, with no Ark Team tier in the key.
+grep -q 'plan=agent&amp;phone=1' <<<"$choose" && grep -q '€50' <<<"$choose" && grep -q '1 ψηφιακός υπάλληλος' <<<"$choose" && grep -q '1 digital employee' <<<"$choose" \
+  && { pass=$((pass+1)); echo "ok   the buy page also offers ArkAgent, one digital employee for €50, in both languages"; } || { fail=$((fail+1)); echo "FAIL ArkAgent on the choice page"; }
+[[ "$(location "$buy?customer=demo-agent&plan=agent")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
+  && grep -q 'price%5D=price_agent' <(last) && ! grep -q 'price_team' <(last) && ! grep -q 'adjustable_quantity' <(last) \
+  && { pass=$((pass+1)); echo "ok   ArkAgent opens a checkout on its own price, for one person"; } || { fail=$((fail+1)); echo "FAIL ArkAgent checkout: $(last)"; }
+[[ "$(location "$buy?customer=demo-agent&plan=agent&phone=1")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
+  && grep -q 'price%5D=price_agent' <(last) && grep -q 'price%5D=price_phone' <(last) \
+  && { pass=$((pass+1)); echo "ok   ArkAgent with the phone add-on"; } || { fail=$((fail+1)); echo "FAIL ArkAgent + phone: $(last)"; }
+expect "a plan that is not sold is refused" 400 "$buy?customer=demo-agent&plan=enterprise"
+send_event '{"id":"evt_agent1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_agent0001","client_reference_id":"demo-agent","customer":"cus_a","subscription":"sub_agent","metadata":{"kind":"subscription","proven":"1"}}}}' >/dev/null
+send_event '{"id":"evt_agent2","type":"invoice.paid","data":{"object":{"subscription":"sub_agent","lines":{"data":[{"price":{"id":"price_agent"},"quantity":1,"period":{"end":4102444800}}]}}}}' >/dev/null
+row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $r = $db->query("SELECT plan, seats, max_agents, license_key FROM licenses WHERE subscription_id = \"sub_agent\"")->fetch(PDO::FETCH_ASSOC); echo $r ? $r["plan"] . ":" . $r["seats"] . ":" . var_export($r["max_agents"], true) . ":" . ($r["license_key"] ? "key" : "none") : "missing";' "$work/checkin/data/checkins.sqlite")"
+[[ "$row" == "agent:1:NULL:key" ]] && { pass=$((pass+1)); echo "ok   a paid ArkAgent is signed as the agent plan, one seat, with no Ark Team tier"; } || { fail=$((fail+1)); echo "FAIL ArkAgent licence: $row"; }
 
 # Phone usage to Stripe's meters (v0.1.49): one event per part, whole minutes, an identifier from the
 # call and the part so a retry never counts twice; never in the way of the call or the balance.
