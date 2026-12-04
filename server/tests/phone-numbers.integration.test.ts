@@ -164,15 +164,18 @@ describe("more phone numbers, bought in the app (Amgad, 4 Dec)", () => {
 
   test("a ready number becomes a line with BlackArk's token, which never comes back out", async () => {
     await activate();
-    const { service, calls } = harness([READY]);
+    const { service, calls, sent } = harness([READY]);
     const line = await service.setUp("admin", READY.id, input({ name: "" }));
     expect(calls[0]).toMatchObject({
       kind: "add",
       input: { lineToken: TOKEN, name: "+302100000099" },
     });
     expect(JSON.stringify(line)).not.toContain(TOKEN);
+    // Only setting a number up takes it for this install; showing the list never does.
+    expect(sent.at(-1)).toMatchObject({ take: true });
     const view = await service.view();
     expect(JSON.stringify(view)).not.toContain(TOKEN);
+    expect(sent.at(-1)).not.toHaveProperty("take");
     expect(view.numbers[0]).toMatchObject({
       number: "+302100000099",
       status: "ready",

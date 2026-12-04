@@ -964,14 +964,23 @@ grep -q 'line token' <(attach_number "$csrf" "+302100000099" "short") \
 page="$(attach_number "$csrf" "+302100000099" "line-token-for-the-new-number-000001")"
 grep -q 'Attached' <<<"$page" && ! grep -q 'line-token-for-the-new-number-000001' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff attach the number, and its line token is not shown back"; } || { fail=$((fail+1)); echo "FAIL number attach"; }
-# Security Engineer, 4 Dec (N1): never to a proof that ended, and only to the one install that took it.
-list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$ended")")" "$numbers")"
-php -r '$n = json_decode($argv[1], true)["numbers"][0] ?? null; exit($n === null || $n["lineToken"] === null ? 0 : 1);' "$list" \
-  && { pass=$((pass+1)); echo "ok   a trial file that ended never gets a line token"; } || { fail=$((fail+1)); echo "FAIL ended proof got the token: $list"; }
+# Security Engineer, 4 Dec (N1): never to a proof that ended, only when the administrator sets the
+# number up ("take"), and only to the one install that took it.
+num_take() { echo "{\"customerId\":\"$1\",\"installId\":\"$2\",\"proof\":$3,\"take\":true}"; }
+# demo-lab's trial ended 5 days ago: it may still list what it ordered, but never take a token.
+send_event '{"id":"evt_num_lab","type":"checkout.session.completed","data":{"object":{"id":"cs_test_number0002","client_reference_id":"demo-lab","customer":"cus_l","subscription":"sub_num_2","payment_status":"paid","metadata":{"kind":"phone_number","customer_id":"demo-lab"}}}}' >/dev/null
+grep -q 'Attached' <(curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$csrf" --data-urlencode "subscription=sub_num_2" \
+  --data-urlencode "number=+302100000098" --data-urlencode "line_token=line-token-for-the-lab-number-0000002" "http://127.0.0.1:$port/checkin/admin/") || { fail=$((fail+1)); echo "FAIL lab number attach"; }
+list="$(curl -s -X POST --data "$(num_take demo-lab "$num_inst" "$(profile_proof "$(json recentlyEnded)")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0] ?? null; exit($n !== null && $n["status"] === "ready" && $n["number"] === "+302100000098" && $n["lineToken"] === null ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   a trial that ended sees its number, but never gets its line token"; } || { fail=$((fail+1)); echo "FAIL ended proof: $list"; }
 list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["number"] === "+302100000099" && $n["lineToken"] === null && $n["elsewhere"] === false ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   looking at the list takes nothing: no token, and the number is still free"; } || { fail=$((fail+1)); echo "FAIL plain list took the number: $list"; }
+list="$(curl -s -X POST --data "$(num_take demo-shop "$num_inst" "$(profile_proof "$good")")" "$numbers")"
 php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["number"] === "+302100000099" && $n["lineToken"] === "line-token-for-the-new-number-000001" ? 0 : 1);' "$list" \
-  && { pass=$((pass+1)); echo "ok   once attached, the paying customer gets the number and its line token"; } || { fail=$((fail+1)); echo "FAIL ready number: $list"; }
-elsewhere="$(curl -s -X POST --data '{"customerId":"demo-shop","installId":"7e8f9001-0000-4000-8000-0000000000e2","proof":'"$(profile_proof "$good")"'}' "$numbers")"
+  && { pass=$((pass+1)); echo "ok   setting it up, the paying customer gets the number and its line token"; } || { fail=$((fail+1)); echo "FAIL ready number: $list"; }
+elsewhere="$(curl -s -X POST --data "$(num_take demo-shop 7e8f9001-0000-4000-8000-0000000000e2 "$(profile_proof "$good")")" "$numbers")"
 php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["lineToken"] === null && $n["elsewhere"] === true ? 0 : 1);' "$elsewhere" \
   && { pass=$((pass+1)); echo "ok   another computer of the same customer sees the number, but never its token"; } || { fail=$((fail+1)); echo "FAIL second install got the token: $elsewhere"; }
 # N2: sealed at rest, never kept in plain text.

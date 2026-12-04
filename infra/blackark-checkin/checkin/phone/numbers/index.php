@@ -3,15 +3,17 @@
  * https://blackark.uk/checkin/phone/numbers/ — more phone numbers for the app (Amgad, 4 Dec 2026, for
  * Eurodiagnosi's call centre).
  *
- * POST {customerId, installId, proof}, the same install proof as servers/ and renew/ (lib.php,
- * ark_paid_or_recent). Answers:
+ * POST {customerId, installId, proof, take?: true}, the same install proof as servers/ and renew/
+ * (lib.php, ark_paid_or_recent). `take` is sent only when the administrator sets a number up in the
+ * app, so a screen merely showing the list never binds a computer. Answers:
  *   {"monthlyCents": 500 | null, "buyUrl": "https://blackark.uk/checkin/buy/?customer=…&e=…&t=…&number=1",
  *    "numbers": [{"id", "status", "number", "orderedAt", "paidUntil", "readyAt", "lineToken"}]}
  * Each number this customer ordered beyond the first: being set up by BlackArk, ready or cancelled.
  * Once BlackArk has attached it, a ready number carries the number and the line token the relay
  * printed for it, because the token answers its calls (Security Engineer, 4 Dec 2026, N1):
  *   - only to a proof that has not ended;
- *   - only to one install: the first that takes it is bound to it, and every other computer of the
+ *   - only when it is taken (`take`), and only to one install: the first that takes it is bound to it,
+ *     and every other computer of the
  *     customer sees the number with `"elsewhere": true` and no token. Re-attaching it in
  *     checkin/admin/ (a new token) frees it.
  * Anything without proof: 403.
@@ -73,7 +75,10 @@ foreach ($find->fetchAll() as $row) {
     $ready = $row['status'] === 'ready';
     $token = null;
     $elsewhere = false;
-    if ($ready && $current) {
+    $take = ($body['take'] ?? false) === true;
+    if ($ready && $row['install_id'] !== null && $row['install_id'] !== $install) {
+        $elsewhere = true;
+    } elseif ($ready && $current && $take) {
         if ($row['install_id'] === null) {
             // The first install to take a ready number is the one that answers it.
             $bind = $db->prepare('UPDATE phone_numbers SET install_id = ?, updated_at = ? WHERE subscription_id = ? AND install_id IS NULL');

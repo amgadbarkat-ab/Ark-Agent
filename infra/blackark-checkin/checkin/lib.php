@@ -1103,6 +1103,10 @@ function ark_phone_numbers_table(PDO $db): void
         updated_at INTEGER NOT NULL
     )');
     $db->exec('CREATE INDEX IF NOT EXISTS phone_numbers_customer ON phone_numbers (customer_id, ordered_at)');
+    // A table made before the install binding (Security Engineer, 4 Dec 2026) gets its column.
+    if (!in_array('install_id', array_column($db->query('PRAGMA table_info(phone_numbers)')->fetchAll(), 'name'), true)) {
+        $db->exec('ALTER TABLE phone_numbers ADD COLUMN install_id TEXT');
+    }
 }
 
 /**

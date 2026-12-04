@@ -165,9 +165,14 @@ export function createPhoneNumberService(
   let cached: { at: number; answer: Answer } | null = null;
   let lastError: string | null = null;
 
-  /** BlackArk's answer, at most a minute old unless `fresh`; null when it cannot be asked. */
-  async function ask(fresh = false): Promise<Answer | null> {
-    if (!fresh && cached && now() - cached.at < FRESH_MS) return cached.answer;
+  /**
+   * BlackArk's answer, at most a minute old unless `fresh`; null when it cannot be asked. `take` only
+   * when the administrator sets a number up: it binds the number to this install and is the only
+   * answer that carries a token, which is never cached (Security Engineer, 4 Dec 2026).
+   */
+  async function ask(fresh = false, take = false): Promise<Answer | null> {
+    if (!take && !fresh && cached && now() - cached.at < FRESH_MS)
+      return cached.answer;
     const who = await installIdentity(database);
     if (!who) return null;
     try {
@@ -179,6 +184,7 @@ export function createPhoneNumberService(
           installId: who.installId,
           version: dependencies.version,
           proof: who.proof,
+          ...(take ? { take: true } : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       });
@@ -197,7 +203,7 @@ export function createPhoneNumberService(
         lastError = "BlackArk's answer could not be read. Try again later.";
         return cached?.answer ?? null;
       }
-      cached = { at: now(), answer };
+      if (!take) cached = { at: now(), answer };
       lastError = null;
       return answer;
     } catch {
@@ -236,14 +242,15 @@ export function createPhoneNumberService(
 
     /**
      * Makes a ready number a line here, answered by the employees chosen, or brings the line already
-     * made from it up to date. Asks BlackArk afresh, so a token is never taken from an older answer.
+     * made from it up to date. Asks BlackArk afresh, taking the number for this install, so a token is
+     * never taken from an older answer.
      */
     async setUp(
       actorUserId: string,
       orderId: string,
       input: PhoneLineInput,
     ): Promise<PhoneLineView> {
-      const order = (await ask(true))?.numbers.find(
+      const order = (await ask(true, true))?.numbers.find(
         (one) => one.id === orderId,
       );
       if (order?.status === "ready" && order.elsewhere) {
