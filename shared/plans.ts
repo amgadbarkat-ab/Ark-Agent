@@ -122,15 +122,20 @@ export function planHasAgentTiers(planId: string): boolean {
   return TIERED_PLANS.includes(planId);
 }
 
+/** ArkAgent is one person's one digital employee (Amgad, 4 Dec 2026): EUR 50 a month. */
+export const ARKAGENT_AGENTS = 1;
+
 /**
- * How many digital employees an install may have, or null for no limit (every plan but Ark Team).
- * An install already above it keeps every one: it only cannot add more.
+ * How many digital employees an install may have, or null for no limit (Enterprise and Internal).
+ * Ark Team: its tier times its seats. ArkAgent: exactly one. An install already above it keeps every
+ * one: it only cannot add more.
  */
 export function agentLimitFor(licence: {
   planId: string;
   agentsPerSeat?: number | null;
   seats?: number | null;
 }): number | null {
+  if (licence.planId === "agent") return ARKAGENT_AGENTS;
   if (!planHasAgentTiers(licence.planId)) return null;
   const perSeat = isAgentsPerSeat(licence.agentsPerSeat)
     ? licence.agentsPerSeat
@@ -157,6 +162,8 @@ export const AGENT_LIMIT_TOP_TIER =
   "Your Ark Team plan allows {limit} digital employees on this computer, and {inUse} are set up. To add more, add a person to your subscription in the billing portal: each person adds {perSeat}.";
 export const AGENT_LIMIT_TRIAL =
   "Your trial allows {limit} digital employees on this computer, and {inUse} are set up. To have more, choose Ark Team with 10 or 20 digital employees per person when you buy.";
+export const AGENT_LIMIT_ARKAGENT =
+  "Your ArkAgent plan includes one digital employee, and {inUse} are set up. To add more, choose Ark Team: 5, 10 or 20 digital employees per person, from {price} per person a month.";
 
 export type AgentLimitNotice = {
   en: string;
@@ -171,21 +178,32 @@ export function agentLimitNotice(state: {
   inUse: number;
   agentsPerSeat: number;
   trial: boolean;
+  /** "agent" for ArkAgent, whose way to more is Ark Team. */
+  planId?: string | null;
 }): AgentLimitNotice {
+  const arkAgent = state.planId === "agent" && !state.trial;
   const next = nextAgentTier(state.agentsPerSeat);
-  const template = state.trial
-    ? AGENT_LIMIT_TRIAL
-    : next
-      ? AGENT_LIMIT_NEXT_TIER
-      : AGENT_LIMIT_TOP_TIER;
-  const values: Record<string, string | number> = {
-    limit: state.limit,
-    inUse: state.inUse,
-    perSeat: state.agentsPerSeat,
-    ...(next
-      ? { next: next.agentsPerSeat, price: formatEur(next.priceEurCents) }
-      : {}),
-  };
+  const template = arkAgent
+    ? AGENT_LIMIT_ARKAGENT
+    : state.trial
+      ? AGENT_LIMIT_TRIAL
+      : next
+        ? AGENT_LIMIT_NEXT_TIER
+        : AGENT_LIMIT_TOP_TIER;
+  const values: Record<string, string | number> = arkAgent
+    ? {
+        limit: state.limit,
+        inUse: state.inUse,
+        price: formatEur(AGENT_TIERS[0]?.priceEurCents ?? 10_000),
+      }
+    : {
+        limit: state.limit,
+        inUse: state.inUse,
+        perSeat: state.agentsPerSeat,
+        ...(next
+          ? { next: next.agentsPerSeat, price: formatEur(next.priceEurCents) }
+          : {}),
+      };
   return {
     en: translateText("en", template, values),
     el: translateText("el", template, values),

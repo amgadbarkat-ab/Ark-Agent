@@ -2,8 +2,10 @@
 /**
  * https://blackark.uk/checkin/buy/ — opens a Stripe Checkout (#109, v0.1.47; Amgad 17 Nov).
  *
- *   ?customer=<id>[&phone=1] without a tier: a page where the customer chooses Ark Team's tier, 5, 10
- *                            or 20 digital employees per person, with each price (v0.1.49)
+ *   ?customer=<id>[&phone=1] without a tier: a page where the customer chooses ArkAgent (one digital
+ *                            employee, EUR 50; Amgad, 4 Dec 2026) or Ark Team's tier, 5, 10 or 20
+ *                            digital employees per person, with each price (v0.1.49)
+ *   &plan=agent              ArkAgent's price, for one person: one digital employee
  *   &tier=5|10|20            that tier's price, per seat, the seats adjustable on Stripe's page; the old
  *                            single price is never offered
  *   ?customer=<id>&phone=1   the team plan, the phone add-on and the first prepaid EUR 23.40 block, so
@@ -226,9 +228,25 @@ if ($topup) {
 // single price is never offered here; existing subscribers keep it.
 $tiers = [5 => 10000, 10 => 14000, 20 => 20000];
 $tier = null;
-if (!$topup) {
+// ArkAgent (Amgad, 4 Dec 2026): one digital employee, EUR 50 a month, offered beside Ark Team's tiers.
+$arkAgentCents = 5000;
+$arkAgent = false;
+if (!$topup && isset($_GET['plan'])) {
+    if ($_GET['plan'] !== 'agent') {
+        page(400, 'ArkAgent', 'Αυτή η επιλογή δεν διατίθεται.', 'This choice is not available.');
+    }
+    $arkAgent = true;
+}
+if (!$topup && !$arkAgent) {
     if (!isset($_GET['tier'])) {
         $links = '';
+        if (preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($prices['agent'] ?? '')) === 1) {
+            $href = '?customer=' . rawurlencode($customer) . $signed . '&plan=agent' . ($phone ? '&phone=1' : '');
+            $euro = '€' . intdiv($arkAgentCents, 100);
+            $links .= '<li><a href="' . h($href) . '"><strong>ArkAgent: 1 ψηφιακός υπάλληλος</strong>'
+                . '<span class="price">' . h($euro) . '</span> τον μήνα'
+                . '<span class="en" lang="en">ArkAgent: 1 digital employee · ' . h($euro) . ' a month</span></a></li>';
+        }
         foreach ($tiers as $agents => $cents) {
             $href = '?customer=' . rawurlencode($customer) . $signed . '&tier=' . $agents . ($phone ? '&phone=1' : '');
             $euro = '€' . intdiv($cents, 100);
@@ -242,6 +260,8 @@ if (!$topup) {
             . '<h1>Ark Team</h1>'
             . '<p>Επιλέξτε πόσους ψηφιακούς υπαλλήλους χρειάζεται κάθε άτομο. Τιμές χωρίς ΦΠΑ. Το πλήθος των ατόμων το ορίζετε στη σελίδα πληρωμής και το αλλάζετε αργότερα.</p>'
             . '<p lang="en">Choose how many digital employees each person needs. Prices before VAT. You set the number of people on the payment page and can change it later.</p>'
+            . '<p>Για ένα άτομο με έναν ψηφιακό υπάλληλο: ArkAgent.</p>'
+            . '<p lang="en">For one person with one digital employee: ArkAgent.</p>'
             . '<ul class="choices">' . $links . '</ul>' . ark_page_close();
         exit;
     }
@@ -252,7 +272,9 @@ if (!$topup) {
 }
 
 $items = [];
-if (!$topup) {
+if ($arkAgent) {
+    $items[] = (string) ($prices['agent'] ?? '');
+} elseif (!$topup) {
     $items[] = (string) ($prices['tiers'][$tier] ?? '');
 }
 if ($phone && !$topup) {
@@ -278,7 +300,7 @@ $form = [
 foreach (array_values($items) as $index => $price) {
     $form['line_items'][$index] = ['price' => $price, 'quantity' => 1];
 }
-if (!$topup) {
+if (!$topup && !$arkAgent) {
     // The tier is per seat (one per person): the customer sets how many on Stripe's page.
     $form['line_items'][0]['adjustable_quantity'] = ['enabled' => 'true', 'minimum' => 1, 'maximum' => 100];
     $form['metadata']['max_agents'] = (string) $tier;
