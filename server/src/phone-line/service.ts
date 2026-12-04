@@ -2,16 +2,22 @@
  * The business's own phone line on this install (#109).
  *
  * SET UP once by an administrator: BlackArk's relay address and the line token it issued, the speech
- * key the customer chose, which digital employee answers, its greeting, and the opening hours. Both
+ * key the customer chose, which digital employees answer, the greeting, and the opening hours. Both
  * secrets go into the vault, encrypted; the row holds pointers.
  *
+ * SEVERAL NUMBERS, SEVERAL EMPLOYEES (Amgad, 4 Dec 2026: a call centre). Each number the business
+ * orders from BlackArk is a line of its own, with its own token; the first is "line". Each line is
+ * answered by a group of employees: every new call goes to the one with the fewest live calls, so
+ * five employees take five calls at once, one each, and a sixth caller is still answered.
+ *
  * RUNNING. While a line is set up and switched on, this install keeps one outgoing WebSocket to the
- * relay and answers each call it is handed with {@link startCallBridge}. One process per database
- * holds the connection (a Postgres advisory lock), so a second process never answers the same call.
+ * relay for it and answers each call it is handed with {@link startCallBridge}. One process per
+ * database holds the lines (a Postgres advisory lock), so a second process never answers the same call.
  *
  * KEPT. Per call: the time, the caller's number, how long it lasted, the outcome, a one-line summary
  * and any callback. No audio and no transcript.
  */
+import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import {
@@ -29,7 +35,15 @@ import {
   startCallBridge,
 } from "./bridge";
 
-const LINE_ID = "line";
+/** The first number's line. Each further number is `line-<8 hex>`. */
+export const FIRST_LINE = "line";
+/** Who may answer one number, at most; and how many numbers one install holds. */
+export const MAX_ANSWERING = 20;
+export const MAX_LINES = 20;
+
+export function isLineId(id: string): boolean {
+  return /^line(-[0-9a-f]{8})?$/.test(id);
+}
 export const NOT_ORDERED =
   "Phone answering is a paid add-on. BlackArk switches it on for this business once it is ordered.";
 const LOCK_KEY = 7_109_000_001;
@@ -38,7 +52,12 @@ export type PhoneLineInput = {
   relayUrl: string;
   lineToken?: string;
   speechKey?: string;
+  /** The administrator's label for the number, such as "Reception". */
+  name?: string;
+  /** Who answers, when one employee does; `agentIds` wins when it is given. */
   agentId: string;
+  /** Everyone who answers this number, in order. */
+  agentIds?: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -47,8 +66,13 @@ export type PhoneLineInput = {
 };
 
 export type PhoneLineView = {
+  id: string;
+  name: string;
+  /** The order on blackark.uk this number came from, when it was bought in the app. */
+  orderId: string | null;
   relayUrl: string;
   agentId: string;
+  agentIds: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -113,6 +137,9 @@ export function phoneBalanceFrom(
 
 export type PhoneCallView = {
   id: string;
+  /** The number's line, and who answered; null for calls from before several lines. */
+  lineId: string | null;
+  agentId: string | null;
   fromNumber: string;
   startedAt: string;
   durationSeconds: number | null;
@@ -201,15 +228,42 @@ export function createPhoneLineService(
   },
 ) {
   const { credentials, encryptionKey, auditStore } = dependencies;
-  let status: PhoneLineView["status"] = "off";
-  let problem: string | null = null;
   let balance: PhoneBalanceView | null = null;
-  let socket: WebSocket | null = null;
   let stopped = true;
-  let retry: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 1000;
   let releaseLock: (() => Promise<void>) | null = null;
-  const bridges = new Map<string, ReturnType<typeof startCallBridge>>();
+  let locking: Promise<boolean> | null = null;
+
+  /** One relay connection per line. */
+  type Connection = {
+    socket: WebSocket | null;
+    status: PhoneLineView["status"];
+    problem: string | null;
+    retry: ReturnType<typeof setTimeout> | null;
+    backoff: number;
+  };
+  const connections = new Map<string, Connection>();
+  function connection(lineId: string): Connection {
+    let found = connections.get(lineId);
+    if (!found) {
+      found = {
+        socket: null,
+        status: "off",
+        problem: null,
+        retry: null,
+        backoff: 1000,
+      };
+      connections.set(lineId, found);
+    }
+    return found;
+  }
+
+  /** Live calls, and calls given to an employee whose session is still opening. */
+  type Live = {
+    lineId: string;
+    agentId: string;
+    bridge: ReturnType<typeof startCallBridge> | null;
+  };
+  const live = new Map<string, Live>();
 
   const openSocket =
     dependencies.openSocket ??
@@ -218,12 +272,31 @@ export function createPhoneLineService(
         headers: { authorization: `Bearer ${token}` },
       } as never));
 
-  async function load() {
+  type Row = typeof phoneLine.$inferSelect;
+
+  async function load(lineId: string): Promise<Row | null> {
     const [row] = await database
       .select()
       .from(phoneLine)
-      .where(eq(phoneLine.id, LINE_ID));
+      .where(eq(phoneLine.id, lineId));
     return row ?? null;
+  }
+
+  /** Every line, the first number first, then by name. */
+  async function loadAll(): Promise<Row[]> {
+    const rows = await database.select().from(phoneLine);
+    return rows.sort((a, b) =>
+      a.id === FIRST_LINE
+        ? -1
+        : b.id === FIRST_LINE
+          ? 1
+          : a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
+  }
+
+  /** Who answers a line: its group, or the one employee of a line saved before groups. */
+  function group(row: Row): string[] {
+    return row.agentIds.length > 0 ? row.agentIds : [row.agentId];
   }
 
   async function secret(id: string): Promise<string> {
@@ -231,34 +304,42 @@ export function createPhoneLineService(
   }
 
   async function storeSecret(
-    keyId: "line-token" | "speech-key",
+    lineId: string,
+    kind: "line-token" | "speech-key",
     value: string,
   ): Promise<string> {
+    // The first line keeps the names it always had; each further line has its own.
+    const keyId = lineId === FIRST_LINE ? kind : `${kind}:${lineId}`;
     const key = { kind: "connector" as const, provider: "phone-line", keyId };
     const stored = {
       ...key,
-      metadata: { purpose: keyId },
+      metadata: { purpose: kind, line: lineId },
       encryptedValue: await encryptSecret(encryptionKey, value),
     };
-    const live = await credentials.findLiveByKey(key);
-    const saved = live
-      ? await credentials.rotate({ ...stored, previousCredentialId: live.id })
+    const found = await credentials.findLiveByKey(key);
+    const saved = found
+      ? await credentials.rotate({ ...stored, previousCredentialId: found.id })
       : await credentials.create(stored);
     return saved.id;
   }
 
-  function view(row: Awaited<ReturnType<typeof load>>): PhoneLineView | null {
+  function view(row: Row | null): PhoneLineView | null {
     if (!row) return null;
+    const state = connection(row.id);
     return {
+      id: row.id,
+      name: row.name,
+      orderId: row.orderId,
       relayUrl: row.relayUrl,
       agentId: row.agentId,
+      agentIds: group(row),
       speechModel: row.speechModel,
       voice: row.voice,
       greeting: row.greeting,
       hours: row.hours ?? null,
       enabled: row.enabled,
-      status: row.enabled ? status : "off",
-      problem: row.enabled ? problem : null,
+      status: row.enabled ? state.status : "off",
+      problem: row.enabled ? state.problem : null,
       balance,
     };
   }
@@ -266,7 +347,10 @@ export function createPhoneLineService(
   async function save(
     actorUserId: string,
     input: PhoneLineInput,
+    lineId: string = FIRST_LINE,
+    orderId?: string,
   ): Promise<PhoneLineView> {
+    if (!isLineId(lineId)) throw new PhoneLineRefusedError("No such line.");
     if (!(await dependencies.allowed())) {
       throw new PhoneLineRefusedError(NOT_ORDERED);
     }
@@ -275,28 +359,67 @@ export function createPhoneLineService(
         "The relay address must start with https://.",
       );
     }
-    const employee = await dependencies.employee(actorUserId, input.agentId);
-    if (!employee) {
+    const answering = [
+      ...new Set(
+        (input.agentIds?.length ? input.agentIds : [input.agentId]).filter(
+          (id) => typeof id === "string" && id.length > 0,
+        ),
+      ),
+    ];
+    if (answering.length === 0) {
       throw new PhoneLineRefusedError(
-        "That digital employee is not one of yours.",
+        "Choose at least one digital employee to answer.",
       );
     }
-    const existing = await load();
-    if (!existing && (!input.lineToken || !input.speechKey)) {
+    if (answering.length > MAX_ANSWERING) {
+      throw new PhoneLineRefusedError(
+        `At most ${MAX_ANSWERING} digital employees answer one number.`,
+      );
+    }
+    for (const agentId of answering) {
+      if (!(await dependencies.employee(actorUserId, agentId))) {
+        throw new PhoneLineRefusedError(
+          "That digital employee is not one of yours.",
+        );
+      }
+    }
+    const existing = await load(lineId);
+    if (!existing && !input.lineToken) {
       throw new PhoneLineRefusedError(
         "Enter the line token and the speech key.",
       );
     }
     const lineCredentialId = input.lineToken
-      ? await storeSecret("line-token", input.lineToken)
+      ? await storeSecret(lineId, "line-token", input.lineToken)
       : (existing?.lineCredentialId as string);
-    const speechCredentialId = input.speechKey
-      ? await storeSecret("speech-key", input.speechKey)
-      : (existing?.speechCredentialId as string);
+    let speechCredentialId = existing?.speechCredentialId ?? null;
+    if (input.speechKey) {
+      speechCredentialId = await storeSecret(
+        lineId,
+        "speech-key",
+        input.speechKey,
+      );
+    } else if (!speechCredentialId) {
+      // A further number keeps the business's speech key from a line it already has.
+      const other = (await loadAll()).find((row) => row.id !== lineId);
+      if (!other) {
+        throw new PhoneLineRefusedError(
+          "Enter the line token and the speech key.",
+        );
+      }
+      speechCredentialId = await storeSecret(
+        lineId,
+        "speech-key",
+        await secret(other.speechCredentialId),
+      );
+    }
     const values = {
-      id: LINE_ID,
+      id: lineId,
+      name: (input.name ?? existing?.name ?? "").trim().slice(0, 60),
+      orderId: orderId ?? existing?.orderId ?? null,
       relayUrl: input.relayUrl,
-      agentId: input.agentId,
+      agentId: answering[0] as string,
+      agentIds: answering,
       ownerUserId: actorUserId,
       lineCredentialId,
       speechCredentialId,
@@ -314,34 +437,63 @@ export function createPhoneLineService(
     await recordAuditEvent(auditStore, {
       eventType: "phone.line_saved",
       targetType: "phone_line",
-      targetId: LINE_ID,
+      targetId: lineId,
       actorUserId,
       payload: {
-        agent: input.agentId,
+        agent: answering[0],
+        agents: answering,
         enabled: input.enabled,
         relay: new URL(input.relayUrl).host,
         lineTokenChanged: Boolean(input.lineToken),
         speechKeyChanged: Boolean(input.speechKey),
       },
     });
-    restart();
-    return view(await load()) as PhoneLineView;
+    restart(lineId);
+    return view(await load(lineId)) as PhoneLineView;
   }
 
-  async function remove(actorUserId: string): Promise<void> {
-    const row = await load();
+  /** A further number the business ordered: a new line, with the token BlackArk gave for it. */
+  async function add(
+    actorUserId: string,
+    input: PhoneLineInput,
+    /** The order on blackark.uk, for a number bought in the app (numbers.ts). */
+    orderId?: string,
+  ): Promise<PhoneLineView> {
+    const rows = await loadAll();
+    if (rows.length >= MAX_LINES) {
+      throw new PhoneLineRefusedError(
+        `This computer answers at most ${MAX_LINES} numbers.`,
+      );
+    }
+    if (!input.lineToken) {
+      throw new PhoneLineRefusedError(
+        "Enter the line token BlackArk gave for this number.",
+      );
+    }
+    const lineId = rows.some((row) => row.id === FIRST_LINE)
+      ? `line-${randomBytes(4).toString("hex")}`
+      : FIRST_LINE;
+    return save(actorUserId, input, lineId, orderId);
+  }
+
+  async function remove(
+    actorUserId: string,
+    lineId: string = FIRST_LINE,
+  ): Promise<void> {
+    const row = isLineId(lineId) ? await load(lineId) : null;
     if (!row) return;
-    await database.delete(phoneLine).where(eq(phoneLine.id, LINE_ID));
+    await database.delete(phoneLine).where(eq(phoneLine.id, lineId));
     await credentials.revoke(row.lineCredentialId).catch(() => undefined);
     await credentials.revoke(row.speechCredentialId).catch(() => undefined);
     await recordAuditEvent(auditStore, {
       eventType: "phone.line_removed",
       targetType: "phone_line",
-      targetId: LINE_ID,
+      targetId: lineId,
       actorUserId,
       payload: {},
     });
-    restart();
+    hangUp(lineId);
+    connections.delete(lineId);
   }
 
   async function calls(limit = 50): Promise<PhoneCallView[]> {
@@ -352,6 +504,8 @@ export function createPhoneLineService(
       .limit(Math.min(Math.max(limit, 1), 200));
     return rows.map((row) => ({
       id: row.id,
+      lineId: row.lineId,
+      agentId: row.agentId,
       fromNumber: row.fromNumber,
       startedAt: row.startedAt.toISOString(),
       durationSeconds: row.durationSeconds,
@@ -379,27 +533,48 @@ export function createPhoneLineService(
 
   // ---- answering ------------------------------------------------------------------------------
 
-  const sendToRelay = (message: Record<string, unknown>) => {
+  const sendToRelay = (lineId: string, message: Record<string, unknown>) => {
+    const socket = connections.get(lineId)?.socket;
     if (socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify(message));
   };
 
-  async function answer(callId: string, from: string) {
-    const row = await load();
+  /** How many calls an employee has now, on any line, counting those still opening. */
+  function busy(agentId: string): number {
+    let count = 0;
+    for (const call of live.values()) if (call.agentId === agentId) count++;
+    return count;
+  }
+
+  async function answer(lineId: string, callId: string, from: string) {
+    const row = await load(lineId);
     const refuse = async (reason: string) => {
-      sendToRelay({ type: "transfer", callId });
+      live.delete(callId);
+      sendToRelay(lineId, { type: "transfer", callId });
       await recordAuditEvent(auditStore, {
         eventType: "phone.line_refused",
         targetType: "phone_line",
-        targetId: LINE_ID,
+        targetId: lineId,
         initiator: { kind: "deployment" },
         payload: { call: callId, reason },
       });
     };
     if (!(await dependencies.allowed())) return refuse("the add-on is not on");
     if (!row?.enabled) return refuse("the line is switched off");
-    const employee = await dependencies.employee(row.ownerUserId, row.agentId);
-    if (!employee) return refuse("the answering employee is gone");
+    const present: { agentId: string; employee: Employee }[] = [];
+    for (const agentId of group(row)) {
+      const employee = await dependencies.employee(row.ownerUserId, agentId);
+      if (employee) present.push({ agentId, employee });
+    }
+    // Chosen and held in one step, with nothing awaited between: two calls arriving together never
+    // both go to the same employee while another is free.
+    const chosen = present.reduce<(typeof present)[number] | null>(
+      (best, one) =>
+        !best || busy(one.agentId) < busy(best.agentId) ? one : best,
+      null,
+    );
+    if (!chosen) return refuse("the answering employees are gone");
+    live.set(callId, { lineId, agentId: chosen.agentId, bridge: null });
     let apiKey: string;
     try {
       apiKey = await secret(row.speechCredentialId);
@@ -410,26 +585,32 @@ export function createPhoneLineService(
     const blockAmka = await dependencies.blockAmka();
     await database
       .insert(phoneCalls)
-      .values({ callId, agentId: row.agentId, fromNumber: from.slice(0, 32) })
+      .values({
+        callId,
+        lineId,
+        agentId: chosen.agentId,
+        fromNumber: from.slice(0, 32),
+      })
       .onConflictDoNothing();
     await recordAuditEvent(auditStore, {
       eventType: "phone.call_answered",
       targetType: "phone_line",
-      targetId: LINE_ID,
+      targetId: lineId,
       initiator: { kind: "deployment" },
-      payload: { call: callId, agent: row.agentId, afterHours },
+      payload: { call: callId, agent: chosen.agentId, afterHours },
     });
+    if (!live.has(callId)) return; // the call ended while its session was opening
     const instructions = [
       phoneRules({
         business: await dependencies.business(),
-        employee: employee.name,
-        title: employee.title,
+        employee: chosen.employee.name,
+        title: chosen.employee.title,
         afterHours,
         blockAmka,
       }),
       "",
       "Your standing instruction follows.",
-      employee.instruction,
+      chosen.employee.instruction,
     ].join("\n");
     const bridge = startCallBridge({
       callId,
@@ -441,17 +622,19 @@ export function createPhoneLineService(
       greeting: row.greeting,
       blockAmka,
       afterHours,
-      relay: sendToRelay,
+      relay: (message) => sendToRelay(lineId, message),
       connect: dependencies.connectSpeech,
       onEnd: (record) => {
-        bridges.delete(callId);
-        void logEnd(callId, record);
+        live.delete(callId);
+        void logEnd(lineId, callId, record);
       },
     });
-    bridges.set(callId, bridge);
+    const held = live.get(callId);
+    if (held) held.bridge = bridge;
+    else bridge.ended();
   }
 
-  async function logEnd(callId: string, record: CallRecord) {
+  async function logEnd(lineId: string, callId: string, record: CallRecord) {
     await database
       .update(phoneCalls)
       .set({
@@ -470,46 +653,67 @@ export function createPhoneLineService(
     await recordAuditEvent(auditStore, {
       eventType: "phone.call_ended",
       targetType: "phone_line",
-      targetId: LINE_ID,
+      targetId: lineId,
       initiator: { kind: "deployment" },
       payload: { call: callId, outcome: record.outcome },
     });
   }
 
-  function onRelayMessage(raw: unknown) {
+  /** Ends this line's calls, here and in their speech sessions. */
+  function hangUp(lineId: string) {
+    const state = connections.get(lineId);
+    if (state?.retry) clearTimeout(state.retry);
+    const old = state?.socket;
+    if (state) state.socket = null;
+    old?.close(1000);
+    for (const [callId, call] of live) {
+      if (call.lineId !== lineId) continue;
+      live.delete(callId);
+      call.bridge?.ended();
+    }
+  }
+
+  function onRelayMessage(lineId: string, raw: unknown) {
     let message: Record<string, unknown>;
     try {
       message = JSON.parse(String(raw));
     } catch {
       return;
     }
+    const state = connection(lineId);
     const callId = typeof message.callId === "string" ? message.callId : "";
+    const call = callId ? live.get(callId) : undefined;
+    // A line acts only on its own calls.
+    const own = call && call.lineId === lineId ? call : undefined;
     switch (message.type) {
       case "hello":
-        status = "connected";
-        problem = null;
-        backoff = 1000;
+        state.status = "connected";
+        state.problem = null;
+        state.backoff = 1000;
         return;
       case "call.start":
-        if (callId && !bridges.has(callId)) {
+        if (callId && !call) {
           void answer(
+            lineId,
             callId,
             typeof message.from === "string" ? message.from : "",
           ).catch((error) => {
+            live.delete(callId);
             console.error(
               "Phone line: could not answer a call:",
               error instanceof Error ? error.message : error,
             );
-            sendToRelay({ type: "transfer", callId });
+            sendToRelay(lineId, { type: "transfer", callId });
           });
         }
         return;
       case "media":
         if (typeof message.payload === "string")
-          bridges.get(callId)?.audio(message.payload);
+          own?.bridge?.audio(message.payload);
         return;
       case "call.end":
-        bridges.get(callId)?.ended();
+        if (own && !own.bridge) live.delete(callId);
+        own?.bridge?.ended();
         return;
       case "phone.balance":
         balance = phoneBalanceFrom(message) ?? balance;
@@ -523,138 +727,161 @@ export function createPhoneLineService(
           void database
             .update(phoneCalls)
             .set({ durationSeconds: Math.round(message.duration) })
-            .where(eq(phoneCalls.callId, callId))
+            .where(
+              and(eq(phoneCalls.callId, callId), eq(phoneCalls.lineId, lineId)),
+            )
             .catch(() => undefined);
         }
         return;
     }
   }
 
-  async function takeLock(): Promise<boolean> {
-    if (releaseLock) return true;
-    const client = database.$client as unknown as {
-      reserve?: () => Promise<{
-        (
-          strings: TemplateStringsArray,
-          ...values: unknown[]
-        ): Promise<{ locked: boolean }[]>;
-        release: () => void;
-      }>;
-    };
-    if (!client.reserve) return true;
-    const reserved = await client.reserve();
-    const [row] =
-      await reserved`select pg_try_advisory_lock(${LOCK_KEY}) as locked`;
-    if (!row?.locked) {
-      reserved.release();
-      return false;
-    }
-    releaseLock = async () => {
-      await reserved`select pg_advisory_unlock(${LOCK_KEY})`.catch(
-        () => undefined,
-      );
-      reserved.release();
-    };
-    return true;
+  /** One lock for all the lines; asked once at a time, so lines connecting together share it. */
+  function takeLock(): Promise<boolean> {
+    if (releaseLock) return Promise.resolve(true);
+    locking ??= (async () => {
+      const client = database.$client as unknown as {
+        reserve?: () => Promise<{
+          (
+            strings: TemplateStringsArray,
+            ...values: unknown[]
+          ): Promise<{ locked: boolean }[]>;
+          release: () => void;
+        }>;
+      };
+      if (!client.reserve) return true;
+      const reserved = await client.reserve();
+      const [row] =
+        await reserved`select pg_try_advisory_lock(${LOCK_KEY}) as locked`;
+      if (!row?.locked) {
+        reserved.release();
+        return false;
+      }
+      releaseLock = async () => {
+        await reserved`select pg_advisory_unlock(${LOCK_KEY})`.catch(
+          () => undefined,
+        );
+        reserved.release();
+      };
+      return true;
+    })().finally(() => {
+      locking = null;
+    });
+    return locking;
   }
 
-  function schedule() {
+  function schedule(lineId: string) {
     if (stopped) return;
-    if (retry) clearTimeout(retry);
-    retry = setTimeout(() => void connect(), backoff);
-    backoff = Math.min(backoff * 2, 30_000);
+    const state = connection(lineId);
+    if (state.retry) clearTimeout(state.retry);
+    state.retry = setTimeout(() => void connect(lineId), state.backoff);
+    state.backoff = Math.min(state.backoff * 2, 30_000);
   }
 
-  async function connect() {
+  async function connect(lineId: string) {
     if (stopped) return;
+    const state = connection(lineId);
     try {
-      const row = await load();
+      const row = await load(lineId);
       if (!row?.enabled || !(await dependencies.allowed())) {
-        status = "off";
+        state.status = "off";
         return;
       }
       if (!(await takeLock())) {
-        // Another process on this database holds the line; check again later.
-        status = "connecting";
-        backoff = 30_000;
-        return schedule();
+        // Another process on this database holds the lines; check again later.
+        state.status = "connecting";
+        state.backoff = 30_000;
+        return schedule(lineId);
       }
       const url = lineSocketUrl(row.relayUrl, dependencies.allowInsecureRelay);
       if (!url) {
-        status = "refused";
-        problem = "The relay address must start with https://.";
+        state.status = "refused";
+        state.problem = "The relay address must start with https://.";
         return;
       }
       const token = await secret(row.lineCredentialId);
-      status = "connecting";
+      if (stopped || !connections.has(lineId)) return;
+      state.status = "connecting";
       const opened = openSocket(url, token);
-      socket = opened;
-      opened.onmessage = (event) => onRelayMessage(event.data);
+      state.socket = opened;
+      opened.onmessage = (event) => onRelayMessage(lineId, event.data);
       opened.onclose = (event) => {
-        if (socket !== opened) return;
-        socket = null;
-        for (const bridge of bridges.values()) bridge.ended();
+        if (state.socket !== opened) return;
+        state.socket = null;
+        for (const [callId, call] of live) {
+          if (call.lineId !== lineId) continue;
+          live.delete(callId);
+          call.bridge?.ended();
+        }
         if (event.code === 4000) {
           // Another install connected for this line: it answers now, and this one stands down.
-          status = "refused";
-          problem = "Another computer is answering this line now.";
+          state.status = "refused";
+          state.problem = "Another computer is answering this line now.";
           return;
         }
-        status = "connecting";
+        state.status = "connecting";
         if (event.code !== 1000) {
-          problem =
+          state.problem =
             "The relay could not be reached, or it refused this line token. Trying again.";
         }
-        schedule();
+        schedule(lineId);
       };
       opened.onerror = () => undefined;
     } catch (error) {
-      status = "connecting";
-      problem = "The relay could not be reached. Trying again.";
+      state.status = "connecting";
+      state.problem = "The relay could not be reached. Trying again.";
       console.error(
         "Phone line:",
         error instanceof Error ? error.message : error,
       );
-      schedule();
+      schedule(lineId);
     }
   }
 
-  function restart() {
+  function restart(lineId: string) {
     if (stopped) return;
-    const old = socket;
-    socket = null;
+    const state = connection(lineId);
+    const old = state.socket;
+    state.socket = null;
     old?.close(1000);
-    backoff = 1000;
-    void connect();
+    state.backoff = 1000;
+    void connect(lineId);
   }
 
   return {
+    /** The first number's line, as before several numbers. */
     async settings(): Promise<PhoneLineView | null> {
-      return view(await load());
+      return view(await load(FIRST_LINE));
+    },
+    /** Every number this business has here, the first first. */
+    async lines(): Promise<PhoneLineView[]> {
+      return (await loadAll()).map((row) => view(row) as PhoneLineView);
     },
     /** Whether the add-on is on here; the app shows the Phone line section only then. */
     allowed: () => dependencies.allowed(),
     save,
+    add,
     remove,
     calls,
     markCallbackDone,
-    /** Starts answering, if a line is set up. Safe to call once at start. */
+    /** Starts answering every line set up. Safe to call once at start. */
     start() {
       stopped = false;
-      void connect();
+      void loadAll().then((rows) => {
+        for (const row of rows) void connect(row.id);
+      });
     },
     async stop() {
       stopped = true;
-      if (retry) clearTimeout(retry);
-      socket?.close(1000);
-      socket = null;
-      for (const bridge of bridges.values()) bridge.ended();
+      for (const lineId of [...connections.keys()]) hangUp(lineId);
+      for (const call of live.values()) call.bridge?.ended();
+      live.clear();
       await releaseLock?.();
       releaseLock = null;
     },
     /** For tests. */
     get liveCalls() {
-      return bridges.size;
+      return live.size;
     },
   };
 }

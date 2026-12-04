@@ -65,13 +65,15 @@ return [
   'license_renew_url' => 'https://blackark.example/checkin/renew/',
   'renew_per_install_per_hour' => 30,
   'stripe_webhook_secret' => 'whsec_test',
-  'stripe_prices' => ['price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone']],
+  'stripe_prices' => ['price_agent' => ['plan' => 'agent', 'seats' => 1], 'price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone']],
   'public_base_url' => 'https://blackark.example/checkin',
   'buy_url' => 'https://blackark.example/checkin/buy/',
   'stripe_api_key' => 'rk_test_fake',
   'stripe_meter_key' => 'rk_test_meter',
   'stripe_api_base' => 'http://127.0.0.1:18766/fakestripe',
-  'stripe_buy' => ['tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h'],
+  'stripe_buy' => ['agent' => 'price_agent', 'tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h', 'number' => 'price_number'],
+  // One more phone number (Amgad, 4 Dec): its monthly price as the app shows it, excl. VAT.
+  'phone_number_monthly_cents' => 500,
   'relay_secret' => 'relay-secret-for-tests-0123456789abcdef',
   'buy_link_secret' => 'buy-link-secret-for-tests-0123456789abcdef',
   // Off for the older tests, which use unsigned links as apps before v0.1.57 do; on is the default.
@@ -787,6 +789,22 @@ grep -q 'tier=5&amp;phone=1' <<<"$choose" && grep -q 'tier=10&amp;phone=1' <<<"$
   && { pass=$((pass+1)); echo "ok   the 20 tier with the phone add-on and its first €23.40 block"; } || { fail=$((fail+1)); echo "FAIL tier + phone: $(last)"; }
 expect "a tier that is not sold is refused" 400 "$buy?customer=demo-buy&tier=15"
 
+# ArkAgent, one digital employee for EUR 50 a month (Amgad, 4 Dec 2026): offered beside Ark Team's
+# tiers, bought on its own price, and signed as the agent plan, with no Ark Team tier in the key.
+grep -q 'plan=agent&amp;phone=1' <<<"$choose" && grep -q '€50' <<<"$choose" && grep -q '1 ψηφιακός υπάλληλος' <<<"$choose" && grep -q '1 digital employee' <<<"$choose" \
+  && { pass=$((pass+1)); echo "ok   the buy page also offers ArkAgent, one digital employee for €50, in both languages"; } || { fail=$((fail+1)); echo "FAIL ArkAgent on the choice page"; }
+[[ "$(location "$buy?customer=demo-agent&plan=agent")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
+  && grep -q 'price%5D=price_agent' <(last) && ! grep -q 'price_team' <(last) && ! grep -q 'adjustable_quantity' <(last) \
+  && { pass=$((pass+1)); echo "ok   ArkAgent opens a checkout on its own price, for one person"; } || { fail=$((fail+1)); echo "FAIL ArkAgent checkout: $(last)"; }
+[[ "$(location "$buy?customer=demo-agent&plan=agent&phone=1")" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] \
+  && grep -q 'price%5D=price_agent' <(last) && grep -q 'price%5D=price_phone' <(last) \
+  && { pass=$((pass+1)); echo "ok   ArkAgent with the phone add-on"; } || { fail=$((fail+1)); echo "FAIL ArkAgent + phone: $(last)"; }
+expect "a plan that is not sold is refused" 400 "$buy?customer=demo-agent&plan=enterprise"
+send_event '{"id":"evt_agent1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_agent0001","client_reference_id":"demo-agent","customer":"cus_a","subscription":"sub_agent","metadata":{"kind":"subscription","proven":"1"}}}}' >/dev/null
+send_event '{"id":"evt_agent2","type":"invoice.paid","data":{"object":{"subscription":"sub_agent","lines":{"data":[{"price":{"id":"price_agent"},"quantity":1,"period":{"end":4102444800}}]}}}}' >/dev/null
+row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $r = $db->query("SELECT plan, seats, max_agents, license_key FROM licenses WHERE subscription_id = \"sub_agent\"")->fetch(PDO::FETCH_ASSOC); echo $r ? $r["plan"] . ":" . $r["seats"] . ":" . var_export($r["max_agents"], true) . ":" . ($r["license_key"] ? "key" : "none") : "missing";' "$work/checkin/data/checkins.sqlite")"
+[[ "$row" == "agent:1:NULL:key" ]] && { pass=$((pass+1)); echo "ok   a paid ArkAgent is signed as the agent plan, one seat, with no Ark Team tier"; } || { fail=$((fail+1)); echo "FAIL ArkAgent licence: $row"; }
+
 # Phone usage to Stripe's meters (v0.1.49): one event per part, whole minutes, an identifier from the
 # call and the part so a retry never counts twice; never in the way of the call or the balance.
 meter_sent() { grep '^/fakestripe/v1/billing/meter_events ' "$work/fake/sent.log" || true; }
@@ -899,6 +917,87 @@ list="$(curl -s -X POST --data "$(srv_body demo-shop "$(profile_proof "$good")")
 php -r '$o = json_decode($argv[1], true)["order"]; exit($o["status"] === "cancelled" && $o["apiKey"] === null ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   a cancelled server is shown as cancelled, and its key is no longer sent"; } || { fail=$((fail+1)); echo "FAIL cancelled: $list"; }
 expect "the catalogue file is not served" 404 "http://127.0.0.1:$port/checkin/servers-catalogue.php"
+
+# More phone numbers (Amgad, 4 Dec 2026, for Eurodiagnosi's call centre): the app's list and buy link,
+# the checkout for one more number, the webhook's order, staff attaching the number with its line
+# token, and the token reaching only the paying customer's installs.
+numbers="http://127.0.0.1:$port/checkin/phone/numbers/"
+num_inst=7e8f9001-0000-4000-8000-0000000000e1
+num_body() { echo "{\"customerId\":\"$1\",\"installId\":\"$num_inst\",\"proof\":$2}"; }
+expect "the number list refuses GET" 405 "$numbers"
+expect "the number list without proof is refused" 403 -X POST --data '{"customerId":"demo-shop","installId":"'"$num_inst"'"}' "$numbers"
+expect "the number list with another customer's proof is refused" 403 -X POST --data "$(num_body demo-clinic "$(profile_proof "$good")")" "$numbers"
+list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
+php -r '$d = json_decode($argv[1], true); exit($d["numbers"] === [] && $d["monthlyCents"] === 500
+  && preg_match("#^https://blackark\.example/checkin/buy/\?customer=demo-shop&e=[0-9]+&t=[A-Za-z0-9_-]{43}&number=1$#", $d["buyUrl"]) === 1 ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   the app gets the price of one more number, no order yet, and a signed buy link"; } || { fail=$((fail+1)); echo "FAIL number list: $list"; }
+expect "one more number is sold only beside the phone add-on" 404 "$buy?customer=demo-shop&number=1"
+php -r '$d = new PDO("sqlite:" . $argv[1]); $d->prepare("INSERT OR IGNORE INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, 0, ?)")->execute(["demo-shop", gmdate("c")]);' "$work/checkin/data/checkins.sqlite"
+got="$(location "$buy?customer=demo-shop&number=1")"
+[[ "$got" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'mode=subscription' <(last) \
+  && grep -q 'line_items%5B0%5D%5Bprice%5D=price_number' <(last) && ! grep -q 'line_items%5B1%5D' <(last) \
+  && grep -q 'metadata%5Bkind%5D=phone_number' <(last) && grep -q 'subscription_data%5Bmetadata%5D%5Bkind%5D=phone_number' <(last) \
+  && grep -q 'client_reference_id=demo-shop' <(last) && grep -q 'done%3Dnumber' <(last) \
+  && { pass=$((pass+1)); echo "ok   one more number opens its own subscription checkout, on its own price"; } || { fail=$((fail+1)); echo "FAIL number checkout ($got): $(last)"; }
+branded "the number thank-you page" "$buy?done=number"
+
+num_checkout='{"id":"evt_num_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_number0001","client_reference_id":"demo-shop","customer":"cus_9","subscription":"sub_num_1","payment_status":"paid","metadata":{"kind":"phone_number","customer_id":"demo-shop"}}}}'
+[[ "$(send_event "$num_checkout")" == 200 ]] && [[ "$(send_event "$num_checkout")" == 200 ]] || { fail=$((fail+1)); echo "FAIL number checkout event"; }
+[[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT COUNT(*) FROM phone_numbers")->fetchColumn(), " ", $d->query("SELECT COUNT(*) FROM licenses WHERE subscription_id = '"'"'sub_num_1'"'"'")->fetchColumn();' "$db")" == "1 0" ]] \
+  && { pass=$((pass+1)); echo "ok   a paid number is kept once, and never as a licence"; } || { fail=$((fail+1)); echo "FAIL number order rows"; }
+list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"]; exit(count($n) === 1 && $n[0]["status"] === "setting_up" && $n[0]["number"] === null && $n[0]["lineToken"] === null && preg_match("/^[0-9a-f]{16}$/", $n[0]["id"]) === 1 ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   the app shows the number as being set up by BlackArk, with no token"; } || { fail=$((fail+1)); echo "FAIL number setting_up: $list"; }
+
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
+grep -q 'Phone numbers' <<<"$page" && grep -q 'sub_num_1' <<<"$page" \
+  && { pass=$((pass+1)); echo "ok   staff see the number waiting to be set up"; } || { fail=$((fail+1)); echo "FAIL admin number list"; }
+attach_number() { curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_num_1" \
+  --data-urlencode "number=$2" --data-urlencode "line_token=$3" "http://127.0.0.1:$port/checkin/admin/"; }
+grep -q 'E.164' <(attach_number "$csrf" "2100000099" "line-token-for-the-new-number-000001") \
+  && { pass=$((pass+1)); echo "ok   a number not in +E.164 form is refused"; } || { fail=$((fail+1)); echo "FAIL bad number accepted"; }
+grep -q 'line token' <(attach_number "$csrf" "+302100000099" "short") \
+  && { pass=$((pass+1)); echo "ok   a line token too short to be one is refused"; } || { fail=$((fail+1)); echo "FAIL short token accepted"; }
+[[ "$(curl -s -u "$admin_lock" -o /dev/null -w '%{http_code}' --data "action=number_attach&csrf=nope&subscription=sub_num_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
+  && { pass=$((pass+1)); echo "ok   attaching a number without signing in is refused"; } || { fail=$((fail+1)); echo "FAIL number attach without session"; }
+page="$(attach_number "$csrf" "+302100000099" "line-token-for-the-new-number-000001")"
+grep -q 'Attached' <<<"$page" && ! grep -q 'line-token-for-the-new-number-000001' <<<"$page" \
+  && { pass=$((pass+1)); echo "ok   staff attach the number, and its line token is not shown back"; } || { fail=$((fail+1)); echo "FAIL number attach"; }
+# Security Engineer, 4 Dec (N1): never to a proof that ended, only when the administrator sets the
+# number up ("take"), and only to the one install that took it.
+num_take() { echo "{\"customerId\":\"$1\",\"installId\":\"$2\",\"proof\":$3,\"take\":true}"; }
+# demo-lab's trial ended 5 days ago: it may still list what it ordered, but never take a token.
+send_event '{"id":"evt_num_lab","type":"checkout.session.completed","data":{"object":{"id":"cs_test_number0002","client_reference_id":"demo-lab","customer":"cus_l","subscription":"sub_num_2","payment_status":"paid","metadata":{"kind":"phone_number","customer_id":"demo-lab"}}}}' >/dev/null
+grep -q 'Attached' <(curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$csrf" --data-urlencode "subscription=sub_num_2" \
+  --data-urlencode "number=+302100000098" --data-urlencode "line_token=line-token-for-the-lab-number-0000002" "http://127.0.0.1:$port/checkin/admin/") || { fail=$((fail+1)); echo "FAIL lab number attach"; }
+list="$(curl -s -X POST --data "$(num_take demo-lab "$num_inst" "$(profile_proof "$(json recentlyEnded)")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0] ?? null; exit($n !== null && $n["status"] === "ready" && $n["number"] === "+302100000098" && $n["lineToken"] === null ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   a trial that ended sees its number, but never gets its line token"; } || { fail=$((fail+1)); echo "FAIL ended proof: $list"; }
+list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["number"] === "+302100000099" && $n["lineToken"] === null && $n["elsewhere"] === false ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   looking at the list takes nothing: no token, and the number is still free"; } || { fail=$((fail+1)); echo "FAIL plain list took the number: $list"; }
+list="$(curl -s -X POST --data "$(num_take demo-shop "$num_inst" "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["number"] === "+302100000099" && $n["lineToken"] === "line-token-for-the-new-number-000001" ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   setting it up, the paying customer gets the number and its line token"; } || { fail=$((fail+1)); echo "FAIL ready number: $list"; }
+elsewhere="$(curl -s -X POST --data "$(num_take demo-shop 7e8f9001-0000-4000-8000-0000000000e2 "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "ready" && $n["lineToken"] === null && $n["elsewhere"] === true ? 0 : 1);' "$elsewhere" \
+  && { pass=$((pass+1)); echo "ok   another computer of the same customer sees the number, but never its token"; } || { fail=$((fail+1)); echo "FAIL second install got the token: $elsewhere"; }
+# N2: sealed at rest, never kept in plain text.
+php -r '$d = new PDO("sqlite:" . $argv[1]); $t = (string) $d->query("SELECT line_token FROM phone_numbers WHERE subscription_id = '"'"'sub_num_1'"'"'")->fetchColumn(); exit($t !== "" && !str_contains($t, "line-token-for-the-new-number") ? 0 : 1);' "$db" \
+  && { pass=$((pass+1)); echo "ok   the line token is kept sealed, not in plain text"; } || { fail=$((fail+1)); echo "FAIL token in plain text"; }
+other_list="$(curl -s -X POST --data "$(num_body demo-clinic "$(profile_proof "$other")")" "$numbers")"
+! grep -q 'line-token-for-the-new-number' <<<"$other_list" && php -r 'exit(json_decode($argv[1], true)["numbers"] === [] ? 0 : 1);' "$other_list" \
+  && { pass=$((pass+1)); echo "ok   another customer never sees it"; } || { fail=$((fail+1)); echo "FAIL other customer sees number: $other_list"; }
+send_event '{"id":"evt_num_3","type":"customer.subscription.deleted","data":{"object":{"id":"sub_num_1","metadata":{"kind":"phone_number"}}}}' >/dev/null
+list="$(curl -s -X POST --data "$(num_body demo-shop "$(profile_proof "$good")")" "$numbers")"
+php -r '$n = json_decode($argv[1], true)["numbers"][0]; exit($n["status"] === "cancelled" && $n["lineToken"] === null ? 0 : 1);' "$list" \
+  && { pass=$((pass+1)); echo "ok   a cancelled number is shown as cancelled, and its token is no longer sent"; } || { fail=$((fail+1)); echo "FAIL cancelled number: $list"; }
+[[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); var_export($d->query("SELECT line_token FROM phone_numbers WHERE subscription_id = '"'"'sub_num_1'"'"'")->fetchColumn());' "$db")" == "NULL" ]] \
+  && { pass=$((pass+1)); echo "ok   a cancelled number's token is erased"; } || { fail=$((fail+1)); echo "FAIL cancelled token kept"; }
+page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/checkin/admin/")"
+grep -q 'remove its line at the relay' <<<"$page" \
+  && { pass=$((pass+1)); echo "ok   staff are told to remove a cancelled number's line at the relay"; } || { fail=$((fail+1)); echo "FAIL no relay removal note"; }
 
 # 24/7 Priority Support (Amgad, 24 Nov): the app's offer and plan, the checkout by lookup key, the
 # webhook's plan, and each change reaching the Control Board as an order, even when it is down.

@@ -159,6 +159,89 @@ test("re-signing refuses an end before the start", () => {
   expect(signed.code).not.toBe(0);
 });
 
+/**
+ * `--add-employees` (Amgad, 4 Dec 2026, for Eurodiagnosi): the re-signed trial also names more
+ * employees, such as the five phone agents in docs/trials/phone-agents-el.json; everyone already in
+ * the approved profile stays exactly as approved.
+ */
+test("re-signing can add named employees, and keeps everyone already approved", () => {
+  const added = join(
+    import.meta.dir,
+    "..",
+    "docs",
+    "trials",
+    "phone-agents-el.json",
+  );
+  const out = join(dir, "with-phone.arktrial");
+  const signed = run(
+    "resign-profile",
+    join(dir, "old.arktrial"),
+    "--starts",
+    "2026-12-07T00:00:00+02:00",
+    "--ends",
+    "2027-01-06T00:00:00+02:00",
+    "--add-employees",
+    added,
+    "--out",
+    out,
+    "--key",
+    key,
+    "--trial-public-key",
+    publicKey,
+  );
+  expect(signed.code).toBe(0);
+  const before = readProfileFile(
+    readFileSync(join(dir, "old.arktrial"), "utf8"),
+  ).profile;
+  const after = readProfileFile(readFileSync(out, "utf8")).profile;
+  expect(after.roster.length).toBe(before.roster.length + 5);
+  expect(after.roster.slice(0, before.roster.length)).toEqual(before.roster);
+  const phone = after.roster.slice(before.roster.length);
+  expect(phone.map((entry) => entry.key)).toEqual([
+    "phone-1",
+    "phone-2",
+    "phone-3",
+    "phone-4",
+    "phone-5",
+  ]);
+  expect(phone.every((entry) => entry.basedOn === "front-desk")).toBe(true);
+  expect(signed.out).toContain(phone[0]?.name ?? "missing");
+});
+
+test("re-signing refuses to add an employee whose key is already in the profile", () => {
+  const twice = join(dir, "twice.json");
+  writeFileSync(
+    twice,
+    JSON.stringify([
+      {
+        key: "front-desk",
+        name: "Again",
+        title: "Again",
+        roleDescription: "Again.",
+        instructions: "Again.",
+      },
+    ]),
+  );
+  const signed = run(
+    "resign-profile",
+    join(dir, "old.arktrial"),
+    "--starts",
+    "2026-12-07T00:00:00+02:00",
+    "--ends",
+    "2027-01-06T00:00:00+02:00",
+    "--add-employees",
+    twice,
+    "--out",
+    join(dir, "twice.arktrial"),
+    "--key",
+    key,
+    "--trial-public-key",
+    publicKey,
+  );
+  expect(signed.code).not.toBe(0);
+  expect(signed.err).toContain("front-desk");
+});
+
 /** Security Engineer, 2 Dec (R1): only what BlackArk signed, or a draft named as one, is re-signed. */
 test("re-signing refuses a trial file that BlackArk's trial key did not sign", () => {
   const signed = run(

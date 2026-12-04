@@ -6,7 +6,9 @@
 #     -Starts 2026-12-02T00:00:00+02:00 -Ends 2027-01-01T00:00:00+02:00 -Name eurodiagnosi-2026-12-02
 #
 # 1. resign-profile: a new trial file from the approved profile, with only the dates new. A .arktrial
-#    must be one BlackArk signed; a draft .json needs -Draft. Read the employees it prints.
+#    must be one BlackArk signed; a draft .json needs -Draft. -AddEmployees adds named employees
+#    from a JSON list (Amgad, 4 Dec 2026: docs\trials\phone-agents-el.json, Eurodiagnosi's five
+#    phone agents). Read the employees it prints.
 # 2. sign-license-for-trial: the licence key for the same customer, ending when the trial ends,
 #    signed with the licence key (the one blackark.uk checks). Written to a file, never shown.
 # 3. check-trial-licence: both checked against the keys the app trusts before anyone carries them.
@@ -20,6 +22,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Name,
   [ValidateSet(5, 10, 20)][int]$MaxAgents = 20,
   [switch]$Draft,
+  [string]$AddEmployees = '',
   [int]$Seats = 1,
   [string]$KeyDir = (Join-Path $HOME '.arklicense'),
   [string]$TrialKey = '',
@@ -65,6 +68,7 @@ function Invoke-ArkTrial {
 
 $draftFlag = @()
 if ($Draft) { $draftFlag = @('--draft') }
+if ($AddEmployees -ne '') { $draftFlag += @('--add-employees', $AddEmployees) }
 try {
   Invoke-ArkTrial resign-profile $Source --starts $Starts --ends $Ends --out $trialOut --key $TrialKey @draftFlag
   Invoke-ArkTrial sign-license-for-trial $trialOut --max-agents $MaxAgents --seats $Seats --out $licenceOut --key $LicenceKey

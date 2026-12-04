@@ -7,8 +7,14 @@ export type PhoneLineHours = Partial<
 >;
 
 export type PhoneLine = {
+  /** "line" for the first number; each further number has its own (Amgad, 4 Dec 2026). */
+  id: string;
+  /** The administrator's label for the number, such as "Reception". */
+  name: string;
   relayUrl: string;
   agentId: string;
+  /** Everyone who answers this number; each new call goes to the least busy. */
+  agentIds: string[];
   speechModel: string;
   voice: string;
   greeting: string;
@@ -31,6 +37,9 @@ export type PhoneBalance = {
 
 export type PhoneCall = {
   id: string;
+  /** Which number it came in on, and who answered; null for calls before several numbers. */
+  lineId: string | null;
+  agentId: string | null;
   fromNumber: string;
   startedAt: string;
   durationSeconds: number | null;
@@ -48,10 +57,51 @@ export const phoneLineKeys = {
   all: ["phone-line"] as const,
   line: () => [...phoneLineKeys.all, "line"] as const,
   calls: () => [...phoneLineKeys.all, "calls"] as const,
+  numbers: () => [...phoneLineKeys.all, "numbers"] as const,
 };
 
+/** A further number ordered from BlackArk (Amgad, 4 Dec 2026). Never its token. */
+export type PhoneNumberOrder = {
+  id: string;
+  status: "setting_up" | "ready" | "cancelled";
+  number: string | null;
+  orderedAt: string;
+  readyAt: string | null;
+  /** The line set up here from it, or null while it is not. */
+  lineId: string | null;
+  /** Another computer of this business answers it, so it cannot be set up here. */
+  elsewhere: boolean;
+};
+
+export type PhoneNumbers = {
+  available: boolean;
+  /** One more number's monthly price, in cents excl. VAT; null while BlackArk does not sell it. */
+  monthlyCents: number | null;
+  buyUrl: string | null;
+  numbers: PhoneNumberOrder[];
+  error: string | null;
+};
+
+export function phoneNumbersQueryOptions() {
+  return queryOptions({
+    queryKey: phoneLineKeys.numbers(),
+    queryFn: async (): Promise<PhoneNumbers> =>
+      (
+        await client("/api/phone-line/numbers", {
+          fallback: "Could not load the phone numbers",
+        })
+      ).json(),
+    refetchInterval: 60_000,
+  });
+}
+
 /** Whether the paid add-on is on for this business, and the line when it is. */
-export type PhoneLineState = { allowed: boolean; line: PhoneLine | null };
+export type PhoneLineState = {
+  allowed: boolean;
+  line: PhoneLine | null;
+  /** Every number, the first first. */
+  lines: PhoneLine[];
+};
 
 export function phoneLineQueryOptions() {
   return queryOptions({

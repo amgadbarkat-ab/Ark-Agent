@@ -189,6 +189,7 @@ import { createPeopleStore } from "./people/store";
 import { createTermsStore } from "./people/terms";
 import { simulatedPhoneProvider } from "./phone/provider";
 import { createPhoneApprovals } from "./phone/service";
+import { createPhoneNumberService } from "./phone-line/numbers";
 import { createPhoneLineService } from "./phone-line/service";
 import { listTools as listBoxNowTools } from "./plugins/boxnow";
 import { builtinOAuthClientsFrom } from "./plugins/builtin-oauth-clients";
@@ -1934,6 +1935,17 @@ const phoneLine = createPhoneLineService(database, {
   // A paid add-on, off unless BlackArk signed it into this customer's profile (MD, 15 Nov).
   allowed: () => activation.addonEnabled("phone"),
 });
+/*
+ * More numbers bought in the app (Amgad, 4 Dec 2026): each one BlackArk sets up becomes a line here,
+ * with the token BlackArk attached, once an administrator chooses who answers it.
+ */
+const phoneNumbers = createPhoneNumberService(database, {
+  phoneLine,
+  version: appVersion(),
+  ...(process.env.ARK_PHONE_NUMBERS_URL?.trim()
+    ? { url: process.env.ARK_PHONE_NUMBERS_URL.trim() }
+    : {}),
+});
 
 const app = createApp(
   config,
@@ -2223,8 +2235,8 @@ const app = createApp(
       ? { receiver: { database } }
       : {}),
   },
-  // The business's own phone line (#109).
-  phoneLine,
+  // The business's own phone lines (#109), and more numbers bought in the app (4 Dec 2026).
+  Object.assign(phoneLine, { numbers: phoneNumbers }),
   // Help & support (#149): requests to BlackArk, kept and sent again when it cannot be reached.
   support,
   // Ark Private Server (#149): BlackArk's private model servers, on an install BlackArk activated.

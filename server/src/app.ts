@@ -119,6 +119,7 @@ import { MAX_PAGE, type PeopleStore } from "./people/store";
 import type { TermsStore } from "./people/terms";
 import { createPhoneRoutes } from "./phone/routes";
 import type { PhoneApprovals } from "./phone/service";
+import type { PhoneNumberService } from "./phone-line/numbers";
 import { createPhoneLineRoutes } from "./phone-line/routes";
 import type { PhoneLineService } from "./phone-line/service";
 import { createMcpAppRoutes } from "./plugins/apps-routes";
@@ -514,7 +515,7 @@ export function createApp(
    * The business's own phone line (#109). Appended last, for the positional reason above. Absent
    * leaves `/api/phone-line` unmounted.
    */
-  phoneLine?: PhoneLineService,
+  phoneLine?: PhoneLineService & { numbers?: PhoneNumberService },
   /**
    * Help & support (#149): the person's requests to BlackArk. Appended last, for the positional
    * reason above. Absent leaves `/api/support` unmounted, and the app hides Help & support.

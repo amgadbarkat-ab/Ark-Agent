@@ -101,8 +101,28 @@ describe("Ark Team tiers (v0.1.49, COO's Stripe setup of 19 Nov)", () => {
     expect(agentLimitFor({ planId: "team" })).toBe(5);
   });
 
-  test("ArkAgent, Enterprise and Internal have no agent limit, as before", () => {
-    expect(agentLimitFor({ planId: "agent", seats: 1 })).toBeNull();
+  test("ArkAgent is exactly one digital employee (Amgad, 4 Dec 2026)", () => {
+    expect(agentLimitFor({ planId: "agent", seats: 1 })).toBe(1);
+    expect(agentLimitFor({ planId: "agent" })).toBe(1);
+    // One per plan, not per seat: ArkAgent is one person's one employee.
+    expect(agentLimitFor({ planId: "agent", seats: 3 })).toBe(1);
+  });
+
+  test("ArkAgent's limit says to choose Ark Team for more", () => {
+    const notice = agentLimitNotice({
+      limit: 1,
+      inUse: 1,
+      agentsPerSeat: 1,
+      trial: false,
+      planId: "agent",
+    });
+    expect(notice.en).toContain("ArkAgent plan includes one digital employee");
+    expect(notice.en).toContain("Ark Team");
+    expect(notice.en).toContain("€100");
+    expect(notice.el).not.toBe(notice.en);
+  });
+
+  test("Enterprise and Internal have no agent limit, as before", () => {
     expect(
       agentLimitFor({ planId: "enterprise", agentsPerSeat: 5, seats: 1 }),
     ).toBeNull();

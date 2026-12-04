@@ -30,9 +30,9 @@ import {
 import { createActivationService } from "../src/trial/activation";
 import {
   AgentLimitReachedError,
-  SubprofileCannotAddError,
   countOwnedAgents,
   createAgentLimit,
+  SubprofileCannotAddError,
 } from "../src/trial/agent-limit";
 import { guardProfiles } from "../src/trial/guard";
 import { activationRoutes } from "../src/trial/routes";
@@ -386,18 +386,31 @@ describe("Ark Team's agent limit (v0.1.49)", () => {
     });
   });
 
-  test("ArkAgent and Enterprise keys, and an install without one, have no agent limit", async () => {
+  test("Enterprise keys, and an install without one, have no agent limit", async () => {
     const none = harness();
     expect((await none.limit.allowance()).limit).toBeNull();
-    for (const plan of ["agent", "enterprise"]) {
-      await clear();
-      const { activation, limit } = harness();
-      await activation.apply(license({ plan }));
-      expect(await limit.allowance()).toMatchObject({
-        limit: null,
-        canAdd: true,
-      });
-    }
+    await clear();
+    const { activation, limit } = harness();
+    await activation.apply(license({ plan: "enterprise" }));
+    expect(await limit.allowance()).toMatchObject({
+      limit: null,
+      canAdd: true,
+    });
+  });
+
+  test("ArkAgent is one digital employee, and the sentence points to Ark Team (Amgad, 4 Dec 2026)", async () => {
+    const { activation, add, limit } = harness();
+    await activation.apply(license({ plan: "agent" }));
+    expect(await limit.allowance()).toMatchObject({ limit: 1, canAdd: true });
+    await fill(add, 1);
+    const error = (await add("second").catch(
+      (caught: unknown) => caught,
+    )) as AgentLimitReachedError;
+    expect(error).toBeInstanceOf(AgentLimitReachedError);
+    expect(error.message).toContain(
+      "ArkAgent plan includes one digital employee",
+    );
+    expect(error.message).toContain("Ark Team");
   });
 
   test("the app reads the allowance beside the activation, with the sentence once full", async () => {

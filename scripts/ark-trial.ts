@@ -12,10 +12,12 @@
  *       issuedAt is set to now when the draft has none.
  *
  *   bun scripts/ark-trial.ts resign-profile <file.arktrial | draft.json --draft> --starts <date>
- *       --ends <date> [--key <pem>] [--out <file>]
+ *       --ends <date> [--add-employees <employees.json>] [--key <pem>] [--out <file>]
  *       Signs a new trial for the same customer from the approved profile: only the dates and the
  *       issue time change (Amgad, 2 Dec 2026). A newer profile replaces the older one on import.
  *       A .arktrial must be signed by a trial key the app trusts; a draft needs --draft.
+ *       --add-employees appends named employees (a JSON list of roster entries, such as
+ *       docs/trials/phone-agents-el.json; Amgad, 4 Dec 2026); everyone already approved stays as is.
  *
  *   bun scripts/ark-trial.ts sign-code --customer <id> --action extend --until <date> [--key <pem>]
  *   bun scripts/ark-trial.ts sign-code --customer <id> --action end|paid [--key <pem>]
@@ -291,6 +293,32 @@ function resignProfile(args: string[]) {
   const endsAt = dateOption(args, "--ends");
   if (Date.parse(endsAt) <= Date.parse(startsAt)) {
     fail("--ends must be after --starts.");
+  }
+  const addPath = option(args, "--add-employees");
+  if (addPath) {
+    let added: unknown;
+    try {
+      added = JSON.parse(readFileSync(resolve(addPath), "utf8"));
+    } catch {
+      fail(`${basename(addPath)} is not a JSON list of employees.`);
+    }
+    if (!Array.isArray(added) || added.length === 0) {
+      fail(`${basename(addPath)} is not a JSON list of employees.`);
+    }
+    const roster = Array.isArray(source.roster) ? source.roster : [];
+    const taken = new Set(
+      roster.map((entry) => String((entry as { key?: unknown }).key)),
+    );
+    for (const entry of added as { key?: unknown }[]) {
+      const entryKey = String(entry?.key ?? "");
+      if (taken.has(entryKey)) {
+        fail(
+          `The approved profile already has an employee "${entryKey}": nothing was re-signed.`,
+        );
+      }
+      taken.add(entryKey);
+    }
+    source = { ...source, roster: [...roster, ...added] };
   }
   signDraft(
     { ...source, startsAt, endsAt, issuedAt: new Date().toISOString() },

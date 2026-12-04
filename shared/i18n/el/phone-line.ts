@@ -79,4 +79,47 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η φόρτωση της τηλεφωνικής γραμμής",
   "Could not load the call log":
     "Δεν ήταν δυνατή η φόρτωση του αρχείου κλήσεων",
+  // A call centre on the phone lines (Amgad, 4 Dec 2026).
+  "Answered by {names}": "Απαντούν: {names}",
+  "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They make no calls, and nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.":
+    "Ψηφιακοί υπάλληλοι απαντούν στους αριθμούς της επιχείρησης: χαιρετούν όποιον καλεί, απαντούν μέσα στις οδηγίες τους, κρατούν αιτήματα επανάκλησης και μεταφέρουν την κλήση σε άνθρωπο. Δεν κάνουν κλήσεις και τίποτα δεν ηχογραφείται. Όταν απαντούν περισσότεροι σε έναν αριθμό, κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις.",
+  "Name of this number": "Όνομα αυτού του αριθμού",
+  "New number": "Νέος αριθμός",
+  "Number {n}": "Αριθμός {n}",
+  Reception: "Υποδοχή",
+  "Tick one or more. Each new call goes to the one with the fewest calls at that moment.":
+    "Επιλέξτε έναν ή περισσότερους. Κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις εκείνη τη στιγμή.",
+  "Your number": "Ο αριθμός σας",
+  "Choose at least one digital employee to answer.":
+    "Επιλέξτε τουλάχιστον έναν ψηφιακό υπάλληλο να απαντά.",
+  "At most 20 digital employees answer one number.":
+    "Σε έναν αριθμό απαντούν το πολύ 20 ψηφιακοί υπάλληλοι.",
+  "This computer answers at most 20 numbers.":
+    "Αυτός ο υπολογιστής απαντά σε το πολύ 20 αριθμούς.",
+  "Enter the line token BlackArk gave for this number.":
+    "Συμπληρώστε το κλειδί γραμμής που έδωσε η BlackArk για αυτόν τον αριθμό.",
+  "No such line.": "Δεν υπάρχει τέτοια γραμμή.",
+  "A number ordered on {date}: BlackArk is setting it up, within 1 working day.":
+    "Αριθμός που παραγγέλθηκε στις {date}: η BlackArk τον ετοιμάζει, μέσα σε 1 εργάσιμη ημέρα.",
+  "Add a number with a line token": "Προσθήκη αριθμού με κλειδί γραμμής",
+  "For a number BlackArk gave you its line token for by hand.":
+    "Για αριθμό του οποίου το κλειδί γραμμής σάς έδωσε η BlackArk χειροκίνητα.",
+  "Order another number": "Παραγγελία άλλου αριθμού",
+  "Set it up": "Ρύθμιση",
+  "Your new number": "Ο νέος σας αριθμός",
+  "{number} is ready. Choose who answers it.":
+    "Ο αριθμός {number} είναι έτοιμος. Επιλέξτε ποιοι απαντούν.",
+  "{price} a month per number, excl. VAT, paid on BlackArk's page. Calls use the same phone balance.":
+    "{price} τον μήνα ανά αριθμό, χωρίς ΦΠΑ, με πληρωμή στη σελίδα της BlackArk. Οι κλήσεις χρησιμοποιούν το ίδιο υπόλοιπο τηλεφωνίας.",
+  "Could not load the phone numbers":
+    "Δεν ήταν δυνατή η φόρτωση των τηλεφωνικών αριθμών",
+  "The phone number could not be set up":
+    "Δεν ήταν δυνατή η ρύθμιση του τηλεφωνικού αριθμού",
+  "This number is not ready yet. BlackArk sets it up within 1 working day of payment.":
+    "Ο αριθμός δεν είναι ακόμη έτοιμος. Η BlackArk τον ετοιμάζει μέσα σε 1 εργάσιμη ημέρα από την πληρωμή.",
+  "No such number.": "Δεν υπάρχει τέτοιος αριθμός.",
+  "{number} is answered by another computer of your business.":
+    "Στον αριθμό {number} απαντά άλλος υπολογιστής της επιχείρησής σας.",
+  "This number is answered by another computer of your business. Set it up there.":
+    "Σε αυτόν τον αριθμό απαντά άλλος υπολογιστής της επιχείρησής σας. Ρυθμίστε τον εκεί.",
 };

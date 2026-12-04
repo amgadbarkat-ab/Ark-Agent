@@ -88,6 +88,9 @@ return [
     // seat; v0.1.49), the phone add-on (monthly), and one prepaid EUR 23.40 phone block (a one-off price
     // of EUR 23.40). The old single price is not offered here.
     'stripe_buy' => [
+        // ArkAgent (Amgad, 4 Dec 2026): one digital employee, EUR 50 a month. Empty: not offered.
+        // Its price also goes in stripe_prices above as ['plan' => 'agent', 'seats' => 1].
+        'agent' => '',
         'tiers' => [
             5 => 'price_1Ud8FzKhgJyODeua2SX1TNos',
             10 => 'price_1UdCIJKhgJyODeuaUPHF4RnX',
@@ -95,7 +98,12 @@ return [
         ],
         'phone' => '',
         'block' => '',
+        // One more phone number (Amgad, 4 Dec 2026): its monthly Stripe price. Empty: not sold.
+        'number' => '',
     ],
+    // That number's monthly price in cents, excl. VAT, exactly as the Stripe price above; the app shows
+    // it before anybody pays. Null: one more number is not sold.
+    'phone_number_monthly_cents' => null,
     // Phone usage to Stripe's meters (v0.1.49), for the customer to see only; billing stays the
     // prepaid EUR 23.40 blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
     // and nothing else. Never post it. Empty: the usage waits here and is sent once it is set.
