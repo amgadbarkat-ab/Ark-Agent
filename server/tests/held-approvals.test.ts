@@ -118,6 +118,26 @@ describe("the third outcome in the boundary", () => {
     expect(decide(enterIn("textbox"))).toBe("approve");
   });
 
+  test("the default holds every shell command for a person (Security Engineer, 5 Dec 2026, B1)", () => {
+    const shell = (command: string): PolicyContext => ({
+      ...click(""),
+      tool: { name: "computer_run" },
+      page: { url: "", host: "" },
+      intent: "run_command",
+      element: { ref: "", role: "", name: "", type: "" },
+      command,
+    });
+    for (const command of [
+      "ls",
+      "bun -e \"await fetch('http://host.docker.internal:5432')\"",
+      "curl http://192.168.1.1/",
+    ]) {
+      expect(
+        evaluateActionPolicy(DEFAULT_ACTION_POLICY, shell(command)),
+      ).toMatchObject({ source: "approve", needsApproval: true, forward: false });
+    }
+  });
+
   test("a saved policy keeps its approve list, and an old one without it still reads", () => {
     const parsed = parseActionPolicy({
       mode: "enforce",

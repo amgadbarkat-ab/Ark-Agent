@@ -1,7 +1,8 @@
 import { encodeModelOverride } from "../../../shared/model-header";
-import { providerById } from "../../../shared/model-providers";
+import { demoOnlyModel, providerById } from "../../../shared/model-providers";
 import type { ModelForActor } from "../copilot";
 import type { ModelConnectionStore } from "./connections";
+import { demoInstall } from "./demo";
 import { mintModelGrant } from "./grant";
 import type { ConnectionLanguageModel } from "./language-model";
 import { languageModelFor } from "./language-model";
@@ -37,7 +38,11 @@ export function createModelForActor(
     }
     if (!opened) return undefined;
     const provider = providerById(opened.providerId);
-    if (!provider || provider.unavailable) {
+    if (
+      !provider ||
+      provider.unavailable ||
+      (!demoInstall() && demoOnlyModel(opened))
+    ) {
       throw new Error(
         `Your model connection "${opened.label}" uses a provider that is no longer available. Choose another in Settings, then Models.`,
       );
@@ -140,7 +145,12 @@ export function createModelHeaderForActor(
         : provider?.protocol === "openai"
           ? "openai"
           : undefined;
-    if (!provider || provider.unavailable || !protocol) {
+    if (
+      !provider ||
+      provider.unavailable ||
+      !protocol ||
+      (!demoInstall() && demoOnlyModel(connection))
+    ) {
       throw new Error(
         `Your model connection "${connection.label}" uses a provider that is no longer available. Choose another in Settings, then Models.`,
       );

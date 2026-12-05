@@ -4,6 +4,8 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   checkConnectionInput,
+  DEMO_ONLY,
+  demoOnlyModel,
   LOCAL_MODELS,
   PROVIDERS,
   providerById,
@@ -16,6 +18,7 @@ import {
   type ModelConnectionStore,
   TooManyConnectionsError,
 } from "./connections";
+import { demoInstall } from "./demo";
 import { probeConnection } from "./probe";
 import { HTTPS_ONLY_FOR_SUBPROFILE } from "./public-fetch";
 import type { StarterModel } from "./starter";
@@ -184,6 +187,10 @@ export function modelConnectionRoutes(options: {
         () => true,
       ));
     const privateOk = allowPrivateHosts && !restricted;
+    // Customer data never goes to a demo-only provider, under its own preset or another's address.
+    if (!demoInstall() && demoOnlyModel({ providerId, baseUrl })) {
+      return { ok: false as const, message: DEMO_ONLY };
+    }
     const provider = providerById(providerId);
     if (provider?.local && !privateOk) {
       return {
@@ -230,6 +237,7 @@ export function modelConnectionRoutes(options: {
         ...provider,
         unavailable:
           provider.unavailable ??
+          (provider.demoOnly && !demoInstall() ? DEMO_ONLY : undefined) ??
           (provider.local && !allowPrivateHosts ? LOCAL_ON_HOSTED : undefined),
       })),
       localModels: LOCAL_MODELS,
@@ -340,6 +348,8 @@ export function modelConnectionRoutes(options: {
     const input = parsed.data;
     const verdict = checkConnectionInput(input);
     if (!verdict.ok) return context.json({ error: verdict.message }, 400);
+    if (!demoInstall() && demoOnlyModel(input))
+      return context.json({ error: DEMO_ONLY }, 400);
     const target = await checkTarget(
       input.providerId,
       verdict.baseUrl,
@@ -432,6 +442,15 @@ export function modelConnectionRoutes(options: {
         );
       }
     }
+    if (
+      !demoInstall() &&
+      demoOnlyModel({
+        providerId: current.providerId,
+        baseUrl: baseUrl ?? current.baseUrl,
+        model: patch.model ?? current.model,
+      })
+    )
+      return context.json({ error: DEMO_ONLY }, 400);
     const updated = await store.update(userId, current.id, {
       ...(patch.label !== undefined ? { label: patch.label } : {}),
       ...(patch.model !== undefined ? { model: patch.model } : {}),
@@ -586,6 +605,8 @@ export function modelConnectionRoutes(options: {
     const input = parsed.data;
     const verdict = checkConnectionInput(input);
     if (!verdict.ok) return context.json({ error: verdict.message }, 400);
+    if (!demoInstall() && demoOnlyModel(input))
+      return context.json({ error: DEMO_ONLY }, 400);
     const target = await checkTarget(
       input.providerId,
       verdict.baseUrl,

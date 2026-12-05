@@ -115,6 +115,8 @@ export const EL_TRIAL: Record<string, string> = {
     "Εγκαταστήστε και ξεκινήστε πρώτα το edge0-infer και μετά εισαγάγετε τη διεύθυνση που δείχνει (τελειώνει σε /v1).",
   "Edge0 and Qwen licences apply; check them before using it for a business.":
     "Ισχύουν οι άδειες των Edge0 και Qwen· ελέγξτε τις πριν το χρησιμοποιήσετε σε επιχείρηση.",
+  "Only on BlackArk's own demo computers: customers' conversations never go to this provider.":
+    "Μόνο στους υπολογιστές επίδειξης της BlackArk: οι συνομιλίες των πελατών δεν αποστέλλονται ποτέ σε αυτόν τον πάροχο.",
   "DeepSeek's hosted models, with your own paid key.":
     "Τα φιλοξενούμενα μοντέλα της DeepSeek, με δικό σας πληρωμένο κλειδί.",
   "Your conversations are sent to DeepSeek's servers. Do not use it for health or other sensitive data without the customer's written agreement.":

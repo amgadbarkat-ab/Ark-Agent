@@ -244,6 +244,49 @@ describe("creating connections", () => {
     }
   });
 
+  test("DeepSeek only on BlackArk's demo computers: its preset, its address and its models (Amgad, 5 Dec 2026)", async () => {
+    const app = appFor(await person());
+    const tries = [
+      {
+        providerId: "deepseek",
+        apiKey: "sk-demo-key-000000",
+        model: "deepseek-chat",
+      },
+      {
+        providerId: "openai-compatible",
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk-demo-key-000000",
+        model: "x",
+      },
+      {
+        providerId: "openai-compatible",
+        baseUrl: "https://openrouter.ai/api/v1",
+        apiKey: "sk-or-demo-key-000000",
+        model: "deepseek/deepseek-chat",
+      },
+    ];
+    const previous = process.env.ARK_DEMO_INSTALL;
+    delete process.env.ARK_DEMO_INSTALL;
+    try {
+      for (const body of tries) {
+        const response = await call(app, "POST", "/connections", body);
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toMatch(/demo computers/i);
+      }
+      const listed = await (await call(app, "GET", "/providers")).json();
+      const deepseek = listed.providers.find(
+        (provider: { id: string }) => provider.id === "deepseek",
+      );
+      expect(deepseek.unavailable).toMatch(/demo computers/i);
+      process.env.ARK_DEMO_INSTALL = "1";
+      const demo = await call(app, "POST", "/connections", tries[0]);
+      expect(demo.status).toBe(201);
+    } finally {
+      if (previous === undefined) delete process.env.ARK_DEMO_INSTALL;
+      else process.env.ARK_DEMO_INSTALL = previous;
+    }
+  });
+
   test("a hosted server refuses a model on someone's own computer, by name", async () => {
     const app = appFor(await person(), { hosted: true });
     const response = await call(app, "POST", "/connections", {

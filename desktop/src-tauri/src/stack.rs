@@ -760,6 +760,21 @@ pub fn up(
             format!("could not run {} compose: {error}", engine.engine.binary())
         })?)
     };
+    // The database alone first, so it carries this install's own password before the hub or the
+    // migrations connect with it (Security Engineer, 5 Dec 2026, B1). If it does not start alone,
+    // the full start below says why.
+    if database_password_sql(secrets).is_some() {
+        let alone = compose_start_command(engine, root, secrets, std::env::consts::OS)?
+            .args(up_arguments(false))
+            .arg("postgres")
+            .output()
+            .map_err(|error| {
+                format!("could not run {} compose: {error}", engine.engine.binary())
+            })?;
+        if alone.status.success() {
+            align_database_password(engine, root, secrets)?;
+        }
+    }
     let mut output = start(false)?;
     if !output.status.success()
         && repaired_for_missing_pids_controller(
@@ -781,6 +796,63 @@ pub fn up(
         crate::problem::said_about(&raw),
         raw,
     ))
+}
+
+/// The SQL that gives the database user this install's own password, or None when there is none to
+/// give (a deployment that does not set one keeps what it has).
+fn database_password_sql(secrets: &Secrets) -> Option<String> {
+    secrets
+        .get("POSTGRES_PASSWORD")
+        .filter(|password| crate::env::database_password_ok(password))
+        .map(|password| format!("ALTER USER openbot WITH PASSWORD '{password}';\n"))
+}
+
+/// A database first made with the old shared password `openbot` gets this install's own, at every
+/// start (Security Engineer, 5 Dec 2026, B1). Inside the database's container, over its local
+/// socket, where the image trusts the database's own user. The password is given on standard input,
+/// never on a command line, and the image's `POSTGRES_PASSWORD` only matters to a new database.
+fn align_database_password(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+) -> Result<(), crate::problem::Problem> {
+    use std::io::Write;
+    let Some(sql) = database_password_sql(secrets) else {
+        return Ok(());
+    };
+    let failed = |detail: String| {
+        Problem::with(
+            "ArkAgent could not give its database this install's own password.",
+            detail,
+        )
+    };
+    let mut child = compose_start_command(engine, root, secrets, std::env::consts::OS)?
+        .args([
+            "exec",
+            "-T",
+            "postgres",
+            "sh",
+            "-c",
+            "i=0; until pg_isready -q -U openbot -d openbot; do i=$((i+1)); [ \"$i\" -ge 90 ] && exit 1; sleep 1; done; exec psql -q -v ON_ERROR_STOP=1 -U openbot -d openbot",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| failed(error.to_string()))?;
+    if let Some(mut input) = child.stdin.take() {
+        input
+            .write_all(sql.as_bytes())
+            .map_err(|error| failed(error.to_string()))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| failed(error.to_string()))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(failed(command_said(&output.stderr)))
+    }
 }
 
 /// Apply migrations, once, to completion.
@@ -5654,6 +5726,22 @@ fn main() {
         assert!(detail.contains("compose ps refused"), "{detail}");
         assert!(detail.contains("agent-computer\tUp"), "{detail}");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_database_password_is_set_only_when_it_is_this_install_own() {
+        let mut secrets = Secrets::new();
+        assert_eq!(database_password_sql(&secrets), None);
+        secrets.insert("POSTGRES_PASSWORD".into(), "openbot".into());
+        assert_eq!(database_password_sql(&secrets), None);
+        secrets.insert("POSTGRES_PASSWORD".into(), "x'; DROP TABLE y; --".into());
+        assert_eq!(database_password_sql(&secrets), None);
+        let minted = "0123456789abcdef0123456789abcdef0123456789abcdef";
+        secrets.insert("POSTGRES_PASSWORD".into(), minted.into());
+        assert_eq!(
+            database_password_sql(&secrets).as_deref(),
+            Some(format!("ALTER USER openbot WITH PASSWORD '{minted}';\n").as_str())
+        );
     }
 
     #[test]
