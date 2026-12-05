@@ -123,7 +123,7 @@ if ($unverified) {
     }
     $db->prepare('INSERT OR IGNORE INTO support_requests (install_id, request_id, at) VALUES (?, ?, ?)')->execute([$install, $requestId, time()]);
 
-    $licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
+    $licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
     $licence->execute([$customer, ark_now()]);
     $plan = $licence->fetchColumn() ? 'paid' : 'trial';
 }

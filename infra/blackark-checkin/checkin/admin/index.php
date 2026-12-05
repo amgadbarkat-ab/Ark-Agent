@@ -107,7 +107,8 @@ if (in_array($action, ['licence_release', 'licence_refuse'], true)) {
         $error = 'No such held purchase.';
     } elseif ($action === 'licence_refuse') {
         $db->prepare("UPDATE licenses SET held = 3, status = 'refused', updated_at = ? WHERE subscription_id = ?")->execute([ark_now(), $subscription]);
-        $notice = 'Refused. Refund it in Stripe.';
+        ark_action_log($db, 'admin-page', 'licence.refuse', "licence:$subscription", []);
+        $notice = 'Refused. Refund it in Stripe, and cancel the subscription there.';
     } else {
         $db->prepare('UPDATE licenses SET held = 2, updated_at = ? WHERE subscription_id = ?')->execute([ark_now(), $subscription]);
         $read = $db->prepare('SELECT * FROM licenses WHERE subscription_id = ?');
@@ -121,6 +122,7 @@ if (in_array($action, ['licence_release', 'licence_refuse'], true)) {
                     ->execute([$signed['key'], $signed['valid_until'], ark_now(), $subscription]);
             }
         }
+        ark_action_log($db, 'admin-page', 'licence.release', "licence:$subscription", []);
         $notice = 'Released. The buyer\'s key page shows the key.';
     }
 }
@@ -138,6 +140,7 @@ if (in_array($action, ['server_attach', 'server_stop'], true)) {
         $error = 'No such order.';
     } elseif ($action === 'server_stop') {
         $db->prepare("UPDATE private_servers SET status = 'stopped', updated_at = ? WHERE subscription_id = ?")->execute([time(), $subscription]);
+        ark_action_log($db, 'admin-page', 'server.stop', "server:$subscription", []);
         $notice = 'Marked stopped.';
     } else {
         $url = trim((string) ($_POST['base_url'] ?? ''));
@@ -157,6 +160,7 @@ if (in_array($action, ['server_attach', 'server_stop'], true)) {
         } else {
             $db->prepare("UPDATE private_servers SET status = 'ready', base_url = ?, model = ?, api_key = ?, ready_at = ?, updated_at = ? WHERE subscription_id = ?")
                 ->execute([rtrim($url, '/'), $model, $key, time(), time(), $subscription]);
+            ark_action_log($db, 'admin-page', 'server.attach', "server:$subscription", ['baseUrl' => rtrim($url, '/'), 'model' => $model]);
             $notice = 'Attached. The customer\'s app picks it up within a few minutes.';
         }
     }
@@ -189,6 +193,7 @@ if ($action === 'number_attach') {
         // A new token frees the number for whichever install takes it next (N1).
         $db->prepare("UPDATE phone_numbers SET status = 'ready', number = ?, line_token = ?, install_id = NULL, ready_at = ?, updated_at = ? WHERE subscription_id = ?")
             ->execute([$number, $sealed, time(), time(), $subscription]);
+        ark_action_log($db, 'admin-page', 'number.attach', "number:$subscription", ['number' => $number]);
         $notice = 'Attached. The customer\'s app offers the number within a few minutes.';
     }
 }
@@ -200,6 +205,7 @@ if ($action === 'number_relay_removed') {
     ark_phone_numbers_table($db);
     $db->prepare("UPDATE phone_numbers SET number = NULL, updated_at = ? WHERE subscription_id = ? AND status = 'cancelled'")
         ->execute([time(), (string) ($_POST['subscription'] ?? '')]);
+    ark_action_log($db, 'admin-page', 'number.relay_removed', 'number:' . (string) ($_POST['subscription'] ?? ''), []);
     $notice = 'Noted: the line is gone from the relay.';
 }
 
