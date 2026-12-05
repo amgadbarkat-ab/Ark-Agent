@@ -833,7 +833,9 @@ fn align_database_password(
             "postgres",
             "sh",
             "-c",
-            "i=0; until pg_isready -q -U openbot -d openbot; do i=$((i+1)); [ \"$i\" -ge 90 ] && exit 1; sleep 1; done; exec psql -q -v ON_ERROR_STOP=1 -U openbot -d openbot",
+            // Read once, then retried: on a brand-new database the image answers on its socket while
+            // it is still setting up, before the real server starts, so the first tries can fail.
+            "sql=$(cat); i=0; until printf '%s' \"$sql\" | psql -q -v ON_ERROR_STOP=1 -U openbot -d openbot >/dev/null 2>&1; do i=$((i+1)); [ \"$i\" -ge 90 ] && { printf '%s' \"$sql\" | psql -q -v ON_ERROR_STOP=1 -U openbot -d openbot >/dev/null; exit 1; }; sleep 1; done",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
