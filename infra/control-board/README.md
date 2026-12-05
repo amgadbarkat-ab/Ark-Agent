@@ -3,12 +3,27 @@
 One page for what BlackArk holds centrally about ArkAgent customers:
 - the trial check-ins, licences and prepaid phone balances (from blackark.uk);
 - support cases, from the app's Help & support and from mail sent to support@blackark.uk;
-- Stripe subscriptions, renewals and failed payments, read-only;
+- Stripe subscriptions, renewals and failed payments;
+- every phone number and Ark Private Server order;
 - the phone relay's health, and GitHub issues and fixes.
 
-It changes nothing at blackark.uk, Stripe or GitHub; it only reads them. Its own data is staff
-accounts, the audit log and support cases. Each person has their own account, with two-factor
-sign-in and no password, and everything they do goes into an audit log. It is in English and Greek.
+**It manages every customer too (Amgad, 4 Dec 2026).** An owner or admin can, from a customer's page:
+- issue, extend, cancel, release or refuse a licence;
+- credit or correct the phone balance, and switch automatic top-up;
+- attach a phone number, free it for another computer, or clear a cancelled one;
+- attach or stop a private server;
+- set free sub-profiles, or free them from their computer;
+- in Stripe: cancel (at the end of the period or now), undo a cancellation, pause or resume
+  payments, change the quantity or the plan, retry an unpaid invoice, and refund.
+
+See [Managing customers](#managing-customers-amgad-4-dec-2026). GitHub stays read-only. Its own data
+is staff accounts, the audit log and support cases. Each person has their own account, with
+two-factor sign-in and no password, and everything they do goes into an audit log. It is in English
+and Greek.
+
+**Every release and every new feature is reflected here, in the same PR** (CLAUDE.md, "Control
+Board"). `coverage.ts` lists what the board shows and manages for every table, order kind, endpoint,
+plan and add-on, and `coverage.test.ts` fails a PR that adds one without its place here.
 
 It is **not deployed**. Nothing here is live until Amgad says yes (see [Deploy](#deploy-for-coo-after-amgads-yes)).
 
@@ -111,6 +126,8 @@ They are embedded in `brand-assets.ts` by `bun infra/control-board/brand-assets.
 | Audit log | yes | yes | no | no |
 | Accounts: add, disable, reset support and read-only | yes | yes | no | no |
 | Accounts: add, disable, reset owner and admin | yes | no | no | no |
+| Manage customers: licences, phone, numbers, servers, team, Stripe, refunds included | yes | yes | no | no |
+| See a customer's whole record, phone numbers and private servers | yes | yes | yes | yes |
 
 **Rules for accounts:**
 - Nobody can disable or reset their own account.
@@ -136,6 +153,9 @@ There is no QR code: it would need a package. The key and the `otpauth://` link 
 | **Issues and fixes** | GitHub issues and PRs, by label, then open / merged / closed |
 | **Audit log** | every entry, newest first, and the result of the last nightly chain check |
 | **Accounts** | owners and admins add, disable and reset accounts |
+| **Customer → Manage** | the customer's whole record, read live from blackark.uk, with Stripe's view of each subscription and, for an owner or admin, a form for every action |
+| **Phone numbers** | every number ordered beyond the first: customer, number, status, ordered, paid until; flagged when it needs setting up or a cancelled one's line is still at the relay |
+| **Private servers** | every Ark Private Server order, flagged while it is being set up |
 
 Pages show what the last Cron Trigger fetched (at most 10 minutes old). When a source fails, the
 page shows the last good data with a warning.
@@ -146,6 +166,31 @@ page shows the last good data with a warning.
 - **Trial ended:** anything else.
 
 The days left come from the install heard from most recently, because a silent install still reports the days it had then.
+
+## Managing customers (Amgad, 4 Dec 2026)
+
+**Who.** The `owner` and `admin` roles; one person is enough for any action, refunds included
+(Amgad's choice). Support and read-only accounts see the whole record but no form, and a form they
+post is refused and audited.
+
+**How an action runs.**
+1. The board checks the session, the CSRF token and the role.
+2. It reads the customer's record from blackark.uk afresh, and refuses an action on anything that
+   record does not say is this customer's: a licence, a number, a server or a Stripe subscription.
+3. An action marked in red (it costs money or switches something off) needs "I am sure" ticked.
+4. blackark.uk's actions go to `checkin/board/`, signed with `BOARD_SECRET` and a nonce it takes
+   once; only an answer signed back for that request is believed. Stripe's go to Stripe's API with
+   `STRIPE_WRITE_KEY` and an idempotency key, so a resent form never charges or refunds twice.
+5. The board's audit log gets `manage.<action>`, the target, ok or refused, and the outcome
+   sentence. blackark.uk keeps its own log too (`board_actions`): who, what, which, and the details
+   without any secret.
+
+**What never reaches a page or a log:** a licence key, a phone line token, a server key, a Stripe
+key or a card.
+
+**What Stripe's changes do afterwards.** Stripe tells blackark.uk through its webhook, as for a
+customer's own change: a cancellation ends the licence at the period's end, a plan or quantity
+change signs a new key at once, a refund shows on the invoice.
 
 ## Support cases
 
@@ -429,6 +474,8 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `MS_TENANT_ID` | the Entra *Directory (tenant) ID* | Entra ("Setting up the Graph app") |
 | `MS_CLIENT_ID` | the board app's *Application (client) ID* | Entra |
 | `MS_CLIENT_SECRET` | the board app's client secret *value* (`Mail.ReadWrite`, and `Mail.Send` once Amgad says yes; both limited to General@) | Entra |
+| `BOARD_SECRET` | 32+ random characters, a different one, for managing customers | `board_secret` in `config.php` |
+| `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
 
@@ -441,7 +488,10 @@ $W deploy
 ### 6. blackark.uk (upload only with Amgad's yes on that exact build)
 
 - Put the three shared secrets in `checkin/config.php`, and set `intake_url` to `<BOARD_PUBLIC_ORIGIN>/intake/app`.
-- Upload `checkin/export/`, `checkin/support/` (with `checkin/support/replies/`) and `checkin/audit-copy/`.
+- Upload `checkin/export/`, `checkin/support/` (with `checkin/support/replies/`), `checkin/audit-copy/`
+  and `checkin/board/`, and put `board_secret` in `config.php`.
+- In `wrangler.toml`, `STRIPE_PRICES` lists the prices an owner may move a subscription to, as JSON:
+  `{"price_…": "ArkAgent", "price_…": "Ark Team 5", …}`. Price ids are not secret.
 
 ### 7. The first owner, Amgad himself
 
@@ -489,8 +539,9 @@ $W d1 execute blackark-board --remote --command "$(bun cli.ts owner <his-user-na
 - **The first owner account:** his own, with his phone's authenticator app and a passkey.
 - **The Greek public holidays** to list, or a yes to keep only weekends.
 
-COO makes the shared secrets, the Stripe and GitHub read-only keys, and the Graph app's three
-entries (after the ApplicationAccessPolicy), all at hidden prompts.
+COO makes the shared secrets, the Stripe read-only key and the Stripe write key (Subscriptions,
+Invoices and Refunds, write), the GitHub read-only key, and the Graph app's three entries (after the
+ApplicationAccessPolicy), all at hidden prompts.
 
 ## Limits and the free plan
 

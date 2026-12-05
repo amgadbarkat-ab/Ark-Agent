@@ -19,6 +19,7 @@ import {
 } from "./cron";
 import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
 import { graphMailbox, graphSender } from "./mail";
+import { manageExtension } from "./manage";
 import { appOrders } from "./orders";
 import { appReplies, type ReplyMailer } from "./replies";
 import {
@@ -46,6 +47,13 @@ export type Env = {
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
   CHECKIN_EXPORT_URL?: string;
+  /** blackark.uk's checkin/board/, for managing customers (4 Dec 2026). */
+  BOARD_ACTION_URL?: string;
+  /**
+   * The prices an owner may move a subscription to, as JSON: {"price_…": "Ark Team 10", …}. Price
+   * ids are not secret.
+   */
+  STRIPE_PRICES?: string;
   RELAY_HEALTH_URL?: string;
   GITHUB_REPO?: string;
   SUPPORT_ADDRESS?: string;
@@ -69,7 +77,26 @@ export type Env = {
   MS_CLIENT_ID?: string;
   MS_CLIENT_SECRET?: string;
   AUDIT_COPY_SECRET?: string;
+  /** Shared with blackark.uk's `board_secret`: its own, not the export's. */
+  BOARD_SECRET?: string;
+  /** A restricted Stripe key with Subscriptions, Invoices and Refunds (write). */
+  STRIPE_WRITE_KEY?: string;
 };
+
+/** The prices an owner may move a subscription to, from STRIPE_PRICES; none when it is not JSON. */
+function pricesFrom(raw: string | undefined): Record<string, string> {
+  try {
+    const parsed = JSON.parse(raw ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([id, name]) =>
+          /^price_[A-Za-z0-9_]+$/.test(id) && typeof name === "string",
+      ),
+    ) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
 
 const notConnected: HealthSource = {
   check: async () => ({ up: null, detail: "not connected" }),
@@ -160,6 +187,21 @@ export default {
     const githubRepo = env.GITHUB_REPO ?? "amgadbarkat-ab/Ark-Agent";
     const extensions: Extension[] = [
       casesExtension(sql, { githubRepo, calendar, mailer: replyMailer(env) }),
+      // Managing every customer (Amgad, 4 Dec 2026): blackark.uk and Stripe, owner and admin only.
+      manageExtension({
+        blackark:
+          (env.BOARD_SECRET ?? "").length >= 32
+            ? {
+                url:
+                  env.BOARD_ACTION_URL ?? "https://blackark.uk/checkin/board/",
+                secret: env.BOARD_SECRET as string,
+              }
+            : null,
+        stripe: env.STRIPE_WRITE_KEY?.startsWith("rk_")
+          ? { key: env.STRIPE_WRITE_KEY }
+          : null,
+        prices: pricesFrom(env.STRIPE_PRICES),
+      }),
     ];
     if ((env.INTAKE_SECRET ?? "").length >= 32) {
       extensions.push(

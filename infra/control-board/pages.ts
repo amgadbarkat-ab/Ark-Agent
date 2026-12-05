@@ -49,6 +49,8 @@ function nav(frame: Frame): Html {
       frame.cases === true && can(account.role, "cases.read"),
     ],
     ["/billing", "Billing", true],
+    ["/numbers", "Phone numbers", true],
+    ["/servers", "Private servers", true],
     ["/services", "Services", true],
     ["/issues", "Issues and fixes", true],
     ["/audit", "Audit log", can(account.role, "audit.read")],

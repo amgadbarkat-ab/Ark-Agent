@@ -28,6 +28,10 @@ BOARD_HOLIDAYS = ""
 # "blackark" (blackark.uk's checkin/audit-copy/), "r2" (the bucket below) or "none".
 AUDIT_COPY = "blackark"
 AUDIT_COPY_URL = "https://blackark.uk/checkin/audit-copy/"
+# Managing customers (Amgad, 4 Dec 2026). BOARD_SECRET and STRIPE_WRITE_KEY are secrets.
+BOARD_ACTION_URL = "https://blackark.uk/checkin/board/"
+# The prices an owner may move a subscription to: {"price_…": "ArkAgent", "price_…": "Ark Team 5"}.
+STRIPE_PRICES = "{}"
 
 [[d1_databases]]
 binding = "DB"

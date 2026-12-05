@@ -22,7 +22,11 @@
  *   phone     per customer: the balance in mils, its state (ok/low/empty), whether automatic
  *             top-up was chosen, updated;
  *   ledger    the last 90 days of credits and charges: customer id, kind, minutes, mils, anything
- *             written off, when.
+ *             written off, when;
+ *   numbers   each further phone number ordered (4 Dec 2026): customer id, status, the number, when
+ *             ordered and paid to; never its line token;
+ *   servers   each Ark Private Server order: customer id, tier, status, when ordered and paid to;
+ *             never its address key.
  * Never in it: an IP address (none is kept), a name, an email, a billing country, a licence key, a
  * Stripe id, or a ledger reference (a Twilio call id).
  */
@@ -118,6 +122,29 @@ foreach ($db->query('SELECT customer_id, plan, seats, max_agents, addons, status
     ];
 }
 
+// More phone numbers and Ark Private Server orders (Control Board, 4 Dec 2026): never a token or key.
+ark_phone_numbers_table($db);
+ark_private_servers_table($db);
+$numbers = [];
+foreach ($db->query('SELECT customer_id, status, number, ordered_at, paid_until FROM phone_numbers ORDER BY ordered_at DESC LIMIT 5000') as $row) {
+    $numbers[] = [
+        'customerId' => (string) $row['customer_id'],
+        'status' => (string) $row['status'],
+        'number' => $row['number'] === null ? null : (string) $row['number'],
+        'orderedAt' => gmdate('c', (int) $row['ordered_at']),
+        'paidUntil' => $row['paid_until'] ? gmdate('c', (int) $row['paid_until']) : null,
+    ];
+}
+$servers = [];
+foreach ($db->query('SELECT customer_id, tier, status, ordered_at, paid_until FROM private_servers ORDER BY ordered_at DESC LIMIT 5000') as $row) {
+    $servers[] = [
+        'customerId' => (string) $row['customer_id'],
+        'tier' => (string) $row['tier'],
+        'status' => (string) $row['status'],
+        'orderedAt' => gmdate('c', (int) $row['ordered_at']),
+        'paidUntil' => $row['paid_until'] ? gmdate('c', (int) $row['paid_until']) : null,
+    ];
+}
 $phone = [];
 foreach ($db->query('SELECT customer_id, balance_mils, auto_topup, updated_at FROM phone_accounts ORDER BY customer_id LIMIT 5000') as $row) {
     $phone[] = [
@@ -150,6 +177,8 @@ $answer = json_encode([
     'installs' => $installs,
     'licences' => $licences,
     'phone' => $phone,
+    'numbers' => $numbers,
+    'servers' => $servers,
     'ledger' => $ledger,
     // Phone usage events waiting to reach Stripe's meters (v0.1.49): a count only.
     'meterEventsWaiting' => (int) $db->query('SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL')->fetchColumn(),

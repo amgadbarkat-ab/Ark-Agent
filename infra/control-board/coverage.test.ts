@@ -34,7 +34,9 @@ const php = phpFiles(checkin)
   .join("\n");
 
 const found = (pattern: RegExp) =>
-  [...new Set([...php.matchAll(pattern)].map((match) => match[1] as string))].sort();
+  [
+    ...new Set([...php.matchAll(pattern)].map((match) => match[1] as string)),
+  ].sort();
 
 const board = ["board.ts", "manage.ts", "pages.ts"]
   .map((file) => readFileSync(join(import.meta.dir, file), "utf8"))
@@ -49,7 +51,9 @@ function check(
   expect(missing, `${what} with no entry in coverage.ts`).toEqual([]);
   for (const [name, entry] of Object.entries(manifest)) {
     if ("internal" in entry) {
-      expect(entry.internal.length, `${what} ${name}: say why`).toBeGreaterThan(10);
+      expect(entry.internal.length, `${what} ${name}: say why`).toBeGreaterThan(
+        10,
+      );
       continue;
     }
     expect(PAGES[entry.page], `${what} ${name}: page`).toBeDefined();
