@@ -69,6 +69,22 @@ export type CheckinExport = {
   licences: Licence[];
   phone: PhoneAccount[];
   ledger: LedgerEntry[];
+  /** More phone numbers (4 Dec 2026): each order, never its token. Absent from older exports. */
+  numbers?: {
+    customerId: string;
+    status: string;
+    number: string | null;
+    orderedAt: string | null;
+    paidUntil: string | null;
+  }[];
+  /** Ark Private Server orders: each one, never its key. Absent from older exports. */
+  servers?: {
+    customerId: string;
+    tier: string;
+    status: string;
+    orderedAt: string | null;
+    paidUntil: string | null;
+  }[];
 };
 
 export interface CheckinSource {

@@ -79,6 +79,7 @@ return [
   // Off for the older tests, which use unsigned links as apps before v0.1.57 do; on is the default.
   'buy_requires_token' => false,
   'export_secret' => 'export-secret-for-tests-0123456789abcdef',
+  'board_secret' => 'board-secret-for-tests-0123456789abcdef0',
   'intake_url' => 'http://127.0.0.1:18767/intake/app',
   'intake_secret' => 'intake-secret-for-tests-0123456789abcdef',
   'audit_copy_secret' => 'audit-copy-secret-for-tests-0123456789abcdef',
@@ -1252,6 +1253,70 @@ php -r '$db = new PDO("sqlite:" . $argv[1]); $db->prepare("UPDATE licenses SET s
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=$old_session")"
 grep -q 'έληξε' <<<"$page" && ! grep -q 'ARK1-' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   the key page no longer shows the key two days after payment"; } || { fail=$((fail+1)); echo "FAIL key page expiry ($old_session)"; }
+
+# The Control Board's management of blackark.uk (Amgad, 4 Dec 2026): signed, taken once, every change
+# logged here too, and never a key or a token in an answer.
+board_url="http://127.0.0.1:$port/checkin/board/"
+board_call() { # json body -> answer body (signed with board_secret, a fresh nonce each time)
+  local body="$1" t n sig
+  t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"
+  sig="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "board-secret-for-tests-0123456789abcdef0");' "$t" "$n" "$body")"
+  curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $sig" --data "$body" "$board_url"
+}
+expect "the board endpoint refuses GET" 405 "$board_url"
+expect "an unsigned board action is refused" 403 -X POST --data '{"action":"customer","actor":"amgad","customerId":"demo-shop"}' "$board_url"
+t="$(date +%s)"; n="replayreplayreplay01"; body='{"action":"customer","actor":"amgad","customerId":"demo-shop"}'
+sig="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "board-secret-for-tests-0123456789abcdef0");' "$t" "$n" "$body")"
+curl -s -o /dev/null -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $sig" --data "$body" "$board_url"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $sig" --data "$body" "$board_url")" == 409 ]] \
+  && { pass=$((pass+1)); echo "ok   a board action sent twice is refused the second time"; } || { fail=$((fail+1)); echo "FAIL board replay"; }
+detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')"
+php -r '$d = json_decode($argv[1], true); exit(is_array($d["licences"] ?? null) && count($d["licences"]) > 0 && is_array($d["numbers"]) && is_array($d["servers"]) && array_key_exists("subprofiles", $d) ? 0 : 1);' "$detail" \
+  && ! grep -q 'ARK1-' <<<"$detail" && ! grep -q 'line-token-for' <<<"$detail" && ! grep -q 'sk-test-0123456789abcdef' <<<"$detail" \
+  && { pass=$((pass+1)); echo "ok   the board reads a customer's whole record, with no key, token or server key in it"; } || { fail=$((fail+1)); echo "FAIL board customer read: ${detail:0:300}"; }
+got="$(board_call '{"action":"licence.issue","actor":"amgad","customerId":"demo-board","plan":"agent","seats":1,"addons":[],"until":"2099-01-01T00:00:00Z"}')"
+issued="$(php -r '$d = new PDO("sqlite:" . $argv[1]); $r = $d->query("SELECT subscription_id, plan, status, license_key IS NOT NULL AS k FROM licenses WHERE customer_id = '"'"'demo-board'"'"'")->fetch(PDO::FETCH_ASSOC); echo $r ? $r["subscription_id"] . ":" . $r["plan"] . ":" . $r["status"] . ":" . $r["k"] : "none";' "$db")"
+[[ "$issued" =~ ^board_[0-9a-f]{16}:agent:active:1$ ]] && ! grep -q 'ARK1-' <<<"$got" \
+  && { pass=$((pass+1)); echo "ok   the board issues a licence by hand, signed, and the answer carries no key"; } || { fail=$((fail+1)); echo "FAIL board licence issue: $got / $issued"; }
+board_sub="${issued%%:*}"
+licence_col() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT " . $argv[3] . " FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$board_sub" "$1"; }
+before="$(licence_col valid_until)"
+board_call '{"action":"licence.extend","actor":"amgad","subscriptionId":"'"$board_sub"'","until":"2099-06-01T00:00:00Z"}' >/dev/null
+after="$(licence_col valid_until)"
+[[ "$after" == 2099-06-08* && "$after" != "$before" ]] \
+  && { pass=$((pass+1)); echo "ok   extending a licence signs a new key to the new end, plus the grace"; } || { fail=$((fail+1)); echo "FAIL board extend: $before -> $after"; }
+board_call '{"action":"licence.cancel","actor":"amgad","subscriptionId":"'"$board_sub"'"}' >/dev/null
+[[ "$(licence_col status)" == canceled ]] \
+  && { pass=$((pass+1)); echo "ok   cancelling a licence stops its renewal"; } || { fail=$((fail+1)); echo "FAIL board cancel"; }
+got="$(board_call '{"action":"licence.issue","actor":"amgad","customerId":"demo-board","plan":"team","seats":1,"maxAgents":15,"addons":[],"until":"2099-01-01T00:00:00Z"}')"
+grep -q '5, 10 or 20' <<<"$got" && { pass=$((pass+1)); echo "ok   a tier that is not sold is refused"; } || { fail=$((fail+1)); echo "FAIL board tier: $got"; }
+bal() { php -r '$d = new PDO("sqlite:" . $argv[1]); echo (int) $d->query("SELECT balance_mils FROM phone_accounts WHERE customer_id = '"'"'demo-phone'"'"'")->fetchColumn();' "$db"; }
+b0="$(bal)"
+got="$(board_call '{"action":"phone.credit","actor":"amgad","customerId":"demo-phone","mils":5000,"note":""}')"
+grep -q 'Say why' <<<"$got" && { pass=$((pass+1)); echo "ok   a phone credit needs a reason"; } || { fail=$((fail+1)); echo "FAIL credit without note: $got"; }
+board_call '{"action":"phone.credit","actor":"amgad","customerId":"demo-phone","mils":5000,"note":"Goodwill for the outage on 3 Dec."}' >/dev/null
+[[ "$(bal)" == "$((b0 + 5000))" ]] && { pass=$((pass+1)); echo "ok   a phone credit adds to the balance"; } || { fail=$((fail+1)); echo "FAIL credit: $b0 -> $(bal)"; }
+board_call '{"action":"phone.autotopup","actor":"amgad","customerId":"demo-phone","on":false}' >/dev/null
+[[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT auto_topup FROM phone_accounts WHERE customer_id = '"'"'demo-phone'"'"'")->fetchColumn();' "$db")" == 0 ]] \
+  && { pass=$((pass+1)); echo "ok   automatic top-up can be switched off from the board"; } || { fail=$((fail+1)); echo "FAIL autotopup"; }
+got="$(board_call '{"action":"number.relay_removed","actor":"amgad","subscriptionId":"sub_num_1"}')"
+grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   a cancelled number is marked removed at the relay from the board"; } || { fail=$((fail+1)); echo "FAIL relay removed: $got"; }
+got="$(board_call '{"action":"server.stop","actor":"amgad","subscriptionId":"sub_srv_1"}')"
+grep -q 'No such ready server' <<<"$got" && { pass=$((pass+1)); echo "ok   a server that is not ready cannot be stopped"; } || { fail=$((fail+1)); echo "FAIL server stop: $got"; }
+board_call '{"action":"subprofiles.free","actor":"amgad","customerId":"demo-board","count":2,"until":"2099-01-01T00:00:00Z"}' >/dev/null
+detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-board"}')"
+php -r '$d = json_decode($argv[1], true); exit($d["subprofiles"]["free"] === 2 && $d["subprofiles"]["freeSetHere"]["count"] === 2 ? 0 : 1);' "$detail" \
+  && { pass=$((pass+1)); echo "ok   free sub-profiles are set from the board, without editing config.php"; } || { fail=$((fail+1)); echo "FAIL subprofiles free: $detail"; }
+got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"sub_x1","stripeAction":"stripe.refund","stage":"asked","result":""}')"
+grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   a change the board asks of Stripe is logged here before it is asked"; } || { fail=$((fail+1)); echo "FAIL stripe log: $got"; }
+got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"board_0123456789abcdef","stripeAction":"stripe.refund","stage":"asked","result":""}')"
+grep -q 'Stripe subscription' <<<"$got" && { pass=$((pass+1)); echo "ok   and only for a Stripe subscription, at a known stage"; } || { fail=$((fail+1)); echo "FAIL stripe log on a board licence: $got"; }
+got="$(board_call '{"action":"nonsense","actor":"amgad"}')"
+grep -q 'Unknown action' <<<"$got" && { pass=$((pass+1)); echo "ok   an unknown action is refused"; } || { fail=$((fail+1)); echo "FAIL unknown action: $got"; }
+log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action, target, detail FROM board_actions ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), "\n";' "$db")"
+grep -q 'amgad|licence.issue|licence:board_' <<<"$log" && grep -q 'amgad|phone.credit|phone:demo-phone|.*Goodwill' <<<"$log" && ! grep -q 'ARK1-\|line-token-for' <<<"$log" \
+  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 8 ]] \
+  && { pass=$((pass+1)); echo "ok   blackark.uk logs each change the board made, who made it, and no secret"; } || { fail=$((fail+1)); echo "FAIL board log: $log"; }
 
 echo; echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]

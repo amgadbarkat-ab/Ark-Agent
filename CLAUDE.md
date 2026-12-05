@@ -43,6 +43,21 @@ to GitHub. It reports to the PE, who tells Amgad in chat and the COO on #149, wi
 and actions. A release with a blocking finding is not offered to customers until the finding is
 fixed or Amgad accepts it.
 
+## Control Board (Amgad, 4 Dec 2026)
+
+`infra/control-board/` is where BlackArk sees and manages every customer, subscription, payment,
+licence, add-on and order. **Every release and every new feature or function is reflected on it in
+the same PR**: shown, and managed where it can be changed. "Later" is not an answer.
+
+- `infra/control-board/coverage.ts` lists every product, plan, add-on, order kind, blackark.uk table
+  and endpoint, with where the board shows it and how it is managed. `coverage.test.ts` fails a PR
+  that adds one without an entry, or whose entry names a page or action the board does not have.
+- A table that only serves the machinery (rate limits, nonces, outboxes) is listed as internal, with
+  the reason.
+- Money and shut-off actions (refunds, cancellations, revoking a licence, cutting a phone line) are
+  for the owner and admin roles only. Every action goes into the board's audit log, and into
+  blackark.uk's own action log.
+
 ## Standing rules that still hold
 
 - Feature branches only; nothing reaches `main` without a PR that a person can review.

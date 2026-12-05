@@ -33,6 +33,13 @@ conditional update, `LISTEN`/`NOTIFY` for fan-out.
 - [ ] New refusals and new failures each write a row.
 - [ ] Nothing new is trusted from the client that the server can resolve itself.
 
+## Control Board
+
+- [ ] **Shown and managed on the Control Board** (Amgad, 4 Dec 2026): every new product, plan,
+      add-on, order kind, customer setting or blackark.uk table has its entry in
+      `infra/control-board/coverage.ts`, and the board shows it and lets an owner or admin manage it.
+      Or a sentence on why nothing here reaches a customer or BlackArk's records.
+
 ## Changelog
 
 - [ ] A line in `CHANGELOG.md` under `Unreleased`, or a sentence on why a deployment behaves no

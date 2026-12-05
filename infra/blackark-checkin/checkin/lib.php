@@ -1481,8 +1481,34 @@ function ark_subprofile_table(PDO $db): void
  * bought, charged or sent to Stripe. After it, the count is 0 again, so the app suspends any of them
  * the customer has not paid for since. 0 to ARK_SUBPROFILE_STEP; anything malformed counts as 0.
  */
+/**
+ * Free sub-profiles set by the Control Board (Amgad, 4 Dec 2026), one row per customer; a row here
+ * wins over config.php's `subprofiles_free`.
+ */
+function ark_subprofile_free_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS subprofile_free (
+        customer_id TEXT PRIMARY KEY,
+        count INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )');
+}
+
 function ark_subprofile_free(string $customer, ?int $now = null): int
 {
+    try {
+        $db = ark_db();
+        ark_subprofile_free_table($db);
+        $read = $db->prepare('SELECT count, until FROM subprofile_free WHERE customer_id = ?');
+        $read->execute([$customer]);
+        $row = $read->fetch();
+        if ($row) {
+            return ($now ?? time()) >= (int) $row['until'] ? 0 : max(0, min(ARK_SUBPROFILE_STEP, (int) $row['count']));
+        }
+    } catch (Throwable $error) {
+        // No database to read: config.php's allowance, as before.
+    }
     $all = ark_config('subprofiles_free', []);
     $one = is_array($all) ? ($all[$customer] ?? null) : null;
     if (!is_array($one) || !is_int($one['count'] ?? null) || !is_string($one['until'] ?? null)) {

@@ -118,6 +118,9 @@ return [
     // The secret the phone relay signs its balance and charge requests with: 32+ random characters,
     // the same as BILLING_SECRET in the relay's .env. Make it with: php -r 'echo bin2hex(random_bytes(32));'
     'relay_secret' => '',
+    // The Control Board's management of blackark.uk (Amgad, 4 Dec 2026): 32+ random characters, the
+    // same as BOARD_SECRET on the board, and different from every other secret here.
+    'board_secret' => '',
     // Prices in mils (1/1000 euro), excl. VAT: Partner Pack v1.3, the only rates (Amgad, 30 Nov 2026).
     // A block is EUR 23.40 of phone time.
     // The balance never goes below zero: calls stop before a minute it cannot pay.

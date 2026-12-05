@@ -10,6 +10,7 @@
  * | Audit log | yes | yes | no | no |
  * | Accounts: add, disable, reset support and read-only | yes | yes | no | no |
  * | Accounts: add, disable, reset owner and admin | yes | no | no | no |
+ * | Manage customers: licences, phone, numbers, servers, team, Stripe (4 Dec 2026) | yes | yes | no | no |
  */
 import type { Role } from "./store";
 
@@ -18,11 +19,27 @@ export type Permission =
   | "cases.read"
   | "cases.write"
   | "audit.read"
-  | "accounts.manage";
+  | "accounts.manage"
+  /** Every change to a customer: licences, phone, numbers, servers, team and Stripe, refunds too. */
+  | "manage";
 
 const TABLE: Record<Role, readonly Permission[]> = {
-  owner: ["view", "cases.read", "cases.write", "audit.read", "accounts.manage"],
-  admin: ["view", "cases.read", "cases.write", "audit.read", "accounts.manage"],
+  owner: [
+    "view",
+    "cases.read",
+    "cases.write",
+    "audit.read",
+    "accounts.manage",
+    "manage",
+  ],
+  admin: [
+    "view",
+    "cases.read",
+    "cases.write",
+    "audit.read",
+    "accounts.manage",
+    "manage",
+  ],
   support: ["view", "cases.read", "cases.write"],
   "read-only": ["view", "cases.read"],
 };
