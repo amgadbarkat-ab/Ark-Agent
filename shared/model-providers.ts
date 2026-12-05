@@ -42,11 +42,6 @@ export interface ProviderDefinition {
   local?: boolean;
   /** Listed but not usable yet, and the reason, shown instead of a form. */
   unavailable?: string;
-  /**
-   * Offered only on BlackArk's own demo computers (Amgad, 5 Dec 2026): a customer's conversations
-   * never go to it. See `demoOnlyModel`.
-   */
-  demoOnly?: true;
 }
 
 export const PROVIDERS: readonly ProviderDefinition[] = [
@@ -279,10 +274,8 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
   },
 
   {
-    // Approved by Amgad for the trial demos (#109, 14 Nov); the key is typed on site. Demo computers
-    // only (Amgad, 5 Dec 2026; Security Engineer, B3): customer data never goes to DeepSeek.
+    // Approved by Amgad for the trial demos (#109, 14 Nov); the key is typed on site.
     id: "deepseek",
-    demoOnly: true,
     name: "DeepSeek",
     tier: "paid",
     protocol: "openai",
@@ -368,33 +361,6 @@ const byId = new Map(PROVIDERS.map((provider) => [provider.id, provider]));
 
 export function providerById(id: string): ProviderDefinition | undefined {
   return byId.get(id);
-}
-
-/** Why a demo-only provider is not offered here. */
-export const DEMO_ONLY =
-  "Only on BlackArk's own demo computers: customers' conversations never go to this provider.";
-
-/**
- * Whether a model connection would send conversations to a provider BlackArk offers only on its demo
- * computers (Amgad, 5 Dec 2026): its preset, its address under another preset, or one of its models
- * through a router. A model running on the person's own computer is not: nothing leaves it.
- */
-export function demoOnlyModel(connection: {
-  providerId: string;
-  baseUrl?: string | null;
-  model?: string | null;
-}): boolean {
-  const provider = providerById(connection.providerId);
-  if (provider?.demoOnly) return true;
-  if (provider?.local) return false;
-  let host = "";
-  try {
-    host = new URL(connection.baseUrl ?? "").hostname.toLowerCase();
-  } catch {
-    host = "";
-  }
-  if (host === "deepseek.com" || host.endsWith(".deepseek.com")) return true;
-  return /deepseek/i.test(connection.model ?? "");
 }
 
 /** The providers a person can actually set up, in the order the picker shows them. */

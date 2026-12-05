@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   checkConnectionInput,
-  demoOnlyModel,
   LOCAL_MODELS,
   PROVIDERS,
   providerById,
@@ -186,41 +185,5 @@ describe("local model advice", () => {
   test("the list is ordered largest first and never asks for less memory than a smaller model", () => {
     const needs = LOCAL_MODELS.map((m) => m.minMemoryGb);
     expect(needs).toEqual([...needs].sort((a, b) => b - a));
-  });
-});
-
-describe("DeepSeek only on BlackArk's demo computers (Amgad, 5 Dec 2026)", () => {
-  test("the DeepSeek preset, its address and its model names are demo-only; local models are not", () => {
-    expect(providerById("deepseek")?.demoOnly).toBe(true);
-    expect(demoOnlyModel({ providerId: "deepseek" })).toBe(true);
-    expect(
-      demoOnlyModel({
-        providerId: "custom",
-        baseUrl: "https://api.deepseek.com/v1",
-        model: "x",
-      }),
-    ).toBe(true);
-    expect(
-      demoOnlyModel({
-        providerId: "openrouter",
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "deepseek/deepseek-chat",
-      }),
-    ).toBe(true);
-    expect(
-      demoOnlyModel({
-        providerId: "openai",
-        baseUrl: "https://api.openai.com/v1",
-        model: "gpt-5",
-      }),
-    ).toBe(false);
-    // On the customer's own computer nothing leaves it.
-    expect(
-      demoOnlyModel({
-        providerId: "ollama",
-        baseUrl: "http://127.0.0.1:11434/v1",
-        model: "deepseek-r1:7b",
-      }),
-    ).toBe(false);
   });
 });

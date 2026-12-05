@@ -640,12 +640,6 @@ pub fn compose(
             env["POSTGRES_PASSWORD"], ports.postgres
         ),
     );
-    // BlackArk's own demo computers, and only those, set ARK_DEMO_INSTALL=1 before starting the app:
-    // it lets the server offer demo-only model providers (Amgad, 5 Dec 2026). A customer's install
-    // never has it, so it is passed on only when it is exactly that.
-    if std::env::var("ARK_DEMO_INSTALL").as_deref() == Ok("1") {
-        env.insert("ARK_DEMO_INSTALL".into(), "1".into());
-    }
     // Every address the app is actually reachable at, because it is reachable at more than one.
     //
     // The app's dev server binds `[::1]` and not `127.0.0.1`, so a browser sent to one of those

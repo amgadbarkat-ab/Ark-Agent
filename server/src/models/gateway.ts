@@ -1,7 +1,6 @@
 import { Hono } from "hono";
-import { demoOnlyModel, providerById } from "../../../shared/model-providers";
+import { providerById } from "../../../shared/model-providers";
 import type { ModelConnectionStore } from "./connections";
-import { demoInstall } from "./demo";
 import { readModelGrant } from "./grant";
 import { sendWithImageFallback } from "./image-fallback";
 import { sendWithModelLimits } from "./rate-limit";
@@ -154,12 +153,6 @@ export function modelGatewayRoutes(options: {
           : provider?.protocol === "openai"
             ? "openai"
             : undefined;
-      if (!demoInstall() && demoOnlyModel(opened)) {
-        return problem(
-          403,
-          "That model connection's provider is offered only on BlackArk's own demo computers. Choose another in Settings, then Models.",
-        );
-      }
       if (!provider || provider.unavailable || speaks !== dialect) {
         return problem(
           400,
