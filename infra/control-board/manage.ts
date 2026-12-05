@@ -36,6 +36,7 @@ import { type Lang, money, t, when } from "./i18n";
 import * as pages from "./pages";
 import { can } from "./roles";
 import type { CheckinExport } from "./sources";
+import type { Sql } from "./sql";
 import type { BillingSnapshot } from "./stripe";
 
 export type ManageOptions = {
@@ -46,6 +47,8 @@ export type ManageOptions = {
   /** The prices an owner may move a subscription to, by Stripe price id, with their names. */
   prices?: Record<string, string>;
   fetch?: typeof fetch;
+  /** The board's store, where each Stripe form's one-time token is kept once it is used. */
+  sql?: Sql;
 };
 
 /** One customer's record at blackark.uk, as checkin/board/ answers it. Never a key or a token. */
@@ -835,6 +838,30 @@ export function manageExtension(options: ManageOptions): Extension {
               stage,
               result: said.slice(0, 300),
             });
+          // Taken once: the same form sent again (a double click, a reload, an old tab days later)
+          // is refused here, before Stripe or any log is asked (Security Engineer re-check, 5 Dec).
+          if (options.sql) {
+            await options.sql.run(
+              "DELETE FROM manage_forms WHERE at < ?",
+              context.now - 7 * 86_400_000,
+            );
+            const taken = await options.sql.run(
+              "INSERT OR IGNORE INTO manage_forms (once, at) VALUES (?, ?)",
+              once,
+              context.now,
+            );
+            if (taken.changes === 0) {
+              await context.audit(
+                `manage.${id}`,
+                `stripe:${target}`,
+                "refused",
+                "form already sent",
+              );
+              return redirect(
+                `${back}?error=${encodeURIComponent(t(lang, "This form was already sent. Open the page again to do it once more."))}`,
+              );
+            }
+          }
           await context.audit(
             `manage.${id}.asked`,
             `stripe:${target}`,
@@ -871,10 +898,22 @@ export function manageExtension(options: ManageOptions): Extension {
             } catch (error) {
               result = { ok: false, error: (error as Error).message };
             }
-            await log(
+            const logged = await log(
               result.ok ? "ok" : "refused",
               result.ok ? result.message : result.error,
-            ).catch(() => undefined);
+            ).catch(
+              (error: Error) => ({ ok: false, error: error.message }) as const,
+            );
+            if (logged.ok !== true)
+              await context.audit(
+                `manage.${id}.outcome`,
+                `stripe:${target}`,
+                "refused",
+                `blackark.uk did not log the outcome: ${String(logged.error ?? "")}`.slice(
+                  0,
+                  300,
+                ),
+              );
           }
         } else {
           try {
