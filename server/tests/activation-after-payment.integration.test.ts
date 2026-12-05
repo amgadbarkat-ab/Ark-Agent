@@ -202,7 +202,11 @@ async function stripeSends(event: Record<string, unknown>): Promise<number> {
   return response.status;
 }
 
-/** A paid subscription for this customer, as the buy page's checkout ends: both events. */
+/**
+ * A paid subscription for this customer, as the buy page's checkout ends: both events. The checkout
+ * carries the buy page's metadata, with the mark of a signed buy link (blackark.uk holds a licence
+ * checkout without it: Security Engineer, 5 Dec 2026, H2).
+ */
 async function customerPays(customer: string, periodEnd: Date) {
   const end = Math.floor(periodEnd.getTime() / 1000);
   const sub = `sub_${customer.replace(/-/g, "")}`;
@@ -216,6 +220,7 @@ async function customerPays(customer: string, periodEnd: Date) {
           client_reference_id: customer,
           customer: "cus_1",
           subscription: sub,
+          metadata: { kind: "subscription", phone_blocks: "0", proven: "1" },
         },
       },
     }),
