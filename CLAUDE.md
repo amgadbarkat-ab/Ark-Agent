@@ -43,6 +43,18 @@ to GitHub. It reports to the PE, who tells Amgad in chat and the COO on #149, wi
 and actions. A release with a blocking finding is not offered to customers until the finding is
 fixed or Amgad accepts it.
 
+## Signing releases (Amgad, 5 Dec 2026)
+
+Standing for every release: the PE approves the `update-signing` step of publish-release.yml itself,
+without waiting for Amgad or the COO, **once the checks are done**: the PE's own security check, then
+the Security Engineer's, with no blocking finding open (or Amgad has accepted it). The PE says on
+#149 that it approved, and why it was safe to.
+
+Amgad accepted the risk this carries, in writing, on 5 Dec 2026 ("you approve it"): the Security
+Engineer's finding F1 that one GitHub account, which agent sessions also use, merges, releases and
+approves signing, with no second person. Until a second human approver is set up, never approve
+signing for a release whose Security Engineer review has a blocking finding open.
+
 ## Control Board (Amgad, 4 Dec 2026)
 
 `infra/control-board/` is where BlackArk sees and manages every customer, subscription, payment,
