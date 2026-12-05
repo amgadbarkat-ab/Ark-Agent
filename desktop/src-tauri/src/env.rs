@@ -601,7 +601,13 @@ pub fn compose(
             // present, is published, and must still be replaced. It also holds
             // `KEY_ENCRYPTION_KEY` to the 32 bytes it has to decode to.
             .filter(|value| usable(key, value))
-            .unwrap_or_else(secret);
+            .unwrap_or_else(|| {
+                if key == "POSTGRES_PASSWORD" {
+                    hex_secret()
+                } else {
+                    secret()
+                }
+            });
         env.insert(key.into(), value);
     }
 
@@ -630,8 +636,8 @@ pub fn compose(
     env.insert(
         "DATABASE_URL".into(),
         format!(
-            "postgres://openbot:openbot@127.0.0.1:{}/openbot",
-            ports.postgres
+            "postgres://openbot:{}@127.0.0.1:{}/openbot",
+            env["POSTGRES_PASSWORD"], ports.postgres
         ),
     );
     // Every address the app is actually reachable at, because it is reachable at more than one.
@@ -974,7 +980,7 @@ pub const NO_KEY_NEEDED: &str = "no-key-needed";
 const BANNER: &str = "# Written by ArkAgent Desktop. Anything else in this file is left alone.";
 
 /// The secrets this deployment mints for itself, once.
-pub const MINTED: [&str; 10] = [
+pub const MINTED: [&str; 11] = [
     "AGENT_TOOL_TOKEN",
     // The secret only this install's own window is given, without which nobody can make the
     // administrator (security review of v0.1.54, 25 Nov 2026).
@@ -989,9 +995,28 @@ pub const MINTED: [&str; 10] = [
     "HUB_JOIN_SECRET",
     "KEY_ENCRYPTION_KEY",
     "MANAGED_AGENT_TOKEN",
+    // This install's own database password (Security Engineer, 5 Dec 2026, B1): it was `openbot` on
+    // every install, and a Bot's shell can reach the database's loopback port through Docker
+    // Desktop. Hex, so it goes into the database address as it is. `stack::migrate` sets it on a
+    // database first made with the old one.
+    "POSTGRES_PASSWORD",
     "SUPERVISOR_TOKEN",
     "WORKER_SHARED_SECRET",
 ];
+
+/// A database password this install minted: 32 or more lowercase hex characters.
+pub fn database_password_ok(value: &str) -> bool {
+    value.len() >= 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn hex_secret() -> String {
+    let mut bytes = [0u8; 24];
+    rand::rng().fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
 
 const PUBLISHED: [&str; 4] = [
     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
@@ -1009,6 +1034,9 @@ pub fn usable_encryption_key(value: &str) -> bool {
 fn usable(key: &str, value: &str) -> bool {
     if key == "KEY_ENCRYPTION_KEY" {
         return usable_encryption_key(value);
+    }
+    if key == "POSTGRES_PASSWORD" {
+        return database_password_ok(value);
     }
     !value.is_empty() && !PUBLISHED.contains(&value)
 }
@@ -1435,6 +1463,52 @@ HTTPS_PROXY=http://proxy:8080
         assert_eq!(second["HUB_API_KEY"], first["HUB_API_KEY"]);
         assert_eq!(second["INTELLIGENCE_API_KEY"], first["HUB_API_KEY"]);
         assert_eq!(second["HUB_JOIN_SECRET"], first["HUB_JOIN_SECRET"]);
+    }
+
+    /// Security Engineer, 5 Dec 2026 (B1): every install had the database password `openbot`, and a
+    /// Bot's shell can reach the database's loopback port through Docker Desktop. Each install now
+    /// mints its own, kept between starts, and the server is given it.
+    #[test]
+    fn the_database_password_is_this_install_own_kept_and_in_the_database_url() {
+        let first = compose(
+            &Model::default(),
+            &engine_status(None),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &BTreeMap::new(),
+        );
+        let password = first["POSTGRES_PASSWORD"].clone();
+        assert!(database_password_ok(&password), "{password} is not 32+ hex");
+        assert!(
+            first["DATABASE_URL"].starts_with(&format!("postgres://openbot:{password}@127.0.0.1:"))
+        );
+        let kept = BTreeMap::from([("POSTGRES_PASSWORD".to_string(), password.clone())]);
+        let second = compose(
+            &Model::default(),
+            &engine_status(None),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &kept,
+        );
+        assert_eq!(second["POSTGRES_PASSWORD"], password);
+        for old in [
+            "openbot",
+            "short",
+            "not-hex-but-long-enough-to-pass-0000000000",
+        ] {
+            let given = BTreeMap::from([("POSTGRES_PASSWORD".to_string(), old.to_string())]);
+            let env = compose(
+                &Model::default(),
+                &engine_status(None),
+                &Ports::default(),
+                &pinned(),
+                None,
+                &given,
+            );
+            assert_ne!(env["POSTGRES_PASSWORD"], old, "{old} was kept");
+        }
     }
 
     #[test]

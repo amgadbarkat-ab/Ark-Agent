@@ -62,6 +62,11 @@ export const ACTION_POLICY_TOPIC = "action_policy_changed";
  * their own browser.
  */
 export const DEFAULT_APPROVAL_RULES = [
+  // Every shell command, out of the box (Security Engineer, 5 Dec 2026, B1). A Bot's shell can reach
+  // what its computer can: on a person's PC that includes the machine's own loopback services and
+  // the office network, which the browser's private-address block does not cover. A planted
+  // instruction must not get a quiet shell; an administrator can relax this in the rules.
+  'intent == "run_command"',
   'intent == "activate" && (element.type == "submit" || matches(element.name, "(^|[^a-z])(submit|send|pay|pay now|purchase|buy|checkout|check out|place order|confirm|transfer|delete|remove|unsubscribe)([^a-z]|$)"))',
   'intent == "activate" && (key == "Enter" || key == "NumpadEnter") && !(element.role == "searchbox" || element.type == "search")',
 ] as const;
