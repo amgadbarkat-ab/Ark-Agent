@@ -134,7 +134,11 @@ describe("the third outcome in the boundary", () => {
     ]) {
       expect(
         evaluateActionPolicy(DEFAULT_ACTION_POLICY, shell(command)),
-      ).toMatchObject({ source: "approve", needsApproval: true, forward: false });
+      ).toMatchObject({
+        source: "approve",
+        needsApproval: true,
+        forward: false,
+      });
     }
   });
 
