@@ -126,6 +126,11 @@ export const SCHEMA: string[] = [
     BEGIN SELECT RAISE(ABORT, 'Notes are kept as written.'); END`,
   `CREATE TRIGGER IF NOT EXISTS case_notes_no_delete BEFORE DELETE ON case_notes
     BEGIN SELECT RAISE(ABORT, 'Notes are kept as written.'); END`,
+  // Stripe forms already sent from the Manage page (manage.ts), so each is taken once.
+  `CREATE TABLE IF NOT EXISTS manage_forms (
+    once TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS intake_nonces (
     nonce TEXT PRIMARY KEY,
     at INTEGER NOT NULL
