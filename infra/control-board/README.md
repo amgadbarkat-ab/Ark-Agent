@@ -180,7 +180,10 @@ post is refused and audited.
 3. An action marked in red (it costs money or switches something off) needs "I am sure" ticked.
 4. blackark.uk's actions go to `checkin/board/`, signed with `BOARD_SECRET` and a nonce it takes
    once; only an answer signed back for that request is believed. Stripe's go to Stripe's API with
-   `STRIPE_WRITE_KEY` and an idempotency key, so a resent form never charges or refunds twice.
+   `STRIPE_WRITE_KEY`. Each Stripe form carries a one-time token that becomes Stripe's idempotency
+   key, so the same form sent twice (a double click, a reload) is taken once; a refund is never more
+   than the last payment. Before Stripe is asked, the change is logged on the board and at
+   blackark.uk (`stripe.log`), and again with what came of it.
 5. The board's audit log gets `manage.<action>`, the target, ok or refused, and the outcome
    sentence. blackark.uk keeps its own log too (`board_actions`): who, what, which, and the details
    without any secret.

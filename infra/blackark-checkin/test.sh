@@ -1307,11 +1307,15 @@ board_call '{"action":"subprofiles.free","actor":"amgad","customerId":"demo-boar
 detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-board"}')"
 php -r '$d = json_decode($argv[1], true); exit($d["subprofiles"]["free"] === 2 && $d["subprofiles"]["freeSetHere"]["count"] === 2 ? 0 : 1);' "$detail" \
   && { pass=$((pass+1)); echo "ok   free sub-profiles are set from the board, without editing config.php"; } || { fail=$((fail+1)); echo "FAIL subprofiles free: $detail"; }
+got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"sub_x1","stripeAction":"stripe.refund","stage":"asked","result":""}')"
+grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   a change the board asks of Stripe is logged here before it is asked"; } || { fail=$((fail+1)); echo "FAIL stripe log: $got"; }
+got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"board_0123456789abcdef","stripeAction":"stripe.refund","stage":"asked","result":""}')"
+grep -q 'Stripe subscription' <<<"$got" && { pass=$((pass+1)); echo "ok   and only for a Stripe subscription, at a known stage"; } || { fail=$((fail+1)); echo "FAIL stripe log on a board licence: $got"; }
 got="$(board_call '{"action":"nonsense","actor":"amgad"}')"
 grep -q 'Unknown action' <<<"$got" && { pass=$((pass+1)); echo "ok   an unknown action is refused"; } || { fail=$((fail+1)); echo "FAIL unknown action: $got"; }
 log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action, target, detail FROM board_actions ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), "\n";' "$db")"
 grep -q 'amgad|licence.issue|licence:board_' <<<"$log" && grep -q 'amgad|phone.credit|phone:demo-phone|.*Goodwill' <<<"$log" && ! grep -q 'ARK1-\|line-token-for' <<<"$log" \
-  && [[ "$(grep -c . <<<"$log")" -eq 7 ]] \
+  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 8 ]] \
   && { pass=$((pass+1)); echo "ok   blackark.uk logs each change the board made, who made it, and no secret"; } || { fail=$((fail+1)); echo "FAIL board log: $log"; }
 
 echo; echo "$pass passed, $fail failed"

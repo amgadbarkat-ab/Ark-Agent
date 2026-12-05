@@ -57,7 +57,14 @@ const DETAIL: CustomerDetail = {
 
 type Sent = { url: string; method: string; body: string; headers: Headers };
 
-function fakes() {
+type Invoice = { id: string; payment_intent?: string; amount_paid: number };
+const PAID: Invoice = {
+  id: "in_1",
+  payment_intent: "pi_1",
+  amount_paid: 14000,
+};
+
+function fakes(invoice: Invoice = PAID) {
   const sent: Sent[] = [];
   const fakeFetch: typeof fetch = (async (
     input: string | URL | Request,
@@ -85,10 +92,12 @@ function fakes() {
         },
       });
     }
-    if (url.startsWith(`${STRIPE}/v1/invoices`))
+    if (url.startsWith(`${STRIPE}/v1/invoice_payments`))
       return Response.json({
-        data: [{ id: "in_1", payment_intent: "pi_1", amount_paid: 14000 }],
+        data: [{ payment: { type: "payment_intent", payment_intent: "pi_2" } }],
       });
+    if (url.startsWith(`${STRIPE}/v1/invoices`))
+      return Response.json({ data: [invoice] });
     if (url.startsWith(`${STRIPE}/v1/subscriptions/`) && init?.method === "GET")
       return Response.json({ items: { data: [{ id: "si_1" }] } });
     return Response.json({ id: "ok" });
@@ -102,8 +111,11 @@ afterEach(() => {
   current = null;
 });
 
-async function setup(role: "owner" | "support" = "owner") {
-  const fake = fakes();
+async function setup(
+  role: "owner" | "support" = "owner",
+  invoice: Invoice = PAID,
+) {
+  const fake = fakes(invoice);
   const t = await testBoard(() => [
     manageExtension({
       blackark: { url: BLACKARK, secret: SECRET },
@@ -119,13 +131,27 @@ async function setup(role: "owner" | "support" = "owner") {
   return { t, browser, sent: fake.sent };
 }
 
+/** The hidden one-time token of the form for an action, as the page rendered it. */
+function onceFrom(page: string, action: string): string {
+  const form = page
+    .split("<form")
+    .find((one) => one.includes(`value="${action}"`));
+  return /name="once" value="([0-9a-f]{32})"/.exec(form ?? "")?.[1] ?? "";
+}
+
 async function act(browser: Browser, fields: Record<string, string>) {
   const page = await browser.get("/customers/demo-shop/manage");
   return browser.post("/customers/demo-shop/act", {
     csrf: Browser.csrfFrom(page.text),
+    once: onceFrom(page.text, fields.action ?? ""),
     ...fields,
   });
 }
+
+const blackarkCalls = (sent: Sent[]) =>
+  sent
+    .filter((one) => one.url === BLACKARK)
+    .map((one) => JSON.parse(one.body) as Record<string, unknown>);
 
 describe("managing a customer (Amgad, 4 Dec 2026)", () => {
   test("an owner sees the whole record, read signed from blackark.uk, with a form for each action", async () => {
@@ -254,6 +280,100 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
       (one) => one.url === `${STRIPE}/v1/subscription_items/si_1`,
     );
     expect(new URLSearchParams(change?.body).get("price")).toBe("price_tier20");
+  });
+
+  test("a Stripe change is logged at blackark.uk before Stripe is asked, and again with the outcome (SE M1)", async () => {
+    const { browser, t, sent } = await setup();
+    await act(browser, {
+      action: "stripe.cancel",
+      target: "sub_team_1",
+      sure: "yes",
+    });
+    const logs = blackarkCalls(sent).filter(
+      (one) => one.action === "stripe.log",
+    );
+    expect(logs.map((one) => one.stage)).toEqual(["asked", "ok"]);
+    expect(logs[0]).toMatchObject({
+      actor: "amgad",
+      customerId: "demo-shop",
+      subscriptionId: "sub_team_1",
+      stripeAction: "stripe.cancel",
+    });
+    const asked = sent.findIndex((one) => one.body.includes('"stage":"asked"'));
+    const stripe = sent.findIndex(
+      (one) => one.url.startsWith(STRIPE) && one.method !== "GET",
+    );
+    expect(asked).toBeGreaterThanOrEqual(0);
+    expect(asked).toBeLessThan(stripe);
+    const audit = await readAudit(t.sql, 50, 0);
+    expect(
+      audit.some((one) => one.action === "manage.stripe.cancel.asked"),
+    ).toBe(true);
+  });
+
+  test("the same refund form sent twice uses the same idempotency key, so Stripe refunds once (SE L1)", async () => {
+    const { browser, sent } = await setup();
+    const page = await browser.get("/customers/demo-shop/manage");
+    const fields = {
+      csrf: Browser.csrfFrom(page.text),
+      once: onceFrom(page.text, "stripe.refund"),
+      action: "stripe.refund",
+      target: "sub_team_1",
+      note: "Goodwill for the outage on 3 Dec.",
+      sure: "yes",
+    };
+    await browser.post("/customers/demo-shop/act", fields);
+    await browser.post("/customers/demo-shop/act", fields);
+    const keys = sent
+      .filter((one) => one.url === `${STRIPE}/v1/refunds`)
+      .map((one) => one.headers.get("idempotency-key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  test("a Stripe change from a form without its one-time token is refused", async () => {
+    const { browser, sent } = await setup();
+    const page = await browser.get("/customers/demo-shop/manage");
+    const posted = await browser.post("/customers/demo-shop/act", {
+      csrf: Browser.csrfFrom(page.text),
+      action: "stripe.cancel",
+      target: "sub_team_1",
+      sure: "yes",
+    });
+    expect(posted.location).toContain("error=");
+    expect(
+      sent.some((one) => one.url.startsWith(STRIPE) && one.method !== "GET"),
+    ).toBe(false);
+  });
+
+  test("a refund above what was paid is refused (SE L1)", async () => {
+    const { browser, sent } = await setup();
+    const refused = await act(browser, {
+      action: "stripe.refund",
+      target: "sub_team_1",
+      note: "Too much.",
+      euros: "140.01",
+      sure: "yes",
+    });
+    expect(refused.location).toContain("error=");
+    expect(sent.some((one) => one.url === `${STRIPE}/v1/refunds`)).toBe(false);
+  });
+
+  test("on newer Stripe versions, the refund finds the payment through the invoice's payments (SE L2)", async () => {
+    const { browser, sent } = await setup("owner", {
+      id: "in_1",
+      amount_paid: 14000,
+    });
+    await act(browser, {
+      action: "stripe.refund",
+      target: "sub_team_1",
+      note: "Goodwill.",
+      sure: "yes",
+    });
+    const refund = sent.find((one) => one.url === `${STRIPE}/v1/refunds`);
+    expect(new URLSearchParams(refund?.body).get("payment_intent")).toBe(
+      "pi_2",
+    );
   });
 
   test("the phone numbers and private servers lists are served", async () => {

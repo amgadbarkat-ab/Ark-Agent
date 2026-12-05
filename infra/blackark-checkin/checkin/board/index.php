@@ -464,6 +464,20 @@ switch ($action) {
         }
         board_done($db, $actor, $action, "team:$customer", ['count' => $count, 'until' => $until ? gmdate('c', $until) : null], $nonce, $secret);
 
+    case 'stripe.log':
+        // A change the board makes in Stripe, logged here too, before Stripe is asked and again with
+        // what came of it (Security Engineer, 5 Dec 2026, M1). Stripe's own webhook then changes the
+        // licence as for a customer's own change; this is only the record of who asked for what.
+        $what = (string) ($request['stripeAction'] ?? '');
+        $stage = (string) ($request['stage'] ?? '');
+        $result = (string) ($request['result'] ?? '');
+        if (!$customerOk || !$subscriptionOk || !str_starts_with($subscription, 'sub_')
+            || preg_match('/^stripe\.[a-z_]{3,20}$/', $what) !== 1
+            || !in_array($stage, ['asked', 'ok', 'refused'], true) || strlen($result) > 300) {
+            board_refuse('Give the customer, the Stripe subscription, the action and its stage.', $nonce, $secret);
+        }
+        board_done($db, $actor, $what, "stripe:$subscription", ['customer' => $customer, 'stage' => $stage, 'result' => $result], $nonce, $secret);
+
     default:
         board_refuse('Unknown action.', $nonce, $secret);
 }

@@ -17,7 +17,12 @@
  * STRIPE_WRITE_KEY, a restricted key BlackArk makes with Subscriptions, Invoices and Refunds (write).
  * Neither ever reaches a page. Without a key, its actions are shown as not connected.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import {
   type Context,
   CUSTOMER_ID,
@@ -112,6 +117,8 @@ type Deps = {
     method: "GET" | "POST" | "DELETE",
     path: string,
     form?: Record<string, string>,
+    /** Stripe's idempotency key for a change; the same form sent again gives the same key. */
+    key?: string,
   ) => Promise<Record<string, unknown>>;
   prices: Record<string, string>;
 };
@@ -153,6 +160,25 @@ async function viaBlackark(
   return answer.ok === true
     ? { ok: true, message: done }
     : { ok: false, error: String(answer.error ?? "blackark.uk refused.") };
+}
+
+/**
+ * The payment of an invoice on Stripe API versions where an invoice no longer names its
+ * payment_intent and lists its payments instead (Security Engineer, 5 Dec 2026, L2).
+ */
+async function paymentOf(
+  deps: Deps,
+  invoice: string | undefined,
+): Promise<string | null> {
+  if (!invoice || !/^in_[A-Za-z0-9_]+$/.test(invoice)) return null;
+  const list = await deps.stripe(
+    "GET",
+    `/v1/invoice_payments?invoice=${invoice}&status=paid&limit=1`,
+  );
+  const first = (
+    list.data as { payment?: { payment_intent?: string } }[] | undefined
+  )?.[0];
+  return first?.payment?.payment_intent ?? null;
 }
 
 /** Stripe's first item of a subscription (one plan per subscription in ArkAgent's checkouts). */
@@ -531,10 +557,13 @@ export const ACTION_HANDLERS: Record<
       );
       const invoice = (
         list.data as
-          | { payment_intent?: string; amount_paid?: number }[]
+          | { id?: string; payment_intent?: string; amount_paid?: number }[]
           | undefined
       )?.[0];
-      if (!invoice?.payment_intent)
+      const payment = invoice
+        ? (invoice.payment_intent ?? (await paymentOf(deps, invoice.id)))
+        : null;
+      if (!invoice || !payment)
         return { ok: false, error: "No paid invoice to refund." };
       const euros = text(form, "euros");
       const cents = euros
@@ -545,8 +574,15 @@ export const ACTION_HANDLERS: Record<
           ok: false,
           error: "Give an amount in euros, or leave it empty.",
         };
+      // Never more than the payment (Security Engineer, 5 Dec 2026, L1); Stripe also refuses more
+      // than is left after earlier refunds.
+      if (cents !== null && cents > (invoice.amount_paid ?? 0))
+        return {
+          ok: false,
+          error: `The last payment was EUR ${((invoice.amount_paid ?? 0) / 100).toFixed(2)}; refund at most that.`,
+        };
       await deps.stripe("POST", "/v1/refunds", {
-        payment_intent: invoice.payment_intent,
+        payment_intent: payment,
         ...(cents ? { amount: String(cents) } : {}),
         "metadata[note]": note.slice(0, 200),
         "metadata[by]": actor,
@@ -608,7 +644,7 @@ function depsFrom(options: ManageOptions): Deps {
         );
       return JSON.parse(answer) as Record<string, unknown>;
     },
-    async stripe(method, path, form) {
+    async stripe(method, path, form, key) {
       if (!options.stripe)
         throw new Error("Stripe is not connected for changes.");
       const base = options.stripe.base ?? "https://api.stripe.com";
@@ -620,7 +656,7 @@ function depsFrom(options: ManageOptions): Deps {
             ? {}
             : {
                 "content-type": "application/x-www-form-urlencoded",
-                "idempotency-key": randomBytes(16).toString("hex"),
+                "idempotency-key": key ?? randomBytes(16).toString("hex"),
               }),
         },
         ...(method === "GET" ? {} : { body: new URLSearchParams(form ?? {}) }),
@@ -779,10 +815,76 @@ export function manageExtension(options: ManageOptions): Extension {
           );
         }
         let result: Result;
-        try {
-          result = await handler.run({ form, customerId, target, actor }, deps);
-        } catch (error) {
-          result = { ok: false, error: (error as Error).message };
+        if (handler.on === "stripe") {
+          // A Stripe change carries the one-time token of the form it came from, so the same form
+          // sent twice (a double click, a reload) is the same request to Stripe, taken once; and it is
+          // logged here and at blackark.uk before Stripe is asked (Security Engineer, 5 Dec 2026).
+          const once = text(form, "once");
+          if (!/^[0-9a-f]{32}$/.test(once)) {
+            return redirect(
+              `${back}?error=${encodeURIComponent(t(lang, "This form is old: open the page again."))}`,
+            );
+          }
+          const log = (stage: "asked" | "ok" | "refused", said: string) =>
+            deps.blackark({
+              action: "stripe.log",
+              actor,
+              customerId,
+              subscriptionId: target,
+              stripeAction: id,
+              stage,
+              result: said.slice(0, 300),
+            });
+          await context.audit(
+            `manage.${id}.asked`,
+            `stripe:${target}`,
+            "ok",
+            "asked Stripe",
+          );
+          const asked = await log("asked", "").catch(
+            (error: Error) => ({ ok: false, error: error.message }) as const,
+          );
+          if (asked.ok !== true) {
+            result = {
+              ok: false,
+              error: `blackark.uk did not log it, so Stripe was not asked: ${String(asked.error ?? "")}`,
+            };
+          } else {
+            const keyed: Deps = {
+              ...deps,
+              stripe: (method, path, body) =>
+                deps.stripe(
+                  method,
+                  path,
+                  body,
+                  createHash("sha256")
+                    .update(`${once}|${id}|${target}|${method}|${path}`)
+                    .digest("hex")
+                    .slice(0, 32),
+                ),
+            };
+            try {
+              result = await handler.run(
+                { form, customerId, target, actor },
+                keyed,
+              );
+            } catch (error) {
+              result = { ok: false, error: (error as Error).message };
+            }
+            await log(
+              result.ok ? "ok" : "refused",
+              result.ok ? result.message : result.error,
+            ).catch(() => undefined);
+          }
+        } else {
+          try {
+            result = await handler.run(
+              { form, customerId, target, actor },
+              deps,
+            );
+          } catch (error) {
+            result = { ok: false, error: (error as Error).message };
+          }
         }
         await context.audit(
           `manage.${id}`,
@@ -830,6 +932,7 @@ function actionForm(
 <input type="hidden" name="csrf" value="${frame.csrf ?? ""}">
 <input type="hidden" name="action" value="${id}">
 <input type="hidden" name="target" value="${target}">
+${handler.on === "stripe" ? html`<input type="hidden" name="once" value="${randomBytes(16).toString("hex")}">` : ""}
 ${(handler.fields ?? []).map((one) => field(l, one, prices))}
 ${handler.danger ? html`<label><input type="checkbox" name="sure" value="yes"> ${t(l, "I am sure")}</label> ` : ""}
 <button class="${handler.danger ? "ghost danger" : "ghost"}">${t(l, handler.label)}</button>
