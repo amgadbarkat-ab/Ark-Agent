@@ -312,7 +312,7 @@ send_event() { # json -> status; signed like Stripe: HMAC-SHA256 of "<t>.<body>"
 }
 expect "a webhook without Stripe's signature is refused" 400 -X POST -H 'stripe-signature: t=1,v1=00' --data '{"id":"evt_x","type":"invoice.paid"}' "$stripe"
 end=$(( $(date +%s) + 30*86400 ))
-checkout='{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_abcdefghijkl","client_reference_id":"demo-shop","customer":"cus_1","subscription":"sub_1"}}}'
+checkout='{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_abcdefghijkl","client_reference_id":"demo-shop","customer":"cus_1","subscription":"sub_1"}}}'
 invoice='{"id":"evt_2","type":"invoice.paid","data":{"object":{"subscription":"sub_1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$end"'}},{"price":{"id":"price_phone"},"quantity":1,"period":{"end":'"$end"'}}]}}}}'
 [[ "$(send_event "$invoice")" == 200 && "$(send_event "$checkout")" == 200 ]] && { pass=$((pass+1)); echo "ok   signed invoice and checkout events are taken, in either order"; } || { fail=$((fail+1)); echo "FAIL stripe events"; }
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_test_abcdefghijkl")"
@@ -425,7 +425,7 @@ expect "an unsigned balance request is refused" 403 -X POST --data '{"action":"b
 [[ "$(field "$(balance)" state)" == '"empty"' && "$(field "$(balance)" rates)" == '{"incoming":129,"landline":140,"mobile":193}' ]] \
   && { pass=$((pass+1)); echo "ok   before payment the balance is empty, and the rates come with it"; } || { fail=$((fail+1)); echo "FAIL empty before payment: $(balance)"; }
 
-paid='{"id":"evt_p1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_phone1","client_reference_id":"demo-phone","customer":"cus_2","subscription":"sub_2","payment_status":"paid","customer_details":{"email":"owner@shop.example","address":{"country":"GR"}},"metadata":{"kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
+paid='{"id":"evt_p1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_phone1","client_reference_id":"demo-phone","customer":"cus_2","subscription":"sub_2","payment_status":"paid","customer_details":{"email":"owner@shop.example","address":{"country":"GR"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
 send_event "$paid" >/dev/null; send_event "${paid/evt_p1/evt_p2}" >/dev/null
 [[ "$(field "$(balance)" balanceMils)" == 23400 && "$(field "$(balance)" state)" == '"ok"' ]] \
   && { pass=$((pass+1)); echo "ok   a paid checkout credits one €23.40 block, once even if Stripe sends it twice"; } || { fail=$((fail+1)); echo "FAIL block credit: $(balance)"; }
@@ -502,7 +502,7 @@ grep -q '23,40 € χρόνου ομιλίας' <<<"$thanks" && grep -q '€23.4
   && { pass=$((pass+1)); echo "ok   Cyprus and Greece get Greek then English, the GCC English only, any other country the English text"; } || { fail=$((fail+1)); echo "FAIL country map"; }
 
 # A GCC customer: English only.
-gulf='{"id":"evt_g1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_gulf1","client_reference_id":"demo-gulf","customer":"cus_3","subscription":"sub_3","payment_status":"paid","customer_details":{"email":"owner@gulf.example","address":{"country":"AE"}},"metadata":{"kind":"subscription","phone_blocks":"1"}}}}'
+gulf='{"id":"evt_g1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_gulf1","client_reference_id":"demo-gulf","customer":"cus_3","subscription":"sub_3","payment_status":"paid","customer_details":{"email":"owner@gulf.example","address":{"country":"AE"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"}}}}'
 send_event "$gulf" >/dev/null
 gulfcall="{\"action\":\"charge\",\"customerId\":\"demo-gulf\",\"callId\":\"CA$(printf '%032d' 31)\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":5520}]}"
 relay_call "$gulfcall" >/dev/null
@@ -574,6 +574,9 @@ received="$work/board/received.json"
 expect "a profile signed for another customer is refused" 403 -X POST --data "$(support_body demo-shop "$inst" "$(profile_proof "$other")")" "$support"
 expect "a profile signed with another key is refused" 403 -X POST --data "$(support_body demo-shop "$inst" "$(profile_proof "$wrong")")" "$support"
 expect "no proof at all is refused" 403 -X POST --data "$(support_body demo-shop "$inst" '{}')" "$support"
+# demo-phone's subscription gets its plan from its first invoice, as every bought licence does (a row
+# with no plan is not a licence: Security Engineer, 5 Dec 2026, M2).
+send_event '{"id":"evt_p_plan","type":"invoice.paid","data":{"object":{"subscription":"sub_2","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":4102444800}}]}}}}' >/dev/null
 # A licence key for demo-phone, signed with the test licence key, as license-keygen's key would be.
 licence="$(php -r '$p = rtrim(strtr(base64_encode(json_encode(["v" => 1, "action" => "license", "customer" => "demo-phone", "nonce" => "n1", "issuedAt" => "2026-11-18T00:00:00Z", "plan" => "team", "seats" => 1, "validUntil" => "2099-01-01T00:00:00Z"])), "+/", "-_"), "="); $s = rtrim(strtr(base64_encode(sodium_crypto_sign_detached($p, base64_decode($argv[1]))), "+/", "-_"), "="); echo json_encode(["kind" => "code", "payload" => $p, "signature" => $s]);' "$license_secret")"
 got="$(send_support "$(support_body demo-phone 1b2c3d4e-0000-4000-8000-0000000000a2 "$licence")")"
@@ -720,7 +723,7 @@ nonce_of() { php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->prepare("SEL
 until_of() { php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->prepare("SELECT valid_until FROM licenses WHERE customer_id = ? ORDER BY updated_at DESC LIMIT 1"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$work/checkin/data/checkins.sqlite" "$1"; }
 tend=$(( $(date +%s) + 30*86400 ))
 want_until="$(php -r 'echo gmdate("Y-m-d\TH:i:s\Z", (int) $argv[1] + 7 * 86400);' "$tend")"
-send_event '{"id":"evt_tier1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_tier1","client_reference_id":"demo-tier","customer":"cus_9","subscription":"sub_9"}}}' >/dev/null
+send_event '{"id":"evt_tier1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_tier1","client_reference_id":"demo-tier","customer":"cus_9","subscription":"sub_9"}}}' >/dev/null
 send_event '{"id":"evt_tier2","type":"invoice.paid","data":{"object":{"subscription":"sub_9","lines":{"data":[{"price":{"id":"price_tier10"},"quantity":3,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 [[ "$(key_of demo-tier)" == '["team",3,10,"'"$want_until"'"]' ]] \
   && { pass=$((pass+1)); echo "ok   a paid 10-agent tier with 3 seats signs team, 3 seats, maxAgents 10"; } || { fail=$((fail+1)); echo "FAIL tier key: $(key_of demo-tier)"; }
@@ -740,7 +743,7 @@ unknown='{"id":"evt_tier5","type":"customer.subscription.updated","data":{"objec
 answer="$(t="$(date +%s)"; curl -s -X POST -H "stripe-signature: t=$t,v1=$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2], "whsec_test");' "$t" "$unknown")" --data "$unknown" "$stripe")"
 [[ "$answer" == *"price table"* && "$(key_of demo-tier)" == '["team",5,20,"'"$want_until"'"]' && "$(nonce_of demo-tier)" == "$before" ]] \
   && { pass=$((pass+1)); echo "ok   an unknown price changes nothing and says so"; } || { fail=$((fail+1)); echo "FAIL unknown price: $answer $(key_of demo-tier)"; }
-send_event '{"id":"evt_old1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_old1","client_reference_id":"demo-old","customer":"cus_8","subscription":"sub_8"}}}' >/dev/null
+send_event '{"id":"evt_old1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_old1","client_reference_id":"demo-old","customer":"cus_8","subscription":"sub_8"}}}' >/dev/null
 send_event '{"id":"evt_old2","type":"invoice.paid","data":{"object":{"subscription":"sub_8","lines":{"data":[{"price":{"id":"price_team"},"quantity":2,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 [[ "$(key_of demo-old)" == '["team",2,5,"'"$want_until"'"]' ]] \
   && { pass=$((pass+1)); echo "ok   the old EUR 100 price signs as the 5-agent tier"; } || { fail=$((fail+1)); echo "FAIL old price: $(key_of demo-old)"; }
@@ -755,14 +758,14 @@ send_event '{"id":"evt_old5","type":"invoice.paid","data":{"object":{"subscripti
 send_event '{"id":"evt_old6","type":"customer.subscription.deleted","data":{"object":{"id":"sub_8"}}}' >/dev/null
 [[ "$(key_of demo-old)" == none ]] && { pass=$((pass+1)); echo "ok   a deleted subscription gets no more keys"; } || { fail=$((fail+1)); echo "FAIL deleted: $(key_of demo-old)"; }
 # Somebody else buys under a paying customer's id (security assessment of 26 Nov): held, no key.
-send_event '{"id":"evt_imp1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_impostor1","client_reference_id":"demo-tier","customer":"cus_evil","subscription":"sub_evil"}}}' >/dev/null
+send_event '{"id":"evt_imp1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_impostor1","client_reference_id":"demo-tier","customer":"cus_evil","subscription":"sub_evil"}}}' >/dev/null
 send_event '{"id":"evt_imp2","type":"invoice.paid","data":{"object":{"subscription":"sub_evil","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 held_row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->query("SELECT held, license_key FROM licenses WHERE subscription_id = \"sub_evil\""); $r = $q->fetch(); echo $r["held"] . ":" . ($r["license_key"] ?? "none");' "$work/checkin/data/checkins.sqlite")"
 held_page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_test_impostor1")"
 [[ "$held_row" == "1:none" ]] && grep -q 'already belongs to another account' <<<"$held_page" && ! grep -q 'ARK1-' <<<"$held_page" \
   && [[ -n "$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT license_key FROM licenses WHERE subscription_id = \"sub_9\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")" ]] \
   && { pass=$((pass+1)); echo "ok   a purchase under a customer id another Stripe customer pays for is held: no key, and the page says why"; } || { fail=$((fail+1)); echo "FAIL held purchase: $held_row"; }
-send_event '{"id":"evt_own1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_own1","client_reference_id":"demo-tier","customer":"cus_9","subscription":"sub_9b"}}}' >/dev/null
+send_event '{"id":"evt_own1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_own1","client_reference_id":"demo-tier","customer":"cus_9","subscription":"sub_9b"}}}' >/dev/null
 send_event '{"id":"evt_own2","type":"invoice.paid","data":{"object":{"subscription":"sub_9b","lines":{"data":[{"price":{"id":"price_phone"},"quantity":1,"period":{"end":'"$tend"'}},{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 own_row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT held FROM licenses WHERE subscription_id = \"sub_9b\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
 [[ "$own_row" == "0" ]] && { pass=$((pass+1)); echo "ok   the same Stripe customer buying again under its own id is not held"; } || { fail=$((fail+1)); echo "FAIL own purchase held: $own_row"; }
@@ -811,7 +814,7 @@ row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $r = $db->query("SELECT plan
 meter_sent() { grep '^/fakestripe/v1/billing/meter_events ' "$work/fake/sent.log" || true; }
 waiting() { php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL AND customer_id = " . $db->quote($argv[2]))->fetchColumn();' "$work/checkin/data/checkins.sqlite" "$1"; }
 mcall() { echo "{\"action\":\"charge\",\"customerId\":\"$1\",\"callId\":\"CA$(printf '%032d' "$2")\",\"parts\":$3}"; }
-send_event '{"id":"evt_m1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_meter1","client_reference_id":"demo-meter","customer":"cus_7","subscription":"sub_7","payment_status":"paid","metadata":{"kind":"subscription","phone_blocks":"1"}}}}' >/dev/null
+send_event '{"id":"evt_m1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_meter1","client_reference_id":"demo-meter","customer":"cus_7","subscription":"sub_7","payment_status":"paid","metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"}}}}' >/dev/null
 touch "$work/fake/meter_down"
 got="$(relay_call "$(mcall demo-meter 71 '[{"kind":"incoming","seconds":125},{"kind":"landline","seconds":60}]')")"
 [[ "$(field "$got" balanceMils)" == $((23400 - 3*129 - 140)) && "$(waiting demo-meter)" == 2 ]] \
@@ -1254,6 +1257,26 @@ page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=$old_session")"
 grep -q 'έληξε' <<<"$page" && ! grep -q 'ARK1-' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   the key page no longer shows the key two days after payment"; } || { fail=$((fail+1)); echo "FAIL key page expiry ($old_session)"; }
 
+# Security Engineer's full check (5 Dec 2026), blackark.uk H2, M1, M2, M4.
+# H2: a licence checkout that does not say it came through a signed buy link (an old Payment Link)
+# is held, not signed.
+send_event '{"id":"evt_nolink1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_nolink1","client_reference_id":"demo-nolink","customer":"cus_nl","subscription":"sub_nolink"}}}' >/dev/null
+send_event '{"id":"evt_nolink2","type":"invoice.paid","data":{"object":{"subscription":"sub_nolink","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":4102444800}}]}}}}' >/dev/null
+row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $r = $db->query("SELECT held, license_key FROM licenses WHERE subscription_id = \"sub_nolink\"")->fetch(PDO::FETCH_ASSOC); echo $r ? $r["held"] . ":" . ($r["license_key"] ? "key" : "none") : "missing";' "$work/checkin/data/checkins.sqlite")"
+[[ "$row" == "1:none" ]] && { pass=$((pass+1)); echo "ok   a licence checkout with no signed-link mark (an old Payment Link) is held, and no key is signed"; } || { fail=$((fail+1)); echo "FAIL no-link checkout not held: $row"; }
+# M1: refused, it never comes back by itself on the next payment.
+php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE licenses SET held = 3, status = \"refused\" WHERE subscription_id = \"sub_nolink\"");' "$work/checkin/data/checkins.sqlite"
+send_event '{"id":"evt_nolink3","type":"invoice.paid","data":{"object":{"subscription":"sub_nolink","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":4105036800}}]}}}}' >/dev/null
+send_event '{"id":"evt_nolink4","type":"customer.subscription.updated","data":{"object":{"id":"sub_nolink","status":"active","items":{"data":[{"price":{"id":"price_team"},"quantity":2,"current_period_end":4105036800}]}}}}' >/dev/null
+row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); $r = $db->query("SELECT held, status, license_key FROM licenses WHERE subscription_id = \"sub_nolink\"")->fetch(PDO::FETCH_ASSOC); echo $r["held"] . ":" . $r["status"] . ":" . ($r["license_key"] ? "key" : "none");' "$work/checkin/data/checkins.sqlite")"
+[[ "$row" == "3:refused:none" ]] && { pass=$((pass+1)); echo "ok   a refused purchase stays refused, with no key, when Stripe takes the next payment"; } || { fail=$((fail+1)); echo "FAIL refused came back: $row"; }
+# M2: sub-profiles bought on their own checkout are not a licence, and do not hold a later Ark Team purchase.
+send_event '{"id":"evt_subp1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_subp1","client_reference_id":"demo-subp","customer":"cus_sp1","subscription":"sub_subp1","metadata":{"kind":"subprofiles","customer_id":"demo-subp"}}}}' >/dev/null
+send_event '{"id":"evt_subp2","type":"checkout.session.completed","data":{"object":{"id":"cs_test_subp2","client_reference_id":"demo-subp","customer":"cus_sp2","subscription":"sub_subp_team","metadata":{"proven":"1"}}}}' >/dev/null
+send_event '{"id":"evt_subp3","type":"invoice.paid","data":{"object":{"subscription":"sub_subp_team","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":4102444800}}]}}}}' >/dev/null
+rows="$(php -r '$db = new PDO("sqlite:" . $argv[1]); foreach ($db->query("SELECT subscription_id, held, license_key IS NOT NULL AS k FROM licenses WHERE customer_id = \"demo-subp\" ORDER BY subscription_id", PDO::FETCH_NUM) as $r) echo implode(":", $r), " ";' "$work/checkin/data/checkins.sqlite")"
+[[ "$rows" == "sub_subp_team:0:1 " ]] && { pass=$((pass+1)); echo "ok   a sub-profile checkout writes no licence, and the Ark Team bought after it gets its key"; } || { fail=$((fail+1)); echo "FAIL sub-profile checkout: $rows"; }
+
 # The Control Board's management of blackark.uk (Amgad, 4 Dec 2026): signed, taken once, every change
 # logged here too, and never a key or a token in an answer.
 board_url="http://127.0.0.1:$port/checkin/board/"
@@ -1288,6 +1311,11 @@ after="$(licence_col valid_until)"
 board_call '{"action":"licence.cancel","actor":"amgad","subscriptionId":"'"$board_sub"'"}' >/dev/null
 [[ "$(licence_col status)" == canceled ]] \
   && { pass=$((pass+1)); echo "ok   cancelling a licence stops its renewal"; } || { fail=$((fail+1)); echo "FAIL board cancel"; }
+php -r '$d = new PDO("sqlite:" . $argv[1]); $d->exec("INSERT INTO licenses (subscription_id, customer_id, plan, seats, status, period_end, held, updated_at) VALUES (\"sub_bcancel\", \"demo-bcancel\", \"team\", 1, \"active\", 4102444800, 0, \"2026-12-05T00:00:00Z\")");' "$db"
+board_call '{"action":"licence.cancel","actor":"amgad","subscriptionId":"sub_bcancel"}' >/dev/null
+send_event '{"id":"evt_bcancel1","type":"invoice.paid","data":{"object":{"subscription":"sub_bcancel","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":4105036800}}]}}}}' >/dev/null
+[[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT status || \":\" || (license_key IS NULL) FROM licenses WHERE subscription_id = \"sub_bcancel\"")->fetchColumn();' "$db")" == "canceled:1" ]] \
+  && { pass=$((pass+1)); echo "ok   a licence BlackArk stopped stays stopped when Stripe takes another payment"; } || { fail=$((fail+1)); echo "FAIL board cancel undone by a payment"; }
 got="$(board_call '{"action":"licence.issue","actor":"amgad","customerId":"demo-board","plan":"team","seats":1,"maxAgents":15,"addons":[],"until":"2099-01-01T00:00:00Z"}')"
 grep -q '5, 10 or 20' <<<"$got" && { pass=$((pass+1)); echo "ok   a tier that is not sold is refused"; } || { fail=$((fail+1)); echo "FAIL board tier: $got"; }
 bal() { php -r '$d = new PDO("sqlite:" . $argv[1]); echo (int) $d->query("SELECT balance_mils FROM phone_accounts WHERE customer_id = '"'"'demo-phone'"'"'")->fetchColumn();' "$db"; }
@@ -1309,14 +1337,21 @@ php -r '$d = json_decode($argv[1], true); exit($d["subprofiles"]["free"] === 2 &
   && { pass=$((pass+1)); echo "ok   free sub-profiles are set from the board, without editing config.php"; } || { fail=$((fail+1)); echo "FAIL subprofiles free: $detail"; }
 got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"sub_x1","stripeAction":"stripe.refund","stage":"asked","result":""}')"
 grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   a change the board asks of Stripe is logged here before it is asked"; } || { fail=$((fail+1)); echo "FAIL stripe log: $got"; }
+greek="$(php -r 'echo str_repeat("α", 300);')"
+got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"sub_x1","stripeAction":"stripe.refund","stage":"ok","result":"'"$greek"'"}')"
+grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   an outcome of 300 Greek characters is logged too"; } || { fail=$((fail+1)); echo "FAIL long greek outcome: $got"; }
 got="$(board_call '{"action":"stripe.log","actor":"amgad","customerId":"demo-shop","subscriptionId":"board_0123456789abcdef","stripeAction":"stripe.refund","stage":"asked","result":""}')"
 grep -q 'Stripe subscription' <<<"$got" && { pass=$((pass+1)); echo "ok   and only for a Stripe subscription, at a known stage"; } || { fail=$((fail+1)); echo "FAIL stripe log on a board licence: $got"; }
 got="$(board_call '{"action":"nonsense","actor":"amgad"}')"
 grep -q 'Unknown action' <<<"$got" && { pass=$((pass+1)); echo "ok   an unknown action is refused"; } || { fail=$((fail+1)); echo "FAIL unknown action: $got"; }
-log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action, target, detail FROM board_actions ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), "\n";' "$db")"
+log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action, target, detail FROM board_actions WHERE actor != \"admin-page\" ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), "\n";' "$db")"
 grep -q 'amgad|licence.issue|licence:board_' <<<"$log" && grep -q 'amgad|phone.credit|phone:demo-phone|.*Goodwill' <<<"$log" && ! grep -q 'ARK1-\|line-token-for' <<<"$log" \
-  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 8 ]] \
+  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 10 ]] \
   && { pass=$((pass+1)); echo "ok   blackark.uk logs each change the board made, who made it, and no secret"; } || { fail=$((fail+1)); echo "FAIL board log: $log"; }
+
+admin_log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action FROM board_actions WHERE actor = \"admin-page\" ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), " ";' "$db")"
+[[ "$admin_log" == *"admin-page|number.attach"* ]] \
+  && { pass=$((pass+1)); echo "ok   changes made on the admin page are logged on blackark.uk too"; } || { fail=$((fail+1)); echo "FAIL admin page log: $admin_log"; }
 
 echo; echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]

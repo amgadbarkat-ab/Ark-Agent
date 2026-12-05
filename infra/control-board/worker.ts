@@ -189,6 +189,7 @@ export default {
       casesExtension(sql, { githubRepo, calendar, mailer: replyMailer(env) }),
       // Managing every customer (Amgad, 4 Dec 2026): blackark.uk and Stripe, owner and admin only.
       manageExtension({
+        sql,
         blackark:
           (env.BOARD_SECRET ?? "").length >= 32
             ? {

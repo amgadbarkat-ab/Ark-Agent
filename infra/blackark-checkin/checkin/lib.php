@@ -2,7 +2,7 @@
 /**
  * BlackArk trial check-in receiver (#109): shared code for the receiver and the status page.
  *
- * Runs on plain PHP + Apache shared hosting (one.com). PHP 7.4 or newer, with PDO SQLite. The
+ * Runs on plain PHP + Apache shared hosting (one.com). PHP 7.4 or newer, with PDO SQLite and mbstring. The
  * sodium extension, when present, checks that a check-in carries a BlackArk-signed trial profile.
  *
  * Nothing here stores anything a customer wrote: a check-in is the customer id, a random install
@@ -11,6 +11,9 @@
  */
 
 declare(strict_types=1);
+
+// Never show a PHP error or a database message to a visitor (Security Engineer, 5 Dec 2026, L2).
+ini_set('display_errors', '0');
 
 if (!headers_sent()) {
     header_remove('X-Powered-By');
@@ -394,7 +397,8 @@ function ark_paid_or_recent(PDO $db, $proof, string $customerId): ?bool
     if (ark_install_proof_ok($proof, $customerId, ARK_PROOF_ENDED_DAYS) === true) {
         return true;
     }
-    $paid = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
+    // A licence, not a sub-profile checkout's planless row (Security Engineer, 5 Dec 2026, M2).
+    $paid = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
     $paid->execute([$customerId, ark_now()]);
     return (bool) $paid->fetchColumn();
 }
@@ -1560,4 +1564,23 @@ function ark_subprofile_paid(PDO $db, string $customer): array
     }
     $active = in_array($status, ['active', 'trialing'], true);
     return ['paid' => $active ? $quantity : 0, 'status' => $active ? 'active' : ($status ?: 'unknown'), 'subscription' => $subscription];
+}
+
+/**
+ * blackark.uk's own log of every change made to a customer's record from outside the webhook: by
+ * the Control Board (board/) and by staff on the admin page (CLAUDE.md, 4 Dec 2026; Security
+ * Engineer, 5 Dec 2026, M4). Who, what, which, and the details without any secret.
+ */
+function ark_action_log(PDO $db, string $actor, string $action, string $target, array $detail): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS board_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        detail TEXT NOT NULL
+    )');
+    $db->prepare('INSERT INTO board_actions (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)')
+        ->execute([time(), $actor, $action, $target, json_encode($detail, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]);
 }
