@@ -23,6 +23,8 @@ on:
       - "*/package.json"
       - mobile/ios/bun.lock
       - security/audit-allowlist.json
+      - security/audit-allowlist-ios.json
+      - .github/workflows/dependency-audit.yml
       - scripts/audit-check.ts
   workflow_dispatch:
 
@@ -51,10 +53,11 @@ jobs:
       - name: Audit
         run: bun scripts/audit-check.ts --strict
       # The iOS shell is installed on its own (mobile/ios/package.json), so it has a lockfile of its own
-      # that the audit above never reads. Same gate and same allow-list; not `--strict`, because an
-      # entry for the root's dependencies matches nothing here and that is not a stale decision.
+      # that the audit above never reads. Same gate; its decisions are in an allow-list of its own
+      # (security/audit-allowlist-ios.json), checked strictly, so neither list holds entries the other's
+      # lockfile cannot match.
       - run: bun install --frozen-lockfile
         working-directory: mobile/ios
       - name: Audit the iOS shell
         working-directory: mobile/ios
-        run: bun ../../scripts/audit-check.ts --allowlist ../../security/audit-allowlist.json
+        run: bun ../../scripts/audit-check.ts --strict --allowlist ../../security/audit-allowlist-ios.json
