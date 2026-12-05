@@ -1,0 +1,219 @@
+/**
+ * What the Control Board shows and manages, for everything BlackArk sells or keeps (Amgad, 4 Dec
+ * 2026: every release and every new feature is reflected on the board, in the same PR).
+ *
+ * `coverage.test.ts` reads blackark.uk's code and the app's plans and add-ons, and fails when one of
+ * them has no entry here, or when an entry names a page or an action the board does not have. A new
+ * table, order kind, endpoint, plan or add-on therefore cannot reach `main` without its place on the
+ * board. Machinery that holds no customer's record (rate limits, nonces, outboxes) is `internal`,
+ * with the reason.
+ */
+import type { ActionId, PageId } from "./capabilities";
+
+export type Covered =
+  | { page: PageId; manage: readonly ActionId[]; note?: string }
+  | { internal: string };
+
+/** blackark.uk's tables (CREATE TABLE in infra/blackark-checkin/checkin). */
+export const TABLES: Record<string, Covered> = {
+  installs: {
+    page: "customer",
+    manage: [],
+    note: "Check-ins, sent by each install; nothing to change here.",
+  },
+  licenses: {
+    page: "customer",
+    manage: [
+      "blackark.licence.issue",
+      "blackark.licence.extend",
+      "blackark.licence.cancel",
+      "blackark.licence.release",
+      "blackark.licence.refuse",
+      "stripe.cancel",
+      "stripe.cancel_now",
+      "stripe.resume",
+      "stripe.pause",
+      "stripe.unpause",
+      "stripe.seats",
+      "stripe.price",
+      "stripe.retry",
+      "stripe.refund",
+    ],
+  },
+  licenses_issued: {
+    internal: "Every key ever signed, so renew/ can recognise an older one.",
+  },
+  phone_accounts: {
+    page: "customer",
+    manage: ["blackark.phone.credit", "blackark.phone.autotopup"],
+  },
+  phone_ledger: {
+    page: "customer",
+    manage: ["blackark.phone.credit"],
+    note: "Append-only; a correction is a credit or debit with a note.",
+  },
+  phone_numbers: {
+    page: "numbers",
+    manage: [
+      "blackark.number.attach",
+      "blackark.number.free",
+      "blackark.number.relay_removed",
+      "stripe.cancel",
+      "stripe.cancel_now",
+    ],
+  },
+  private_servers: {
+    page: "servers",
+    manage: [
+      "blackark.server.attach",
+      "blackark.server.stop",
+      "stripe.cancel",
+      "stripe.cancel_now",
+    ],
+  },
+  support_plans: {
+    page: "customer",
+    manage: ["stripe.cancel", "stripe.cancel_now", "stripe.resume"],
+  },
+  subprofile_plans: {
+    page: "customer",
+    manage: ["stripe.seats", "blackark.subprofiles.free", "stripe.cancel"],
+  },
+  team_bindings: { page: "customer", manage: ["blackark.team.unbind"] },
+  team_changes: {
+    internal: "The team endpoint's own record of changes it sent to Stripe.",
+  },
+  team_digests: {
+    internal: "Hashes of the last roster each install sent, to skip repeats.",
+  },
+  selfserve_trials: {
+    page: "customer",
+    manage: ["blackark.licence.issue"],
+    note: "A self-serve trial code lives on the install and ends by itself; a licence replaces it.",
+  },
+  selfserve_pending: {
+    internal: "Emailed codes waiting to be typed, for 15 minutes.",
+  },
+  support_requests: { page: "cases", manage: ["cases.write"] },
+  support_unverified: { page: "cases", manage: ["cases.write"] },
+  support_reply_reads: {
+    internal: "When the app last fetched replies to a request.",
+  },
+  board_outbox: {
+    internal: "Requests and orders waiting to reach this board.",
+  },
+  audit_copy: { internal: "The off-site copy of this board's audit log." },
+  audit_copy_nonces: { internal: "Replay protection for the audit copy." },
+  export_nonces: { internal: "Replay protection for the export." },
+  board_nonces: { internal: "Replay protection for this board's actions." },
+  board_actions: {
+    page: "audit",
+    manage: [],
+    note: "blackark.uk's own log of every action this board took there.",
+  },
+  subprofile_free: {
+    page: "customer",
+    manage: ["blackark.subprofiles.free"],
+  },
+  login_failures: { internal: "Rate limit on the admin page's sign-in." },
+  renew_requests: { internal: "Rate limit on renew/." },
+  request_log: { internal: "Rate limits by install and by address." },
+  servers_requests: { internal: "Rate limit on servers/." },
+  team_requests: { internal: "Rate limit on team/." },
+  priority_requests: { internal: "Rate limit on support/priority/." },
+  stripe_events: { internal: "Stripe events already handled, by id." },
+  meter_events: {
+    internal: "Phone minutes waiting to be sent to Stripe's meters.",
+  },
+};
+
+/** The kinds of order the buy page opens (`'kind' => '…'` in its checkouts). */
+export const ORDER_KINDS: Record<string, Covered> = {
+  phone_number: TABLES.phone_numbers as Covered,
+  phone_topup: { page: "customer", manage: ["blackark.phone.credit"] },
+  private_server: TABLES.private_servers as Covered,
+  subprofiles: TABLES.subprofile_plans as Covered,
+  support_247: TABLES.support_plans as Covered,
+};
+
+/** blackark.uk's endpoints (the folders of infra/blackark-checkin/checkin). */
+export const ENDPOINTS: Record<string, Covered> = {
+  admin: {
+    internal: "blackark.uk's own staff page; the board does all it does.",
+  },
+  "audit-copy": { internal: "Receives this board's audit copy." },
+  board: { internal: "This board's actions at blackark.uk." },
+  buy: {
+    page: "billing",
+    manage: ["stripe.price", "stripe.seats", "stripe.cancel"],
+  },
+  export: { internal: "This board's source." },
+  key: { internal: "The buyer's key page, right after paying." },
+  phone: {
+    page: "numbers",
+    manage: ["blackark.phone.credit", "blackark.number.attach"],
+    note: "The relay's balance and charges, and phone/numbers/ for the app.",
+  },
+  renew: {
+    page: "customer",
+    manage: ["blackark.licence.extend", "blackark.licence.cancel"],
+  },
+  servers: {
+    page: "servers",
+    manage: ["blackark.server.attach", "blackark.server.stop"],
+  },
+  stripe: { internal: "Stripe's webhook." },
+  support: { page: "cases", manage: ["cases.write"] },
+  team: {
+    page: "customer",
+    manage: ["blackark.team.unbind", "blackark.subprofiles.free"],
+  },
+  trial: {
+    page: "customer",
+    manage: ["blackark.licence.issue"],
+    note: "Self-serve trials.",
+  },
+};
+
+/** Plans the app sells (shared/plans.ts, purchasable). */
+export const PLANS: Record<string, Covered> = {
+  agent: {
+    page: "customer",
+    manage: [
+      "blackark.licence.issue",
+      "blackark.licence.extend",
+      "stripe.price",
+      "stripe.cancel",
+    ],
+  },
+  team: {
+    page: "customer",
+    manage: [
+      "blackark.licence.issue",
+      "blackark.licence.extend",
+      "stripe.price",
+      "stripe.seats",
+      "stripe.cancel",
+    ],
+  },
+  enterprise: {
+    page: "customer",
+    manage: [
+      "blackark.licence.issue",
+      "blackark.licence.extend",
+      "stripe.cancel",
+    ],
+  },
+};
+
+/** Add-ons a licence or trial can carry (shared/trial.ts, TRIAL_ADDONS). */
+export const ADDONS: Record<string, Covered> = {
+  phone: {
+    page: "customer",
+    manage: [
+      "blackark.licence.issue",
+      "blackark.phone.credit",
+      "blackark.phone.autotopup",
+    ],
+  },
+};

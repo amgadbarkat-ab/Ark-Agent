@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { PLANS as APP_PLANS } from "../../shared/plans";
+import { TRIAL_ADDONS } from "../../shared/trial";
+import { ACTIONS, PAGES } from "./capabilities";
+import {
+  ADDONS,
+  type Covered,
+  ENDPOINTS,
+  ORDER_KINDS,
+  PLANS,
+  TABLES,
+} from "./coverage";
+import { ACTION_HANDLERS } from "./manage";
+
+/**
+ * Amgad, 4 Dec 2026: every release and every new feature is reflected on the Control Board, in the
+ * same PR. This reads what blackark.uk and the app actually have, and fails on anything the board
+ * does not cover, or covers only on paper.
+ */
+const checkin = join(import.meta.dir, "..", "blackark-checkin", "checkin");
+
+function phpFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory())
+      return entry === "data" ? [] : phpFiles(path);
+    return entry.endsWith(".php") ? [path] : [];
+  });
+}
+const php = phpFiles(checkin)
+  .map((path) => readFileSync(path, "utf8"))
+  .join("\n");
+
+const found = (pattern: RegExp) =>
+  [...new Set([...php.matchAll(pattern)].map((match) => match[1] as string))].sort();
+
+const board = ["board.ts", "manage.ts", "pages.ts"]
+  .map((file) => readFileSync(join(import.meta.dir, file), "utf8"))
+  .join("\n");
+
+function check(
+  what: string,
+  names: readonly string[],
+  manifest: Record<string, Covered>,
+) {
+  const missing = names.filter((name) => !(name in manifest));
+  expect(missing, `${what} with no entry in coverage.ts`).toEqual([]);
+  for (const [name, entry] of Object.entries(manifest)) {
+    if ("internal" in entry) {
+      expect(entry.internal.length, `${what} ${name}: say why`).toBeGreaterThan(10);
+      continue;
+    }
+    expect(PAGES[entry.page], `${what} ${name}: page`).toBeDefined();
+    for (const action of entry.manage)
+      expect(ACTIONS as readonly string[], `${what} ${name}`).toContain(action);
+  }
+}
+
+describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
+  test("every blackark.uk table", () => {
+    check("table", found(/CREATE TABLE IF NOT EXISTS ([a-z_]+)/g), TABLES);
+  });
+
+  test("every kind of order the buy page opens", () => {
+    check("order kind", found(/'kind' => '([a-z_0-9]+)'/g), ORDER_KINDS);
+  });
+
+  test("every blackark.uk endpoint", () => {
+    const folders = readdirSync(checkin).filter(
+      (entry) =>
+        statSync(join(checkin, entry)).isDirectory() &&
+        !["data", "brand"].includes(entry),
+    );
+    check("endpoint", folders, ENDPOINTS);
+  });
+
+  test("every plan the app sells, and every add-on", () => {
+    check(
+      "plan",
+      APP_PLANS.filter((plan) => plan.purchasable).map((plan) => plan.id),
+      PLANS,
+    );
+    check("add-on", [...TRIAL_ADDONS], ADDONS);
+  });
+
+  test("every page is served, and every action has a handler", () => {
+    for (const [id, path] of Object.entries(PAGES)) {
+      expect(board.includes(`"${path}`), `page ${id} (${path})`).toBe(true);
+    }
+    const handled = Object.keys(ACTION_HANDLERS).sort();
+    expect(handled).toEqual(
+      ACTIONS.filter((action) => action !== "cases.write").sort(),
+    );
+  });
+
+  test("every action is in the manifest somewhere, so none is hidden", () => {
+    const used = new Set(
+      [TABLES, ORDER_KINDS, ENDPOINTS, PLANS, ADDONS].flatMap((manifest) =>
+        Object.values(manifest).flatMap((entry) =>
+          "manage" in entry ? [...entry.manage] : [],
+        ),
+      ),
+    );
+    expect(ACTIONS.filter((action) => !used.has(action))).toEqual([]);
+  });
+});
