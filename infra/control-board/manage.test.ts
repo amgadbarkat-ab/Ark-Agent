@@ -64,7 +64,7 @@ const PAID: Invoice = {
   amount_paid: 14000,
 };
 
-function fakes(invoice: Invoice = PAID) {
+function fakes(invoice: Invoice = PAID, blackarkLogs = true) {
   const sent: Sent[] = [];
   const fakeFetch: typeof fetch = (async (
     input: string | URL | Request,
@@ -79,7 +79,9 @@ function fakes(invoice: Invoice = PAID) {
       const answer = JSON.stringify(
         request.action === "customer"
           ? DETAIL
-          : { ok: true, action: request.action },
+          : request.action === "stripe.log" && !blackarkLogs
+            ? { ok: false, error: "Not logged." }
+            : { ok: true, action: request.action },
       );
       const time = String(Math.floor(Date.now() / 1000));
       const nonce = headers.get("x-ark-nonce") ?? "";
@@ -114,10 +116,12 @@ afterEach(() => {
 async function setup(
   role: "owner" | "support" = "owner",
   invoice: Invoice = PAID,
+  blackarkLogs = true,
 ) {
-  const fake = fakes(invoice);
-  const t = await testBoard(() => [
+  const fake = fakes(invoice, blackarkLogs);
+  const t = await testBoard((sql) => [
     manageExtension({
+      sql,
       blackark: { url: BLACKARK, secret: SECRET },
       stripe: { key: "rk_test_write", base: STRIPE },
       prices: { price_tier20: "Ark Team 20" },
@@ -311,8 +315,8 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     ).toBe(true);
   });
 
-  test("the same refund form sent twice uses the same idempotency key, so Stripe refunds once (SE L1)", async () => {
-    const { browser, sent } = await setup();
+  test("the same refund form sent twice is taken once: the second is refused before Stripe, and logged as refused (SE L1, re-check)", async () => {
+    const { browser, t, sent } = await setup();
     const page = await browser.get("/customers/demo-shop/manage");
     const fields = {
       csrf: Browser.csrfFrom(page.text),
@@ -324,11 +328,17 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     };
     await browser.post("/customers/demo-shop/act", fields);
     await browser.post("/customers/demo-shop/act", fields);
-    const keys = sent
-      .filter((one) => one.url === `${STRIPE}/v1/refunds`)
-      .map((one) => one.headers.get("idempotency-key"));
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).toBe(keys[1]);
+    const refunds = sent.filter((one) => one.url === `${STRIPE}/v1/refunds`);
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]?.headers.get("idempotency-key")).toMatch(
+      /^[0-9a-f]{32}$/,
+    );
+    const audit = await readAudit(t.sql, 50, 0);
+    const outcomes = audit
+      .filter((one) => one.action === "manage.stripe.refund")
+      .map((one) => one.outcome)
+      .sort();
+    expect(outcomes).toEqual(["ok", "refused"]);
   });
 
   test("a Stripe change from a form without its one-time token is refused", async () => {
@@ -344,6 +354,17 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     expect(
       sent.some((one) => one.url.startsWith(STRIPE) && one.method !== "GET"),
     ).toBe(false);
+  });
+
+  test("when blackark.uk does not log a Stripe change, Stripe is not asked (SE M1, re-check)", async () => {
+    const { browser, sent } = await setup("owner", PAID, false);
+    const refused = await act(browser, {
+      action: "stripe.cancel_now",
+      target: "sub_team_1",
+      sure: "yes",
+    });
+    expect(refused.location).toContain("error=");
+    expect(sent.some((one) => one.url.startsWith(STRIPE))).toBe(false);
   });
 
   test("a refund above what was paid is refused (SE L1)", async () => {
