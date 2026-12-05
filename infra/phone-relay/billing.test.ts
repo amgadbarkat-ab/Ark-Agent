@@ -259,9 +259,11 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     );
     expect(ended).toContain("Ο διαθέσιμος χρόνος της γραμμής τελείωσε");
     expect(ended).toContain("<Hangup/>");
-    expect(
+    // The install hears of it over its socket, which can arrive just after the hang-up request:
+    // waited for, not assumed (publish run 47375560253, 4 Dec 2026).
+    await until(() =>
       received.some((m) => m.type === "call.ending" && m.callId === callId(5)),
-    ).toBe(true);
+    );
     // Nothing more is set aside after the cut.
     await Bun.sleep(400);
     expect(t.relay.state.meters.get(callId(5))?.reserved).toBe(258);
