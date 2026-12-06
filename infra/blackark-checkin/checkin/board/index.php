@@ -473,7 +473,8 @@ switch ($action) {
         $result = (string) ($request['result'] ?? '');
         if (!$customerOk || !$subscriptionOk || !str_starts_with($subscription, 'sub_')
             || preg_match('/^stripe\.[a-z_]{3,20}$/', $what) !== 1
-            || !in_array($stage, ['asked', 'ok', 'refused'], true) || strlen($result) > 300) {
+            || !in_array($stage, ['asked', 'ok', 'refused'], true) || strlen($result) > 1200) {
+            // The board sends at most 300 characters, which is at most 1200 bytes of UTF-8.
             board_refuse('Give the customer, the Stripe subscription, the action and its stage.', $nonce, $secret);
         }
         board_done($db, $actor, $what, "stripe:$subscription", ['customer' => $customer, 'stage' => $stage, 'result' => $result], $nonce, $secret);

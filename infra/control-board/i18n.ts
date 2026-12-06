@@ -13,6 +13,8 @@ export const EL: Record<string, string> = {
   "Open the customer's whole record and actions":
     "Ολόκληρος ο φάκελος του πελάτη και οι ενέργειες",
   "Tick that you are sure first.": "Πρώτα επιβεβαιώστε ότι είστε σίγουροι.",
+  "This form was already sent. Open the page again to do it once more.":
+    "Η φόρμα έχει ήδη σταλεί. Ανοίξτε ξανά τη σελίδα για να το κάνετε άλλη μία φορά.",
   "This form is old: open the page again.":
     "Η φόρμα είναι παλιά: ανοίξτε ξανά τη σελίδα.",
   "That is not this customer's.": "Αυτό δεν ανήκει σε αυτόν τον πελάτη.",
