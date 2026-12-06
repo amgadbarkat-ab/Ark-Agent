@@ -544,12 +544,15 @@ function centroid(ring: [number, number][]): [number, number] {
 }
 
 /** Characters that show nothing or change how the rest shows: controls, formats (bidi, tags), private use. */
-const HIDDEN =
-  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/u;
-/** Letters that draw as blank space. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** Letters that draw as blank space, and variation selectors. */
 const FILLERS = new Set([
   0x115f, 0x1160, 0x3164, 0xffa0, 0x180e, 0x2800, 0x17b4, 0x17b5,
 ]);
+const isFiller = (cp: number) =>
+  FILLERS.has(cp) ||
+  (cp >= 0xfe00 && cp <= 0xfe0f) ||
+  (cp >= 0xe0100 && cp <= 0xe01ef);
 
 /** The language the names are shown in: the local name, or its Latin-letter form for guests. */
 export type NameLanguage = "local" | "latin";
@@ -566,7 +569,7 @@ function nameOf(props: Record<string, Value>, language: NameLanguage): string {
     [...chosen]
       // No control, format, invisible, filler or private characters from the map data, judged on
       // whole code points (SE v0.1.68 F5, N2): what shows is what the person reads.
-      .filter((ch) => !HIDDEN.test(ch) && !FILLERS.has(ch.codePointAt(0) ?? 0))
+      .filter((ch) => !HIDDEN.test(ch) && !isFiller(ch.codePointAt(0) ?? 0))
       .join("")
       .trim()
       .slice(0, 40)
