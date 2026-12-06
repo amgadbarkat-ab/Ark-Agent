@@ -124,6 +124,14 @@ function upsert(PDO $db, string $subscription, array $fields): void
     }
 }
 
+/** Whether BlackArk refused this purchase (3) or stopped this licence (4): no payment undoes that. */
+function stopped(PDO $db, string $subscription): bool
+{
+    $read = $db->prepare('SELECT held FROM licenses WHERE subscription_id = ?');
+    $read->execute([$subscription]);
+    return in_array((int) $read->fetchColumn(), [3, 4], true);
+}
+
 /** Signs a key once the row has both its customer (from checkout) and its plan (from the invoice). */
 function issue(PDO $db, string $subscription): void
 {
@@ -133,7 +141,9 @@ function issue(PDO $db, string $subscription): void
     if (!$row || $row['status'] !== 'active' || !$row['customer_id'] || !$row['plan'] || !$row['period_end']) {
         return;
     }
-    if ((int) ($row['held'] ?? 0) === 1) {
+    // Signed only when nobody stopped it: 0 (as bought) or 2 (released). Never when held for a check
+    // (1), refused (3) or stopped by BlackArk (4) (Security Engineer, 5 Dec 2026, M1).
+    if (!in_array((int) ($row['held'] ?? 0), [0, 2], true)) {
         return;
     }
     /*
@@ -142,7 +152,7 @@ function issue(PDO $db, string $subscription): void
      * check, and no key is signed for it. BlackArk releases or refuses it on the admin page.
      */
     if ((int) ($row['held'] ?? 0) === 0 && $row['stripe_customer']) {
-        $other = $db->prepare("SELECT COUNT(*) FROM licenses WHERE customer_id = ? AND subscription_id != ? AND stripe_customer IS NOT NULL AND stripe_customer != ? AND status = 'active' AND held IN (0, 2)");
+        $other = $db->prepare("SELECT COUNT(*) FROM licenses WHERE customer_id = ? AND subscription_id != ? AND stripe_customer IS NOT NULL AND stripe_customer != ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL");
         $other->execute([$row['customer_id'], $subscription, $row['stripe_customer']]);
         if ((int) $other->fetchColumn() > 0) {
             upsert($db, $subscription, ['held' => 1]);
@@ -247,6 +257,20 @@ function credit_phone(PDO $db, array $session): void
  * end update the same case. Handled here, before everything else, and answered.
  */
 ark_support_plans_table($db);
+/*
+ * Sub-profiles bought on a checkout of their own (team/, a trial customer): not a licence. team/
+ * reads them from Stripe by the checkout's id; nothing is written to `licenses`, where a planless row
+ * would hold the customer's later Ark Team purchase and count as paid (Security Engineer, 5 Dec 2026,
+ * M2).
+ */
+$subprofileMeta = (array) ($object['metadata'] ?? []);
+if (($subprofileMeta['kind'] ?? '') !== 'subprofiles') {
+    $subprofileMeta = (array) ($object['subscription_details']['metadata'] ?? ($object['parent']['subscription_details']['metadata'] ?? []));
+}
+if (($subprofileMeta['kind'] ?? '') === 'subprofiles') {
+    reply(200, 'Sub-profiles: team/ reads them from Stripe.');
+}
+
 $supportRow = null;
 if ($subscription !== '') {
     $read = $db->prepare('SELECT * FROM support_plans WHERE subscription_id = ?');
@@ -476,10 +500,11 @@ switch ($event['type']) {
         /*
          * A licence bought through a buy link blackark.uk did not sign (v0.1.57; the Security
          * Engineer's review, F-D): anybody who knows a customer id can make one, so no key is signed
-         * until BlackArk has checked it (admin page, "Held purchases"). Checkouts from before v0.1.57
-         * carry no `proven` and are not held for it; one BlackArk already released stays released.
+         * until BlackArk has checked it (admin page, "Held purchases"). A checkout with no `proven`
+         * mark (an old Payment Link, with `?client_reference_id=` anyone can set) is held too
+         * (Security Engineer, 5 Dec 2026, H2); one BlackArk already released stays released.
          */
-        if ((($object['metadata']['proven'] ?? null)) === '0') {
+        if ((($object['metadata']['proven'] ?? null)) !== '1') {
             $db->prepare('UPDATE licenses SET held = 1 WHERE subscription_id = ? AND held = 0')->execute([$subscription]);
         }
         issue($db, $subscription);
@@ -506,8 +531,7 @@ switch ($event['type']) {
             'max_agents' => $licence['max_agents'],
             'addons' => $licence['addons'],
             'period_end' => $licence['period_end'] ?: (int) ($object['period_end'] ?? 0),
-            'status' => 'active',
-        ]);
+        ] + (stopped($db, $subscription) ? [] : ['status' => 'active']));
         issue($db, $subscription);
         reply(200);
     case 'customer.subscription.updated':
