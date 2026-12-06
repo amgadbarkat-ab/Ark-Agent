@@ -18,6 +18,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - The tool answers with the file, its length and subtitles timed to it, ready for `render_video`.
   - When the computer has no voice for the language, it says how to add one.
 - **Turning it on:** install Vitrina from the marketplace, then turn on Video editing for it in the desktop app (Settings, Connect your Data, Video editing). Every render still waits for approval, and nothing is published.
+- **Tourism properties too (Amgad, 6 Dec 2026).** Holiday rentals, villas, apartments and small hotels: the script is written for guests (capacity, amenities, how to book, no sale price). The check asks for the registration number the listing must show (ΑΜΑ for a short-term rental, ΜΗΤΕ for a hotel), exactly as the user gives it.
+- **Voice-overs in Greek, English, German, French and Italian,** with the computer's own voice for each; when a language's voice is missing, Vitrina says how to add it.
+- **A location intro:** a map picture of the area that the agency provides opens the video, zooming in with the area's name. Vitrina never draws or invents a map. A 3D map flyover is not included: the 3D map services checked do not allow their maps in downloadable marketing videos for Greek addresses.
 - **Not included:** a presenter on camera, a copy of the agent's own voice and virtual staging. They need a paid outside service and are proposed separately as an add-on.
 
 ## 0.1.66
