@@ -466,7 +466,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     path: "/",
     transport: "builtin-video",
     auth: Object.freeze({ kind: "builtin" }),
-    writeTools: Object.freeze(["render_video"]),
+    writeTools: Object.freeze(["render_video", "make_voiceover"]),
     docsUrl: "https://ffmpeg.org/documentation.html",
   },
   {

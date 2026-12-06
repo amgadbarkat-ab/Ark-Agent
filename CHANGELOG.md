@@ -10,10 +10,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Vitrina Property Video: listing videos with a Greek voice-over, at no cost (Amgad, 6 Dec 2026)
 
-- **A new digital employee for estate agents, Vitrina Property Video**, in the marketplace under Marketing. Give it a listing's photos (in `ArkAgent/media/in`) and its description. It writes a Greek or English script that fits 30, 60 or 90 seconds, makes the voice-over, times the captions to it and renders the video in 9:16 for Reels, Stories and TikTok and 16:9 for portals and YouTube. A check skill compares every figure with the listing, asks for the energy class, and requires virtually staged photos to be marked as such on screen. A post-text skill writes the Instagram, Facebook and portal text.
+- **A new digital employee for estate agents, Vitrina Property Video**, in the marketplace under Marketing. Give it a listing's description and tell it which photos in `ArkAgent/media/in` to use; it sees their names, not the pictures. The photos, the voice-over and the video stay on the computer; the listing text and the script go to the AI model the business has connected. It writes a Greek or English script that fits 30, 60 or 90 seconds, makes the voice-over, times the captions to it and renders the video in 9:16 for Reels, Stories and TikTok and 16:9 for portals and YouTube. A check skill compares every figure with the listing, asks for the energy class, and requires virtually staged photos to be marked as such on screen. A post-text skill writes the Instagram, Facebook and portal text.
 - **Voice-overs from the computer's own voice (`make_voiceover`).** This is part of Video editing; nothing is installed, no key is needed and nothing leaves the computer.
   - Windows uses its Greek voice (Stefanos, from the Greek language pack). A Mac uses Melina, Linux uses espeak-ng.
-  - The script reaches the voice through a file, never through the command line.
+  - The person approves each voice-over on a card that shows every word, and is told when it replaces a file.
+  - The script reaches the voice through a file, never through the command line. The voices are started by their full path, and a voice-over longer than 90 seconds is refused and not kept.
   - The tool answers with the file, its length and subtitles timed to it, ready for `render_video`.
   - When the computer has no voice for the language, it says how to add one.
 - **Turning it on:** install Vitrina from the marketplace, then turn on Video editing for it in the desktop app (Settings, Connect your Data, Video editing). Every render still waits for approval, and nothing is published.

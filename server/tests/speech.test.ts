@@ -20,6 +20,7 @@ import {
 import {
   callTool,
   detectVideoSetup,
+  prepareCall,
   useVideoSetup,
 } from "../src/plugins/video";
 
@@ -34,7 +35,10 @@ describe("Vitrina voice-overs: which command speaks", () => {
       textFile: "C:\\t\\script.txt",
       outFile: "C:\\t\\spoken.wav",
     });
-    expect(command?.command).toBe("powershell.exe");
+    expect(command?.command).toBe(
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    );
+    expect(command?.args).not.toContain("Bypass");
     expect(command?.args.at(-1)).toBe(WINDOWS_SPEECH_SCRIPT);
     expect(command?.env).toEqual({
       ARK_SPEECH_TEXT: "C:\\t\\script.txt",
@@ -65,7 +69,7 @@ describe("Vitrina voice-overs: which command speaks", () => {
       macVoice: "Melina",
     });
     expect(command).toEqual({
-      command: "say",
+      command: "/usr/bin/say",
       args: [
         "-v",
         "Melina",
@@ -117,6 +121,11 @@ describe("Vitrina voice-overs: the script and its subtitles", () => {
   test("a script needs text, loses control characters, and is refused past about 90 seconds", () => {
     expect(() => scriptFrom("  ")).toThrow("needs a script");
     expect(scriptFrom("Γεια\u0007 σας  κόσμε")).toBe("Γεια σας κόσμε");
+    // A Mac's voice obeys [[ … ]] commands inside plain text, such as minutes of silence.
+    expect(scriptFrom("Καλώς [[slnc 99999999]] ήρθατε [[rate 1]]")).toBe(
+      "Καλώς ήρθατε",
+    );
+    expect(() => scriptFrom("[[slnc 5000]]")).toThrow("needs a script");
     expect(() => scriptFrom("α".repeat(MAX_SPEECH_CHARS + 1))).toThrow(
       "Shorten it",
     );
@@ -233,5 +242,56 @@ describe("Vitrina voice-overs: end to end", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.text).toContain("el (Greek) or en (English)");
+  });
+  test("the person approves every word before it is spoken, and is told when a file is replaced", async () => {
+    if (!haveFfmpeg) return;
+    const first = await prepareCall({}, "make_voiceover", {
+      name: "Νέο",
+      text: "Τρία υπνοδωμάτια με θέα.",
+    });
+    expect(first.refused).toBeUndefined();
+    expect(first.summary).toContain("«Τρία υπνοδωμάτια με θέα.»");
+    expect(first.summary).toContain("voiceovers/neo.wav");
+    expect(first.summary).not.toContain("replacing");
+    const again = await prepareCall({}, "make_voiceover", {
+      name: "Μεζονέτα Κηφισιά",
+      text: "Γεια σας.",
+    });
+    expect(again.summary).toContain("replacing the file of that name");
+    const bad = await prepareCall({}, "make_voiceover", {
+      name: "x",
+      text: " ",
+    });
+    expect(bad.refused).toContain("needs a script");
+  });
+
+  test("a voice-over that runs past 90 seconds is refused and not kept", async () => {
+    if (!haveFfmpeg) return;
+    const long = join(root, "long-espeak");
+    await writeFile(
+      long,
+      `#!/bin/sh\nexec "${setup.ffmpeg}" -y -loglevel error -f lavfi -i sine=frequency=300:duration=100 "$6"\n`,
+    );
+    await chmod(long, 0o755);
+    useVideoSetup({
+      ...setup,
+      mediaDir: join(root, "media"),
+      speech: { platform: "linux", espeak: long },
+    });
+    const result = await callTool(
+      { url: "builtin://video" },
+      "make_voiceover",
+      {
+        name: "too-long",
+        text: "Γεια σας.",
+      },
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("90 seconds");
+    expect(
+      await Bun.file(
+        join(root, "media", "in", "voiceovers", "too-long.wav"),
+      ).exists(),
+    ).toBe(false);
   });
 });
