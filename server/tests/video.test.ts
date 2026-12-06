@@ -86,7 +86,10 @@ describe("video editing (#109)", () => {
   test("offers listing and rendering, and rendering waits on an approval card; there is no publish tool", async () => {
     const names = (await listTools()).map((tool) => tool.name).sort();
     expect(names).toEqual(["list_media", "make_voiceover", "render_video"]);
-    expect(catalogueEntry("video")?.writeTools).toEqual(["render_video"]);
+    expect(catalogueEntry("video")?.writeTools).toEqual([
+      "render_video",
+      "make_voiceover",
+    ]);
   });
 
   test("is off where there is no desktop, and says how to get FFmpeg when it is missing", async () => {

@@ -36,6 +36,7 @@ import { basename, extname, join, relative, sep } from "node:path";
 import { cutAtCodeUnits } from "../channels/text";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
+  MAC_SAY,
   MAX_SPEECH_CHARS,
   macVoiceFor,
   missingVoiceAdvice,
@@ -554,7 +555,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "make_voiceover",
     description: [
-      "Speak a script into a voice-over file with this computer's own voice (Greek by default), saved as media/in/voiceovers/<name>.wav. Nothing leaves the computer and nothing is published.",
+      "Speak a script into a voice-over file with this computer's own voice (Greek by default), saved as media/in/voiceovers/<name>.wav. The person approves the words on a card first. Nothing leaves the computer and nothing is published.",
       "It answers with the file to use as render_video's voiceover, its length, and subtitles timed to it that you can pass to render_video as they are.",
       `At most ${MAX_SPEECH_CHARS} characters (about 90 seconds). Make the pictures at least as long as the voice-over. Write numbers and prices the way they are said ("τριακόσιες πενήντα χιλιάδες ευρώ").`,
     ].join("\n"),
@@ -965,13 +966,15 @@ export async function render(
 }
 
 const LANGUAGES = new Set<SpeechLanguage>(["el", "en"]);
+/** About 90 seconds of 48 kHz stereo audio with room to spare; a raw voice past this is refused. */
+const MAX_RAW_VOICE_BYTES = 40 * 1024 * 1024;
 
-/** Speaks a script into media/in/voiceovers/<name>.wav and times subtitles to it (Vitrina). */
-export async function makeVoiceover(args: Record<string, unknown>): Promise<{
-  file: string;
-  seconds: number;
-  subtitles: ReturnType<typeof timedSubtitles>;
-}> {
+/** A voice-over request read strictly: the name, the language and the script (Vitrina). */
+function voiceoverFrom(args: Record<string, unknown>): {
+  name: string;
+  language: SpeechLanguage;
+  script: string;
+} {
   const name = fileNameFrom(args.name);
   if (!name) {
     throw new VideoPlanError(
@@ -982,12 +985,20 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
   if (!LANGUAGES.has(language)) {
     throw new VideoPlanError("The language is el (Greek) or en (English).");
   }
-  let script: string;
   try {
-    script = scriptFrom(args.text);
+    return { name, language, script: scriptFrom(args.text) };
   } catch (error) {
     throw new VideoPlanError((error as Error).message);
   }
+}
+
+/** Speaks a script into media/in/voiceovers/<name>.wav and times subtitles to it (Vitrina). */
+export async function makeVoiceover(args: Record<string, unknown>): Promise<{
+  file: string;
+  seconds: number;
+  subtitles: ReturnType<typeof timedSubtitles>;
+}> {
+  const { name, language, script } = voiceoverFrom(args);
   const { platform, espeak } = setup.speech;
   const work = await mkdtemp(join(tmpdir(), "ark-voice-"));
   try {
@@ -996,7 +1007,7 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
     const raw = join(work, "spoken.wav");
     const macVoice =
       platform === "darwin"
-        ? macVoiceFor((await run("say", ["-v", "?"])).stdout, language)
+        ? macVoiceFor((await run(MAC_SAY, ["-v", "?"])).stdout, language)
         : null;
     const command = speechCommand({
       platform,
@@ -1005,6 +1016,7 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
       outFile: raw,
       macVoice,
       espeak,
+      ...(process.env.SystemRoot ? { systemRoot: process.env.SystemRoot } : {}),
     });
     if (!command)
       throw new VideoPlanError(missingVoiceAdvice(platform, language));
@@ -1015,16 +1027,26 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
       }
       throw new Error(`voice: ${spoken.stderr.slice(-400)}`);
     }
+    // A voice that runs on (a Mac's [[slnc]], say) is refused, not stored (Security Engineer, L2).
+    if ((await stat(raw)).size > MAX_RAW_VOICE_BYTES) {
+      throw new VideoPlanError(
+        `The voice-over came out longer than ${MAX_SECONDS} seconds. Shorten the script.`,
+      );
+    }
     const dir = join(setup.mediaDir, "in", "voiceovers");
     await mkdir(dir, { recursive: true });
     const final = join(dir, `${name}.wav`);
     const partial = join(dir, `${name}.part.wav`);
+    // Never write through a link someone left at the temporary name.
+    await rm(partial, { force: true });
     const converted = await run(setup.ffmpeg as string, [
       "-y",
       "-loglevel",
       "error",
       "-i",
       raw,
+      "-t",
+      String(MAX_SECONDS + 1),
       "-ar",
       "48000",
       "-ac",
@@ -1033,8 +1055,14 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
     ]);
     if (!converted.ok)
       throw new Error(`voice file: ${converted.stderr.slice(-400)}`);
+    const length = (await probe(partial)).seconds;
+    if (length > MAX_SECONDS) {
+      await rm(partial, { force: true });
+      throw new VideoPlanError(
+        `The voice-over is longer than the ${MAX_SECONDS} seconds a video can be. Shorten the script and make it again.`,
+      );
+    }
     await rename(partial, final);
-    const length = (await probe(final)).seconds;
     return {
       file: `voiceovers/${name}.wav`,
       seconds: length,
@@ -1089,6 +1117,31 @@ export async function prepareCall(
   summary?: string;
   refused?: string;
 }> {
+  if (toolName === "make_voiceover") {
+    const unavailable = videoUnavailable();
+    if (unavailable) return { args, refused: unavailable };
+    try {
+      const { name, language, script } = voiceoverFrom(args);
+      const replacing = existsSync(
+        join(setup.mediaDir, "in", "voiceovers", `${name}.wav`),
+      );
+      // The person sees every word before it is spoken (Security Engineer, v0.1.67 L1 and L3).
+      const summary = `Speak this script with the computer's own ${language === "el" ? "Greek" : "English"} voice and save it as voiceovers/${name}.wav${replacing ? ", replacing the file of that name" : ""} · nothing leaves this computer · «${script}»`;
+      return {
+        args: { ...args, name, language },
+        summary,
+        shown: { name, script },
+      };
+    } catch (error) {
+      return {
+        args,
+        refused:
+          error instanceof VideoPlanError
+            ? `${error.message} Nothing was asked of the person; correct it and call make_voiceover again.`
+            : "The voice-over could not be checked. Try again.",
+      };
+    }
+  }
   if (toolName !== "render_video") return { args };
   const unavailable = videoUnavailable();
   if (unavailable) return { args, refused: unavailable };
@@ -1133,9 +1186,6 @@ export async function callTool(
         [
           `Voice-over saved as ${made.file}, ${made.seconds.toFixed(1)} seconds, made with this computer's own voice.`,
           `Use it as render_video's voiceover: {"file": "${made.file}"}. Make the pictures at least ${Math.ceil(made.seconds)} seconds long in total.`,
-          made.seconds > MAX_SECONDS
-            ? `It is longer than the ${MAX_SECONDS} seconds a video can be: shorten the script and make it again.`
-            : "",
           `Subtitles timed to it, for render_video as they are: ${JSON.stringify(made.subtitles)}`,
           "Ask the person to listen to it in the finished video before it goes anywhere.",
         ]

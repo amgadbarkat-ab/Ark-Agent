@@ -11,8 +11,18 @@
  *
  * WHAT IS TRUSTED. The script text reaches the voice through a file, never through the command line.
  * The Windows script is a constant; the file names reach it through environment variables. A Mac voice
- * name comes from the system's own list and is passed as one argument, without a shell.
+ * name comes from the system's own list and is passed as one argument, without a shell. The voices are
+ * started by their full path (Security Engineer, v0.1.67 L4), and `[[ … ]]` speech commands, which a
+ * Mac's voice obeys inside plain text, are taken out of the script (L2).
  */
+
+/** Where the Mac's voice is; `say` is part of every macOS. */
+export const MAC_SAY = "/usr/bin/say";
+
+/** Windows PowerShell 5.1, which every Windows has, by its full path. */
+export function windowsPowerShell(systemRoot = "C:\\Windows"): string {
+  return `${systemRoot.replace(/[\\/]+$/, "")}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+}
 
 export type SpeechLanguage = "el" | "en";
 
@@ -95,16 +105,15 @@ export function speechCommand(input: {
   outFile: string;
   macVoice?: string | null;
   espeak?: string | null;
+  systemRoot?: string;
 }): SpeechCommand | null {
   const { platform, language, textFile, outFile } = input;
   if (platform === "win32") {
     return {
-      command: "powershell.exe",
+      command: windowsPowerShell(input.systemRoot),
       args: [
         "-NoProfile",
         "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
         "-Command",
         WINDOWS_SPEECH_SCRIPT,
       ],
@@ -118,7 +127,7 @@ export function speechCommand(input: {
   if (platform === "darwin") {
     if (!input.macVoice) return null;
     return {
-      command: "say",
+      command: MAC_SAY,
       args: [
         "-v",
         input.macVoice,
@@ -149,8 +158,10 @@ export function scriptFrom(value: unknown): string {
       return ch === "\n" || (code >= 0x20 && code !== 0x7f);
     })
     .join("")
+    .replace(/\[\[[^\]]*\]\]/g, " ")
     .replace(/[ \t]+/g, " ")
     .trim();
+  if (!clean) throw new Error("The voice-over needs a script.");
   if (clean.length > MAX_SPEECH_CHARS) {
     throw new Error(
       `The script is ${clean.length} characters; the most is ${MAX_SPEECH_CHARS} (about 90 seconds of speech). Shorten it.`,
