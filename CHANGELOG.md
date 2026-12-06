@@ -29,10 +29,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - Every caption, subtitle, card and map name is drawn literally (no `%{…}` expressions).
   - A time limit now ends FFmpeg for good.
   - Building heights are kept to 0 to 300 m.
-  - Tiles over 60,000 features, or over 4 MB after unpacking, are refused.
+  - A tile over 60,000 features (all layers together), or over 4 MB once unpacked, is refused. It is unpacked a piece at a time, so a small packed reply cannot fill the memory.
+  - A map that cannot be drawn ends the step at once.
   - The whole map step has an 8-minute deadline.
-  - Invisible and direction-changing characters are taken out of names.
-  - The names used are listed for the person to check.
+  - Control, format, invisible, filler and private-use characters are taken out of names, judged on whole characters.
+  - The names used are listed for the person to check, marked as data from the open map and not as instructions.
 
 ## 0.1.67
 

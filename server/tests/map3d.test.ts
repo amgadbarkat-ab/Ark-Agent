@@ -22,6 +22,7 @@ import {
 import {
   callTool,
   detectVideoSetup,
+  fetchMapData,
   MAP_CREDIT,
   prepareCall,
   useMapFetch,
@@ -521,5 +522,61 @@ describe("map data anyone can edit cannot jam or freeze the app (Security Engine
       5000,
     );
     expect(scene.labels.find((l) => l.kind === "area")?.text).toBe("Κηφισιά");
+  });
+});
+
+describe("the Security Engineer's second look (v0.1.68 N1, N2, N4)", () => {
+  const tile = tileOf(KIFISIA);
+
+  test("N1: a small packed reply that unpacks past the limit is refused without filling the memory", async () => {
+    const bomb = Bun.gzipSync(new Uint8Array(64 * 1024 * 1024));
+    const server = Bun.serve({
+      port: 0,
+      fetch: () =>
+        new Response(bomb, {
+          headers: {
+            "content-encoding": "gzip",
+            "content-type": "application/x-protobuf",
+          },
+        }),
+    });
+    try {
+      const before = process.memoryUsage().rss;
+      await expect(
+        fetchMapData(`http://127.0.0.1:${server.port}/t.pbf`),
+      ).rejects.toThrow("too large");
+      expect(process.memoryUsage().rss - before).toBeLessThan(48 * 1024 * 1024);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("N2: invisible characters judged on whole code points, tags and fillers included, are taken out", () => {
+    const hidden =
+      "Pl\u{E0069}\u{E0067}aka\u0085\u3164\u061C\uFE0F\u{E0100}\uFFF9";
+    const named = new Uint8Array(
+      layer(
+        "place",
+        [feature(1, [0, 0, 1, 1], [cmd(1, 1), zig(2048), zig(2048)])],
+        ["name", "class"],
+        [bytesField(1, str(hidden)), bytesField(1, str("suburb"))],
+      ),
+    );
+    const scene = sceneFrom(
+      [{ x: tile.x, y: tile.y, features: decodeTile(named) }],
+      KIFISIA,
+      5000,
+    );
+    expect(scene.labels.find((l) => l.kind === "area")?.text).toBe("Plaka");
+  });
+
+  test("N4: the feature limit counts the whole tile, every layer together", () => {
+    const one = feature(1, [], [cmd(1, 1), 0, 0]);
+    const half = Array.from({ length: 35_000 }, () => one);
+    const bytes = new Uint8Array([
+      ...layer("poi", half, [], []),
+      ...layer("building", half, [], []),
+    ]);
+    expect(() => decodeTile(bytes)).toThrow(TileError);
   });
 });

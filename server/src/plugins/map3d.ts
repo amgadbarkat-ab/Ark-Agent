@@ -263,6 +263,7 @@ export function decodeTile(
   wanted: Set<string> = WANTED,
 ): TileFeature[] {
   let points = 0;
+  let featureCount = 0;
   const tile = new Reader(bytes);
   const features: TileFeature[] = [];
   while (tile.pos < tile.end) {
@@ -300,7 +301,8 @@ export function decodeTile(
           else f.skip(fw);
         }
         raw.push(feature);
-        if (raw.length > MAX_TILE_FEATURES)
+        // Counted over the whole tile, every layer together (SE v0.1.68 N4).
+        if (++featureCount > MAX_TILE_FEATURES)
           throw new TileError("too many features");
       } else if (field === 3 && wire === 2)
         keys.push(utf8.decode(layer.bytes()));
@@ -541,6 +543,14 @@ function centroid(ring: [number, number][]): [number, number] {
   return [cx / ring.length, cy / ring.length];
 }
 
+/** Characters that show nothing or change how the rest shows: controls, formats (bidi, tags), private use. */
+const HIDDEN =
+  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/u;
+/** Letters that draw as blank space. */
+const FILLERS = new Set([
+  0x115f, 0x1160, 0x3164, 0xffa0, 0x180e, 0x2800, 0x17b4, 0x17b5,
+]);
+
 /** The language the names are shown in: the local name, or its Latin-letter form for guests. */
 export type NameLanguage = "local" | "latin";
 
@@ -554,19 +564,9 @@ function nameOf(props: Record<string, Value>, language: NameLanguage): string {
   // One line, short enough for a label, no control characters.
   return (
     [...chosen]
-      // No control, invisible or direction-changing characters from the map data (SE v0.1.68 F5).
-      .filter((ch) => {
-        const c = ch.charCodeAt(0);
-        return (
-          c >= 0x20 &&
-          c !== 0x7f &&
-          !(c >= 0x200b && c <= 0x200f) &&
-          !(c >= 0x202a && c <= 0x202e) &&
-          !(c >= 0x2060 && c <= 0x2069) &&
-          c !== 0xfeff &&
-          c !== 0x00ad
-        );
-      })
+      // No control, format, invisible, filler or private characters from the map data, judged on
+      // whole code points (SE v0.1.68 F5, N2): what shows is what the person reads.
+      .filter((ch) => !HIDDEN.test(ch) && !FILLERS.has(ch.codePointAt(0) ?? 0))
       .join("")
       .trim()
       .slice(0, 40)
@@ -1119,7 +1119,10 @@ export function renderFrame(
       return {
         s,
         depth: (near + depthOf(cx, cy)) / 2,
-        far: Math.max(...s.ring.map(([x, y]) => depthOf(x, y))),
+        far: s.ring.reduce(
+          (m, [x, y]) => Math.max(m, depthOf(x, y)),
+          Number.NEGATIVE_INFINITY,
+        ),
       };
     })
     .filter((b) => b.far > NEAR)
