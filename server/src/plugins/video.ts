@@ -34,6 +34,18 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join, relative, sep } from "node:path";
 import { cutAtCodeUnits } from "../channels/text";
+import {
+  cameraAt,
+  decodeTile,
+  type Place,
+  placeFrom,
+  placeFromLink,
+  renderFrame,
+  sceneFrom,
+  TILE_ZOOM,
+  TileError,
+  tilesAround,
+} from "./map3d";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   MAC_SAY,
@@ -583,6 +595,31 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       required: ["name", "text"],
     },
   },
+  {
+    name: "make_map_intro",
+    description: [
+      "Draw a short 3D map flyover of the property's area on this computer, from free open map data: raised buildings, roads, water and parks, a pin on the place and the map's credit, saved as media/in/maps/<name>.mp4. Use it as the first piece of render_video.",
+      "Give latitude and longitude, or a map link the person pasted (the link is only read, never opened). The person approves it on a card first. The map data is fetched for the area only; nothing else leaves the computer.",
+    ].join("\n"),
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: {
+          type: "string",
+          description: "Short name, e.g. kifisia-villa-map.",
+        },
+        latitude: { type: "number" },
+        longitude: { type: "number" },
+        link: {
+          type: "string",
+          description:
+            "A map link with the place in it, instead of latitude and longitude.",
+        },
+        seconds: { type: "number", description: "3 to 8; default 5." },
+      },
+      required: ["name"],
+    },
+  },
 ]);
 
 export const listNeedsCredential = false;
@@ -1081,6 +1118,188 @@ export async function makeVoiceover(args: Record<string, unknown>): Promise<{
   }
 }
 
+// ---- the 3D map intro (Vitrina) -------------------------------------------------------------------
+
+const MAP_SIZE = 1440;
+const MAP_FPS = 30;
+const MAP_RADIUS = 1100;
+const MAP_TILEJSON = "https://tiles.openfreemap.org/planet";
+const MAP_HOST = "https://tiles.openfreemap.org/";
+const MAX_TILE_BYTES = 4 * 1024 * 1024;
+/** The licence of the map data requires this credit wherever the map is shown. */
+export const MAP_CREDIT = "© OpenStreetMap contributors";
+
+/** Fetches with a time limit and a size limit, as bytes; throws on anything else. */
+export type MapFetch = (url: string) => Promise<Uint8Array>;
+
+const mapUserAgent = `ArkAgent/${process.env.ARK_VERSION ?? "desktop"} (+https://blackark.uk)`;
+
+let mapFetch: MapFetch = async (url) => {
+  const response = await fetch(url, {
+    headers: { "user-agent": mapUserAgent },
+    signal: AbortSignal.timeout(20_000),
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error(`map data: ${response.status}`);
+  const size = Number(response.headers.get("content-length") ?? 0);
+  if (size > MAX_TILE_BYTES) throw new Error("map data: too large");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > MAX_TILE_BYTES) throw new Error("map data: too large");
+  return bytes;
+};
+
+/** Tests swap the map data source. */
+export function useMapFetch(value: MapFetch): void {
+  mapFetch = value;
+}
+
+/** A map intro request read strictly: name, place and length. */
+function mapIntroFrom(args: Record<string, unknown>): {
+  name: string;
+  place: Place;
+  seconds: number;
+} {
+  const name = fileNameFrom(args.name);
+  if (!name)
+    throw new VideoPlanError(
+      "Give the map intro a short name, e.g. kifisia-villa-map.",
+    );
+  const place =
+    args.latitude !== undefined || args.longitude !== undefined
+      ? placeFrom(args.latitude, args.longitude)
+      : placeFromLink(args.link);
+  if (!place) {
+    throw new VideoPlanError(
+      "Give the place as latitude and longitude, or paste a map link that has them (for example one with @38.07,23.81 in it).",
+    );
+  }
+  const seconds =
+    args.seconds === undefined
+      ? 5
+      : num(args.seconds, "The map intro's length", 3, 8);
+  return { name, place, seconds };
+}
+
+/** The tile address template from the map service's description, checked to stay on its host. */
+async function tileTemplate(): Promise<string> {
+  const description = JSON.parse(utf8Text(await mapFetch(MAP_TILEJSON))) as {
+    tiles?: unknown;
+  };
+  const template = Array.isArray(description.tiles)
+    ? description.tiles[0]
+    : undefined;
+  if (
+    typeof template !== "string" ||
+    !template.startsWith(MAP_HOST) ||
+    !template.includes("{z}/{x}/{y}") ||
+    template.includes("..")
+  ) {
+    throw new Error("map data: unexpected tile address");
+  }
+  return template;
+}
+
+function utf8Text(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes);
+}
+
+/** Draws the flyover and encodes it as media/in/maps/<name>.mp4 with the map's credit. */
+export async function makeMapIntro(
+  args: Record<string, unknown>,
+): Promise<{ file: string; seconds: number; buildings: number }> {
+  const { name, place, seconds } = mapIntroFrom(args);
+  const template = await tileTemplate();
+  const wanted = tilesAround(place, MAP_RADIUS);
+  const tiles = await Promise.all(
+    wanted.map(async (t) => {
+      const url = template
+        .replace("{z}", String(TILE_ZOOM))
+        .replace("{x}", String(t.x))
+        .replace("{y}", String(t.y));
+      return { ...t, features: decodeTile(await mapFetch(url)) };
+    }),
+  );
+  const scene = sceneFrom(tiles, place, MAP_RADIUS);
+  const buildings = scene.shapes.filter((s) => s.kind === "building").length;
+  const dir = join(setup.mediaDir, "in", "maps");
+  await mkdir(dir, { recursive: true });
+  const final = join(dir, `${name}.mp4`);
+  const partial = join(dir, `${name}.part.mp4`);
+  await rm(partial, { force: true });
+  const work = await mkdtemp(join(tmpdir(), "ark-map-"));
+  try {
+    const credit = await textFile(work, MAP_CREDIT);
+    // The credit sits inside the middle of the square, so it stays in both the 9:16 and 16:9 crops.
+    const vf = [
+      `drawtext=fontfile=${filterPath(setup.font as string)}`,
+      `textfile=${filterPath(credit)}`,
+      "fontcolor=white",
+      `fontsize=${Math.round(MAP_SIZE / 52)}`,
+      "box=1",
+      "boxcolor=black@0.45",
+      "boxborderw=10",
+      "x=(w-text_w)/2",
+      `y=${Math.round(MAP_SIZE * 0.74)}`,
+    ].join(":");
+    const frames = Math.round(seconds * MAP_FPS);
+    const child = Bun.spawn(
+      [
+        setup.ffmpeg as string,
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        `${MAP_SIZE}x${MAP_SIZE}`,
+        "-r",
+        String(MAP_FPS),
+        "-i",
+        "-",
+        "-vf",
+        `${vf},format=yuv420p`,
+        ...(await encoder(setup.ffmpeg as string)),
+        "-an",
+        "-movflags",
+        "+faststart",
+        partial,
+      ],
+      { stdin: "pipe", stdout: "ignore", stderr: "pipe" },
+    );
+    const timer = setTimeout(() => child.kill(), RUN_TIMEOUT_MS);
+    const buffer = new Uint8Array(MAP_SIZE * MAP_SIZE * 3);
+    try {
+      for (let i = 0; i < frames; i++) {
+        renderFrame(
+          scene,
+          cameraAt(frames === 1 ? 1 : i / (frames - 1)),
+          MAP_SIZE,
+          MAP_SIZE,
+          buffer,
+        );
+        child.stdin.write(buffer);
+        await child.stdin.flush();
+      }
+      await child.stdin.end();
+    } catch {
+      // ffmpeg went away; its exit code says why.
+    }
+    const [stderr, code] = await Promise.all([
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    clearTimeout(timer);
+    if (code !== 0) throw new Error(`map intro: ${stderr.slice(-400)}`);
+    await rename(partial, final);
+    return { file: `maps/${name}.mp4`, seconds, buildings };
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    await rm(partial, { force: true }).catch(() => undefined);
+  }
+}
+
 function seconds(value: number): string {
   return `${Number(value.toFixed(1))} s`;
 }
@@ -1150,6 +1369,37 @@ export async function prepareCall(
       };
     }
   }
+  if (toolName === "make_map_intro") {
+    const unavailable = videoUnavailable();
+    if (unavailable) return { args, refused: unavailable };
+    try {
+      const { name, place, seconds } = mapIntroFrom(args);
+      const at = `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`;
+      return {
+        args: {
+          ...args,
+          name,
+          latitude: place.lat,
+          longitude: place.lon,
+          seconds,
+        },
+        summary: `Draw a ${seconds}-second 3D map flyover around ${at} and save it as maps/${name}.mp4 · the free open map service sees which area is asked for; nothing else leaves this computer · the map shows the credit «${MAP_CREDIT}»`,
+        shown: {
+          name,
+          latitude: place.lat.toFixed(5),
+          longitude: place.lon.toFixed(5),
+        },
+      };
+    } catch (error) {
+      return {
+        args,
+        refused:
+          error instanceof VideoPlanError
+            ? `${error.message} Nothing was asked of the person; correct it and call make_map_intro again.`
+            : "The map intro could not be checked. Try again.",
+      };
+    }
+  }
   if (toolName !== "render_video") return { args };
   const unavailable = videoUnavailable();
   if (unavailable) return { args, refused: unavailable };
@@ -1188,6 +1438,20 @@ export async function callTool(
   if (unavailable) return answer(unavailable, true);
   try {
     if (toolName === "list_media") return answer(await listMedia());
+    if (toolName === "make_map_intro") {
+      const made = await oneAtATime(() => makeMapIntro(args));
+      return answer(
+        [
+          `Map intro saved as ${made.file}, ${made.seconds} seconds, with ${made.buildings} buildings around the place.`,
+          `Use it as the first piece of render_video: {"file": "${made.file}"}, with a caption naming the area. Keep the map's credit visible; its licence requires it.`,
+          made.buildings === 0
+            ? "The open map has no buildings mapped here, so the flyover shows roads and land only. Tell the person."
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
     if (toolName === "make_voiceover") {
       const made = await oneAtATime(() => makeVoiceover(args));
       return answer(
@@ -1220,9 +1484,13 @@ export async function callTool(
       error instanceof Error ? error.message : error,
     );
     return answer(
-      toolName === "make_voiceover"
-        ? "This computer's voice could not speak the script. Try a shorter, plainer script."
-        : "FFmpeg could not make this video. Check the files are complete and try a simpler plan.",
+      toolName === "make_map_intro"
+        ? error instanceof TileError
+          ? "The map data for this area could not be read. Try again later."
+          : "The map intro could not be made: the map data may be unreachable from this computer. Try again later."
+        : toolName === "make_voiceover"
+          ? "This computer's voice could not speak the script. Try a shorter, plainer script."
+          : "FFmpeg could not make this video. Check the files are complete and try a simpler plan.",
       true,
     );
   }

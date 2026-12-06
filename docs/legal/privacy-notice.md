@@ -57,6 +57,10 @@ If you connect an AI model of your own choosing, what your digital employees sen
 model's provider, as you instructed, under that provider's terms. A model on your own computer receives
 it only there.
 
+If a digital employee makes a 3D map of a property's area for a video, the app asks a free, open map
+service for the map of that area only. That service sees which area was asked for and the address of
+the computer that asked, as any online map does; nothing else is sent.
+
 ## How long we keep it
 
 - **Your account, coworkers, conversations, files and connections:** until you delete them or your

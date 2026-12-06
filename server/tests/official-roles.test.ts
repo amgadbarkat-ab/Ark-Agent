@@ -286,10 +286,10 @@ describe("Vitrina Property Video (Amgad 6 Dec 2026)", () => {
     expect(skills["vitrina-listing-check"]).toContain("ΑΜΑ");
     expect(skills["vitrina-listing-check"]).toContain("ΜΗΤΕ");
     expect(skills["vitrina-listing-check"]).toContain("never invented");
-    // The location intro uses only a map picture the user supplies; there is no 3D flyover.
-    expect(skills["vitrina-listing-video"]).toContain(
-      "never draw or invent a map",
-    );
-    expect(role.role.canDo.join(" ")).toContain("cannot make a 3D map flyover");
+    // The location intro is the 3D map flyover, from a place the user gives; never a guessed one.
+    expect(skills["vitrina-listing-video"]).toContain("make_map_intro");
+    expect(skills["vitrina-listing-video"]).toContain("never guess a place");
+    expect(role.role.canDo.join(" ")).toContain("3D map flyover");
+    expect(role.description).toContain("free open map service");
   });
 });

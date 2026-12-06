@@ -8,6 +8,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Vitrina: a 3D map flyover of the area, drawn on the computer, free (Amgad, 6 Dec 2026)
+
+- **`make_map_intro`, part of Video editing.** It draws a 3 to 8 second 3D flyover of the property's area: buildings raised to their height, roads, water and parks, a pin on the place, and a slow circling camera. It is saved as `media/in/maps/<name>.mp4` and opens the video as its first piece.
+  - The place comes from latitude and longitude, or from a map link the person pastes. The link is only read, never opened, and there is no address lookup.
+  - The map comes from free, open map data. Commercial use is allowed, with no key and no account.
+  - Only the few tiles around the place are fetched (at most 9), from that service's host only.
+  - The drawing is done in software on the computer, with no graphics card, browser or added library.
+  - The map's licence requires the credit "© OpenStreetMap contributors", which is drawn into every frame, inside both the 9:16 and 16:9 crops.
+  - The person approves each map on a card that shows the place and says that the map service sees which area was asked for.
+  - Where the open map has no buildings mapped, the flyover shows roads and land, and Vitrina says so.
+- **The privacy notice** has a line on the map request.
+
 ## 0.1.67
 
 ### Vitrina Property Video: listing videos with a Greek voice-over, at no cost (Amgad, 6 Dec 2026)

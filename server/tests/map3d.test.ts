@@ -1,0 +1,322 @@
+/**
+ * Vitrina's 3D map intro (Amgad 6 Dec 2026): free open map data, drawn on the business's own
+ * computer. A small vector tile is written here byte by byte, so the reader, the drawing and the
+ * whole clip are tested without the network; the clip test needs FFmpeg (CI installs it).
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { catalogueEntry } from "../src/plugins/catalogue";
+import {
+  cameraAt,
+  decodeTile,
+  placeFrom,
+  placeFromLink,
+  renderFrame,
+  sceneFrom,
+  TileError,
+  tileOf,
+  tilesAround,
+} from "../src/plugins/map3d";
+import {
+  callTool,
+  detectVideoSetup,
+  MAP_CREDIT,
+  prepareCall,
+  useMapFetch,
+  useVideoSetup,
+} from "../src/plugins/video";
+
+// ---- a tiny protobuf writer, for a vector tile with one building, one road and one park ---------
+
+const varint = (n: number): number[] => {
+  const out: number[] = [];
+  while (n >= 0x80) {
+    out.push((n & 0x7f) | 0x80);
+    n = Math.floor(n / 128);
+  }
+  out.push(n);
+  return out;
+};
+const field = (no: number, wire: number) => varint((no << 3) | wire);
+const bytesField = (no: number, data: number[]) => [
+  ...field(no, 2),
+  ...varint(data.length),
+  ...data,
+];
+const str = (s: string) => [...new TextEncoder().encode(s)];
+const zig = (n: number) => (n << 1) ^ (n >> 31);
+const cmd = (id: number, count: number) => (count << 3) | id;
+/** A closed ring as geometry commands, from absolute tile coordinates. */
+const ring = (pts: [number, number][], at: [number, number] = [0, 0]) => {
+  const out: number[] = [];
+  let [x, y] = at;
+  pts.forEach(([px, py], i) => {
+    if (i === 0) out.push(cmd(1, 1));
+    if (i === 1) out.push(cmd(2, pts.length - 1));
+    out.push(zig(px - x), zig(py - y));
+    x = px;
+    y = py;
+  });
+  out.push(cmd(7, 1));
+  return { out, end: [x, y] as [number, number] };
+};
+const packed = (nums: number[]) => nums.flatMap(varint);
+const feature = (type: number, tags: number[], geometry: number[]) =>
+  bytesField(2, [
+    ...bytesField(2, packed(tags)),
+    ...field(3, 0),
+    ...varint(type),
+    ...bytesField(4, packed(geometry)),
+  ]);
+const layer = (
+  name: string,
+  features: number[][],
+  keys: string[],
+  values: number[][],
+) =>
+  bytesField(3, [
+    ...bytesField(1, str(name)),
+    ...features.flat(),
+    ...keys.flatMap((k) => bytesField(3, str(k))),
+    ...values.flatMap((v) => bytesField(4, v)),
+    ...field(5, 0),
+    ...varint(4096),
+  ]);
+
+function sampleTile(): Uint8Array {
+  const building = ring([
+    [2000, 2000],
+    [2100, 2000],
+    [2100, 2100],
+    [2000, 2100],
+  ]).out;
+  const park = ring([
+    [1000, 1000],
+    [1500, 1000],
+    [1500, 1500],
+    [1000, 1500],
+  ]).out;
+  const road = [cmd(1, 1), zig(0), zig(2048), cmd(2, 1), zig(4096), zig(0)];
+  return new Uint8Array([
+    // render_height (key 0) = 24 as a uint (value field 5)
+    ...layer(
+      "building",
+      [feature(3, [0, 0], building)],
+      ["render_height"],
+      [[...field(5, 0), ...varint(24)]],
+    ),
+    ...layer("park", [feature(3, [], park)], [], []),
+    ...layer(
+      "transportation",
+      [feature(2, [0, 0], road)],
+      ["class"],
+      [bytesField(1, str("primary"))],
+    ),
+    ...layer("poi", [feature(1, [], [cmd(1, 1), 0, 0])], [], []),
+  ]);
+}
+
+const KIFISIA = { lat: 38.0736, lon: 23.8114 };
+
+describe("the place", () => {
+  test("comes from numbers in range, or from a map link that is only read", () => {
+    expect(placeFrom(38.07, 23.81)).toEqual({ lat: 38.07, lon: 23.81 });
+    expect(placeFrom("38.07", "23.81")).toEqual({ lat: 38.07, lon: 23.81 });
+    expect(placeFrom(91, 0)).toBeNull();
+    expect(placeFrom(0, 0)).toBeNull();
+    expect(placeFrom("abc", 1)).toBeNull();
+    expect(
+      placeFromLink("https://www.google.com/maps/place/X/@38.0736,23.8114,17z"),
+    ).toEqual(KIFISIA);
+    expect(placeFromLink("https://maps.google.com/?q=38.0736,23.8114")).toEqual(
+      KIFISIA,
+    );
+    expect(
+      placeFromLink("https://www.openstreetmap.org/#map=17/38.0736/23.8114"),
+    ).toEqual(KIFISIA);
+    expect(placeFromLink("38.0736, 23.8114")).toEqual(KIFISIA);
+    expect(placeFromLink("https://maps.app.goo.gl/AbCdEf")).toBeNull();
+    expect(placeFromLink("x".repeat(3000))).toBeNull();
+  });
+
+  test("needs only the few tiles around it", () => {
+    const tile = tileOf(KIFISIA);
+    expect(tile).toMatchObject({ x: 9275, y: 6315 });
+    const tiles = tilesAround(KIFISIA, 1100);
+    expect(tiles.length).toBeGreaterThanOrEqual(1);
+    expect(tiles.length).toBeLessThanOrEqual(9);
+    expect(tiles).toContainEqual({ x: 9275, y: 6315 });
+  });
+});
+
+describe("the map tile", () => {
+  test("is read into the layers a flyover draws, with their properties", () => {
+    const features = decodeTile(sampleTile());
+    expect(features.map((f) => f.layer).sort()).toEqual([
+      "building",
+      "park",
+      "transportation",
+    ]);
+    const building = features.find((f) => f.layer === "building");
+    expect(building?.props.render_height).toBe(24);
+    expect(building?.geometry[0]).toHaveLength(4);
+    expect(
+      features.find((f) => f.layer === "transportation")?.props.class,
+    ).toBe("primary");
+  });
+
+  test("a damaged tile is refused, not half-read", () => {
+    const bytes = sampleTile();
+    expect(() => decodeTile(bytes.subarray(0, bytes.length - 7))).toThrow(
+      TileError,
+    );
+    expect(() =>
+      decodeTile(new Uint8Array([0x1a, 0xff, 0xff, 0xff, 0xff, 0x0f])),
+    ).toThrow(TileError);
+  });
+
+  test("is drawn: the building stands up, and the pin is on the place", () => {
+    const tile = tileOf(KIFISIA);
+    const scene = sceneFrom(
+      [{ x: tile.x, y: tile.y, features: decodeTile(sampleTile()) }],
+      KIFISIA,
+      5000,
+    );
+    expect(
+      scene.shapes.some((s) => s.kind === "building" && s.height === 24),
+    ).toBe(true);
+    const size = 240;
+    const frame = renderFrame(scene, cameraAt(1), size, size);
+    expect(frame).toHaveLength(size * size * 3);
+    const colours = new Set<number>();
+    for (let o = 0; o < frame.length; o += 3) {
+      colours.add(
+        ((frame[o] as number) << 16) |
+          ((frame[o + 1] as number) << 8) |
+          (frame[o + 2] as number),
+      );
+    }
+    expect(colours.size).toBeGreaterThan(3);
+    // The pin's red is drawn somewhere above the middle of the picture.
+    let red = 0;
+    for (let o = 0; o < frame.length; o += 3) {
+      if ((frame[o] as number) > 200 && (frame[o + 1] as number) < 90) red++;
+    }
+    expect(red).toBeGreaterThan(10);
+  });
+});
+
+describe("the map intro tool", () => {
+  const setup = detectVideoSetup({ enabled: true });
+  const haveFfmpeg = Boolean(setup.ffmpeg && setup.ffprobe && setup.font);
+  let root = "";
+  const asked: string[] = [];
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), "ark-map-test-"));
+    await mkdir(join(root, "in"), { recursive: true });
+    useVideoSetup({ ...setup, mediaDir: root });
+    useMapFetch(async (url) => {
+      asked.push(url);
+      if (url === "https://tiles.openfreemap.org/planet") {
+        return new TextEncoder().encode(
+          JSON.stringify({
+            tiles: [
+              "https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf",
+            ],
+          }),
+        );
+      }
+      return sampleTile();
+    });
+  });
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test("waits on an approval card that says where it is and what leaves the computer", async () => {
+    expect(catalogueEntry("video")?.writeTools).toContain("make_map_intro");
+    const prepared = await prepareCall({}, "make_map_intro", {
+      name: "Βίλα χάρτης",
+      link: "https://www.google.com/maps/@38.0736,23.8114,17z",
+    });
+    expect(prepared.refused).toBeUndefined();
+    expect(prepared.summary).toContain("38.07360, 23.81140");
+    expect(prepared.summary).toContain("maps/vila-chartis.mp4");
+    expect(prepared.summary).toContain("sees which area");
+    expect(prepared.summary).toContain(MAP_CREDIT);
+    expect(prepared.args).toMatchObject({
+      latitude: 38.0736,
+      longitude: 23.8114,
+      seconds: 5,
+    });
+    const bad = await prepareCall({}, "make_map_intro", {
+      name: "x",
+      link: "https://maps.app.goo.gl/AbC",
+    });
+    expect(bad.refused).toContain("latitude and longitude");
+    const long = await prepareCall({}, "make_map_intro", {
+      name: "x",
+      latitude: 38,
+      longitude: 23,
+      seconds: 30,
+    });
+    expect(long.refused).toContain("3 to 8");
+  });
+
+  test("draws the flyover into media/in/maps from the open map data only", async () => {
+    if (!haveFfmpeg) {
+      console.log("map3d.test.ts: no FFmpeg here; the clip test did not run.");
+      return;
+    }
+    const result = await callTool(
+      { url: "builtin://video" },
+      "make_map_intro",
+      {
+        name: "kifisia-map",
+        latitude: KIFISIA.lat,
+        longitude: KIFISIA.lon,
+        seconds: 3,
+      },
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("maps/kifisia-map.mp4");
+    expect(
+      await Bun.file(join(root, "in", "maps", "kifisia-map.mp4")).exists(),
+    ).toBe(true);
+    expect(asked[0]).toBe("https://tiles.openfreemap.org/planet");
+    expect(
+      asked
+        .slice(1)
+        .every((u) =>
+          u.startsWith("https://tiles.openfreemap.org/planet/test/14/"),
+        ),
+    ).toBe(true);
+    expect(asked.length - 1).toBeLessThanOrEqual(9);
+  });
+
+  test("refuses a tile address that leaves the map service", async () => {
+    if (!haveFfmpeg) return;
+    useMapFetch(async () =>
+      new TextEncoder().encode(
+        JSON.stringify({ tiles: ["https://evil.example/{z}/{x}/{y}.pbf"] }),
+      ),
+    );
+    const result = await callTool(
+      { url: "builtin://video" },
+      "make_map_intro",
+      {
+        name: "elsewhere",
+        latitude: KIFISIA.lat,
+        longitude: KIFISIA.lon,
+      },
+    );
+    expect(result.isError).toBe(true);
+    expect(
+      await Bun.file(join(root, "in", "maps", "elsewhere.mp4")).exists(),
+    ).toBe(false);
+  });
+});
