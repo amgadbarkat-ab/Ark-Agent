@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.67
+
 ### Vitrina Property Video: listing videos with a Greek voice-over, at no cost (Amgad, 6 Dec 2026)
 
 - **A new digital employee for estate agents, Vitrina Property Video**, in the marketplace under Marketing. Give it a listing's description and tell it which photos in `ArkAgent/media/in` to use; it sees their names, not the pictures. The photos, the voice-over and the video stay on the computer; the listing text and the script go to the AI model the business has connected. It writes a Greek or English script that fits 30, 60 or 90 seconds, makes the voice-over, times the captions to it and renders the video in 9:16 for Reels, Stories and TikTok and 16:9 for portals and YouTube. A check skill compares every figure with the listing, asks for the energy class, and requires virtually staged photos to be marked as such on screen. A post-text skill writes the Instagram, Facebook and portal text.
