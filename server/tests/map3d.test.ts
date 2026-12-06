@@ -326,7 +326,9 @@ describe("the map intro tool", () => {
     expect(prepared.refused).toBeUndefined();
     expect(prepared.summary).toContain("38.07360, 23.81140");
     expect(prepared.summary).toContain("maps/vila-chartis.mp4");
-    expect(prepared.summary).toContain("sees the area asked for, this computer's internet address");
+    expect(prepared.summary).toContain(
+      "sees the area asked for, this computer's internet address",
+    );
     expect(prepared.summary).toContain(MAP_CREDIT);
     expect(prepared.args).toMatchObject({
       latitude: 38.0736,
