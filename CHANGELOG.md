@@ -8,6 +8,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Vitrina Property Video: listing videos with a Greek voice-over, at no cost (Amgad, 6 Dec 2026)
+
+- **A new digital employee for estate agents, Vitrina Property Video**, in the marketplace under Marketing. Give it a listing's photos (in `ArkAgent/media/in`) and its description. It writes a Greek or English script that fits 30, 60 or 90 seconds, makes the voice-over, times the captions to it and renders the video in 9:16 for Reels, Stories and TikTok and 16:9 for portals and YouTube. A check skill compares every figure with the listing, asks for the energy class, and requires virtually staged photos to be marked as such on screen. A post-text skill writes the Instagram, Facebook and portal text.
+- **Voice-overs from the computer's own voice (`make_voiceover`).** This is part of Video editing; nothing is installed, no key is needed and nothing leaves the computer.
+  - Windows uses its Greek voice (Stefanos, from the Greek language pack). A Mac uses Melina, Linux uses espeak-ng.
+  - The script reaches the voice through a file, never through the command line.
+  - The tool answers with the file, its length and subtitles timed to it, ready for `render_video`.
+  - When the computer has no voice for the language, it says how to add one.
+- **Turning it on:** install Vitrina from the marketplace, then turn on Video editing for it in the desktop app (Settings, Connect your Data, Video editing). Every render still waits for approval, and nothing is published.
+- **Not included:** a presenter on camera, a copy of the agent's own voice and virtual staging. They need a paid outside service and are proposed separately as an add-on.
+
 ## 0.1.66
 
 - **Security: a digital employee's shell (Security Engineer, 5 Dec, B1).** Every shell command an employee wants to run now waits for a person's approval by default, as paying and sending already did; an administrator can relax this in the rules. A deployment whose administrator had saved their own rules gets the shell rule added once, on updating; removed afterwards, it stays removed. On a person's PC a shell can reach the computer's own services and the office network, which the browser's block on private addresses does not cover, so a planted instruction must not get a quiet shell. Each desktop install also has its own database password now instead of the one every install shared; an existing install gets its own on its first start after updating, before anything else connects.

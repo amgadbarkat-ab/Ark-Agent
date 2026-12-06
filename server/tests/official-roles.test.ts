@@ -145,8 +145,8 @@ function skillsOf(slug: string, wanted: string[]) {
 }
 
 describe("the roles added from the knowledge-work plugins (#127)", () => {
-  test("the marketplace has 18 roles, Legal Helper among them, and Sales and Accounting carry the new skills", () => {
-    expect(OFFICIAL_LISTINGS.length).toBe(18);
+  test("the marketplace has 19 roles, Legal Helper among them, and Sales and Accounting carry the new skills", () => {
+    expect(OFFICIAL_LISTINGS.length).toBe(19);
     expect(listing("legal-helper").title).toBe("Legal Helper");
     expect(listing("sales").version).toBe(3);
     expect(listing("accounting").version).toBe(2);
@@ -238,5 +238,38 @@ describe("the roles added from the knowledge-work plugins (#127)", () => {
       );
     }
     expect(everything).not.toMatch(/\bSOX\b|Sarbanes|GAAP|NetSuite/);
+  });
+});
+
+describe("Vitrina Property Video (Amgad 6 Dec 2026)", () => {
+  const vitrina = () => listing("vitrina");
+
+  test("is a marketing role whose skills use the video tools, and every shown text has its Greek", () => {
+    const role = vitrina();
+    expect(role.category).toBe("marketing");
+    const instructions = role.role.skills.map((s) => s.instructions).join(" ");
+    for (const tool of ["list_media", "make_voiceover", "render_video"]) {
+      expect(instructions).toContain(tool);
+    }
+    const shown = [
+      role.title,
+      role.summary,
+      role.description,
+      role.install.roleDescription,
+      ...role.role.skills.flatMap((s) => [s.title, s.summary]),
+      ...[...role.role.connections, ...role.role.mcpServers].map((r) => r.why),
+    ];
+    expect(shown.filter((text) => !EL[text])).toEqual([]);
+  });
+
+  test("says what it cannot do, never publishes, and keeps adverts honest", () => {
+    const role = vitrina();
+    expect(role.role.canDo.join(" ")).toContain("cannot add a presenter");
+    expect(role.description).toContain("nothing is published");
+    const check = role.role.skills.find(
+      (s) => s.slug === "vitrina-listing-check",
+    );
+    expect(check?.instructions).toContain("energy class");
+    expect(check?.instructions).toContain("Εικονική διακόσμηση");
   });
 });
