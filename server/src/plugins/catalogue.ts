@@ -461,7 +461,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     title: "Video editing",
     vendor: "ArkAgent",
     summary:
-      "Final cuts made with FFmpeg on this computer, from the business's own files in ArkAgent/media/in. Every render waits for approval; nothing is published.",
+      "Final cuts made with FFmpeg, and voice-overs spoken by the computer's own voice, on this computer, from the business's own files in ArkAgent/media/in. Every render waits for approval; nothing is published.",
     host: "builtin://video",
     path: "/",
     transport: "builtin-video",

@@ -476,4 +476,30 @@ export const EL_SERVER_LABELS: Record<string, string> = {
     "Το /{slug} είναι δεξιότητα που παρέχει αυτή η εγκατάσταση. Διαλέξτε άλλο όνομα για τη δική σας.",
   "This turn was not run, because {value1} could not be recorded as sent ({named}). A file withdrawn while the turn was being prepared is the usual cause. Nothing was sent to the digital employee — attach the file again and resend.":
     "Αυτός ο γύρος δεν εκτελέστηκε, γιατί το {value1} δεν καταγράφηκε ως σταλμένο ({named}). Η συνήθης αιτία είναι ένα αρχείο που αποσύρθηκε ενώ ετοιμαζόταν ο γύρος. Δεν στάλθηκε τίποτα στον ψηφιακό υπάλληλο — επισυνάψτε ξανά το αρχείο και στείλτε ξανά.",
+  // Vitrina Property Video (Amgad 6 Dec 2026).
+  "Vitrina Property Video": "Vitrina Βίντεο Ακινήτων",
+  "Turns a property listing into a finished video with a Greek voice-over, captions and music, upright for Reels and wide for portals.":
+    "Κάνει μια αγγελία ακινήτου έτοιμο βίντεο με ελληνική αφήγηση, υπότιτλους και μουσική, κάθετο για Reels και οριζόντιο για τις πύλες ακινήτων.",
+  "Your property-video maker, for estate agents. Give it a listing's photos and description and it writes the script, speaks it with the computer's own Greek voice, times the captions and puts the video together, in 9:16 for Reels, Stories and TikTok and 16:9 for portals, YouTube and your website.\n\nEverything happens on your computer, at no extra cost: the photos never leave it, and nothing is published. You see the whole plan before it renders and you publish the files yourself. It needs Video editing turned on for it in the desktop app (Settings, Connect your Data, Video editing).":
+    "Ο υπεύθυνός σας για βίντεο ακινήτων, για μεσιτικά γραφεία. Δώστε του τις φωτογραφίες και την περιγραφή μιας αγγελίας και γράφει το κείμενο, το εκφωνεί με την ελληνική φωνή του ίδιου του υπολογιστή, συγχρονίζει τους υπότιτλους και συνθέτει το βίντεο, σε 9:16 για Reels, Stories και TikTok και σε 16:9 για πύλες ακινήτων, YouTube και την ιστοσελίδα σας.\n\nΌλα γίνονται στον υπολογιστή σας, χωρίς επιπλέον κόστος: οι φωτογραφίες δεν φεύγουν ποτέ από αυτόν και τίποτα δεν δημοσιεύεται. Βλέπετε όλο το σχέδιο πριν γίνει η απόδοση και δημοσιεύετε τα αρχεία εσείς. Χρειάζεται να του ενεργοποιήσετε την Επεξεργασία βίντεο στην εφαρμογή υπολογιστή (Ρυθμίσεις, Σύνδεση δεδομένων, Επεξεργασία βίντεο).",
+  "The property-video maker of your digital team. Writes a Greek listing script from the photos and description, makes the voice-over with the computer's own voice, and renders upright and wide videos with captions and music on your computer. Uses only what the listing says; you approve every render and publish it yourself.":
+    "Ο υπεύθυνος για βίντεο ακινήτων της ψηφιακής σας ομάδας. Γράφει ελληνικό κείμενο αγγελίας από τις φωτογραφίες και την περιγραφή, κάνει την αφήγηση με τη φωνή του ίδιου του υπολογιστή και αποδίδει κάθετα και οριζόντια βίντεο με υπότιτλους και μουσική στον υπολογιστή σας. Χρησιμοποιεί μόνο όσα λέει η αγγελία· εγκρίνετε εσείς κάθε απόδοση και τη δημοσιεύετε εσείς.",
+  "Listing video": "Βίντεο αγγελίας",
+  "From a listing's photos and description to finished 9:16 and 16:9 videos, approved before they render.":
+    "Από τις φωτογραφίες και την περιγραφή μιας αγγελίας σε έτοιμα βίντεο 9:16 και 16:9, εγκεκριμένα πριν από την απόδοση.",
+  "Listing script": "Κείμενο αγγελίας για βίντεο",
+  "A spoken script that fits 30, 60 or 90 seconds and says only what the listing says.":
+    "Κείμενο για εκφώνηση που χωράει σε 30, 60 ή 90 δευτερόλεπτα και λέει μόνο όσα λέει η αγγελία.",
+  "Listing video check": "Έλεγχος βίντεο αγγελίας",
+  "Before a render: every figure matches the listing, the photos are real, and what an advert must say is there.":
+    "Πριν από την απόδοση: κάθε στοιχείο συμφωνεί με την αγγελία, οι φωτογραφίες είναι πραγματικές και υπάρχει ό,τι πρέπει να λέει μια αγγελία.",
+  "Post text for a listing video": "Κείμενο ανάρτησης για βίντεο αγγελίας",
+  "The text that goes with the video on Instagram, Facebook, TikTok and the portals.":
+    "Το κείμενο που συνοδεύει το βίντεο στο Instagram, στο Facebook, στο TikTok και στις πύλες ακινήτων.",
+  "to find the listing photos and descriptions your office keeps there":
+    "για να βρίσκει τις φωτογραφίες και τις περιγραφές αγγελιών που κρατά εκεί το γραφείο σας",
+  "to read listing descriptions and the agency's brand guide":
+    "για να διαβάζει περιγραφές αγγελιών και τον οδηγό ταυτότητας του γραφείου",
+  "to remind you each week which new listings have no video yet":
+    "για να σας υπενθυμίζει κάθε εβδομάδα ποιες νέες αγγελίες δεν έχουν ακόμη βίντεο",
 };

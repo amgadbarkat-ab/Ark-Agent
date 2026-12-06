@@ -85,7 +85,7 @@ const call = (tool: string, args: Record<string, unknown> = {}) =>
 describe("video editing (#109)", () => {
   test("offers listing and rendering, and rendering waits on an approval card; there is no publish tool", async () => {
     const names = (await listTools()).map((tool) => tool.name).sort();
-    expect(names).toEqual(["list_media", "render_video"]);
+    expect(names).toEqual(["list_media", "make_voiceover", "render_video"]);
     expect(catalogueEntry("video")?.writeTools).toEqual(["render_video"]);
   });
 
