@@ -43,17 +43,22 @@ to GitHub. It reports to the PE, who tells Amgad in chat and the COO on #149, wi
 and actions. A release with a blocking finding is not offered to customers until the finding is
 fixed or Amgad accepts it.
 
-## Signing releases (Amgad, 5 Dec 2026)
+## Signing releases (Amgad, 6 Dec 2026)
 
-Standing for every release: the PE approves the `update-signing` step of publish-release.yml itself,
-without waiting for Amgad or the COO, **once the checks are done**: the PE's own security check, then
-the Security Engineer's, with no blocking finding open (or Amgad has accepted it). The PE says on
-#149 that it approved, and why it was safe to.
+A person approves the `update-signing` step of publish-release.yml: Amgad or the COO, who are both
+required reviewers of that environment. The PE does not approve it. The Claude GitHub App that agent
+sessions work through has no permission to approve deployments ("Resource not accessible by
+integration"), and Amgad cannot grant it. Never try another route: no personal GitHub key, and no
+change to the environment's protection.
 
-Amgad accepted the risk this carries, in writing, on 5 Dec 2026 ("you approve it"): the Security
-Engineer's finding F1 that one GitHub account, which agent sessions also use, merges, releases and
-approves signing, with no second person. Until a second human approver is set up, never approve
-signing for a release whose Security Engineer review has a blocking finding open.
+For every release, the PE brings the run to the signing step **once the checks are done**: the PE's
+own security check, then the Security Engineer's, with no blocking finding open (or Amgad has
+accepted it). Then it posts on #149 that the checks are done, with the run's link, and asks Amgad or
+the COO to approve. If a blocking finding is open, the PE says so, and does not ask for approval.
+
+Two reviewers close the Security Engineer's finding F1 (one GitHub account, which agent sessions also
+use, merges, releases and approves signing, with no second person). Amgad accepted F1 in writing on
+5 Dec 2026 until the COO is added as the second reviewer.
 
 ## Control Board (Amgad, 4 Dec 2026)
 
