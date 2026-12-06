@@ -8,9 +8,11 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  isSpeechLanguage,
   MAX_SPEECH_CHARS,
   macVoiceFor,
   missingVoiceAdvice,
+  SPEECH_LANGUAGES,
   scriptFrom,
   speechCommand,
   subtitleLines,
@@ -93,6 +95,26 @@ describe("Vitrina voice-overs: which command speaks", () => {
     expect(missingVoiceAdvice("darwin", "el")).toContain("Melina");
     expect(missingVoiceAdvice("win32", "el")).toContain("Ελληνικά");
     expect(missingVoiceAdvice("linux", "el")).toContain("espeak-ng");
+  });
+
+  test("speaks Greek, English, German, French and Italian, and refuses anything else", () => {
+    expect(Object.keys(SPEECH_LANGUAGES).sort()).toEqual([
+      "de",
+      "el",
+      "en",
+      "fr",
+      "it",
+    ]);
+    expect(isSpeechLanguage("de")).toBe(true);
+    expect(isSpeechLanguage("es")).toBe(false);
+    expect(isSpeechLanguage("toString")).toBe(false);
+    expect(missingVoiceAdvice("win32", "de")).toContain("Deutsch");
+    expect(
+      macVoiceFor(
+        "Anna                de_DE    # Hallo! Ich heiße Anna.",
+        "de",
+      ),
+    ).toBe("Anna");
   });
 
   test("Linux uses espeak only where it is installed", () => {
@@ -241,7 +263,7 @@ describe("Vitrina voice-overs: end to end", () => {
       },
     );
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("el (Greek) or en (English)");
+    expect(result.text).toContain("it (Italian)");
   });
   test("the person approves every word before it is spoken, and is told when a file is replaced", async () => {
     if (!haveFfmpeg) return;

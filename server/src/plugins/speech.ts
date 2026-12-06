@@ -24,7 +24,23 @@ export function windowsPowerShell(systemRoot = "C:\\Windows"): string {
   return `${systemRoot.replace(/[\\/]+$/, "")}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 }
 
-export type SpeechLanguage = "el" | "en";
+/**
+ * The voice-over languages (Amgad, 6 Dec 2026: Vitrina also for tourism properties, whose guests
+ * come mostly from abroad): Greek, English, German, French and Italian.
+ */
+export const SPEECH_LANGUAGES = {
+  el: { name: "Greek", own: "Ελληνικά", mac: " (Melina)" },
+  en: { name: "English", own: "English", mac: "" },
+  de: { name: "German", own: "Deutsch", mac: "" },
+  fr: { name: "French", own: "Français", mac: "" },
+  it: { name: "Italian", own: "Italiano", mac: "" },
+} as const;
+
+export type SpeechLanguage = keyof typeof SPEECH_LANGUAGES;
+
+export function isSpeechLanguage(value: unknown): value is SpeechLanguage {
+  return typeof value === "string" && Object.hasOwn(SPEECH_LANGUAGES, value);
+}
 
 export const MAX_SPEECH_CHARS = 1500;
 
@@ -42,12 +58,12 @@ export function missingVoiceAdvice(
   platform: string,
   language: SpeechLanguage,
 ): string {
-  const lang = language === "el" ? "Greek" : "English";
+  const { name: lang, own, mac } = SPEECH_LANGUAGES[language];
   if (platform === "win32") {
-    return `This computer has no ${lang} voice. In Windows: Settings → Time & language → Language & region → Add a language → ${language === "el" ? "Ελληνικά" : "English"}, with Text-to-speech ticked. Then ask again; nothing needs restarting.`;
+    return `This computer has no ${lang} voice. In Windows: Settings → Time & language → Language & region → Add a language → ${own}, with Text-to-speech ticked. Then ask again; nothing needs restarting.`;
   }
   if (platform === "darwin") {
-    return `This Mac has no ${lang} voice. System Settings → Accessibility → Spoken Content → System voice → Manage Voices → ${lang}${language === "el" ? " (Melina)" : ""}. Then ask again.`;
+    return `This Mac has no ${lang} voice. System Settings → Accessibility → Spoken Content → System voice → Manage Voices → ${lang}${mac}. Then ask again.`;
   }
   return `This computer has no voice for ${lang}. Install espeak-ng (for example: sudo apt install espeak-ng), then ask again.`;
 }

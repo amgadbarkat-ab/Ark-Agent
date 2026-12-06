@@ -40,6 +40,8 @@ import {
   MAX_SPEECH_CHARS,
   macVoiceFor,
   missingVoiceAdvice,
+  isSpeechLanguage,
+  SPEECH_LANGUAGES,
   type SpeechLanguage,
   scriptFrom,
   speechCommand,
@@ -555,7 +557,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "make_voiceover",
     description: [
-      "Speak a script into a voice-over file with this computer's own voice (Greek by default), saved as media/in/voiceovers/<name>.wav. The person approves the words on a card first. Nothing leaves the computer and nothing is published.",
+      "Speak a script into a voice-over file with this computer's own voice (Greek by default; also English, German, French and Italian), saved as media/in/voiceovers/<name>.wav. The person approves the words on a card first. Nothing leaves the computer and nothing is published.",
       "It answers with the file to use as render_video's voiceover, its length, and subtitles timed to it that you can pass to render_video as they are.",
       `At most ${MAX_SPEECH_CHARS} characters (about 90 seconds). Make the pictures at least as long as the voice-over. Write numbers and prices the way they are said ("τριακόσιες πενήντα χιλιάδες ευρώ").`,
     ].join("\n"),
@@ -571,7 +573,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           type: "string",
           description: "The script, as it is to be spoken.",
         },
-        language: { type: "string", enum: ["el", "en"] },
+        language: {
+          type: "string",
+          enum: Object.keys(SPEECH_LANGUAGES),
+          description:
+            "el Greek (default), en English, de German, fr French, it Italian.",
+        },
       },
       required: ["name", "text"],
     },
@@ -965,7 +972,6 @@ export async function render(
   }
 }
 
-const LANGUAGES = new Set<SpeechLanguage>(["el", "en"]);
 /** About 90 seconds of 48 kHz stereo audio with room to spare; a raw voice past this is refused. */
 const MAX_RAW_VOICE_BYTES = 40 * 1024 * 1024;
 
@@ -981,9 +987,11 @@ function voiceoverFrom(args: Record<string, unknown>): {
       "Give the voice-over a short name, e.g. kifisia-villa.",
     );
   }
-  const language = (args.language ?? "el") as SpeechLanguage;
-  if (!LANGUAGES.has(language)) {
-    throw new VideoPlanError("The language is el (Greek) or en (English).");
+  const language = args.language ?? "el";
+  if (!isSpeechLanguage(language)) {
+    throw new VideoPlanError(
+      "The language is el (Greek), en (English), de (German), fr (French) or it (Italian).",
+    );
   }
   try {
     return { name, language, script: scriptFrom(args.text) };
@@ -1126,7 +1134,7 @@ export async function prepareCall(
         join(setup.mediaDir, "in", "voiceovers", `${name}.wav`),
       );
       // The person sees every word before it is spoken (Security Engineer, v0.1.67 L1 and L3).
-      const summary = `Speak this script with the computer's own ${language === "el" ? "Greek" : "English"} voice and save it as voiceovers/${name}.wav${replacing ? ", replacing the file of that name" : ""} · nothing leaves this computer · «${script}»`;
+      const summary = `Speak this script with the computer's own ${SPEECH_LANGUAGES[language].name} voice and save it as voiceovers/${name}.wav${replacing ? ", replacing the file of that name" : ""} · nothing leaves this computer · «${script}»`;
       return {
         args: { ...args, name, language },
         summary,

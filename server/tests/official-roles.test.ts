@@ -272,4 +272,24 @@ describe("Vitrina Property Video (Amgad 6 Dec 2026)", () => {
     expect(check?.instructions).toContain("energy class");
     expect(check?.instructions).toContain("Εικονική διακόσμηση");
   });
+
+  test("also makes videos for tourism properties, in the guests' languages, and keeps their registration numbers honest", () => {
+    const role = vitrina();
+    expect(role.tags).toContain("tourism");
+    const skills = Object.fromEntries(
+      role.role.skills.map((s) => [s.slug, s.instructions]),
+    );
+    expect(skills["vitrina-listing-script"]).toContain("holiday rental");
+    expect(skills["vitrina-listing-script"]).toContain(
+      "German, French or Italian",
+    );
+    expect(skills["vitrina-listing-check"]).toContain("ΑΜΑ");
+    expect(skills["vitrina-listing-check"]).toContain("ΜΗΤΕ");
+    expect(skills["vitrina-listing-check"]).toContain("never invented");
+    // The location intro uses only a map picture the user supplies; there is no 3D flyover.
+    expect(skills["vitrina-listing-video"]).toContain(
+      "never draw or invent a map",
+    );
+    expect(role.role.canDo.join(" ")).toContain("cannot make a 3D map flyover");
+  });
 });
