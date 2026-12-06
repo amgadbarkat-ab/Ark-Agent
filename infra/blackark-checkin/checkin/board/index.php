@@ -87,14 +87,6 @@ if (preg_match('/^[A-Za-z0-9._@-]{1,80}$/', $actor) !== 1) {
     board_answer(400, ['error' => 'Say who acts.'], $nonce, $secret);
 }
 
-$db->exec('CREATE TABLE IF NOT EXISTS board_actions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    at INTEGER NOT NULL,
-    actor TEXT NOT NULL,
-    action TEXT NOT NULL,
-    target TEXT NOT NULL,
-    detail TEXT NOT NULL
-)');
 ark_private_servers_table($db);
 ark_phone_numbers_table($db);
 ark_support_plans_table($db);
@@ -111,8 +103,7 @@ function board_refuse(string $message, string $nonce, string $secret): void
 /** Logs a change made here, then answers it. Details never carry a secret. */
 function board_done(PDO $db, string $actor, string $action, string $target, array $detail, string $nonce, string $secret): void
 {
-    $db->prepare('INSERT INTO board_actions (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)')
-        ->execute([time(), $actor, $action, $target, json_encode($detail, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]);
+    ark_action_log($db, $actor, $action, $target, $detail);
     board_answer(200, ['ok' => true, 'action' => $action, 'target' => $target], $nonce, $secret);
 }
 
@@ -304,11 +295,13 @@ switch ($action) {
         board_done($db, $actor, $action, "licence:$subscription", ['until' => gmdate('c', $until)], $nonce, $secret);
 
     case 'licence.cancel':
-        // No new key is given on renewal; the key on the install still works until its own end.
+        // No new key is given on renewal; the key on the install still works until its own end. Held
+        // 4, "stopped by BlackArk": a later payment never brings it back by itself (Security
+        // Engineer, 5 Dec 2026, M1). A Stripe subscription is cancelled with the Stripe actions.
         if (!$subscriptionOk) {
             board_refuse('No such licence.', $nonce, $secret);
         }
-        $update = $db->prepare("UPDATE licenses SET status = 'canceled', updated_at = ? WHERE subscription_id = ? AND status = 'active'");
+        $update = $db->prepare("UPDATE licenses SET status = 'canceled', held = 4, updated_at = ? WHERE subscription_id = ? AND status = 'active'");
         $update->execute([ark_now(), $subscription]);
         if ($update->rowCount() !== 1) {
             board_refuse('No such active licence.', $nonce, $secret);
@@ -471,7 +464,7 @@ switch ($action) {
         $what = (string) ($request['stripeAction'] ?? '');
         $stage = (string) ($request['stage'] ?? '');
         $result = (string) ($request['result'] ?? '');
-        if (!$customerOk || !$subscriptionOk || !str_starts_with($subscription, 'sub_')
+        if (!$customerOk || !$subscriptionOk || strpos($subscription, 'sub_') !== 0
             || preg_match('/^stripe\.[a-z_]{3,20}$/', $what) !== 1
             || !in_array($stage, ['asked', 'ok', 'refused'], true) || strlen($result) > 1200) {
             // The board sends at most 300 characters, which is at most 1200 bytes of UTF-8.
