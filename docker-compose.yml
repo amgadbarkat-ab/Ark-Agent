@@ -16,7 +16,9 @@ services:
     environment:
       POSTGRES_DB: openbot
       POSTGRES_USER: openbot
-      POSTGRES_PASSWORD: openbot
+      # Each desktop install mints its own (Security Engineer, 5 Dec 2026, B1); `openbot` only for
+      # local development, where nothing else sets it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-openbot}
     ports:
       # Loopback, like every other port in this file, and for the reason the network split above
       # exists. Published on every interface, this is reachable from the Bot's computer at the
@@ -59,7 +61,7 @@ services:
     image: ${HUB_IMAGE:-ark-hub:latest}
     pull_policy: ${IMAGE_PULL_POLICY:-build}
     environment:
-      HUB_DATABASE_URL: postgres://openbot:openbot@postgres:5432/ark_hub
+      HUB_DATABASE_URL: postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/ark_hub
       HUB_API_KEY: ${HUB_API_KEY:-}
       HUB_JOIN_SECRET: ${HUB_JOIN_SECRET:-}
       HUB_PORT: "7100"
@@ -93,7 +95,7 @@ services:
     pull_policy: ${IMAGE_PULL_POLICY:-build}
     command: ["bun", "x", "drizzle-kit", "migrate", "--config=drizzle.config.ts"]
     environment:
-      DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      DATABASE_URL: postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot
     depends_on:
       postgres:
         condition: service_healthy
