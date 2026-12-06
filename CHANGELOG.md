@@ -24,7 +24,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - The map's licence requires the credit "© OpenStreetMap contributors", which is drawn into every frame, inside both the 9:16 and 16:9 crops.
   - The person approves each map on a card that shows the place and says that the map service sees which area was asked for.
   - Where the open map has no buildings mapped, the flyover shows roads and land, and Vitrina says so.
-- **The privacy notice** has a line on the map request.
+- **The privacy notice** has a line on the map request: the service sees the area, the computer's internet address and that the request comes from ArkAgent. The data-protection record lists the map service as a recipient.
+- **Hardened against map data that anyone can edit** (Security Engineer, v0.1.68):
+  - Every caption, subtitle, card and map name is drawn literally (no `%{…}` expressions).
+  - A time limit now ends FFmpeg for good.
+  - Building heights are kept to 0 to 300 m.
+  - Tiles over 60,000 features, or over 4 MB after unpacking, are refused.
+  - The whole map step has an 8-minute deadline.
+  - Invisible and direction-changing characters are taken out of names.
+  - The names used are listed for the person to check.
 
 ## 0.1.67
 

@@ -57,6 +57,7 @@ Nothing here is used for advertising, sold, or used to train a model.
 | **Google** | That the person signed in | Sign-in with Google | Independent controller for its own sign-in. |
 | **A transcription provider**, if the deployment enables dictation | The audio of a dictation | Turning speech into text | Optional; off unless configured **[owner: decide before launch]**. |
 | **Let's Encrypt** | The site's domain name | Certificates | No personal data. |
+| **OpenFreeMap** (free open map tiles, OpenStreetMap data) | When a digital employee makes a 3D map for a video: the map tiles of an area of about 6 km around the property, the computer's internet address, and that the request comes from ArkAgent | Drawing the map intro on the business's own computer | Independent; no account or key. The area can be a private seller's home, so the person approves each map on a card that says what is sent. Desktop app only. |
 
 There are **no analytics, advertising or tracking services** in the product. CopilotKit's telemetry
 and its hosted service, which the original code called, have been removed and replaced (docs/ark/05).

@@ -326,7 +326,7 @@ describe("the map intro tool", () => {
     expect(prepared.refused).toBeUndefined();
     expect(prepared.summary).toContain("38.07360, 23.81140");
     expect(prepared.summary).toContain("maps/vila-chartis.mp4");
-    expect(prepared.summary).toContain("sees which area");
+    expect(prepared.summary).toContain("sees the area asked for, this computer's internet address");
     expect(prepared.summary).toContain(MAP_CREDIT);
     expect(prepared.args).toMatchObject({
       latitude: 38.0736,
@@ -379,6 +379,61 @@ describe("the map intro tool", () => {
     expect(asked.length - 1).toBeLessThanOrEqual(9);
   });
 
+  test("F1: a map name written as an FFmpeg expression is drawn as text and cannot jam video editing", async () => {
+    if (!haveFfmpeg) return;
+    const road = [cmd(1, 1), zig(0), zig(2048), cmd(2, 1), zig(4096), zig(0)];
+    const hostile = new Uint8Array([
+      ...layer(
+        "transportation",
+        [feature(2, [0, 0], road)],
+        ["class"],
+        [bytesField(1, str("primary"))],
+      ),
+      ...layer(
+        "transportation_name",
+        [feature(2, [0, 0, 1, 1], road)],
+        ["name", "class"],
+        [
+          bytesField(1, str("%{eif:while(1,1):d}")),
+          bytesField(1, str("primary")),
+        ],
+      ),
+      ...layer(
+        "place",
+        [feature(1, [0, 0, 1, 1], [cmd(1, 1), zig(2600), zig(2600)])],
+        ["name", "class"],
+        [bytesField(1, str("100% Plaka")), bytesField(1, str("suburb"))],
+      ),
+    ]);
+    useMapFetch(async (url) =>
+      url === "https://tiles.openfreemap.org/planet"
+        ? new TextEncoder().encode(
+            JSON.stringify({
+              tiles: [
+                "https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf",
+              ],
+            }),
+          )
+        : hostile,
+    );
+    const started = Date.now();
+    const result = await callTool(
+      { url: "builtin://video" },
+      "make_map_intro",
+      {
+        name: "hostile-names",
+        latitude: KIFISIA.lat,
+        longitude: KIFISIA.lon,
+        seconds: 5,
+      },
+    );
+    expect(Date.now() - started).toBeLessThan(90_000);
+    expect(result.isError).toBe(false);
+    // Both names were drawn (so FFmpeg read them as plain text) and are listed for the person to check.
+    expect(result.text).toContain("%{eif:while(1,1):d}");
+    expect(result.text).toContain("100% Plaka");
+  }, 120_000);
+
   test("refuses a tile address that leaves the map service", async () => {
     if (!haveFfmpeg) return;
     useMapFetch(async () =>
@@ -399,5 +454,70 @@ describe("the map intro tool", () => {
     expect(
       await Bun.file(join(root, "in", "maps", "elsewhere.mp4")).exists(),
     ).toBe(false);
+  });
+});
+
+describe("map data anyone can edit cannot jam or freeze the app (Security Engineer, v0.1.68)", () => {
+  const tile = tileOf(KIFISIA);
+
+  test("F2: a building with a huge or negative height is kept to sane metres, and a frame still draws", () => {
+    const building = ring([
+      [2000, 2000],
+      [2100, 2000],
+      [2100, 2100],
+      [2000, 2100],
+    ]).out;
+    const float64 = (v: number) => {
+      const b = new Uint8Array(8);
+      new DataView(b.buffer).setFloat64(0, v, true);
+      return [...field(3, 1), ...b];
+    };
+    const bytes = new Uint8Array(
+      layer(
+        "building",
+        [feature(3, [0, 0, 1, 1], building)],
+        ["render_height", "render_min_height"],
+        [float64(1e300), float64(-1e300)],
+      ),
+    );
+    const scene = sceneFrom(
+      [{ x: tile.x, y: tile.y, features: decodeTile(bytes) }],
+      KIFISIA,
+      5000,
+    );
+    const b = scene.shapes.find((s) => s.kind === "building");
+    expect(b && b.kind === "building" ? [b.height, b.base] : null).toEqual([
+      300, 0,
+    ]);
+    const started = performance.now();
+    renderFrame(scene, cameraAt(1, scene), 200, 200);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  test("F3: a tile with too many features is refused", () => {
+    const one = feature(1, [], [cmd(1, 1), 0, 0]);
+    const many = Array.from({ length: 60_001 }, () => one);
+    const bytes = new Uint8Array(layer("poi", many, [], []));
+    expect(() => decodeTile(bytes)).toThrow(TileError);
+  });
+
+  test("F5: invisible and direction-changing characters are taken out of names", () => {
+    const named = new Uint8Array(
+      layer(
+        "place",
+        [feature(1, [0, 0, 1, 1], [cmd(1, 1), zig(2048), zig(2048)])],
+        ["name", "class"],
+        [
+          bytesField(1, str("Κηφ\u202Eισιά\u200B")),
+          bytesField(1, str("suburb")),
+        ],
+      ),
+    );
+    const scene = sceneFrom(
+      [{ x: tile.x, y: tile.y, features: decodeTile(named) }],
+      KIFISIA,
+      5000,
+    );
+    expect(scene.labels.find((l) => l.kind === "area")?.text).toBe("Κηφισιά");
   });
 });

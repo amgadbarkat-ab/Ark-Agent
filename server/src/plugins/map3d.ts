@@ -112,6 +112,10 @@ export function tilesAround(
 
 export class TileError extends Error {}
 
+/** More than a dense city tile ever holds; past this the tile is refused (SE v0.1.68 F3). */
+export const MAX_TILE_FEATURES = 60_000;
+export const MAX_TILE_POINTS = 1_500_000;
+
 class Reader {
   pos = 0;
   constructor(
@@ -168,6 +172,8 @@ function value(bytes: Uint8Array): Value {
     const wire = key & 7;
     if (field === 1 && wire === 2) out = utf8.decode(reader.bytes());
     else if (field === 2 && wire === 5) {
+      if (reader.pos + 4 > reader.end)
+        throw new TileError("value runs past the end");
       out = new DataView(
         bytes.buffer,
         bytes.byteOffset + reader.pos,
@@ -175,6 +181,8 @@ function value(bytes: Uint8Array): Value {
       ).getFloat32(0, true);
       reader.pos += 4;
     } else if (field === 3 && wire === 1) {
+      if (reader.pos + 8 > reader.end)
+        throw new TileError("value runs past the end");
       out = new DataView(
         bytes.buffer,
         bytes.byteOffset + reader.pos,
@@ -254,6 +262,7 @@ export function decodeTile(
   bytes: Uint8Array,
   wanted: Set<string> = WANTED,
 ): TileFeature[] {
+  let points = 0;
   const tile = new Reader(bytes);
   const features: TileFeature[] = [];
   while (tile.pos < tile.end) {
@@ -291,6 +300,8 @@ export function decodeTile(
           else f.skip(fw);
         }
         raw.push(feature);
+        if (raw.length > MAX_TILE_FEATURES)
+          throw new TileError("too many features");
       } else if (field === 3 && wire === 2)
         keys.push(utf8.decode(layer.bytes()));
       else if (field === 4 && wire === 2) values.push(value(layer.bytes()));
@@ -306,6 +317,8 @@ export function decodeTile(
         const v = values[f.tags[t + 1] as number];
         if (k !== undefined && v !== undefined) props[k] = v;
       }
+      points += f.geometry.length;
+      if (points > MAX_TILE_POINTS * 2) throw new TileError("too many points");
       features.push({
         layer: name,
         type: f.type as 1 | 2 | 3,
@@ -539,11 +552,25 @@ function nameOf(props: Record<string, Value>, language: NameLanguage): string {
     "";
   const chosen = language === "latin" ? latin || local : local || latin;
   // One line, short enough for a label, no control characters.
-  return [...chosen]
-    .filter((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) !== 0x7f)
-    .join("")
-    .trim()
-    .slice(0, 40);
+  return (
+    [...chosen]
+      // No control, invisible or direction-changing characters from the map data (SE v0.1.68 F5).
+      .filter((ch) => {
+        const c = ch.charCodeAt(0);
+        return (
+          c >= 0x20 &&
+          c !== 0x7f &&
+          !(c >= 0x200b && c <= 0x200f) &&
+          !(c >= 0x202a && c <= 0x202e) &&
+          !(c >= 0x2060 && c <= 0x2069) &&
+          c !== 0xfeff &&
+          c !== 0x00ad
+        );
+      })
+      .join("")
+      .trim()
+      .slice(0, 40)
+  );
 }
 
 function segmentsCross(
@@ -652,14 +679,23 @@ export function sceneFrom(
       );
       if (f.layer === "building" && f.type === 3) {
         if (f.props.hide_3d === true) continue;
-        const height = Number(f.props.render_height ?? 0) || 6;
-        const base = Number(f.props.render_min_height ?? 0) || 0;
+        // Kept to sane metres whatever the tile says (Security Engineer, v0.1.68 F2).
+        const rawHeight = Number(f.props.render_height ?? 0);
+        const height =
+          Number.isFinite(rawHeight) && rawHeight > 0
+            ? Math.min(rawHeight, 300)
+            : 6;
+        const rawBase = Number(f.props.render_min_height ?? 0);
+        const base =
+          Number.isFinite(rawBase) && rawBase > 0 && rawBase < height
+            ? rawBase
+            : 0;
         for (const ring of parts) {
           if (ring.length >= 3 && near(ring)) {
             shapes.push({
               kind: "building",
               ring,
-              height: Math.min(height, 300),
+              height,
               base,
               color: COLORS.building,
             });
@@ -1117,7 +1153,11 @@ export function renderFrame(
       if (!floors || wall.depth > 320) continue;
       // A thin darker band at each floor, so a building reads as one from the street.
       const [[x1, y1], [x2, y2]] = [wall.quad[0] as V3, wall.quad[1] as V3];
-      for (let z = s.base + 3; z < s.height - 0.5; z += 3) {
+      for (
+        let z = s.base + 3, floor = 0;
+        z < s.height - 0.5 && floor < 100;
+        z += 3, floor++
+      ) {
         drawPoly(
           [
             [x1, y1, z],

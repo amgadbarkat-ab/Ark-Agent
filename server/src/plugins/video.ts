@@ -195,6 +195,30 @@ export function videoUnavailable(current = setup): string | null {
 
 // ---- running FFmpeg ----------------------------------------------------------------------------
 
+/**
+ * Stops a child for good: a polite stop first, then a hard one if it is still there two seconds
+ * later (Security Engineer, v0.1.68 F1: FFmpeg stuck in an expression ignores the polite one).
+ */
+function stopHard(child: {
+  kill(signal?: number | NodeJS.Signals): void;
+  exitCode: number | null;
+}): void {
+  try {
+    child.kill();
+  } catch {
+    // Already gone.
+  }
+  setTimeout(() => {
+    if (child.exitCode === null) {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }, 2_000).unref?.();
+}
+
 async function run(
   command: string,
   args: string[],
@@ -206,7 +230,7 @@ async function run(
     stdin: "ignore",
     ...(env ? { env: { ...process.env, ...env } } : {}),
   });
-  const timer = setTimeout(() => child.kill(), RUN_TIMEOUT_MS);
+  const timer = setTimeout(() => stopHard(child), RUN_TIMEOUT_MS);
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -725,6 +749,8 @@ async function drawText(
         : "h*0.88-text_h";
   return [
     `drawtext=fontfile=${filterPath(setup.font as string)}`,
+    // Drawn as written: no %{…} expressions from captions or map names (SE v0.1.68 F1).
+    "expansion=none",
     `textfile=${filterPath(file)}`,
     "fontcolor=white",
     `fontsize=${fontsize}`,
@@ -1135,25 +1161,44 @@ const MAP_RADIUS = 1100;
 const MAP_TILEJSON = "https://tiles.openfreemap.org/planet";
 const MAP_HOST = "https://tiles.openfreemap.org/";
 const MAX_TILE_BYTES = 4 * 1024 * 1024;
+const MAP_DEADLINE_MS = 8 * 60_000;
 /** The licence of the map data requires this credit wherever the map is shown. */
 export const MAP_CREDIT = "© OpenStreetMap contributors";
 
 /** Fetches with a time limit and a size limit, as bytes; throws on anything else. */
 export type MapFetch = (url: string) => Promise<Uint8Array>;
 
-const mapUserAgent = `ArkAgent/${process.env.ARK_VERSION ?? "desktop"} (+https://blackark.uk)`;
+/** Names the app, as the map service asks of its users; no version, no customer (SE v0.1.68 F4). */
+const MAP_USER_AGENT = "ArkAgent (+https://blackark.uk)";
 
 let mapFetch: MapFetch = async (url) => {
   const response = await fetch(url, {
-    headers: { "user-agent": mapUserAgent },
+    headers: { "user-agent": MAP_USER_AGENT },
     signal: AbortSignal.timeout(20_000),
     redirect: "error",
   });
-  if (!response.ok) throw new Error(`map data: ${response.status}`);
-  const size = Number(response.headers.get("content-length") ?? 0);
-  if (size > MAX_TILE_BYTES) throw new Error("map data: too large");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > MAX_TILE_BYTES) throw new Error("map data: too large");
+  if (!response.ok || !response.body)
+    throw new Error(`map data: ${response.status}`);
+  // Counted as it arrives, after unpacking, and stopped at the limit (SE v0.1.68 F3).
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_TILE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("map data: too large");
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
   return bytes;
 };
 
@@ -1235,6 +1280,8 @@ async function labelSprite(work: string, label: Label): Promise<Sprite | null> {
       "-vf",
       [
         `drawtext=fontfile=${filterPath(setup.font as string)}`,
+        // Drawn as written: no %{…} expressions from captions or map names (SE v0.1.68 F1).
+        "expansion=none",
         `textfile=${filterPath(file)}`,
         `fontsize=${style.size}`,
         `fontcolor=${style.color}`,
@@ -1253,7 +1300,7 @@ async function labelSprite(work: string, label: Label): Promise<Sprite | null> {
     ],
     { stdout: "pipe", stderr: "ignore", stdin: "ignore" },
   );
-  const timer = setTimeout(() => result.kill(), 30_000);
+  const timer = setTimeout(() => stopHard(result), 30_000);
   const [bytes, code] = await Promise.all([
     new Response(result.stdout).arrayBuffer(),
     result.exited,
@@ -1316,9 +1363,11 @@ export async function makeMapIntro(args: Record<string, unknown>): Promise<{
   file: string;
   seconds: number;
   buildings: number;
-  names: number;
+  names: string[];
 }> {
   const { name, place, seconds, names } = mapIntroFrom(args);
+  // One deadline for the whole map step: downloads, names, drawing and encoding (SE v0.1.68 F6).
+  const deadline = Date.now() + MAP_DEADLINE_MS;
   const template = await tileTemplate();
   const wanted = tilesAround(place, MAP_RADIUS);
   const tiles = await Promise.all(
@@ -1340,6 +1389,7 @@ export async function makeMapIntro(args: Record<string, unknown>): Promise<{
   const work = await mkdtemp(join(tmpdir(), "ark-map-"));
   try {
     for (const label of scene.labels) {
+      if (Date.now() > deadline) break;
       const sprite = await labelSprite(work, label);
       if (sprite) label.sprite = sprite;
     }
@@ -1347,6 +1397,8 @@ export async function makeMapIntro(args: Record<string, unknown>): Promise<{
     // The credit sits inside the middle of the square, so it stays in both the 9:16 and 16:9 crops.
     const vf = [
       `drawtext=fontfile=${filterPath(setup.font as string)}`,
+      // Drawn as written: no %{…} expressions from captions or map names (SE v0.1.68 F1).
+      "expansion=none",
       `textfile=${filterPath(credit)}`,
       "fontcolor=white",
       `fontsize=${Math.round(MAP_SIZE / 52)}`,
@@ -1383,10 +1435,14 @@ export async function makeMapIntro(args: Record<string, unknown>): Promise<{
       ],
       { stdin: "pipe", stdout: "ignore", stderr: "pipe" },
     );
-    const timer = setTimeout(() => child.kill(), RUN_TIMEOUT_MS);
+    const timer = setTimeout(() => stopHard(child), RUN_TIMEOUT_MS);
     const buffer = new Uint8Array(MAP_SIZE * MAP_SIZE * 3);
     try {
       for (let i = 0; i < frames; i++) {
+        if (Date.now() > deadline || child.exitCode !== null) {
+          stopHard(child);
+          break;
+        }
         renderFrame(
           scene,
           cameraAt(frames === 1 ? 1 : i / (frames - 1), scene),
@@ -1412,7 +1468,7 @@ export async function makeMapIntro(args: Record<string, unknown>): Promise<{
       file: `maps/${name}.mp4`,
       seconds,
       buildings,
-      names: scene.labels.filter((l) => l.sprite).length,
+      names: scene.labels.filter((l) => l.sprite).map((l) => l.text),
     };
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
@@ -1504,7 +1560,7 @@ export async function prepareCall(
           seconds,
           names,
         },
-        summary: `Draw a ${seconds}-second 3D map flyover around ${at}, from above the area down to the street in front of the property, with street and landmark names${names === "latin" ? " in Latin letters" : ""}, and save it as maps/${name}.mp4 · the free open map service sees which area is asked for; nothing else leaves this computer · the map shows the credit «${MAP_CREDIT}»`,
+        summary: `Draw a ${seconds}-second 3D map flyover around ${at}, from above the area down to the street in front of the property, with street and landmark names${names === "latin" ? " in Latin letters" : ""}, and save it as maps/${name}.mp4 · the free open map service sees the area asked for, this computer's internet address and that the request comes from ArkAgent; nothing else leaves this computer · the map shows the credit «${MAP_CREDIT}»`,
         shown: {
           name,
           latitude: place.lat.toFixed(5),
@@ -1563,7 +1619,11 @@ export async function callTool(
       const made = await oneAtATime(() => makeMapIntro(args));
       return answer(
         [
-          `Map intro saved as ${made.file}, ${made.seconds} seconds, with ${made.buildings} buildings and ${made.names} street, landmark and area names around the place.`,
+          `Map intro saved as ${made.file}, ${made.seconds} seconds, with ${made.buildings} buildings around the place.`,
+          // Map names come from open data anyone can edit: the person checks them (SE v0.1.68 F5).
+          made.names.length > 0
+            ? `Names shown on the map, from the open map data: ${made.names.join(" · ")}. Show this list to the person so they can check it before the video goes anywhere.`
+            : "",
           `Use it as the first piece of render_video: {"file": "${made.file}"}, then the outside photos, then the inside ones. Keep the map's credit visible; its licence requires it.`,
           made.buildings === 0
             ? "The open map has no buildings mapped here, so the flyover shows roads and land only. Tell the person."
