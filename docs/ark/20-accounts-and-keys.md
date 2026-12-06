@@ -283,8 +283,9 @@ Every installed ArkAgent installs a new release only if it is signed with BlackA
    apps by itself; every customer would need a manual install.
 3. In GitHub: Settings → Environments → **New environment** `update-signing`.
    - Deployment branches and tags: **Selected branches**, `main` only.
-   - Required reviewers: the person who approves releases, with **Prevent self-review** on and
-     **Allow administrators to bypass** off.
+   - Required reviewers: Amgad and the COO (Amgad, 6 Dec 2026), either of whom can approve, with
+     **Prevent self-review** on and **Allow administrators to bypass** off. The COO needs a GitHub
+     account with read access to the repository. Agent sessions cannot approve (see `CLAUDE.md`).
    - No repository or organisation secret may carry the same names: any branch's workflow could
      read one.
    - Environment secrets (not repository secrets): `TAURI_SIGNING_PRIVATE_KEY` (the contents of
