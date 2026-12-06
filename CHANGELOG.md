@@ -10,7 +10,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Vitrina: a 3D map flyover of the area, drawn on the computer, free (Amgad, 6 Dec 2026)
 
-- **`make_map_intro`, part of Video editing.** It draws a 3 to 8 second 3D flyover of the property's area: buildings raised to their height, roads, water and parks, a pin on the place, and a slow circling camera. It is saved as `media/in/maps/<name>.mp4` and opens the video as its first piece.
+- **`make_map_intro`, part of Video editing.** It draws a 5 to 12 second 3D flyover (8 by default) and saves it as `media/in/maps/<name>.mp4`, to open the video as its first piece. Vitrina puts the outside photos next and the inside photos after them.
+  - The flyover starts high above the area with the neighbourhood names.
+  - It turns and comes down, showing the names of the nearby streets and main landmarks (churches, schools, hospitals, metro stations, parks, museums).
+  - It ends at street level in front of the property and holds on its outside. The property's building is in its own colour, with a pin.
+  - The end viewpoint is chosen so that no other building stands between the camera and the property, about 40 m away and on a street where possible.
+  - Buildings are raised to their height, with floor lines when seen close.
+  - Names are as written locally, or in Latin letters for foreign buyers and guests.
   - The place comes from latitude and longitude, or from a map link the person pastes. The link is only read, never opened, and there is no address lookup.
   - The map comes from free, open map data. Commercial use is allowed, with no key and no account.
   - Only the few tiles around the place are fetched (at most 9), from that service's host only.

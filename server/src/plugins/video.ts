@@ -37,10 +37,13 @@ import { cutAtCodeUnits } from "../channels/text";
 import {
   cameraAt,
   decodeTile,
+  type Label,
+  type NameLanguage,
   type Place,
   placeFrom,
   placeFromLink,
   renderFrame,
+  type Sprite,
   sceneFrom,
   TILE_ZOOM,
   TileError,
@@ -598,7 +601,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "make_map_intro",
     description: [
-      "Draw a short 3D map flyover of the property's area on this computer, from free open map data: raised buildings, roads, water and parks, a pin on the place and the map's credit, saved as media/in/maps/<name>.mp4. Use it as the first piece of render_video.",
+      "Draw a 3D map flyover of the property's area on this computer, from free open map data, saved as media/in/maps/<name>.mp4: it starts high above the area with the names of the neighbourhoods, streets and main landmarks, comes down to street level in front of the property (its building in its own colour, with a pin) and holds on its outside. Use it as the first piece of render_video, then the outside photos, then the inside ones.",
       "Give latitude and longitude, or a map link the person pasted (the link is only read, never opened). The person approves it on a card first. The map data is fetched for the area only; nothing else leaves the computer.",
     ].join("\n"),
     inputSchema: {
@@ -615,7 +618,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           description:
             "A map link with the place in it, instead of latitude and longitude.",
         },
-        seconds: { type: "number", description: "3 to 8; default 5." },
+        seconds: { type: "number", description: "5 to 12; default 8." },
+        names: {
+          type: "string",
+          enum: ["local", "latin"],
+          description:
+            "local: names as written locally (Greek in Greece, default); latin: in Latin letters, for foreign buyers and guests.",
+        },
       },
       required: ["name"],
     },
@@ -1158,6 +1167,7 @@ function mapIntroFrom(args: Record<string, unknown>): {
   name: string;
   place: Place;
   seconds: number;
+  names: NameLanguage;
 } {
   const name = fileNameFrom(args.name);
   if (!name)
@@ -1175,9 +1185,107 @@ function mapIntroFrom(args: Record<string, unknown>): {
   }
   const seconds =
     args.seconds === undefined
-      ? 5
-      : num(args.seconds, "The map intro's length", 3, 8);
-  return { name, place, seconds };
+      ? 8
+      : num(args.seconds, "The map intro's length", 5, 12);
+  if (
+    args.names !== undefined &&
+    args.names !== "local" &&
+    args.names !== "latin"
+  ) {
+    throw new VideoPlanError(
+      "names is local (as written locally) or latin (in Latin letters).",
+    );
+  }
+  const names: NameLanguage = args.names === "latin" ? "latin" : "local";
+  return { name, place, seconds, names };
+}
+
+const LABEL_STYLE: Record<
+  Label["kind"],
+  { size: number; color: string; border: number }
+> = {
+  street: { size: 30, color: "0x3a3a3a", border: 4 },
+  landmark: { size: 32, color: "0x8a3b12", border: 5 },
+  area: { size: 42, color: "0x37474f", border: 5 },
+};
+
+/**
+ * A label's picture, drawn once by FFmpeg with the computer's font (Greek included), cut to its
+ * size. The name reaches FFmpeg through a file, never through the command line.
+ */
+async function labelSprite(work: string, label: Label): Promise<Sprite | null> {
+  const style = LABEL_STYLE[label.kind];
+  const text =
+    label.kind === "area" ? label.text.toLocaleUpperCase("el") : label.text;
+  const file = await textFile(work, text);
+  const W = Math.min(
+    1400,
+    Math.ceil([...text].length * style.size * 0.68) + 48,
+  );
+  const H = style.size * 2;
+  const result = Bun.spawn(
+    [
+      setup.ffmpeg as string,
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=black@0.0:s=${W}x${H},format=rgba`,
+      "-vf",
+      [
+        `drawtext=fontfile=${filterPath(setup.font as string)}`,
+        `textfile=${filterPath(file)}`,
+        `fontsize=${style.size}`,
+        `fontcolor=${style.color}`,
+        `borderw=${style.border}`,
+        "bordercolor=white",
+        "x=24",
+        "y=(h-text_h)/2",
+      ].join(":"),
+      "-frames:v",
+      "1",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-",
+    ],
+    { stdout: "pipe", stderr: "ignore", stdin: "ignore" },
+  );
+  const timer = setTimeout(() => result.kill(), 30_000);
+  const [bytes, code] = await Promise.all([
+    new Response(result.stdout).arrayBuffer(),
+    result.exited,
+  ]);
+  clearTimeout(timer);
+  const rgba = new Uint8Array(bytes);
+  if (code !== 0 || rgba.length !== W * H * 4) return null;
+  let x0 = W;
+  let x1 = -1;
+  let y0 = H;
+  let y1 = -1;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if ((rgba[(y * W + x) * 4 + 3] as number) > 0) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    out.set(
+      rgba.subarray(((y + y0) * W + x0) * 4, ((y + y0) * W + x0 + w) * 4),
+      y * w * 4,
+    );
+  }
+  return { w, h, rgba: out };
 }
 
 /** The tile address template from the map service's description, checked to stay on its host. */
@@ -1204,10 +1312,13 @@ function utf8Text(bytes: Uint8Array): string {
 }
 
 /** Draws the flyover and encodes it as media/in/maps/<name>.mp4 with the map's credit. */
-export async function makeMapIntro(
-  args: Record<string, unknown>,
-): Promise<{ file: string; seconds: number; buildings: number }> {
-  const { name, place, seconds } = mapIntroFrom(args);
+export async function makeMapIntro(args: Record<string, unknown>): Promise<{
+  file: string;
+  seconds: number;
+  buildings: number;
+  names: number;
+}> {
+  const { name, place, seconds, names } = mapIntroFrom(args);
   const template = await tileTemplate();
   const wanted = tilesAround(place, MAP_RADIUS);
   const tiles = await Promise.all(
@@ -1219,7 +1330,7 @@ export async function makeMapIntro(
       return { ...t, features: decodeTile(await mapFetch(url)) };
     }),
   );
-  const scene = sceneFrom(tiles, place, MAP_RADIUS);
+  const scene = sceneFrom(tiles, place, MAP_RADIUS, { language: names });
   const buildings = scene.shapes.filter((s) => s.kind === "building").length;
   const dir = join(setup.mediaDir, "in", "maps");
   await mkdir(dir, { recursive: true });
@@ -1228,6 +1339,10 @@ export async function makeMapIntro(
   await rm(partial, { force: true });
   const work = await mkdtemp(join(tmpdir(), "ark-map-"));
   try {
+    for (const label of scene.labels) {
+      const sprite = await labelSprite(work, label);
+      if (sprite) label.sprite = sprite;
+    }
     const credit = await textFile(work, MAP_CREDIT);
     // The credit sits inside the middle of the square, so it stays in both the 9:16 and 16:9 crops.
     const vf = [
@@ -1274,7 +1389,7 @@ export async function makeMapIntro(
       for (let i = 0; i < frames; i++) {
         renderFrame(
           scene,
-          cameraAt(frames === 1 ? 1 : i / (frames - 1)),
+          cameraAt(frames === 1 ? 1 : i / (frames - 1), scene),
           MAP_SIZE,
           MAP_SIZE,
           buffer,
@@ -1293,7 +1408,12 @@ export async function makeMapIntro(
     clearTimeout(timer);
     if (code !== 0) throw new Error(`map intro: ${stderr.slice(-400)}`);
     await rename(partial, final);
-    return { file: `maps/${name}.mp4`, seconds, buildings };
+    return {
+      file: `maps/${name}.mp4`,
+      seconds,
+      buildings,
+      names: scene.labels.filter((l) => l.sprite).length,
+    };
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
     await rm(partial, { force: true }).catch(() => undefined);
@@ -1373,7 +1493,7 @@ export async function prepareCall(
     const unavailable = videoUnavailable();
     if (unavailable) return { args, refused: unavailable };
     try {
-      const { name, place, seconds } = mapIntroFrom(args);
+      const { name, place, seconds, names } = mapIntroFrom(args);
       const at = `${place.lat.toFixed(5)}, ${place.lon.toFixed(5)}`;
       return {
         args: {
@@ -1382,8 +1502,9 @@ export async function prepareCall(
           latitude: place.lat,
           longitude: place.lon,
           seconds,
+          names,
         },
-        summary: `Draw a ${seconds}-second 3D map flyover around ${at} and save it as maps/${name}.mp4 · the free open map service sees which area is asked for; nothing else leaves this computer · the map shows the credit «${MAP_CREDIT}»`,
+        summary: `Draw a ${seconds}-second 3D map flyover around ${at}, from above the area down to the street in front of the property, with street and landmark names${names === "latin" ? " in Latin letters" : ""}, and save it as maps/${name}.mp4 · the free open map service sees which area is asked for; nothing else leaves this computer · the map shows the credit «${MAP_CREDIT}»`,
         shown: {
           name,
           latitude: place.lat.toFixed(5),
@@ -1442,8 +1563,8 @@ export async function callTool(
       const made = await oneAtATime(() => makeMapIntro(args));
       return answer(
         [
-          `Map intro saved as ${made.file}, ${made.seconds} seconds, with ${made.buildings} buildings around the place.`,
-          `Use it as the first piece of render_video: {"file": "${made.file}"}, with a caption naming the area. Keep the map's credit visible; its licence requires it.`,
+          `Map intro saved as ${made.file}, ${made.seconds} seconds, with ${made.buildings} buildings and ${made.names} street, landmark and area names around the place.`,
+          `Use it as the first piece of render_video: {"file": "${made.file}"}, then the outside photos, then the inside ones. Keep the map's credit visible; its licence requires it.`,
           made.buildings === 0
             ? "The open map has no buildings mapped here, so the flyover shows roads and land only. Tell the person."
             : "",

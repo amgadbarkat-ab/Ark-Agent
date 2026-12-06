@@ -11,8 +11,10 @@
  * HOW IT IS DRAWN. No graphics card, browser or library: this module reads the tiles itself
  * (`decodeTile`), keeps what lies within a radius of the place, and draws each frame in software
  * (`renderFrame`): ground, water and parks flat, roads as bands, buildings raised to their height
- * (a default where the data has none), sorted back to front, under a slowly circling camera, with a
- * pin on the place. Frames are raw RGB for FFmpeg to encode.
+ * (a default where the data has none), sorted back to front, the property's building in its own
+ * colour with a pin on it, and the names of the streets, landmarks and areas around (Amgad, 6 Dec
+ * 2026). The camera comes down from high above to street level in front of the property and holds
+ * on it (`cameraAt`). Frames are raw RGB for FFmpeg to encode; label pictures come from the caller.
  *
  * WHAT IS TRUSTED. The tile bytes are read with bounds checks; a malformed tile throws and the clip
  * is refused. Coordinates are numbers checked against their ranges before anything is fetched.
@@ -242,6 +244,9 @@ const WANTED = new Set([
   "park",
   "transportation",
   "building",
+  "transportation_name",
+  "poi",
+  "place",
 ]);
 
 /** The features of the layers a flyover draws, from one tile's bytes. */
@@ -316,6 +321,7 @@ export function decodeTile(
 // ---- the scene, in metres around the place ------------------------------------------------------
 
 type RGB = [number, number, number];
+type V3 = [number, number, number];
 
 export type Shape =
   | { kind: "flat"; ring: [number, number][]; color: RGB; order: number }
@@ -325,9 +331,35 @@ export type Shape =
       height: number;
       base: number;
       color: RGB;
+      /** The building the property is in. */
+      property?: boolean;
     };
 
-export type Scene = { shapes: Shape[]; radius: number };
+/** A label's picture: RGBA pixels, drawn by the caller (FFmpeg) once per label. */
+export type Sprite = { w: number; h: number; rgba: Uint8Array };
+
+export type Label = {
+  text: string;
+  kind: "street" | "landmark" | "area";
+  /** Metres east, north and up of the place. */
+  at: V3;
+  /** Lower comes first when labels would cover each other. */
+  priority: number;
+  sprite?: Sprite;
+};
+
+export type Scene = {
+  shapes: Shape[];
+  labels: Label[];
+  radius: number;
+  /** Where the property is (its building's middle, or the place), and how tall. */
+  property: { x: number; y: number; height: number };
+  /**
+   * Where the camera stands at the end: the nearest open spot, preferably on a street, from which
+   * no other building stands between it and the property.
+   */
+  viewpoint: { x: number; y: number } | null;
+};
 
 const COLORS = {
   ground: [236, 232, 223] as RGB,
@@ -337,7 +369,9 @@ const COLORS = {
   road: [255, 255, 255] as RGB,
   major: [252, 222, 160] as RGB,
   building: [214, 206, 196] as RGB,
+  property: [232, 160, 106] as RGB,
   sky: [205, 225, 242] as RGB,
+  skyTop: [150, 190, 228] as RGB,
   pin: [222, 60, 52] as RGB,
 };
 
@@ -351,6 +385,34 @@ const ROAD_WIDTH: Record<string, number> = {
   service: 4,
   track: 3,
   path: 2,
+};
+
+const STREET_RANK: Record<string, number> = {
+  motorway: 0,
+  trunk: 0,
+  primary: 1,
+  secondary: 2,
+  tertiary: 3,
+  minor: 4,
+  service: 6,
+};
+
+/** Landmark kinds worth a name on a property video, best first. */
+const LANDMARK_RANK: Record<string, number> = {
+  railway: 1,
+  attraction: 1,
+  museum: 1,
+  town_hall: 1,
+  stadium: 2,
+  place_of_worship: 2,
+  college: 2,
+  hospital: 2,
+  park: 2,
+  school: 3,
+  library: 3,
+  beach: 1,
+  harbor: 1,
+  ferry_terminal: 1,
 };
 
 function flatColor(f: TileFeature): RGB | null {
@@ -372,8 +434,9 @@ function flatColor(f: TileFeature): RGB | null {
         "pitch",
         "playground",
       ].includes(cls)
-    )
+    ) {
       return COLORS.green;
+    }
     return null;
   }
   return null;
@@ -415,13 +478,150 @@ function bands(line: [number, number][], width: number): [number, number][][] {
   return out;
 }
 
+/** The point of a line nearest to (px, py), with its distance. */
+function nearestOnLine(
+  line: [number, number][],
+  px: number,
+  py: number,
+): { x: number; y: number; d: number } {
+  let best = {
+    x: line[0]?.[0] ?? 0,
+    y: line[0]?.[1] ?? 0,
+    d: Number.POSITIVE_INFINITY,
+  };
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [x1, y1] = line[i] as [number, number];
+    const [x2, y2] = line[i + 1] as [number, number];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    const t =
+      len2 > 0
+        ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2))
+        : 0;
+    const x = x1 + dx * t;
+    const y = y1 + dy * t;
+    const d = Math.hypot(px - x, py - y);
+    if (d < best.d) best = { x, y, d };
+  }
+  return best;
+}
+
+function inside(ring: [number, number][], px: number, py: number): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i] as [number, number];
+    const [xj, yj] = ring[j] as [number, number];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)
+      hit = !hit;
+  }
+  return hit;
+}
+
+function centroid(ring: [number, number][]): [number, number] {
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of ring) {
+    cx += x;
+    cy += y;
+  }
+  return [cx / ring.length, cy / ring.length];
+}
+
+/** The language the names are shown in: the local name, or its Latin-letter form for guests. */
+export type NameLanguage = "local" | "latin";
+
+function nameOf(props: Record<string, Value>, language: NameLanguage): string {
+  const local = typeof props.name === "string" ? props.name : "";
+  const latin =
+    (typeof props["name:en"] === "string" && props["name:en"]) ||
+    (typeof props["name:latin"] === "string" && props["name:latin"]) ||
+    "";
+  const chosen = language === "latin" ? latin || local : local || latin;
+  // One line, short enough for a label, no control characters.
+  return [...chosen]
+    .filter((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) !== 0x7f)
+    .join("")
+    .trim()
+    .slice(0, 40);
+}
+
+function segmentsCross(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): boolean {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/**
+ * The spot the flyover ends on: around the property at 18 to 95 m, the one nearest to 40 m that
+ * is not inside a building and from which no other building's walls cross the line to the
+ * property, with a spot on a street preferred.
+ */
+export function viewpointFor(
+  property: Extract<Shape, { kind: "building" }>,
+  shapes: Shape[],
+  roads: [number, number][][],
+): { x: number; y: number } | null {
+  const [px, py] = centroid(property.ring);
+  const others = shapes.filter(
+    (s): s is Extract<Shape, { kind: "building" }> =>
+      s.kind === "building" &&
+      s !== property &&
+      s.ring.some(([x, y]) => Math.hypot(x - px, y - py) < 130),
+  );
+  const nearRoads = roads.filter((line) => nearestOnLine(line, px, py).d < 130);
+  let best: { x: number; y: number; score: number } | null = null;
+  for (const d of [18, 25, 35, 50, 70, 95]) {
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const vx = px + Math.sin(a) * d;
+      const vy = py + Math.cos(a) * d;
+      if (inside(property.ring, vx, vy)) continue;
+      let blocked = false;
+      for (const o of others) {
+        if (inside(o.ring, vx, vy)) {
+          blocked = true;
+          break;
+        }
+        for (let i = 0; i < o.ring.length && !blocked; i++) {
+          const [x1, y1] = o.ring[i] as [number, number];
+          const [x2, y2] = o.ring[(i + 1) % o.ring.length] as [number, number];
+          if (segmentsCross(vx, vy, px, py, x1, y1, x2, y2)) blocked = true;
+        }
+        if (blocked) break;
+      }
+      if (blocked) continue;
+      const onRoad = nearRoads.some(
+        (line) => nearestOnLine(line, vx, vy).d < 6,
+      );
+      // About 40 m away shows the whole building; a spot on a street is preferred.
+      const score = Math.abs(d - 40) + (onRoad ? 0 : 30);
+      if (!best || score < best.score) best = { x: vx, y: vy, score };
+    }
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
 /** The features of the fetched tiles, in metres east and north of the place, within `radius`. */
 export function sceneFrom(
   tiles: { x: number; y: number; features: TileFeature[] }[],
   place: Place,
   radius: number,
-  zoom = TILE_ZOOM,
+  options: { language?: NameLanguage; zoom?: number } = {},
 ): Scene {
+  const zoom = options.zoom ?? TILE_ZOOM;
+  const language = options.language ?? "local";
   const n = 2 ** zoom;
   const cosLat = Math.cos((place.lat * Math.PI) / 180);
   const toMetres = (
@@ -441,6 +641,10 @@ export function sceneFrom(
   const near = (ring: [number, number][]) =>
     ring.some(([x, y]) => Math.abs(x) < radius && Math.abs(y) < radius);
   const shapes: Shape[] = [];
+  const streets = new Map<string, { at: V3; d: number; rank: number }>();
+  const landmarks = new Map<string, { at: V3; d: number; rank: number }>();
+  const areas = new Map<string, { at: V3; d: number; rank: number }>();
+  const roadLines: [number, number][][] = [];
   for (const tile of tiles) {
     for (const f of tile.features) {
       const parts = f.geometry.map((part) =>
@@ -471,9 +675,63 @@ export function sceneFrom(
           : COLORS.road;
         for (const line of parts) {
           if (!near(line)) continue;
+          if (STREET_RANK[cls] !== undefined) roadLines.push(line);
           for (const band of bands(line, width))
             shapes.push({ kind: "flat", ring: band, color, order: 6 });
         }
+      } else if (f.layer === "transportation_name" && f.type === 2) {
+        const rank = STREET_RANK[String(f.props.class ?? "")];
+        const name = nameOf(f.props, language);
+        if (rank === undefined || !name) continue;
+        for (const line of parts) {
+          const p = nearestOnLine(line, 0, 0);
+          if (p.d > radius) continue;
+          const seen = streets.get(name);
+          if (!seen || p.d < seen.d)
+            streets.set(name, { at: [p.x, p.y, 0], d: p.d, rank });
+        }
+      } else if (f.layer === "poi" && f.type === 1) {
+        const cls = String(f.props.class ?? "");
+        const sub = String(f.props.subclass ?? "");
+        const kindRank = LANDMARK_RANK[cls];
+        if (
+          kindRank === undefined ||
+          (cls === "hospital" && sub !== "hospital")
+        )
+          continue;
+        if (cls === "railway" && !["subway", "station", "halt"].includes(sub))
+          continue;
+        const name = nameOf(f.props, language);
+        if (!name) continue;
+        const [x, y] = parts[0]?.[0] ?? [Number.NaN, Number.NaN];
+        const d = Math.hypot(x, y);
+        if (!(d <= radius)) continue;
+        const rank = kindRank * 10 + Math.min(9, Number(f.props.rank ?? 5));
+        const seen = landmarks.get(name);
+        if (!seen || rank < seen.rank)
+          landmarks.set(name, { at: [x, y, 12], d, rank });
+      } else if (f.layer === "place" && f.type === 1) {
+        const cls = String(f.props.class ?? "");
+        if (
+          ![
+            "suburb",
+            "neighbourhood",
+            "quarter",
+            "village",
+            "town",
+            "city",
+          ].includes(cls)
+        )
+          continue;
+        const name = nameOf(f.props, language);
+        const [x, y] = parts[0]?.[0] ?? [Number.NaN, Number.NaN];
+        const d = Math.hypot(x, y);
+        if (!name || !(d <= radius * 1.6)) continue;
+        areas.set(name, {
+          at: [x, y, 0],
+          d,
+          rank: cls === "neighbourhood" || cls === "quarter" ? 1 : 0,
+        });
       } else if (f.type === 3) {
         const color = flatColor(f);
         if (!color) continue;
@@ -484,51 +742,141 @@ export function sceneFrom(
       }
     }
   }
-  return { shapes, radius };
+
+  // The property's building: the one the place is in, else the nearest within 35 m.
+  let property: Extract<Shape, { kind: "building" }> | undefined;
+  let nearest = 35;
+  for (const s of shapes) {
+    if (s.kind !== "building") continue;
+    if (inside(s.ring, 0, 0)) {
+      property = s;
+      break;
+    }
+    const [cx, cy] = centroid(s.ring);
+    const d = Math.hypot(cx, cy);
+    if (d < nearest) {
+      nearest = d;
+      property = s;
+    }
+  }
+  if (property) {
+    property.property = true;
+    property.color = COLORS.property;
+  }
+  const [px, py] = property ? centroid(property.ring) : [0, 0];
+
+  const viewpoint = property ? viewpointFor(property, shapes, roadLines) : null;
+
+  const labels: Label[] = [];
+  const byDistance = (
+    a: [string, { d: number; rank: number }],
+    b: [string, { d: number; rank: number }],
+  ) => a[1].d + a[1].rank * 60 - (b[1].d + b[1].rank * 60);
+  for (const [text, s] of [...streets].sort(byDistance).slice(0, 18)) {
+    labels.push({
+      text,
+      kind: "street",
+      at: s.at,
+      priority: 100 + s.rank * 10 + Math.round(s.d / 50),
+    });
+  }
+  for (const [text, s] of [...landmarks]
+    .sort((a, b) => a[1].rank - b[1].rank || a[1].d - b[1].d)
+    .slice(0, 10)) {
+    labels.push({ text, kind: "landmark", at: s.at, priority: s.rank });
+  }
+  for (const [text, s] of [...areas]
+    .sort((a, b) => a[1].d - b[1].d)
+    .slice(0, 4)) {
+    labels.push({ text, kind: "area", at: s.at, priority: 50 + s.rank });
+  }
+  return {
+    shapes,
+    labels,
+    radius,
+    property: { x: px, y: py, height: property?.height ?? 0 },
+    viewpoint,
+  };
 }
 
-// ---- drawing ---------------------------------------------------------------------------------------
+// ---- the camera ------------------------------------------------------------------------------------
 
 export type Camera = {
+  /** The point the camera looks at, metres east, north and up of the place. */
+  target: V3;
   /** Degrees clockwise from north that the camera looks towards. */
   bearing: number;
   /** Degrees down from the horizon. */
   pitch: number;
-  /** Metres from the place to the camera. */
+  /** Metres from the target to the camera. */
   distance: number;
   /** Vertical field of view in degrees. */
   fov: number;
 };
 
-/** The camera at `t` (0..1) of the flyover: a slow quarter turn while coming closer. */
-export function cameraAt(t: number): Camera {
-  const ease = t * t * (3 - 2 * t);
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/**
+ * The flyover (Amgad, 6 Dec 2026): from high above the area, turning and coming down to street
+ * level in front of the property, then holding on its outside for the last part of the clip.
+ */
+export function cameraAt(
+  t: number,
+  scene?: Pick<Scene, "property" | "viewpoint">,
+): Camera {
+  const p = scene?.property ?? { x: 0, y: 0, height: 0 };
+  const s = scene?.viewpoint ?? null;
+  // From the viewpoint towards the property; without one, a fixed view from the south-west.
+  const dx = s ? p.x - s.x : 0;
+  const dy = s ? p.y - s.y : 0;
+  const across = s ? Math.hypot(dx, dy) : 0;
+  const finalBearing = across > 0.5 ? (Math.atan2(dx, dy) * 180) / Math.PI : 30;
+  const finalPitch = 7;
+  // The camera ends standing on the street, looking across at the property's front.
+  const finalDistance = s
+    ? Math.max(14, across) / Math.cos((finalPitch * Math.PI) / 180)
+    : 60;
+  const finalTarget: V3 = [
+    p.x,
+    p.y,
+    Math.min(Math.max(p.height * 0.45, 3), 12),
+  ];
+  // The last 18% holds on the property, drifting a little closer.
+  const fly = Math.min(1, t / 0.82);
+  const hold = t <= 0.82 ? 0 : (t - 0.82) / 0.18;
+  const e = smooth(fly);
+  const startDistance = 1700;
+  const distance =
+    Math.exp(lerp(Math.log(startDistance), Math.log(finalDistance), e)) *
+    (1 - 0.08 * smooth(hold));
+  const pitch = lerp(60, finalPitch, smooth(Math.min(1, fly * 1.1)));
+  const bearing = lerp(finalBearing - 110, finalBearing, e) + 3 * hold;
+  const te = e * e;
   return {
-    bearing: -25 + 75 * ease,
-    pitch: 38 - 6 * ease,
-    distance: 1050 - 500 * ease,
-    fov: 42,
+    target: [finalTarget[0] * te, finalTarget[1] * te, finalTarget[2] * te],
+    bearing,
+    pitch,
+    distance,
+    fov: lerp(42, 55, smooth(Math.max(0, (fly - 0.6) / 0.4))),
   };
 }
 
-type V3 = [number, number, number];
-
-/** World (east, north, up) to camera space (right, up, forward), the camera aimed at the place. */
+/** World (east, north, up) to camera space (right, up, forward), aimed at the camera's target. */
 function viewOf(cam: Camera): (p: V3) => V3 {
   const b = (cam.bearing * Math.PI) / 180;
   const pitch = (cam.pitch * Math.PI) / 180;
-  // Forward on the ground towards the bearing; the camera stands behind the place.
   const fx = Math.sin(b);
   const fy = Math.cos(b);
-  const eye: V3 = [
-    -fx * cam.distance * Math.cos(pitch),
-    -fy * cam.distance * Math.cos(pitch),
-    cam.distance * Math.sin(pitch),
-  ];
   const forward: V3 = [
     fx * Math.cos(pitch),
     fy * Math.cos(pitch),
     -Math.sin(pitch),
+  ];
+  const eye: V3 = [
+    cam.target[0] - forward[0] * cam.distance,
+    cam.target[1] - forward[1] * cam.distance,
+    cam.target[2] - forward[2] * cam.distance,
   ];
   const right: V3 = [fy, -fx, 0];
   const up: V3 = [
@@ -548,7 +896,9 @@ function viewOf(cam: Camera): (p: V3) => V3 {
   };
 }
 
-const NEAR = 5;
+// ---- drawing ---------------------------------------------------------------------------------------
+
+const NEAR = 2;
 
 /** Clips a camera-space polygon to the near plane (Sutherland–Hodgman). */
 function clipNear(poly: V3[]): V3[] {
@@ -567,14 +917,13 @@ function clipNear(poly: V3[]): V3[] {
   return out;
 }
 
-/** Fills a screen polygon (even-odd) into an RGB buffer, blending with `alpha`. */
+/** Fills a screen polygon (even-odd) into an RGB buffer. */
 function fill(
   buf: Uint8Array,
   w: number,
   h: number,
   pts: [number, number][],
   color: RGB,
-  alpha = 1,
 ): void {
   if (pts.length < 3) return;
   let minY = Number.POSITIVE_INFINITY;
@@ -592,41 +941,76 @@ function fill(
     for (let i = 0; i < pts.length; i++) {
       const [ax, ay] = pts[i] as [number, number];
       const [bx, by] = pts[(i + 1) % pts.length] as [number, number];
-      if ((ay <= sy && by > sy) || (by <= sy && ay > sy)) {
+      if ((ay <= sy && by > sy) || (by <= sy && ay > sy))
         xs.push(ax + ((sy - ay) / (by - ay)) * (bx - ax));
-      }
     }
     xs.sort((a, b) => a - b);
     for (let k = 0; k + 1 < xs.length; k += 2) {
       const xa = Math.max(0, Math.ceil((xs[k] as number) - 0.5));
       const xb = Math.min(w - 1, Math.floor((xs[k + 1] as number) - 0.5));
       let o = (y * w + xa) * 3;
-      if (alpha >= 1) {
-        for (let x = xa; x <= xb; x++, o += 3) {
-          buf[o] = color[0];
-          buf[o + 1] = color[1];
-          buf[o + 2] = color[2];
-        }
-      } else {
-        for (let x = xa; x <= xb; x++, o += 3) {
-          buf[o] = (buf[o] as number) + (color[0] - (buf[o] as number)) * alpha;
-          buf[o + 1] =
-            (buf[o + 1] as number) +
-            (color[1] - (buf[o + 1] as number)) * alpha;
-          buf[o + 2] =
-            (buf[o + 2] as number) +
-            (color[2] - (buf[o + 2] as number)) * alpha;
-        }
+      for (let x = xa; x <= xb; x++, o += 3) {
+        buf[o] = color[0];
+        buf[o + 1] = color[1];
+        buf[o + 2] = color[2];
       }
+    }
+  }
+}
+
+/** Draws a label's picture with its alpha, its top-left at (x, y), faded by `alpha`. */
+function blit(
+  buf: Uint8Array,
+  w: number,
+  h: number,
+  sprite: Sprite,
+  x: number,
+  y: number,
+  alpha: number,
+): void {
+  const x0 = Math.round(x);
+  const y0 = Math.round(y);
+  for (let sy = 0; sy < sprite.h; sy++) {
+    const ty = y0 + sy;
+    if (ty < 0 || ty >= h) continue;
+    for (let sx = 0; sx < sprite.w; sx++) {
+      const tx = x0 + sx;
+      if (tx < 0 || tx >= w) continue;
+      const s = (sy * sprite.w + sx) * 4;
+      const a = ((sprite.rgba[s + 3] as number) / 255) * alpha;
+      if (a <= 0) continue;
+      const o = (ty * w + tx) * 3;
+      buf[o] =
+        (buf[o] as number) +
+        ((sprite.rgba[s] as number) - (buf[o] as number)) * a;
+      buf[o + 1] =
+        (buf[o + 1] as number) +
+        ((sprite.rgba[s + 1] as number) - (buf[o + 1] as number)) * a;
+      buf[o + 2] =
+        (buf[o + 2] as number) +
+        ((sprite.rgba[s + 2] as number) - (buf[o + 2] as number)) * a;
     }
   }
 }
 
 function shade(color: RGB, factor: number, haze: number): RGB {
   return [0, 1, 2].map((i) => {
-    const c = (color[i] as number) * factor;
+    const c = Math.min(255, (color[i] as number) * factor);
     return Math.round(c + ((COLORS.sky[i] as number) - c) * haze);
   }) as RGB;
+}
+
+/** How visible a label of this kind is at this depth and camera height: 0 to 1. */
+function labelAlpha(kind: Label["kind"], depth: number, cam: Camera): number {
+  const ramp = (v: number, a: number, b: number) =>
+    Math.max(0, Math.min(1, (v - a) / (b - a)));
+  if (kind === "area") return ramp(cam.distance, 500, 900);
+  if (kind === "street")
+    return Math.min(
+      ramp(1700 - cam.distance, 0, 500),
+      1 - ramp(depth, 380, 520),
+    );
+  return 1 - ramp(depth, 900, 1200);
 }
 
 /** Draws one frame of the scene from the camera into a `w`×`h` RGB buffer. */
@@ -644,22 +1028,26 @@ export function renderFrame(
     w / 2 + (p[0] / p[2]) * focal,
     h / 2 - (p[1] / p[2]) * focal,
   ];
+  const reach = Math.max(cam.distance, 700);
   const hazeAt = (z: number) =>
-    Math.min(
-      0.85,
-      Math.max(0, (z - cam.distance * 0.9) / (cam.distance * 2.2)),
-    );
-  // Sky, then the ground plane as far as it reaches.
-  for (let o = 0; o < buf.length; o += 3) {
-    buf[o] = COLORS.sky[0];
-    buf[o + 1] = COLORS.sky[1];
-    buf[o + 2] = COLORS.sky[2];
+    Math.min(0.75, Math.max(0, (z - reach * 1.2) / (reach * 3)));
+  // Sky: a little deeper blue at the top.
+  for (let y = 0; y < h; y++) {
+    const k = Math.min(1, y / (h * 0.6));
+    const r = Math.round(lerp(COLORS.skyTop[0], COLORS.sky[0], k));
+    const g = Math.round(lerp(COLORS.skyTop[1], COLORS.sky[1], k));
+    const b = Math.round(lerp(COLORS.skyTop[2], COLORS.sky[2], k));
+    for (let o = y * w * 3, end = o + w * 3; o < end; o += 3) {
+      buf[o] = r;
+      buf[o + 1] = g;
+      buf[o + 2] = b;
+    }
   }
-  const R = scene.radius * 1.5;
+  const R = scene.radius * 1.6;
   const drawPoly = (world: V3[], color: RGB, factor: number) => {
     const cam3 = clipNear(world.map(view));
     if (cam3.length < 3) return;
-    const z = cam3.reduce((s, p) => s + p[2], 0) / cam3.length;
+    const z = cam3.reduce((sum, p) => sum + p[2], 0) / cam3.length;
     fill(buf, w, h, cam3.map(project), shade(color, factor, hazeAt(z)));
   };
   drawPoly(
@@ -672,7 +1060,6 @@ export function renderFrame(
     COLORS.ground,
     1,
   );
-  // Flat layers in their order, then the buildings far to near.
   const flats = scene.shapes.filter(
     (s): s is Extract<Shape, { kind: "flat" }> => s.kind === "flat",
   );
@@ -683,21 +1070,23 @@ export function renderFrame(
       s.color,
       1,
     );
-  const eyeDepth = (x: number, y: number) => view([x, y, 0])[2];
+  const depthOf = (x: number, y: number, z = 0) => view([x, y, z])[2];
   const buildings = scene.shapes
     .filter(
       (s): s is Extract<Shape, { kind: "building" }> => s.kind === "building",
     )
     .map((s) => {
-      let cx = 0;
-      let cy = 0;
-      for (const [x, y] of s.ring) {
-        cx += x;
-        cy += y;
-      }
-      return { s, depth: eyeDepth(cx / s.ring.length, cy / s.ring.length) };
+      // The nearest corner orders neighbours better than the middle when the camera is close.
+      let near = Number.POSITIVE_INFINITY;
+      for (const [x, y] of s.ring) near = Math.min(near, depthOf(x, y));
+      const [cx, cy] = centroid(s.ring);
+      return {
+        s,
+        depth: (near + depthOf(cx, cy)) / 2,
+        far: Math.max(...s.ring.map(([x, y]) => depthOf(x, y))),
+      };
     })
-    .filter((b) => b.depth > NEAR)
+    .filter((b) => b.far > NEAR)
     .sort((a, b) => b.depth - a.depth);
   const light: [number, number] = [Math.SQRT1_2, -Math.SQRT1_2];
   for (const { s } of buildings) {
@@ -717,21 +1106,72 @@ export function renderFrame(
           [x2, y2, s.height],
           [x1, y1, s.height],
         ],
-        depth: eyeDepth((x1 + x2) / 2, (y1 + y2) / 2),
+        depth: depthOf((x1 + x2) / 2, (y1 + y2) / 2, s.height / 2),
         factor: 0.72 + 0.2 * Math.abs(nx * light[0] + ny * light[1]),
       });
     }
     walls.sort((a, b) => b.depth - a.depth);
-    for (const wall of walls) drawPoly(wall.quad, s.color, wall.factor);
+    const floors = s.height - s.base >= 5 && cam.distance < 450;
+    for (const wall of walls) {
+      drawPoly(wall.quad, s.color, wall.factor);
+      if (!floors || wall.depth > 320) continue;
+      // A thin darker band at each floor, so a building reads as one from the street.
+      const [[x1, y1], [x2, y2]] = [wall.quad[0] as V3, wall.quad[1] as V3];
+      for (let z = s.base + 3; z < s.height - 0.5; z += 3) {
+        drawPoly(
+          [
+            [x1, y1, z],
+            [x2, y2, z],
+            [x2, y2, z + 0.35],
+            [x1, y1, z + 0.35],
+          ],
+          s.color,
+          wall.factor * 0.82,
+        );
+      }
+    }
     drawPoly(
       ring.map(([x, y]) => [x, y, s.height] as V3),
       s.color,
       1.04,
     );
   }
-  // The pin: a stem and a head, standing on the place.
-  const foot = view([0, 0, 0]);
-  const top = view([0, 0, 70]);
+
+  // Names: drawn over the map, best first, never covering one another.
+  const taken: [number, number, number, number][] = [];
+  const labels = [...scene.labels].sort((a, b) => a.priority - b.priority);
+  for (const label of labels) {
+    if (!label.sprite) continue;
+    const c = view(label.at);
+    if (c[2] < NEAR * 4) continue;
+    const alpha = labelAlpha(label.kind, c[2], cam);
+    if (alpha <= 0.02) continue;
+    const [sx, sy] = project(c);
+    const x = sx - label.sprite.w / 2;
+    const y = sy - label.sprite.h / 2;
+    if (x + label.sprite.w < 0 || x > w || y + label.sprite.h < 0 || y > h)
+      continue;
+    const box: [number, number, number, number] = [
+      x - 6,
+      y - 4,
+      x + label.sprite.w + 6,
+      y + label.sprite.h + 4,
+    ];
+    if (
+      taken.some(
+        (t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1],
+      )
+    )
+      continue;
+    taken.push(box);
+    blit(buf, w, h, label.sprite, x, y, alpha);
+  }
+
+  // The pin, standing on the property and shrinking as the camera comes down to the street.
+  const base = scene.property.height;
+  const stem = Math.max(3, Math.min(70, cam.distance * 0.05));
+  const foot = view([scene.property.x, scene.property.y, base]);
+  const top = view([scene.property.x, scene.property.y, base + stem]);
   if (foot[2] > NEAR && top[2] > NEAR) {
     const [fx, fy] = project(foot);
     const [tx, ty] = project(top);

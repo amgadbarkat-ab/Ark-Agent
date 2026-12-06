@@ -114,7 +114,33 @@ function sampleTile(): Uint8Array {
       ["class"],
       [bytesField(1, str("primary"))],
     ),
-    ...layer("poi", [feature(1, [], [cmd(1, 1), 0, 0])], [], []),
+    ...layer(
+      "transportation_name",
+      [feature(2, [0, 0, 1, 1], road)],
+      ["name", "class"],
+      [bytesField(1, str("Κηφισίας")), bytesField(1, str("primary"))],
+    ),
+    ...layer(
+      "poi",
+      [
+        feature(1, [0, 0, 1, 1, 2, 2], [cmd(1, 1), zig(2600), zig(2600)]),
+        feature(1, [0, 3, 1, 4], [cmd(1, 1), zig(100), zig(100)]),
+      ],
+      ["name", "class", "name:latin"],
+      [
+        bytesField(1, str("Άγιος Νικόλαος")),
+        bytesField(1, str("place_of_worship")),
+        bytesField(1, str("Agios Nikolaos")),
+        bytesField(1, str("Στάση")),
+        bytesField(1, str("bus")),
+      ],
+    ),
+    ...layer(
+      "place",
+      [feature(1, [0, 0, 1, 1], [cmd(1, 1), zig(3000), zig(3000)])],
+      ["name", "class"],
+      [bytesField(1, str("Κηφισιά")), bytesField(1, str("suburb"))],
+    ),
   ]);
 }
 
@@ -157,7 +183,11 @@ describe("the map tile", () => {
     expect(features.map((f) => f.layer).sort()).toEqual([
       "building",
       "park",
+      "place",
+      "poi",
+      "poi",
       "transportation",
+      "transportation_name",
     ]);
     const building = features.find((f) => f.layer === "building");
     expect(building?.props.render_height).toBe(24);
@@ -208,6 +238,56 @@ describe("the map tile", () => {
   });
 });
 
+describe("names, the property and the camera", () => {
+  const tile = tileOf(KIFISIA);
+  const tiles = [{ x: tile.x, y: tile.y, features: decodeTile(sampleTile()) }];
+
+  test("streets, landmarks and areas get names; bus stops do not", () => {
+    const scene = sceneFrom(tiles, KIFISIA, 5000);
+    const byKind = (kind: string) =>
+      scene.labels.filter((l) => l.kind === kind).map((l) => l.text);
+    expect(byKind("street")).toEqual(["Κηφισίας"]);
+    expect(byKind("landmark")).toEqual(["Άγιος Νικόλαος"]);
+    expect(byKind("area")).toEqual(["Κηφισιά"]);
+    // For foreign buyers and guests, the Latin-letter name where the map has one.
+    const latin = sceneFrom(tiles, KIFISIA, 5000, { language: "latin" });
+    expect(latin.labels.find((l) => l.kind === "landmark")?.text).toBe(
+      "Agios Nikolaos",
+    );
+  });
+
+  test("the camera starts high above the area and ends low, aimed at the property", () => {
+    const scene = sceneFrom(tiles, KIFISIA, 5000);
+    const start = cameraAt(0, scene);
+    const end = cameraAt(1, scene);
+    expect(start.distance).toBeGreaterThan(1500);
+    expect(start.pitch).toBeGreaterThan(55);
+    expect(end.pitch).toBeLessThan(10);
+    expect(end.distance).toBeLessThan(120);
+    expect(end.target[0]).toBeCloseTo(scene.property.x, 0);
+    expect(end.target[1]).toBeCloseTo(scene.property.y, 0);
+  });
+
+  test("the property's building is found and seen with nothing in between", () => {
+    // A place inside the sample building: its middle, at 2050/4096 of the tile.
+    const n = 2 ** 14;
+    const lon = ((tile.x + 2050 / 4096) / n) * 360 - 180;
+    const lat =
+      (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 2050 / 4096)) / n))) *
+        180) /
+      Math.PI;
+    const scene = sceneFrom(tiles, { lat, lon }, 5000);
+    expect(scene.shapes.some((s) => s.kind === "building" && s.property)).toBe(
+      true,
+    );
+    expect(scene.viewpoint).not.toBeNull();
+    const v = scene.viewpoint as { x: number; y: number };
+    const away = Math.hypot(v.x - scene.property.x, v.y - scene.property.y);
+    expect(away).toBeGreaterThanOrEqual(18);
+    expect(away).toBeLessThanOrEqual(95);
+  });
+});
+
 describe("the map intro tool", () => {
   const setup = detectVideoSetup({ enabled: true });
   const haveFfmpeg = Boolean(setup.ffmpeg && setup.ffprobe && setup.font);
@@ -251,7 +331,8 @@ describe("the map intro tool", () => {
     expect(prepared.args).toMatchObject({
       latitude: 38.0736,
       longitude: 23.8114,
-      seconds: 5,
+      seconds: 8,
+      names: "local",
     });
     const bad = await prepareCall({}, "make_map_intro", {
       name: "x",
@@ -264,7 +345,7 @@ describe("the map intro tool", () => {
       longitude: 23,
       seconds: 30,
     });
-    expect(long.refused).toContain("3 to 8");
+    expect(long.refused).toContain("5 to 12");
   });
 
   test("draws the flyover into media/in/maps from the open map data only", async () => {
@@ -279,7 +360,7 @@ describe("the map intro tool", () => {
         name: "kifisia-map",
         latitude: KIFISIA.lat,
         longitude: KIFISIA.lon,
-        seconds: 3,
+        seconds: 5,
       },
     );
     expect(result.isError).toBe(false);
