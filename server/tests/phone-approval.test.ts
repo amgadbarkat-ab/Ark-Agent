@@ -136,7 +136,15 @@ describe("what a phone may never decide (Amgad's rule, desk #90)", () => {
 describe("the PIN and the number", () => {
   test("the PIN is stored hashed and salted, and only the right one matches", () => {
     const stored = hashPin("2468");
-    expect(stored).not.toContain("2468");
+    // The stored form is scrypt$<salt hex>$<hash hex>: the PIN is none of its parts. (A plain
+    // "contains" check failed once in CI, when random hex happened to include "2468".)
+    const parts = stored.split("$");
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toBe("scrypt");
+    expect(parts.slice(1).every((part) => /^[0-9a-f]{32,}$/.test(part))).toBe(
+      true,
+    );
+    expect(parts).not.toContain("2468");
     expect(stored).not.toBe(hashPin("2468"));
     expect(pinMatches(stored, "2468")).toBe(true);
     expect(pinMatches(stored, "2469")).toBe(false);

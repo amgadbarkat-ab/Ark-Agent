@@ -8,6 +8,33 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Vitrina: a 3D map flyover of the area, drawn on the computer, free (Amgad, 6 Dec 2026)
+
+- **`make_map_intro`, part of Video editing.** It draws a 5 to 12 second 3D flyover (8 by default) and saves it as `media/in/maps/<name>.mp4`, to open the video as its first piece. Vitrina puts the outside photos next and the inside photos after them.
+  - The flyover starts high above the area with the neighbourhood names.
+  - It turns and comes down, showing the names of the nearby streets and main landmarks (churches, schools, hospitals, metro stations, parks, museums).
+  - It ends at street level in front of the property and holds on its outside. The property's building is in its own colour, with a pin.
+  - The end viewpoint is chosen so that no other building stands between the camera and the property, about 40 m away and on a street where possible.
+  - Buildings are raised to their height, with floor lines when seen close.
+  - Names are as written locally, or in Latin letters for foreign buyers and guests.
+  - The place comes from latitude and longitude, or from a map link the person pastes. The link is only read, never opened, and there is no address lookup.
+  - The map comes from free, open map data. Commercial use is allowed, with no key and no account.
+  - Only the few tiles around the place are fetched (at most 9), from that service's host only.
+  - The drawing is done in software on the computer, with no graphics card, browser or added library.
+  - The map's licence requires the credit "© OpenStreetMap contributors", which is drawn into every frame, inside both the 9:16 and 16:9 crops.
+  - The person approves each map on a card that shows the place and says that the map service sees which area was asked for.
+  - Where the open map has no buildings mapped, the flyover shows roads and land, and Vitrina says so.
+- **The privacy notice** has a line on the map request: the service sees the area, the computer's internet address and that the request comes from ArkAgent. The data-protection record lists the map service as a recipient.
+- **Hardened against map data that anyone can edit** (Security Engineer, v0.1.68):
+  - Every caption, subtitle, card and map name is drawn literally (no `%{…}` expressions).
+  - A time limit now ends FFmpeg for good.
+  - Building heights are kept to 0 to 300 m.
+  - A tile over 60,000 features (all layers together), or over 4 MB once unpacked, is refused. It is unpacked a piece at a time, so a small packed reply cannot fill the memory.
+  - A map that cannot be drawn ends the step at once.
+  - The whole map step has an 8-minute deadline.
+  - Control, format, invisible, filler and private-use characters are taken out of names, judged on whole characters.
+  - The names used are listed for the person to check, marked as data from the open map and not as instructions.
+
 ## 0.1.67
 
 ### Vitrina Property Video: listing videos with a Greek voice-over, at no cost (Amgad, 6 Dec 2026)
