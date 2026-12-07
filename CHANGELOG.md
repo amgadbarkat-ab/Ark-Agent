@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.68
+
 ### Vitrina: a 3D map flyover of the area, drawn on the computer, free (Amgad, 6 Dec 2026)
 
 - **`make_map_intro`, part of Video editing.** It draws a 5 to 12 second 3D flyover (8 by default) and saves it as `media/in/maps/<name>.mp4`, to open the video as its first piece. Vitrina puts the outside photos next and the inside photos after them.
