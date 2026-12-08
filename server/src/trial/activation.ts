@@ -252,6 +252,15 @@ export function createActivationService(
     } catch {
       return false;
     }
+    // Signed only by the self-serve key: still only the short Ark Team trial it may sign (v0.1.58),
+    // checked against its own issue date so the limits hold whenever it is read.
+    if (
+      row.kind !== "license" &&
+      !signedByAny(options.trialKeys, row.payload, row.signature) &&
+      !selfServeTrialShapeOk(code, Date.parse(code.issuedAt))
+    ) {
+      return false;
+    }
     const until = code.action === "license" ? code.validUntil : code.until;
     return (
       code.action === row.kind &&

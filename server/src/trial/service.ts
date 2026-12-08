@@ -18,9 +18,10 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { KeyObject } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { planById } from "../../../shared/plans";
 import {
+  CODE_PREFIX,
   readProfileFile,
   readUnlockCode,
   type TrialAddon,
@@ -28,6 +29,7 @@ import {
   type TrialProfile,
   trialDaysLeftAt,
   trialLengthDays,
+  type UnlockCode,
 } from "../../../shared/trial";
 import { publicKeyFromBase64, signedByAny } from "../../../shared/trial-sign";
 import type { Entitlement } from "../accounts/store";
@@ -135,9 +137,97 @@ export function createTrialService(
   const seeding = new AsyncLocalStorage<boolean>();
   let seedRun: Promise<number> | null = null;
 
+  /**
+   * The trial, only as far as BlackArk signed it (Amgad, 8 Dec 2026), checked on every read.
+   *
+   * The profile kept in the row must still carry a signature from the keys built into this release,
+   * and the columns read from it must still match it; otherwise there is no trial. What unlock codes
+   * changed counts only while a signed code for this customer backs it: "paid" needs a signed paid
+   * code, and an end later than the profile's needs a signed extend code to that end. Anything else
+   * falls back to what the profile itself says. An end brought forward is always kept.
+   */
   async function load(): Promise<Row | undefined> {
     const [row] = await database.select().from(trialState).limit(1);
-    return row;
+    if (!row) return undefined;
+    if (!profileStillSigned(row)) {
+      console.error(JSON.stringify({ type: "trial-row-untrusted" }));
+      return undefined;
+    }
+    const codes = await database
+      .select()
+      .from(trialCodes)
+      .where(eq(trialCodes.customerId, row.customerId));
+    const signed = codes.filter((code) =>
+      codeStillSigned(code, row.customerId),
+    );
+    const paid = signed.some((code) => code.action === "paid");
+    const override = row.endsOverrideAt;
+    const overrideBacked =
+      override === null ||
+      override.getTime() <= row.endsAt.getTime() ||
+      signed.some(
+        (code) =>
+          code.action === "extend" &&
+          code.until?.getTime() === override.getTime(),
+      );
+    return {
+      ...row,
+      status: row.status === "paid" && paid ? "paid" : "trial",
+      endsOverrideAt: overrideBacked ? override : null,
+    };
+  }
+
+  function profileStillSigned(row: Row): boolean {
+    if (!signedByAny(options.keys, row.profile, row.signature)) return false;
+    let profile: ReturnType<typeof readProfileFile>["profile"];
+    try {
+      ({ profile } = readProfileFile(
+        JSON.stringify({
+          format: "arktrial/1",
+          profile: row.profile,
+          signature: row.signature,
+        }),
+      ));
+    } catch {
+      return false;
+    }
+    return (
+      profile.customer.id === row.customerId &&
+      profile.customer.name === row.customerName &&
+      profile.plan === row.planId &&
+      profile.createBlocked === row.createBlocked &&
+      (profile.checkInUrl ?? null) === row.checkInUrl &&
+      new Date(profile.issuedAt).getTime() === row.issuedAt.getTime() &&
+      new Date(profile.startsAt).getTime() === row.startsAt.getTime() &&
+      new Date(profile.endsAt).getTime() === row.endsAt.getTime()
+    );
+  }
+
+  function codeStillSigned(
+    stored: typeof trialCodes.$inferSelect,
+    customerId: string,
+  ): boolean {
+    if (!stored.payload || !stored.signature) return false;
+    if (!signedByAny(options.keys, stored.payload, stored.signature)) {
+      return false;
+    }
+    let code: UnlockCode;
+    try {
+      ({ code } = readUnlockCode(
+        `${CODE_PREFIX}${stored.payload}.${stored.signature}`,
+      ));
+    } catch {
+      return false;
+    }
+    return (
+      code.customer === customerId &&
+      code.customer === stored.customerId &&
+      code.nonce === stored.nonce &&
+      code.action === stored.action &&
+      (code.action !== "extend" ||
+        (code.until !== undefined &&
+          new Date(code.until).getTime() === stored.until?.getTime()))
+    );
   }
 
   /** The later of the clock and what this install has seen, remembered as it moves forward. */
@@ -580,11 +670,30 @@ export function createTrialService(
             customerId: code.customer,
             action: code.action,
             until: code.until ? new Date(code.until) : null,
+            payload: read.payload,
+            signature: read.signature,
           })
           .onConflictDoNothing()
           .returning({ nonce: trialCodes.nonce });
         if (!used) {
-          throw new TrialRefusedError("This unlock code was already used.");
+          /*
+           * A code applied before its signed text was kept (8 Dec 2026) may be typed again once, to
+           * keep it: it is stored now and applied as it was then. Any other code works only once.
+           */
+          const [kept] = await transaction
+            .update(trialCodes)
+            .set({ payload: read.payload, signature: read.signature })
+            .where(
+              and(
+                eq(trialCodes.nonce, code.nonce),
+                eq(trialCodes.customerId, code.customer),
+                isNull(trialCodes.payload),
+              ),
+            )
+            .returning({ nonce: trialCodes.nonce });
+          if (!kept) {
+            throw new TrialRefusedError("This unlock code was already used.");
+          }
         }
         const set: Partial<typeof trialState.$inferInsert> = {
           updatedAt: now(),
