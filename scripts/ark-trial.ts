@@ -5,7 +5,8 @@
  *   bun scripts/ark-trial.ts keygen [--dir <folder>]
  *       Makes the signing key. The PRIVATE key is written to <folder>/ark-trial-private.pem
  *       (default ~/.arktrial), readable by you alone, and is never printed. Only the PUBLIC key is
- *       printed: that is the one to post on #109 or set as ARK_TRIAL_PUBLIC_KEY.
+ *       printed: that is the one to post on #109, to be built into the next release
+ *       (shared/trial-public-key.ts). No setting adds a key on an install (8 Dec 2026).
  *
  *   bun scripts/ark-trial.ts sign-profile <draft.json> [--key <pem>] [--out <file>]
  *       Checks a draft profile and writes <customer>.arktrial next to it (or to --out).

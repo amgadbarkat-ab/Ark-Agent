@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Activation is checked more strictly (Amgad, 8 Dec 2026)
+
+- ArkAgent now re-checks a stored licence, trial code or trial setup file against BlackArk's built-in keys every time it reads it, and what an unlock code changed counts only while the signed code behind it is kept. Anything that no longer matches what BlackArk signed counts as not activated, until a genuine key or code is typed in again. A trial unlock code entered before this version can be typed again once to keep it.
+- The desktop app starts its server with only its own settings. Settings for ArkAgent, Bun or Node that come from the computer's own environment are left out; a company's own certificate setting is still passed through.
+
 ### Only BlackArk's own keys activate ArkAgent (Amgad, 8 Dec 2026)
 
 - **What was possible:** on a desktop install, three settings in ArkAgent's own settings file could add a signing key: `ARK_LICENSE_PUBLIC_KEY`, `ARK_TRIAL_PUBLIC_KEY` and `ARK_SELF_SERVE_TRIAL_PUBLIC_KEY`. Someone who edited that file could sign their own licence or trial code, and ArkAgent accepted it.

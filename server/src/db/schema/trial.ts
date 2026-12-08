@@ -60,6 +60,12 @@ export const trialCodes = pgTable("trial_codes", {
   action: text("action").notNull(),
   until: at("until"),
   appliedAt: at("applied_at").notNull().defaultNow(),
+  /**
+   * The signed text and its signature, exactly as typed (8 Dec 2026), so what a code changed can be
+   * checked again on every read. Null for a code applied before then: typing it again fills them in.
+   */
+  payload: text("payload"),
+  signature: text("signature"),
 });
 
 /**

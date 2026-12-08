@@ -603,6 +603,13 @@
       "when": 1796488854145,
       "tag": "0085_shell_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796741595741,
+      "tag": "0086_trial_code_text",
+      "breakpoints": true
     }
   ]
 }
