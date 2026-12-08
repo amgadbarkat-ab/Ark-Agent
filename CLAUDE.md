@@ -45,8 +45,9 @@ fixed or Amgad accepts it.
 
 ## Signing releases (Amgad, 6 Dec 2026)
 
-A person approves the `update-signing` step of publish-release.yml: Amgad or the COO, who are both
-required reviewers of that environment. The PE does not approve it. The Claude GitHub App that agent
+A person approves the `update-signing` step of publish-release.yml: Amgad or the COO, both signed in
+to Amgad's GitHub account, which is the environment's required reviewer. There is no second reviewer
+account (Amgad, 7 Dec 2026). The PE does not approve it. The Claude GitHub App that agent
 sessions work through has no permission to approve deployments ("Resource not accessible by
 integration"), and Amgad cannot grant it. Never try another route: no personal GitHub key, and no
 change to the environment's protection.
@@ -56,9 +57,11 @@ own security check, then the Security Engineer's, with no blocking finding open 
 accepted it). Then it posts on #149 that the checks are done, with the run's link, and asks Amgad or
 the COO to approve. If a blocking finding is open, the PE says so, and does not ask for approval.
 
-Two reviewers close the Security Engineer's finding F1 (one GitHub account, which agent sessions also
-use, merges, releases and approves signing, with no second person). Amgad accepted F1 in writing on
-5 Dec 2026 until the COO is added as the second reviewer.
+The Security Engineer's finding F1 (one GitHub account, which agent sessions also use, merges,
+releases and approves signing, with no second person) stays open as an accepted risk. Amgad accepted
+it in writing on 5 Dec 2026, and on 7 Dec 2026 decided against a second reviewer account, so the
+acceptance has no end date. GitHub's log shows only Amgad's account for every approval, whoever
+clicked. Do not ask for a second reviewer again unless Amgad raises it.
 
 ## Control Board (Amgad, 4 Dec 2026)
 
