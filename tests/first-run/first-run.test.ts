@@ -40,9 +40,13 @@ const SERVER_DIR = join(ROOT, "server");
 const DIST = join(ROOT, "app", "dist");
 
 // Playwright is a dependency of agent-computer, which drives browsers for a living; the root has none.
-const playwright = createRequire(join(ROOT, "agent-computer", "package.json"))(
-  "playwright",
-) as typeof import("playwright");
+// Loaded only when this suite runs: the root `bun test` reads this file too, to skip it, and its job
+// does not install agent-computer's dependencies.
+function loadPlaywright(): typeof import("playwright") {
+  return createRequire(join(ROOT, "agent-computer", "package.json"))(
+    "playwright",
+  ) as typeof import("playwright");
+}
 
 const STEP_MS = 30_000;
 const ADMIN = {
@@ -272,7 +276,7 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       );
     }
     const executablePath = process.env.FIRST_RUN_BROWSER?.trim();
-    browser = await playwright.chromium.launch(
+    browser = await loadPlaywright().chromium.launch(
       executablePath ? { executablePath } : {},
     );
   }, 60_000);
