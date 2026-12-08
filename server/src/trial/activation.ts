@@ -222,9 +222,47 @@ export function createActivationService(
     paymentReceivedAt: null as Date | null,
   };
 
+  /**
+   * The stored activation, only while it is still exactly what BlackArk signed (Amgad, 8 Dec 2026).
+   * The row keeps the signed text it was made from; on every read that text is checked against the
+   * keys built into this release, and every column the checks use must match it. Otherwise it counts
+   * as no activation, and the next key typed in replaces it.
+   */
   async function load(): Promise<Row | undefined> {
     const [row] = await database.select().from(activationState).limit(1);
-    return row;
+    if (!row) return undefined;
+    if (stillSigned(row)) return row;
+    console.error(
+      JSON.stringify({ type: "activation-row-untrusted", kind: row.kind }),
+    );
+    return undefined;
+  }
+
+  function stillSigned(row: Row): boolean {
+    const keys =
+      row.kind === "license"
+        ? options.licenseKeys
+        : [...options.trialKeys, ...(options.selfServeKeys ?? [])];
+    if (!signedByAny(keys, row.payload, row.signature)) return false;
+    let code: ActivationCode;
+    try {
+      ({ code } = readActivationCode(
+        `${CODE_PREFIX}${row.payload}.${row.signature}`,
+      ));
+    } catch {
+      return false;
+    }
+    const until = code.action === "license" ? code.validUntil : code.until;
+    return (
+      code.action === row.kind &&
+      code.customer === row.customerId &&
+      code.nonce === row.nonce &&
+      code.plan === row.planId &&
+      (code.action === "license" ? code.seats : null) === row.seats &&
+      (code.addons ?? []).join(",") === row.addons &&
+      new Date(until).getTime() === row.validUntil.getTime() &&
+      new Date(code.issuedAt).getTime() === row.issuedAt.getTime()
+    );
   }
 
   /** The later of the clock and what this install has seen, remembered as it moves forward. */

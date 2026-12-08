@@ -440,7 +440,12 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
         .getByLabel("Trial activation code or licence key")
         .fill(install.licence);
       await page.getByRole("button", { name: "Activate", exact: true }).click();
-      await page.getByRole("alert").first().waitFor({ timeout: STEP_MS });
+      // Refused for the reason that matters, not any other.
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "is not signed by BlackArk" })
+        .first()
+        .waitFor({ timeout: STEP_MS });
       await page.waitForTimeout(2_000);
       expect(new URL(page.url()).pathname).toBe("/activate");
       expect(

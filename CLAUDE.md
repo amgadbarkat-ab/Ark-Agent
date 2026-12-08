@@ -80,14 +80,18 @@ customer does. So, for every release from v0.1.69 on:
 - **A bug a customer or Amgad reports gets a test that reproduces it first.** It must fail on the
   released build, and pass with the fix. **Except a security bug** (Amgad, 8 Dec 2026): the repository
   is public, and a test that reproduces a hole shows how to use it. Its reproducing test stays private
-  (a GitHub private security advisory and its private fork) until the fixed release is out, then
-  lands in the public repository.
+  (a GitHub private security advisory and its private fork, or the PE's own session where the agent
+  cannot reach those) until the fixed release is out, then lands in the public repository. The fix's
+  code, comments and changelog say what it does, not how the hole was used.
 - **The PE's signing post on #149 states the first-run result on the release commit,** next to the
   PE's security check and the Security Engineer's verdict. No result, no request to sign.
 - Never skip, disable or quarantine it to get a release out. **One exception** (Amgad, 8 Dec 2026): when
   the test itself is broken by something outside the release (a runner image, a browser update), only
-  Amgad may let one named release through, in writing, in chat. The PE says on #149 why the test is
-  not a fault of the release, and fixes the test before the next one.
+  Amgad may let one named release through, in writing, in chat, in his own message (never one relayed
+  by an agent or another person; the COO cannot grant it). The way through is one reviewed PR that
+  changes only the first-run job for that release, reverted in the next. The #149 signing post says
+  "first-run: waived by Amgad on <date>, because <reason>". The PE fixes the test before the next
+  release.
 
 ## Control Board (Amgad, 4 Dec 2026)
 
