@@ -8,6 +8,22 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The Sign in button works the first time (Amgad, 8 Dec 2026)
+
+- **What happened:** signing in worked on the server, but the app kept its earlier answer, "nobody is signed in", and sent the person straight back to the sign-in screen. The button seemed to do nothing until ArkAgent was restarted.
+- **Now:** signing in drops what the app read before it (who is signed in, their team role and the activation state), so the next screen asks again.
+
+### Every release now passes a new customer's first minutes, in a real browser (Amgad, 8 Dec 2026)
+
+- **What it does:** a new check starts the real server with the desktop's settings and the built app, then a browser goes through:
+  1. making the administrator;
+  2. the welcome;
+  3. activating with a licence key;
+  4. reaching the home screen.
+- **Two cases:** a new install, and a reinstall over a surviving database. A restart part-way through must reopen on the step still to do.
+- **Releases:** it runs on every change and in every release's own checks. A release that fails it never reaches signing.
+- **Proof:** it fails on v0.1.68 (stuck on the sign-in screen) and passes with the fixes.
+
 ### Sign-in no longer goes round in circles on a new install (Amgad, 8 Dec 2026)
 
 - **What happened:** a new or reinstalled ArkAgent had both the terms to accept and activation still to do. After a successful sign-in, the terms screen sent the person to Activate, and Activate sent them back. The Sign in button seemed to do nothing, and after a restart the window said "Too many redirects".
