@@ -1,0 +1,387 @@
+/**
+ * A new customer's first minutes, in a real browser, before every release (Amgad, 8 Dec 2026).
+ *
+ * WHY. v0.1.66 to v0.1.68 passed every check and still could not be used: a new install signed in,
+ * and then the terms screen sent the person to Activate and Activate sent them back, for ever. Every
+ * piece had its own tests; nothing walked through what a customer actually does. This does.
+ *
+ * WHAT. The real server (`server/src/index.ts`) with the settings the desktop app gives it, against a
+ * database made for the run, and the built app served by `app/serve.ts` exactly as an install serves
+ * it. A browser then does what a person does:
+ *
+ * 1. A NEW INSTALL: the window opens with its set-up secret, the person makes the administrator's
+ *    account, goes through the welcome walk-through, types a licence key on Activate, and reaches the
+ *    home screen.
+ * 2. A REINSTALL OVER A SURVIVING DATABASE (Amgad's PC, 8 Dec): the administrator already exists, the
+ *    window has no set-up secret, and nothing is activated. Sign in, welcome, Activate, home.
+ * 3. A RESTART WHILE SIGNED IN: the same window reloaded mid-way opens on the step still to do.
+ *
+ * Every screen change is checked for the error page ("Something went wrong", "Too many redirects"),
+ * and each step must arrive within a time limit, so a loop or a dead button fails here instead of on
+ * a customer's computer.
+ *
+ * Not part of `bun run test`: it starts a server, the app and a browser. CI runs it on every change
+ * (`bun run test:first-run`), and a release is not offered for signing without it passing.
+ * Needs the built app (`bun run --cwd app build`) and a PostgreSQL with pgvector (TEST_DATABASE_URL).
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { SQL } from "bun";
+import { testDatabaseUrl } from "../../server/tests/support/database";
+import { CODE_PREFIX, encodeBase64Url } from "../../shared/trial";
+import { publicKeyToBase64, signText } from "../../shared/trial-sign";
+
+const ENABLED = process.env.OPENBOT_FIRST_RUN === "1";
+const ROOT = join(import.meta.dir, "..", "..");
+const SERVER_DIR = join(ROOT, "server");
+const DIST = join(ROOT, "app", "dist");
+
+// Playwright is a dependency of agent-computer, which drives browsers for a living; the root has none.
+// Loaded only when this suite runs: the root `bun test` reads this file too, to skip it, and its job
+// does not install agent-computer's dependencies.
+function loadPlaywright(): typeof import("playwright") {
+  return createRequire(join(ROOT, "agent-computer", "package.json"))(
+    "playwright",
+  ) as typeof import("playwright");
+}
+
+const STEP_MS = 30_000;
+const ADMIN = {
+  name: "First Run Admin",
+  email: "admin@first-run.test",
+  password: "first-run-password-1",
+};
+
+async function freePort(): Promise<number> {
+  const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+  const port = probe.port as number;
+  await probe.stop(true);
+  return port;
+}
+
+/** A licence key signed with a key made for this run, which the server is told to trust. */
+function licenceKey() {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const payload = encodeBase64Url(
+    JSON.stringify({
+      v: 1,
+      action: "license",
+      customer: "first-run-test",
+      nonce: randomBytes(12).toString("base64url"),
+      issuedAt: new Date().toISOString(),
+      plan: "team",
+      seats: 1,
+      maxAgents: 5,
+      validUntil: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    }),
+  );
+  return {
+    code: `${CODE_PREFIX}${payload}.${signText(privateKey, payload)}`,
+    publicKey: publicKeyToBase64(publicKey),
+  };
+}
+
+type Install = {
+  appUrl: string;
+  setupToken: string;
+  licence: string;
+  serverLog: string;
+  stop: () => Promise<void>;
+};
+
+/** Server and app as the desktop starts them (desktop/src-tauri/src/env.rs), on a fresh database. */
+async function startInstall(): Promise<Install> {
+  const base = new URL(testDatabaseUrl());
+  const databaseName = `ark_first_run_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const adminUrl = new URL(base);
+  adminUrl.pathname = "/postgres";
+  const owner = new SQL(adminUrl.toString(), { max: 1 });
+  await owner.unsafe(`create database ${databaseName}`);
+  const databaseUrl = new URL(base);
+  databaseUrl.pathname = `/${databaseName}`;
+
+  const plain = {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "",
+    DATABASE_URL: databaseUrl.toString(),
+  };
+  const migrate = Bun.spawnSync(
+    ["bun", "--no-env-file", "scripts/migrate.ts"],
+    { cwd: SERVER_DIR, env: plain },
+  );
+  if (migrate.exitCode !== 0) {
+    throw new Error(`Migration failed: ${migrate.stderr.toString()}`);
+  }
+
+  const [serverPort, appPort] = [await freePort(), await freePort()];
+  const setupToken = randomBytes(32).toString("hex");
+  const { code, publicKey } = licenceKey();
+  const serverLog = join(
+    "/tmp",
+    `ark-first-run-${randomUUID().slice(0, 8)}.log`,
+  );
+  const appOrigins = [
+    `http://localhost:${appPort}`,
+    `http://127.0.0.1:${appPort}`,
+    `http://[::1]:${appPort}`,
+  ].join(",");
+
+  const server = Bun.spawn(
+    ["sh", "-c", `exec bun --no-env-file src/index.ts > ${serverLog} 2>&1`],
+    {
+      cwd: SERVER_DIR,
+      env: {
+        ...plain,
+        PORT: String(serverPort),
+        SERVER_PORT: String(serverPort),
+        NODE_ENV: "development",
+        KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+        INTELLIGENCE_API_URL: "http://127.0.0.1:1",
+        INTELLIGENCE_GATEWAY_WS_URL: "ws://127.0.0.1:1",
+        INTELLIGENCE_API_KEY: "unused",
+        TENANT_PACKAGE_DIR: join(ROOT, "examples", "fintech"),
+        SERVER_INTERNAL_URL: `http://127.0.0.1:${serverPort}`,
+        OPENBOT_PUBLIC_URL: `http://localhost:${serverPort}`,
+        // What the desktop writes on every start (env.rs): one person per sign-in, made at first start.
+        OPENBOT_SINGLE_USER: "false",
+        OPENBOT_PASSWORD_SIGNIN: "true",
+        INITIAL_ADMIN_EMAILS: "",
+        BETTER_AUTH_URL: `http://localhost:${serverPort}`,
+        TRUSTED_ORIGINS: appOrigins,
+        ARK_LOOPBACK_HOST_ONLY: "true",
+        ARK_SETUP_TOKEN: setupToken,
+        ARK_ACTIVATION_REQUIRED: "true",
+        // The licence key above is signed with a key made for this run.
+        ARK_LICENSE_PUBLIC_KEY: publicKey,
+      },
+      stdout: "ignore",
+      stderr: "ignore",
+    },
+  );
+  const app = Bun.spawn(["bun", "serve.ts"], {
+    cwd: join(ROOT, "app"),
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      APP_PORT: String(appPort),
+      SERVER_PORT: String(serverPort),
+      LISTEN_HOSTS: "127.0.0.1",
+      ARK_LOOPBACK_HOST_ONLY: "true",
+    },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+
+  const appUrl = `http://127.0.0.1:${appPort}`;
+  let up = false;
+  for (let attempt = 0; attempt < 240 && !up; attempt++) {
+    try {
+      const answer = await fetch(`${appUrl}/api/auth/ok`);
+      up = answer.status < 500;
+    } catch {
+      // Not listening yet.
+    }
+    if (!up) await Bun.sleep(500);
+  }
+  if (!up) {
+    server.kill();
+    app.kill();
+    throw new Error(
+      `The server did not come up. Its log:\n${await Bun.file(serverLog)
+        .text()
+        .catch(() => "(none)")}`,
+    );
+  }
+
+  return {
+    appUrl,
+    setupToken,
+    licence: code,
+    serverLog,
+    stop: async () => {
+      server.kill();
+      app.kill();
+      await Promise.all([server.exited, app.exited]);
+      await owner.unsafe(
+        `drop database if exists ${databaseName} with (force)`,
+      );
+      await owner.close();
+    },
+  };
+}
+
+type Page = import("playwright").Page;
+
+/** Fails on the error page, which is what a redirect loop and a crash both end in. */
+async function noErrorPage(page: Page) {
+  const text = await page.locator("body").innerText();
+  expect(text).not.toContain("Something went wrong");
+  expect(text).not.toContain("Too many redirects");
+}
+
+/** Wait for a screen by its words, then check it is not the error page. */
+async function arriveAt(page: Page, words: string, path?: string) {
+  await page.getByText(words, { exact: false }).first().waitFor({
+    timeout: STEP_MS,
+  });
+  if (path) expect(new URL(page.url()).pathname).toBe(path);
+  await noErrorPage(page);
+}
+
+/**
+ * The welcome walk-through: Continue until Get started. The administrator's first step on a desktop
+ * install (the terms are asked of staff, not of the administrator: server/src/people/terms.ts).
+ */
+async function finishOnboarding(page: Page) {
+  await arriveAt(page, "Welcome to", "/onboarding");
+  for (let screen = 0; screen < 10; screen++) {
+    const start = page.getByRole("button", { name: "Get started" });
+    if (await start.count()) {
+      await start.click();
+      return;
+    }
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.waitForTimeout(300);
+  }
+  throw new Error("Onboarding never offered Get started.");
+}
+
+async function activate(page: Page, licence: string) {
+  await arriveAt(page, "Activate ArkAgent", "/activate");
+  await page.getByLabel("Trial activation code or licence key").fill(licence);
+  await page.getByRole("button", { name: "Activate", exact: true }).click();
+  // "Done. Your paid licence is active." shows for a moment, then the app moves on by itself.
+}
+
+/** The home screen: no step left, nothing in the way. */
+async function arriveHome(page: Page) {
+  await page.waitForURL((url) => url.pathname === "/", { timeout: STEP_MS });
+  // The page settles: a loop would move it off "/" again within this time.
+  await page.waitForTimeout(2_000);
+  expect(new URL(page.url()).pathname).toBe("/");
+  await noErrorPage(page);
+}
+
+describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
+  let browser: import("playwright").Browser;
+
+  beforeAll(async () => {
+    if (!existsSync(join(DIST, "index.html"))) {
+      throw new Error(
+        "app/dist is missing: build the app first (bun run --cwd app build).",
+      );
+    }
+    const executablePath = process.env.FIRST_RUN_BROWSER?.trim();
+    browser = await loadPlaywright().chromium.launch(
+      executablePath ? { executablePath } : {},
+    );
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  test("a new install: make the administrator, onboarding, activate, home", async () => {
+    const install = await startInstall();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      // The desktop opens its own window with the set-up secret in the fragment.
+      await page.goto(`${install.appUrl}/#ark-setup=${install.setupToken}`);
+      await arriveAt(page, "Make the administrator's account");
+      await page.getByLabel("Your name").fill(ADMIN.name);
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+      await page.getByLabel("The password again").fill(ADMIN.password);
+      await page
+        .getByRole("button", { name: "Make the account and sign in" })
+        .click();
+
+      await finishOnboarding(page);
+      await activate(page, install.licence);
+      await arriveHome(page);
+
+      // Opened again after a restart: straight in, nothing asked twice.
+      await page.goto(install.appUrl);
+      await arriveHome(page);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(install.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await install.stop();
+    }
+  }, 180_000);
+
+  test("a reinstall over a surviving database: sign in, onboarding, activate, home", async () => {
+    const install = await startInstall();
+    // The administrator survived the uninstall; the terms and the activation did not.
+    const made = await fetch(`${install.appUrl}/api/team/setup`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: install.appUrl,
+        "x-ark-setup-token": install.setupToken,
+      },
+      body: JSON.stringify(ADMIN),
+    });
+    expect(made.status).toBe(201);
+
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    if (process.env.FIRST_RUN_DEBUG)
+      page.on("response", async (r) => {
+        if (r.url().includes("/api/"))
+          console.log(
+            r.request().method(),
+            new URL(r.url()).pathname,
+            r.status(),
+            (r.headers()["set-cookie"] ?? "").slice(0, 80),
+            r.status() >= 300
+              ? (await r.text().catch(() => "")).slice(0, 200)
+              : "",
+          );
+      });
+    try {
+      // A window with no set-up secret: the sign-in form, not the make-the-account one.
+      await page.goto(install.appUrl);
+      await arriveAt(page, "Sign in to");
+      expect(
+        await page.getByText("Make the administrator's account").count(),
+      ).toBe(0);
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password").fill(ADMIN.password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+      // Restarted on the welcome screen, still signed in: it opens there again, not an error.
+      await arriveAt(page, "Welcome to", "/onboarding");
+      await page.reload();
+      await finishOnboarding(page);
+
+      await arriveAt(page, "Activate ArkAgent", "/activate");
+      await page.reload();
+      await activate(page, install.licence);
+      await arriveHome(page);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(install.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await install.stop();
+    }
+  }, 180_000);
+});

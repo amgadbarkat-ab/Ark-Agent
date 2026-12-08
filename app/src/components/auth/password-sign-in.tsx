@@ -9,6 +9,8 @@ import { authKeys, takeSignInNotice } from "@/lib/auth/queries";
 import { setupSecretHeaders } from "@/lib/auth/setup-secret";
 import { tryClient } from "@/lib/client";
 import { sentenceNow, useT } from "@/lib/i18n";
+import { teamKeys } from "@/lib/team/queries";
+import { activationQueryOptions } from "@/lib/trial/queries";
 import { queryClient } from "@/query-client";
 
 /**
@@ -58,7 +60,16 @@ export function PasswordSignIn() {
       else setError(t("That email and password do not match."));
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    /*
+     * Somebody else from here on: what was read before signing in is dropped, not just marked old.
+     * The signed-in guard reads these with `ensureQueryData`, which takes a cached answer as it finds
+     * it, stale or not, and nothing on this screen watches them, so marking them old refetched
+     * nothing: the guard read "nobody" again and sent the person back here (Amgad, 8 Dec 2026: the
+     * Sign in button seemed to do nothing until ArkAgent was restarted).
+     */
+    queryClient.removeQueries({ queryKey: authKeys.currentUser() });
+    queryClient.removeQueries({ queryKey: teamKeys.me });
+    queryClient.removeQueries({ queryKey: activationQueryOptions().queryKey });
     await navigate({ to: "/" });
   }
 

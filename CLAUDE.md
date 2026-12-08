@@ -63,6 +63,26 @@ it in writing on 5 Dec 2026, and on 7 Dec 2026 decided against a second reviewer
 acceptance has no end date. GitHub's log shows only Amgad's account for every approval, whoever
 clicked. Do not ask for a second reviewer again unless Amgad raises it.
 
+## Testing before a release (Amgad, 8 Dec 2026)
+
+v0.1.66–v0.1.68 passed every check and a new customer still could not get in: after sign-in, two
+screens sent the person between them for ever. Every piece was tested; nothing walked through what a
+customer does. So, for every release from v0.1.69 on:
+
+- **The first-run test must pass on the release commit.** `tests/first-run/` (`bun run test:first-run`,
+  CI job "first run (new customer)") starts the real server with the desktop's settings and the built
+  app, and a browser makes the administrator, goes through the welcome, activates and reaches the home
+  screen, on a new install and on a reinstall over a surviving database. It is part of `verify`, so
+  the publish run's own checks fail without it, and the run never reaches signing.
+- **A change to what a customer meets first extends that test in the same PR:** set-up, sign-in, the
+  steps after it (terms, onboarding, own password, activation), the desktop's server settings, or the
+  first screens.
+- **A bug a customer or Amgad reports gets a test that reproduces it first.** It must fail on the
+  released build, and pass with the fix.
+- **The PE's signing post on #149 states the first-run result on the release commit,** next to the
+  PE's security check and the Security Engineer's verdict. No result, no request to sign.
+- Never skip, disable or quarantine it to get a release out.
+
 ## Control Board (Amgad, 4 Dec 2026)
 
 `infra/control-board/` is where BlackArk sees and manages every customer, subscription, payment,

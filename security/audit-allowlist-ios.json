@@ -120,6 +120,18 @@
       "package": "tar",
       "reason": "Decided 2026-12-05 (PE). node-tar is only in the iOS shell's build tool: @capacitor/cli (8.5.3, and 9.1.0 too) requires tar ^7.5.3, and uses it solely to extract the template archives bundled inside its own npm package during `cap add ios` on a build machine (dist/util/template.js, dist/util/spm.js). No archive from a customer, the network or the app is ever extracted, and nothing of tar ships in the iOS app. The fix exists only in tar 8, which fails under Bun (`m.addEventListener` is undefined in tar 8.1.3's extract; CI run 47539873945), and Bun runs the CLI. Look again when @capacitor/cli moves to tar 8 or tar 8 runs under Bun.",
       "expires": "2027-03-31"
+    },
+    {
+      "advisory": "GHSA-5qxq-cgm8-6j7r",
+      "package": "tar",
+      "reason": "Decided 2026-12-08 (PE), as the tar advisories of 2026-12-05: a crafted archive with a deep symlink linkpath exhausting memory in async extract (published 2026-12-07, fixed only in tar 8). node-tar is only in the iOS shell's build tool: @capacitor/cli (8.5.3, and 9.1.0 too) requires tar ^7.5.3, and uses it solely to extract the template archives bundled inside its own npm package during `cap add ios` on a build machine (dist/util/template.js, dist/util/spm.js). No archive from a customer, the network or the app is ever extracted, and nothing of tar ships in the iOS app. The fix exists only in tar 8, which fails under Bun (`m.addEventListener` is undefined in tar 8.1.3's extract; CI run 47539873945), and Bun runs the CLI. Look again when @capacitor/cli moves to tar 8 or tar 8 runs under Bun.",
+      "expires": "2027-03-31"
+    },
+    {
+      "advisory": "GHSA-343g-5v7x-x325",
+      "package": "tar",
+      "reason": "Decided 2026-12-08 (PE), as the tar advisories of 2026-12-05: a crafted archive with an uncapped linkpath exhausting memory in async path reservation (published 2026-12-07, fixed only in tar 8). node-tar is only in the iOS shell's build tool: @capacitor/cli (8.5.3, and 9.1.0 too) requires tar ^7.5.3, and uses it solely to extract the template archives bundled inside its own npm package during `cap add ios` on a build machine (dist/util/template.js, dist/util/spm.js). No archive from a customer, the network or the app is ever extracted, and nothing of tar ships in the iOS app. The fix exists only in tar 8, which fails under Bun (`m.addEventListener` is undefined in tar 8.1.3's extract; CI run 47539873945), and Bun runs the CLI. Look again when @capacitor/cli moves to tar 8 or tar 8 runs under Bun.",
+      "expires": "2027-03-31"
     }
   ]
 }
