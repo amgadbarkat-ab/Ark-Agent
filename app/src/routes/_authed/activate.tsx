@@ -31,9 +31,10 @@ export const Route = createFileRoute("/_authed/activate")({
   beforeLoad: async ({ context }) => {
     const activation = await context.queryClient
       .fetchQuery(activationQueryOptions())
-      .catch(() => null);
-    // Activated, or nothing to activate: this screen has nothing to ask.
-    if (!activation || activation.allowed) {
+      .catch(() => undefined);
+    // Activated, or nothing to activate: this screen has nothing to ask. A failed read stays here:
+    // the signed-in guard would only send the person back (lib/auth/gates.ts).
+    if (activation === null || activation?.allowed === true) {
       throw redirect({ to: "/" });
     }
   },

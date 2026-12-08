@@ -8,6 +8,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Sign-in no longer goes round in circles on a new install (Amgad, 8 Dec 2026)
+
+- **What happened:** a new or reinstalled ArkAgent had both the terms to accept and activation still to do. After a successful sign-in, the terms screen sent the person to Activate, and Activate sent them back. The Sign in button seemed to do nothing, and after a restart the window said "Too many redirects".
+- **Now:** the steps after sign-in come one at a time, in order:
+  1. the terms;
+  2. onboarding;
+  3. a staff member's own password;
+  4. activation.
+
+  Only the first one still to do opens, and it stays open until it is done.
+- **Also:** the Activate screen now stays put when it briefly cannot read the activation state, instead of sending the person away and back.
+
 ## 0.1.68
 
 ### Vitrina: a 3D map flyover of the area, drawn on the computer, free (Amgad, 6 Dec 2026)
