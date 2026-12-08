@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Only BlackArk's own keys activate ArkAgent (Amgad, 8 Dec 2026)
+
+- **What was possible:** on a desktop install, three settings in ArkAgent's own settings file could add a signing key: `ARK_LICENSE_PUBLIC_KEY`, `ARK_TRIAL_PUBLIC_KEY` and `ARK_SELF_SERVE_TRIAL_PUBLIC_KEY`. Someone who edited that file could sign their own licence or trial code, and ArkAgent accepted it.
+- **Now:** ArkAgent trusts only the keys built into the release, and no setting adds one.
+- **Proof:** a new first-run case puts a home-made key in all three settings and types a licence signed with it. Activate refuses it, and nothing opens.
+
 ## 0.1.69
 
 ### The Sign in button works the first time (Amgad, 8 Dec 2026)

@@ -93,13 +93,10 @@ type Row = typeof trialState.$inferSelect;
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
-/** The keys this build trusts: the built-in ones, and the variable where a server is allowed one. */
-export function trialKeysFrom(
-  builtIn: readonly string[],
-  variable: string | undefined,
-): KeyObject[] {
+/** The keys this build trusts: the built-in ones only. No setting adds one (Amgad, 8 Dec 2026). */
+export function trialKeysFrom(builtIn: readonly string[]): KeyObject[] {
   const keys: KeyObject[] = [];
-  for (const encoded of [...builtIn, ...(variable?.split(",") ?? [])]) {
+  for (const encoded of builtIn) {
     if (!encoded.trim()) continue;
     try {
       keys.push(publicKeyFromBase64(encoded));
