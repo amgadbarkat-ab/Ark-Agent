@@ -353,7 +353,10 @@ const agentVault = {
 /*
  * A customer trial on this install (#109): a signed profile, its end, and the block on making more
  * employees. Built before the stores it changes, because it wraps them. Only the keys built into this
- * release are trusted on a desktop install; a server may add one in ARK_TRIAL_PUBLIC_KEY.
+ * release are trusted, on every install: no setting adds one (Amgad, 8 Dec 2026, closed for good).
+ * ARK_TRIAL_PUBLIC_KEY, ARK_LICENSE_PUBLIC_KEY and ARK_SELF_SERVE_TRIAL_PUBLIC_KEY used to add keys
+ * wherever single-user mode was off, which is every desktop install: a customer could put their own
+ * key in `.env` and sign their own licence. Tested in tests/first-run.
  */
 // Help & support (#149): recent warnings and errors, scrubbed as they are caught, for diagnostics
 // the person may choose to send. In memory only.
@@ -368,10 +371,7 @@ const support = createSupportService(database, {
     : {}),
 });
 const trial = createTrialService(database, {
-  keys: trialKeysFrom(
-    TRIAL_PUBLIC_KEYS,
-    config.singleUser ? undefined : process.env.ARK_TRIAL_PUBLIC_KEY,
-  ),
+  keys: trialKeysFrom(TRIAL_PUBLIC_KEYS),
   version: appVersion(),
   counts: () => installCounts(database),
 });
@@ -382,19 +382,10 @@ const trial = createTrialService(database, {
  */
 const activation = createActivationService(database, {
   required: process.env.ARK_ACTIVATION_REQUIRED?.trim() === "true",
-  trialKeys: trialKeysFrom(
-    TRIAL_PUBLIC_KEYS,
-    config.singleUser ? undefined : process.env.ARK_TRIAL_PUBLIC_KEY,
-  ),
-  licenseKeys: trialKeysFrom(
-    LICENSE_PUBLIC_KEYS,
-    config.singleUser ? undefined : process.env.ARK_LICENSE_PUBLIC_KEY,
-  ),
+  trialKeys: trialKeysFrom(TRIAL_PUBLIC_KEYS),
+  licenseKeys: trialKeysFrom(LICENSE_PUBLIC_KEYS),
   // blackark.uk's self-serve trial signer (v0.1.58): only ever a 7-day Ark Team trial code.
-  selfServeKeys: trialKeysFrom(
-    SELF_SERVE_TRIAL_PUBLIC_KEYS,
-    config.singleUser ? undefined : process.env.ARK_SELF_SERVE_TRIAL_PUBLIC_KEY,
-  ),
+  selfServeKeys: trialKeysFrom(SELF_SERVE_TRIAL_PUBLIC_KEYS),
   ...(process.env.ARK_TRIAL_URL?.trim()
     ? { trialUrl: process.env.ARK_TRIAL_URL.trim() }
     : {}),
@@ -2215,11 +2206,7 @@ const app = createApp(
     agentLimit,
     appVersion: appVersion(),
     activation,
-    keyConfigured:
-      trialKeysFrom(
-        TRIAL_PUBLIC_KEYS,
-        config.singleUser ? undefined : process.env.ARK_TRIAL_PUBLIC_KEY,
-      ).length > 0,
+    keyConfigured: trialKeysFrom(TRIAL_PUBLIC_KEYS).length > 0,
     audit: (event) =>
       recordAuditEvent(bootAuditStore, {
         eventType: event.eventType,

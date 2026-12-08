@@ -86,6 +86,8 @@ function licenceKey() {
 
 type Install = {
   appUrl: string;
+  /** The public half of this run's licence key. */
+  licenceKey: string;
   setupToken: string;
   licence: string;
   serverLog: string;
@@ -93,7 +95,14 @@ type Install = {
 };
 
 /** Server and app as the desktop starts them (desktop/src-tauri/src/env.rs), on a fresh database. */
-async function startInstall(): Promise<Install> {
+/**
+ * `trustRunKey`: the server trusts this run's licence key through the test-only preload
+ * (trust-run-key.ts), the one way in that an install does not have. `env` adds settings, as a
+ * customer could in their own `.env`.
+ */
+async function startInstall(
+  options: { trustRunKey?: boolean; env?: Record<string, string> } = {},
+): Promise<Install> {
   const base = new URL(testDatabaseUrl());
   const databaseName = `ark_first_run_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const adminUrl = new URL(base);
@@ -130,7 +139,11 @@ async function startInstall(): Promise<Install> {
   ].join(",");
 
   const server = Bun.spawn(
-    ["sh", "-c", `exec bun --no-env-file src/index.ts > ${serverLog} 2>&1`],
+    [
+      "sh",
+      "-c",
+      `exec bun --no-env-file ${options.trustRunKey === false ? "" : `--preload ${join(import.meta.dir, "trust-run-key.ts")} `}src/index.ts > ${serverLog} 2>&1`,
+    ],
     {
       cwd: SERVER_DIR,
       env: {
@@ -155,8 +168,9 @@ async function startInstall(): Promise<Install> {
         ARK_LOOPBACK_HOST_ONLY: "true",
         ARK_SETUP_TOKEN: setupToken,
         ARK_ACTIVATION_REQUIRED: "true",
-        // The licence key above is signed with a key made for this run.
-        ARK_LICENSE_PUBLIC_KEY: publicKey,
+        // Read only by the test-only preload; an install has no use for it.
+        FIRST_RUN_LICENSE_KEY: publicKey,
+        ...options.env,
       },
       stdout: "ignore",
       stderr: "ignore",
@@ -199,6 +213,7 @@ async function startInstall(): Promise<Install> {
 
   return {
     appUrl,
+    licenceKey: publicKey,
     setupToken,
     licence: code,
     serverLog,
@@ -384,4 +399,64 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await install.stop();
     }
   }, 180_000);
+  /*
+   * Amgad, 8 Dec 2026, closed for good: an install trusts only the keys built into the release. A
+   * customer who puts their own key in `.env` (ARK_LICENSE_PUBLIC_KEY, ARK_TRIAL_PUBLIC_KEY,
+   * ARK_SELF_SERVE_TRIAL_PUBLIC_KEY) and signs their own licence with it is refused.
+   */
+  test("a home-made licence key is refused, whatever the settings say", async () => {
+    const install = await startInstall({ trustRunKey: false });
+    await install.stop();
+    const own = await startInstall({
+      trustRunKey: false,
+      env: {
+        ARK_LICENSE_PUBLIC_KEY: install.licenceKey,
+        ARK_TRIAL_PUBLIC_KEY: install.licenceKey,
+        ARK_SELF_SERVE_TRIAL_PUBLIC_KEY: install.licenceKey,
+      },
+    });
+    const made = await fetch(`${own.appUrl}/api/team/setup`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: own.appUrl,
+        "x-ark-setup-token": own.setupToken,
+      },
+      body: JSON.stringify(ADMIN),
+    });
+    expect(made.status).toBe(201);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(own.appUrl);
+      await arriveAt(page, "Sign in to");
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password").fill(ADMIN.password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await finishOnboarding(page);
+      await arriveAt(page, "Activate ArkAgent", "/activate");
+      // The key the settings name, not this install's own: `install.licence` is signed with it.
+      await page
+        .getByLabel("Trial activation code or licence key")
+        .fill(install.licence);
+      await page.getByRole("button", { name: "Activate", exact: true }).click();
+      await page.getByRole("alert").first().waitFor({ timeout: STEP_MS });
+      await page.waitForTimeout(2_000);
+      expect(new URL(page.url()).pathname).toBe("/activate");
+      expect(
+        await page.getByText("Done. Your paid licence is active.").count(),
+      ).toBe(0);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(own.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await own.stop();
+    }
+  }, 240_000);
 });
