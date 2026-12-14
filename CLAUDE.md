@@ -93,6 +93,21 @@ customer does. So, for every release from v0.1.69 on:
   "first-run: waived by Amgad on <date>, because <reason>". The PE fixes the test before the next
   release.
 
+## What customers pay for is decided on BlackArk's side (Amgad, 8 Dec 2026)
+
+A check that runs on a customer's own computer can be worked around by someone who edits it; only
+what BlackArk runs is BlackArk's alone. So:
+
+- **Every paid feature's paid step runs on a service BlackArk runs** (blackark.uk, a relay, a Worker),
+  and that service checks the licence or the prepaid balance itself before it does the work. The app
+  only asks. Today: the staff relay refuses an office without a BlackArk-signed licence that has not
+  run out; the phone relay charges every call to the customer's prepaid balance on blackark.uk.
+- **On the customer's computer the app does what it can, not more:** it trusts only the keys built
+  into the release, re-checks what it stored against them on every read, needs BlackArk's signed
+  confirmation at least every 3 days for a licence that renews, and runs only its own release's
+  code (desktop `source_lock.rs`). These stop the cheap ways round; the rule above is what holds.
+- A PR that adds a paid feature says in its description where its paid step runs and what checks it.
+
 ## Control Board (Amgad, 4 Dec 2026)
 
 `infra/control-board/` is where BlackArk sees and manages every customer, subscription, payment,
