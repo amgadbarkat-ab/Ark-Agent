@@ -42,6 +42,9 @@ fn resolve_version_with(
     }
     match deployment::installed(root) {
         Some(installed) => Ok(installed.version),
+        // A release build lays down its own version, never a newer one it cannot check
+        // (source_lock.rs); the app then updates itself, and the deployment with it.
+        None if crate::source_lock::locked() => Ok(crate::source_lock::own_tag()),
         None => latest(),
     }
 }

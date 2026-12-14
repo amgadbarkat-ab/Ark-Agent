@@ -60,6 +60,12 @@ export const trialCodes = pgTable("trial_codes", {
   action: text("action").notNull(),
   until: at("until"),
   appliedAt: at("applied_at").notNull().defaultNow(),
+  /**
+   * The signed text and its signature, exactly as typed (8 Dec 2026), so what a code changed can be
+   * checked again on every read. Null for a code applied before then: typing it again fills them in.
+   */
+  payload: text("payload"),
+  signature: text("signature"),
 });
 
 /**
@@ -106,6 +112,13 @@ export const activationState = pgTable("activation_state", {
   installId: uuid("install_id").notNull().defaultRandom(),
   lastRenewAt: at("last_renew_at"),
   lastRenewError: text("last_renew_error"),
+  /**
+   * BlackArk's latest signed confirmation that this licence is current for this install (8 Dec
+   * 2026): {customer, installId, at}, as blackark.uk's renew/ sent it, with its signature. A
+   * licence that renews counts as paid only within 3 days of it (or of the key's own issue).
+   */
+  confirmedPayload: text("confirmed_payload"),
+  confirmedSignature: text("confirmed_signature"),
   activatedAt: at("activated_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });

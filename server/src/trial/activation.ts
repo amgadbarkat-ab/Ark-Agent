@@ -40,6 +40,7 @@ import {
 } from "../../../shared/plans";
 import {
   CODE_PREFIX,
+  decodeBase64Url,
   type TrialAddon,
   TrialFormatError,
 } from "../../../shared/trial";
@@ -58,7 +59,20 @@ import {
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
-export type ActivationState = "none" | "trial" | "paid" | "ended" | "expired";
+export type ActivationState =
+  | "none"
+  | "trial"
+  | "paid"
+  | "ended"
+  | "expired"
+  /** A licence that renews, not confirmed by BlackArk for this install within 3 days (8 Dec 2026). */
+  | "unconfirmed";
+
+/**
+ * How long a licence that renews keeps working without BlackArk confirming it (Amgad, 8 Dec 2026:
+ * 3 days). A key issued for use offline (no renewal address in it) is not affected.
+ */
+export const CONFIRM_WITHIN_DAYS = 3;
 
 export type ActivationView = {
   /** Whether this install must be activated before anything runs. */
@@ -149,6 +163,32 @@ type Row = typeof activationState.$inferSelect;
 export const NOT_ACTIVATED_MESSAGE =
   "ArkAgent is not activated on this computer. Enter your trial activation code or your licence key.";
 
+export const UNCONFIRMED_MESSAGE =
+  "ArkAgent could not confirm your licence with BlackArk in the last 3 days. Connect this computer to the internet: ArkAgent checks again by itself within a few minutes, and your conversations and settings are kept.";
+
+/** A confirmation from blackark.uk's renew/ (8 Dec 2026), read from its signed text, or null. */
+export function readConfirmation(
+  payload: string,
+): { customer: string; installId: string; at: Date } | null {
+  try {
+    const raw = JSON.parse(decodeBase64Url(payload)) as Record<string, unknown>;
+    const at = typeof raw.at === "string" ? new Date(raw.at) : null;
+    if (
+      raw.v !== 1 ||
+      raw.action !== "confirm" ||
+      typeof raw.customer !== "string" ||
+      typeof raw.installId !== "string" ||
+      !at ||
+      Number.isNaN(at.getTime())
+    ) {
+      return null;
+    }
+    return { customer: raw.customer, installId: raw.installId, at };
+  } catch {
+    return null;
+  }
+}
+
 function addonsOf(row: Row | undefined): TrialAddon[] {
   return row?.addons ? (row.addons.split(",") as TrialAddon[]) : [];
 }
@@ -222,9 +262,102 @@ export function createActivationService(
     paymentReceivedAt: null as Date | null,
   };
 
+  /**
+   * The stored activation, only while it is still exactly what BlackArk signed (Amgad, 8 Dec 2026).
+   * The row keeps the signed text it was made from; on every read that text is checked against the
+   * keys built into this release, and every column the checks use must match it. Otherwise it counts
+   * as no activation, and the next key typed in replaces it.
+   */
   async function load(): Promise<Row | undefined> {
     const [row] = await database.select().from(activationState).limit(1);
-    return row;
+    if (!row) return undefined;
+    if (stillSigned(row)) return row;
+    console.error(
+      JSON.stringify({ type: "activation-row-untrusted", kind: row.kind }),
+    );
+    return undefined;
+  }
+
+  /**
+   * When BlackArk last confirmed this licence for this install: its signed confirmation, checked
+   * against the built-in licence keys on every read, for this customer and this install. Null when
+   * there is none that checks.
+   */
+  function confirmedAt(row: Row): Date | null {
+    if (!row.confirmedPayload || !row.confirmedSignature) return null;
+    if (
+      !signedByAny(
+        options.licenseKeys,
+        row.confirmedPayload,
+        row.confirmedSignature,
+      )
+    ) {
+      return null;
+    }
+    const read = readConfirmation(row.confirmedPayload);
+    if (
+      !read ||
+      read.customer !== row.customerId ||
+      read.installId !== row.installId
+    ) {
+      return null;
+    }
+    return read.at;
+  }
+
+  /**
+   * Whether a licence still counts as paid here: one without a renewal address always does; one
+   * that renews only within CONFIRM_WITHIN_DAYS of the later of its own issue and BlackArk's last
+   * confirmation. Not asked where activation is not required.
+   */
+  function confirmedRecently(row: Row): boolean {
+    if (!options.required || !row.renewUrl) return true;
+    const confirmed = confirmedAt(row);
+    const latest = Math.max(
+      row.issuedAt.getTime(),
+      confirmed ? confirmed.getTime() : 0,
+    );
+    // The clock as it is now, not the latest time this install has seen: a clock that was once
+    // set ahead and then corrected must not keep a paying customer blocked (v0.1.70, L2).
+    return now().getTime() - latest <= CONFIRM_WITHIN_DAYS * DAY;
+  }
+
+  function stillSigned(row: Row): boolean {
+    const keys =
+      row.kind === "license"
+        ? options.licenseKeys
+        : [...options.trialKeys, ...(options.selfServeKeys ?? [])];
+    if (!signedByAny(keys, row.payload, row.signature)) return false;
+    let code: ActivationCode;
+    try {
+      ({ code } = readActivationCode(
+        `${CODE_PREFIX}${row.payload}.${row.signature}`,
+      ));
+    } catch {
+      return false;
+    }
+    // Signed only by the self-serve key: still only the short Ark Team trial it may sign (v0.1.58),
+    // checked against its own issue date so the limits hold whenever it is read.
+    if (
+      row.kind !== "license" &&
+      !signedByAny(options.trialKeys, row.payload, row.signature) &&
+      !selfServeTrialShapeOk(code, Date.parse(code.issuedAt))
+    ) {
+      return false;
+    }
+    const until = code.action === "license" ? code.validUntil : code.until;
+    return (
+      code.action === row.kind &&
+      code.customer === row.customerId &&
+      code.nonce === row.nonce &&
+      code.plan === row.planId &&
+      (code.action === "license" ? code.seats : null) === row.seats &&
+      (code.addons ?? []).join(",") === row.addons &&
+      new Date(until).getTime() === row.validUntil.getTime() &&
+      new Date(code.issuedAt).getTime() === row.issuedAt.getTime() &&
+      (code.action === "license" ? (code.renewUrl ?? null) : null) ===
+        row.renewUrl
+    );
   }
 
   /** The later of the clock and what this install has seen, remembered as it moves forward. */
@@ -333,7 +466,9 @@ export function createActivationService(
     });
     const rowActive = row ? at.getTime() < row.validUntil.getTime() : false;
     let view: ActivationView;
-    if (row?.kind === "license" && rowActive) view = fromRow("paid");
+    if (row?.kind === "license" && rowActive && !confirmedRecently(row))
+      view = fromRow("unconfirmed");
+    else if (row?.kind === "license" && rowActive) view = fromRow("paid");
     else if (profile?.status === "paid") view = fromProfile("paid", profile);
     else if (profile?.status === "trial") view = fromProfile("trial", profile);
     else if (row?.kind === "trial" && rowActive) view = fromRow("trial");
@@ -570,6 +705,14 @@ export function createActivationService(
         blockedReason: `Your licence ended on ${dayOf(view.until ?? "")}. Your conversations and settings are kept. Enter your renewed licence key to continue.`,
       };
     }
+    if (view.state === "unconfirmed") {
+      return {
+        ...base,
+        canRun: false,
+        blockedCode: "license_unconfirmed" as const,
+        blockedReason: UNCONFIRMED_MESSAGE,
+      };
+    }
     if (view.state === "ended") {
       return {
         ...base,
@@ -584,6 +727,36 @@ export function createActivationService(
       blockedCode: "not_activated" as const,
       blockedReason: NOT_ACTIVATED_MESSAGE,
     };
+  }
+
+  /**
+   * Keeps BlackArk's confirmation when it checks: signed with a built-in licence key, for the
+   * licence on file and this install, and dated now (within a few minutes either way). Anything
+   * else is not kept, and the licence goes on counting from the last one that was.
+   */
+  async function keepConfirmation(text: string, installId: string) {
+    const [payload, signature, extra] = text.split(".");
+    if (!payload || !signature || extra !== undefined) return;
+    if (!signedByAny(options.licenseKeys, payload, signature)) return;
+    const read = readConfirmation(payload);
+    const row = await load();
+    if (
+      !read ||
+      row?.kind !== "license" ||
+      read.customer !== row.customerId ||
+      read.installId !== installId ||
+      read.installId !== row.installId
+    ) {
+      return;
+    }
+    // Dated by BlackArk, not by this computer's clock, which may be wrong (Security Engineer,
+    // v0.1.70, H1): kept whatever the local time says, as long as it is not older than the one kept.
+    const kept = confirmedAt(row);
+    if (kept && kept.getTime() >= read.at.getTime()) return;
+    await database
+      .update(activationState)
+      .set({ confirmedPayload: payload, confirmedSignature: signature })
+      .where(eq(activationState.id, row.id));
   }
 
   /**
@@ -603,10 +776,12 @@ export function createActivationService(
     const row = await load();
     const license = row?.kind === "license" ? row : undefined;
     const url = license?.renewUrl ?? licenseUrl;
-    const wasPaid = (await current()).state === "paid";
+    // A licence only waiting for BlackArk's confirmation was paid: a key now is a renewal.
+    const wasPaid = ["paid", "unconfirmed"].includes((await current()).state);
     fetching.lastAttemptAt = now();
     let error: string | null = null;
     let outcome: "activated" | "renewed" | "unchanged" = "unchanged";
+    let confirmation: string | null = null;
     try {
       const response = await send(url, {
         method: "POST",
@@ -627,7 +802,10 @@ export function createActivationService(
       } else {
         const body = (await response.json().catch(() => ({}))) as {
           key?: unknown;
+          confirmed?: unknown;
         };
+        confirmation =
+          typeof body.confirmed === "string" ? body.confirmed : null;
         if (typeof body.key === "string" && body.key.trim()) {
           const read = readActivationCode(body.key);
           if (read.code.action !== "license") {
@@ -647,6 +825,8 @@ export function createActivationService(
             ? "The renewal did not send a licence key."
             : "The renewal address could not be reached.";
     }
+    if (!error && confirmation)
+      await keepConfirmation(confirmation, who.installId);
     fetching.lastError = error;
     if (!error) fetching.lastSuccessAt = now();
     if (outcome === "activated") fetching.paymentReceivedAt = now();

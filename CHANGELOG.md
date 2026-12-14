@@ -8,6 +8,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The desktop app runs only its own release's code (Amgad, 8 Dec 2026)
+
+- **Only its own version:** a release build of the desktop app downloads only its own version, from blackark.uk, and keeps it only when it matches the fingerprint built into the signed app.
+- **Checked every start:** before every start, it compares the files it took from that release with the release and puts back any that differ. It does not start files of another version than its own.
+- **No other download location:** the computer's own settings can no longer point it at another download location.
+- **Limit:** this checks the release's own files, not packages installed beside them.
+
+### A paid licence is confirmed with BlackArk at least every 3 days (Amgad, 8 Dec 2026)
+
+- **What happens:** a licence key that renews itself now needs BlackArk's signed confirmation at least every 3 days. ArkAgent asks for it with its daily renewal. A cancelled or refunded subscription gets no confirmation, so ArkAgent stops within 3 days. While a failed payment is being retried, confirmations go on, as the grace days did before. The confirmation is dated by BlackArk, so a computer clock that is a little off does not matter.
+- **When it can't confirm:** ArkAgent shows "could not confirm your licence" and checks again by itself every few minutes. Conversations and settings are kept.
+- **Not affected:** licence keys issued for use offline, without a renewal address.
+- **blackark.uk:** `renew/` now sends that confirmation with every answer while the subscription is active. It must be uploaded before this version reaches customers.
+
+### Activation is checked more strictly (Amgad, 8 Dec 2026)
+
+- ArkAgent now re-checks a stored licence, trial code or trial setup file against BlackArk's built-in keys every time it reads it, and what an unlock code changed counts only while the signed code behind it is kept. Anything that no longer matches what BlackArk signed counts as not activated, until a genuine key or code is typed in again. A trial unlock code entered before this version can be typed again once to keep it.
+- The desktop app starts its server with only its own settings. Settings for ArkAgent, Bun or Node that come from the computer's own environment are left out; a company's own certificate setting is still passed through.
+
 ### Only BlackArk's own keys activate ArkAgent (Amgad, 8 Dec 2026)
 
 - **What was possible:** on a desktop install, three settings in ArkAgent's own settings file could add a signing key: `ARK_LICENSE_PUBLIC_KEY`, `ARK_TRIAL_PUBLIC_KEY` and `ARK_SELF_SERVE_TRIAL_PUBLIC_KEY`. Someone who edited that file could sign their own licence or trial code, and ArkAgent accepted it.

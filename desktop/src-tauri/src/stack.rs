@@ -1421,6 +1421,60 @@ fn configure_host_process_runtime(command: &mut Command, name: &str) {
     }
 }
 
+/// Names a host process takes only from this install, never from the computer's own environment
+/// (Security Engineer, v0.1.70 review, M1; Amgad, 8 Dec 2026: no profit risk, for good).
+///
+/// A process environment beats `--env-file`, so what the computer's own environment says would win
+/// over this install's `.env`. Every ArkAgent, Bun and Node setting, and every name this install's
+/// `.env` writes, is dropped from what the process inherits; the `.env` and what the shell sets below
+/// are then all it has. Everything else (PATH, the user's folders, proxies, certificates) is
+/// inherited as before.
+pub const OWNED_PREFIXES: [&str; 5] = ["ARK_", "OPENBOT_", "BUN_", "NODE_", "BETTER_AUTH_"];
+
+/// Kept although it is under a prefix above: a company's own certificate authority, for an office
+/// behind an inspecting proxy. It adds trust for outgoing connections only, and every key and
+/// licence is still checked against the keys built into the release.
+pub const KEPT_INHERITED: [&str; 1] = ["NODE_EXTRA_CA_CERTS"];
+
+/// Which inherited names to drop: those under [`OWNED_PREFIXES`] (bar [`KEPT_INHERITED`]) and those
+/// `.env` names, compared without case, as Windows compares them.
+pub fn inherited_to_drop(
+    inherited: impl IntoIterator<Item = std::ffi::OsString>,
+    env_file_names: &std::collections::BTreeSet<String>,
+) -> Vec<std::ffi::OsString> {
+    inherited
+        .into_iter()
+        .filter(|name| {
+            let upper = name.to_string_lossy().to_ascii_uppercase();
+            let owned = OWNED_PREFIXES
+                .iter()
+                .any(|prefix| upper.starts_with(prefix));
+            (owned && !KEPT_INHERITED.contains(&upper.as_str())) || env_file_names.contains(&upper)
+        })
+        .collect()
+}
+
+/// The names this install's `.env` sets, upper-cased. Empty when it cannot be read.
+pub fn env_file_names(root: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(root.join(".env"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.starts_with('#') {
+                return None;
+            }
+            let name = line
+                .strip_prefix("export ")
+                .unwrap_or(line)
+                .split('=')
+                .next()?
+                .trim();
+            (!name.is_empty() && line.contains('=')).then(|| name.to_ascii_uppercase())
+        })
+        .collect()
+}
+
 /// How long, in seconds, a host process waits on a silent connection. Bun's default is five minutes,
 /// and the model on this computer can read its prompt for longer than that before it writes a word.
 pub const HTTP_IDLE_SECONDS: &str = "1800";
@@ -1438,6 +1492,17 @@ pub fn spawn_host_process(
 
     let mut command = command(bun);
     command.current_dir(root.join(process.cwd));
+    // First, before anything is set: this install's settings, not the computer's (M1, above).
+    for name in inherited_to_drop(
+        std::env::vars_os().map(|(name, _)| name),
+        &env_file_names(root),
+    ) {
+        command.env_remove(name);
+    }
+    if process.name == "server" {
+        // Said on the process as well as in `.env`, where nothing the person sets can change it.
+        command.env("ARK_ACTIVATION_REQUIRED", "true");
+    }
     /*
      * The credentials, alongside the `--env-file` that carries the settings.
      *
@@ -3381,6 +3446,7 @@ fn dirs_home() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::test_support::temp_root;
 
     #[test]

@@ -753,6 +753,11 @@ async fn deployment_ready<R: tauri::Runtime>(
             );
             deployment::fetch(&target, &version)?;
         }
+        // Only the release's own code runs (source_lock.rs): files that differ are put back first.
+        let restored = deployment::ensure_untouched(&target)?;
+        if restored > 0 {
+            eprintln!("{restored} of ArkAgent's own files were changed and have been put back.");
+        }
         Ok::<_, String>(version)
     })
     .await

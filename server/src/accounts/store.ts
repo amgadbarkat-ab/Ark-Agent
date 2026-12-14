@@ -57,7 +57,9 @@ export type BlockedCode =
   /** A desktop install with no trial activation code, licence key or trial setup file (#109). */
   | "not_activated"
   /** A desktop install whose paid licence key has passed its last valid day (#109). */
-  | "license_expired";
+  | "license_expired"
+  /** A renewing licence BlackArk has not confirmed for this install within 3 days (8 Dec 2026). */
+  | "license_unconfirmed";
 
 /** What an account is allowed to do right now, decided in one place. */
 export type Entitlement = {

@@ -49,6 +49,10 @@ export function useActivationLine() {
           "The licence ended on {date}. Your conversations and settings are kept.",
           { date: until },
         );
+      case "unconfirmed":
+        return t(
+          "ArkAgent could not confirm your licence with BlackArk in the last 3 days. Connect this computer to the internet: it checks again by itself within a few minutes. Your conversations and settings are kept.",
+        );
       default:
         return t("ArkAgent is not activated on this computer yet.");
     }
