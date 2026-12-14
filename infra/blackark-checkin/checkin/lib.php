@@ -680,6 +680,29 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
     return ['key' => 'ARK1-' . $encoded . '.' . $signature, 'valid_until' => $validUntil];
 }
 
+/**
+ * BlackArk's confirmation that a customer's licence is current, for one install, now (Amgad, 8 Dec
+ * 2026). The app counts a licence that renews as paid only within 3 days of the latest one, so an
+ * install that stops reaching blackark.uk, or whose subscription ended, stops within 3 days.
+ * Signed with the licence key, like the key itself. Null when this server cannot sign.
+ */
+function ark_sign_confirmation(string $customerId, string $installId): ?string
+{
+    $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
+    if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
+        return null;
+    }
+    $payload = [
+        'v' => 1,
+        'action' => 'confirm',
+        'customer' => $customerId,
+        'installId' => $installId,
+        'at' => ark_now(),
+    ];
+    $encoded = ark_base64url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    return $encoded . '.' . ark_base64url(sodium_crypto_sign_detached($encoded, $secret));
+}
+
 // ---- Prepaid phone balance (v0.1.47; Amgad 17 Nov) ------------------------------------------------
 //
 // A money balance in mils (1/1000 euro, excl. VAT). A prepaid block is EUR 23.40 of phone time

@@ -85,7 +85,7 @@ export type Activation = {
   required: boolean;
   /** Whether it may be used now: activated, or not required. */
   allowed: boolean;
-  state: "none" | "trial" | "paid" | "ended" | "expired";
+  state: "none" | "trial" | "paid" | "ended" | "expired" | "unconfirmed";
   source: "license" | "trial-code" | "trial-profile" | null;
   customerId: string | null;
   customerName: string | null;

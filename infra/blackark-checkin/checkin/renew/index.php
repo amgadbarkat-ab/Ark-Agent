@@ -6,7 +6,9 @@
  * The app sends {customerId, installId, version, validUntil, proof}. `validUntil` is the end of the
  * licence key it has, or null when it has none (a trial, or an install waiting on Activate). If this
  * customer's active subscription has a key that lasts longer, it is returned as {"key": "ARK1-…"},
- * exactly as the webhook signed it; otherwise {}.
+ * exactly as the webhook signed it; otherwise {}. While the subscription is active, the answer also
+ * carries {"confirmed": "<payload>.<signature>"}, BlackArk's signed confirmation for this install
+ * (8 Dec 2026), which the app needs at least every 3 days.
  *
  * ONLY TO THE INSTALL ITSELF (v0.1.49). A customer id is not a secret, so it is not enough: the
  * request must carry the install's proof, checked as Help & support checks it (lib.php,
@@ -87,8 +89,12 @@ if ($ok !== true) {
 $find = $db->prepare("SELECT license_key, valid_until FROM licenses WHERE customer_id = ? AND status = 'active' AND license_key IS NOT NULL ORDER BY valid_until DESC LIMIT 1");
 $find->execute([$customer]);
 $row = $find->fetch();
+// While the subscription is active, every answer also carries BlackArk's signed confirmation for
+// this install (8 Dec 2026): the app stops a licence that renews 3 days after the last one.
+$confirmed = $row ? ark_sign_confirmation($customer, $install) : null;
+$extra = $confirmed !== null ? ['confirmed' => $confirmed] : [];
 if ($row && strtotime((string) $row['valid_until']) > $has) {
-    renew_answer(200, ['key' => $row['license_key']]);
+    renew_answer(200, ['key' => $row['license_key']] + $extra);
 }
 // A tier switch or a seat change (v0.1.49) signs a new key for the same paid period: same end,
 // another nonce. The install that sends the old nonce gets it.
@@ -96,7 +102,7 @@ $nonce = (string) ($body['nonce'] ?? '');
 if ($row && $nonce !== '' && strtotime((string) $row['valid_until']) === $has) {
     $payload = json_decode((string) ark_base64url_decode(explode('.', substr((string) $row['license_key'], 5))[0]), true);
     if (is_array($payload) && ($payload['nonce'] ?? '') !== $nonce) {
-        renew_answer(200, ['key' => $row['license_key']]);
+        renew_answer(200, ['key' => $row['license_key']] + $extra);
     }
 }
-renew_answer(200);
+renew_answer(200, $extra);

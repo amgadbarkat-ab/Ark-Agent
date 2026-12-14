@@ -363,13 +363,24 @@ got="$(ask_renew "$(renew_body demo-clinic "${r1}b7" null "$(profile_proof "$oth
 got="$(curl -s -X POST --data '{"customerId":"demo-shop","installId":"'"${r1}"'b8","version":"0.1.48","nonce":"'"$(key_nonce "$key")"'","validUntil":"2026-01-01T00:00:00Z"}' "$renew")"
 grep -q '"key":"ARK1-' <<<"$got" && { pass=$((pass+1)); echo "ok   an install from v0.1.44 to v0.1.48 still renews: the number of a key issued to its customer is its proof"; } || { fail=$((fail+1)); echo "FAIL legacy renew: $got"; }
 got="$(ask_renew "$(renew_body demo-shop "${r1}b9" '"2099-01-01T00:00:00Z"' "$(key_proof "$key")")")"
-[[ "$(cat "$work/renew.out")" == '{}' ]] && { pass=$((pass+1)); echo "ok   and nothing to an install that is up to date"; } || { fail=$((fail+1)); echo "FAIL renew up to date: $got"; }
+! grep -q '"key"' "$work/renew.out" && { pass=$((pass+1)); echo "ok   and no key to an install that is up to date"; } || { fail=$((fail+1)); echo "FAIL renew up to date: $got"; }
+confirmation="$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["confirmed"] ?? "";' "$work/renew.out")"
+check_confirmation='
+import { decodeBase64Url } from "'"$repo"'/shared/trial";
+import { publicKeyFromBase64, signedByAny } from "'"$repo"'/shared/trial-sign";
+const [text, key, install] = process.argv.slice(1);
+const [payload, signature] = text.split(".");
+const read = JSON.parse(decodeBase64Url(payload ?? ""));
+const fresh = Math.abs(Date.parse(read.at) - Date.now()) < 600_000;
+console.log(signedByAny([publicKeyFromBase64(key)], payload ?? "", signature ?? "") && read.v === 1 && read.action === "confirm" && read.customer === "demo-shop" && read.installId === install && fresh ? "valid" : `invalid ${text}`);'
+[[ "$(cd "$repo/server" && bun -e "$check_confirmation" "$confirmation" "$license_public" "${r1}b9")" == "valid" ]] \
+  && { pass=$((pass+1)); echo "ok   an active subscription's answer carries BlackArk's signed confirmation for that install, dated now"; } || { fail=$((fail+1)); echo "FAIL confirmation: $(cat "$work/renew.out")"; }
 for _ in $(seq 1 30); do ask_renew "$(renew_body demo-shop "${r1}c1" null "$(profile_proof "$good")")" >/dev/null; done
 expect "the 31st request from one install in an hour is refused" 429 -X POST --data "$(renew_body demo-shop "${r1}c1" null "$(profile_proof "$good")")" "$renew"
 expect "and a request without proof from that install is refused the same way" 429 -X POST --data '{"customerId":"demo-shop","installId":"'"${r1}"'c1","validUntil":null}' "$renew"
 send_event '{"id":"evt_3","type":"customer.subscription.deleted","data":{"object":{"id":"sub_1"}}}' >/dev/null
 got="$(ask_renew "$(renew_body demo-shop "${r1}c2" '"2026-01-01T00:00:00Z"' "$(key_proof "$key")")")"
-[[ "$(cat "$work/renew.out")" == '{}' ]] && { pass=$((pass+1)); echo "ok   a cancelled subscription gets no more keys"; } || { fail=$((fail+1)); echo "FAIL after cancel: $got"; }
+[[ "$(cat "$work/renew.out")" == '{}' ]] && { pass=$((pass+1)); echo "ok   a cancelled subscription gets no more keys, and no confirmation"; } || { fail=$((fail+1)); echo "FAIL after cancel: $got"; }
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_unknownsession1")"
 grep -q 'ετοιμάζεται' <<<"$page" && { pass=$((pass+1)); echo "ok   an unknown session sees 'being prepared', no key"; } || { fail=$((fail+1)); echo "FAIL unknown session"; }
 

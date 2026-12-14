@@ -8,7 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-### Activation is checked more strictly (Amgad, 8 Dec 2026)
+### A paid licence is confirmed with BlackArk at least every 3 days (Amgad, 8 Dec 2026)
+
+- **What happens:** a licence key that renews itself now needs BlackArk's signed confirmation at least every 3 days. ArkAgent asks for it with its daily renewal. A cancelled, refunded or unpaid subscription gets no confirmation, so ArkAgent stops within 3 days.
+- **When it can't confirm:** ArkAgent shows "could not confirm your licence" and checks again by itself every few minutes. Conversations and settings are kept.
+- **Not affected:** licence keys issued for use offline, without a renewal address.
+- **blackark.uk:** `renew/` now sends that confirmation with every answer while the subscription is active. It must be uploaded before this version reaches customers.
+
 
 - ArkAgent now re-checks a stored licence, trial code or trial setup file against BlackArk's built-in keys every time it reads it, and what an unlock code changed counts only while the signed code behind it is kept. Anything that no longer matches what BlackArk signed counts as not activated, until a genuine key or code is typed in again. A trial unlock code entered before this version can be typed again once to keep it.
 - The desktop app starts its server with only its own settings. Settings for ArkAgent, Bun or Node that come from the computer's own environment are left out; a company's own certificate setting is still passed through.

@@ -19,7 +19,8 @@ export type BlockedCode =
   | "trial_ended"
   /** A desktop install that is not activated, or whose licence ended (#109). */
   | "not_activated"
-  | "license_expired";
+  | "license_expired"
+  | "license_unconfirmed";
 
 export type SubscriptionStatus =
   | "incomplete"

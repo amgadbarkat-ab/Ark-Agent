@@ -33,6 +33,10 @@ export const EL_ACTIVATION: Record<string, string> = {
     "Η δοκιμή έληξε στις {date}. Οι συνομιλίες και οι ρυθμίσεις σας διατηρούνται.",
   "The licence ended on {date}. Your conversations and settings are kept.":
     "Η άδεια έληξε στις {date}. Οι συνομιλίες και οι ρυθμίσεις σας διατηρούνται.",
+  "ArkAgent could not confirm your licence with BlackArk in the last 3 days. Connect this computer to the internet: it checks again by itself within a few minutes. Your conversations and settings are kept.":
+    "Το ArkAgent δεν μπόρεσε να επιβεβαιώσει την άδειά σας με την BlackArk τις τελευταίες 3 ημέρες. Συνδέστε αυτόν τον υπολογιστή στο διαδίκτυο: ελέγχει ξανά μόνο του μέσα σε λίγα λεπτά. Οι συνομιλίες και οι ρυθμίσεις σας διατηρούνται.",
+  "ArkAgent could not confirm your licence with BlackArk in the last 3 days. Connect this computer to the internet: ArkAgent checks again by itself within a few minutes, and your conversations and settings are kept.":
+    "Το ArkAgent δεν μπόρεσε να επιβεβαιώσει την άδειά σας με την BlackArk τις τελευταίες 3 ημέρες. Συνδέστε αυτόν τον υπολογιστή στο διαδίκτυο: το ArkAgent ελέγχει ξανά μόνο του μέσα σε λίγα λεπτά, και οι συνομιλίες και οι ρυθμίσεις σας διατηρούνται.",
   "ArkAgent works on this computer with a trial activation code or a paid licence key.":
     "Το ArkAgent λειτουργεί σε αυτόν τον υπολογιστή με κωδικό ενεργοποίησης δοκιμής ή κλειδί άδειας επί πληρωμή.",
   "Once a day this computer asks {host} for the renewed licence key. Only the customer id, this computer's random id, the version, the key's number and the key itself, as proof, are sent.":
