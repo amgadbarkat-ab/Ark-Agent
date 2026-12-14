@@ -91,7 +91,11 @@ $find->execute([$customer]);
 $row = $find->fetch();
 // While the subscription is active, every answer also carries BlackArk's signed confirmation for
 // this install (8 Dec 2026): the app stops a licence that renews 3 days after the last one.
-$confirmed = $row ? ark_sign_confirmation($customer, $install) : null;
+// Also while Stripe retries a failed payment (past_due): the key's own grace days still apply then,
+// as before 8 Dec 2026 (v0.1.70 review, M2). A cancelled subscription gets none.
+$standing = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due') AND license_key IS NOT NULL LIMIT 1");
+$standing->execute([$customer]);
+$confirmed = $standing->fetchColumn() ? ark_sign_confirmation($customer, $install) : null;
 $extra = $confirmed !== null ? ['confirmed' => $confirmed] : [];
 if ($row && strtotime((string) $row['valid_until']) > $has) {
     renew_answer(200, ['key' => $row['license_key']] + $extra);

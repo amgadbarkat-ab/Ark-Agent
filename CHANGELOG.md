@@ -11,12 +11,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### The desktop app runs only its own release's code (Amgad, 8 Dec 2026)
 
 - **Only its own version:** a release build of the desktop app downloads only its own version, from blackark.uk, and keeps it only when it matches the fingerprint built into the signed app.
-- **Checked every start:** before every start, it compares its files with that release and puts back any that differ.
+- **Checked every start:** before every start, it compares the files it took from that release with the release and puts back any that differ. It does not start files of another version than its own.
 - **No other download location:** the computer's own settings can no longer point it at another download location.
+- **Limit:** this checks the release's own files, not packages installed beside them.
 
 ### A paid licence is confirmed with BlackArk at least every 3 days (Amgad, 8 Dec 2026)
 
-- **What happens:** a licence key that renews itself now needs BlackArk's signed confirmation at least every 3 days. ArkAgent asks for it with its daily renewal. A cancelled, refunded or unpaid subscription gets no confirmation, so ArkAgent stops within 3 days.
+- **What happens:** a licence key that renews itself now needs BlackArk's signed confirmation at least every 3 days. ArkAgent asks for it with its daily renewal. A cancelled or refunded subscription gets no confirmation, so ArkAgent stops within 3 days. While a failed payment is being retried, confirmations go on, as the grace days did before. The confirmation is dated by BlackArk, so a computer clock that is a little off does not matter.
 - **When it can't confirm:** ArkAgent shows "could not confirm your licence" and checks again by itself every few minutes. Conversations and settings are kept.
 - **Not affected:** licence keys issued for use offline, without a renewal address.
 - **blackark.uk:** `renew/` now sends that confirmation with every answer while the subscription is active. It must be uploaded before this version reaches customers.

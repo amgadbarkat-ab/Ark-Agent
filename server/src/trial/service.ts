@@ -678,7 +678,8 @@ export function createTrialService(
         if (!used) {
           /*
            * A code applied before its signed text was kept (8 Dec 2026) may be typed again once, to
-           * keep it: it is stored now and applied as it was then. Any other code works only once.
+           * keep it: its text is stored, and what it changed then counts again. Any other code works
+           * only once.
            */
           const [kept] = await transaction
             .update(trialCodes)
@@ -694,6 +695,9 @@ export function createTrialService(
           if (!kept) {
             throw new TrialRefusedError("This unlock code was already used.");
           }
+          // Kept, not applied again: what it changed then is still on the row, and applying it
+          // now could undo a later code (an end after an extension; v0.1.70 review, L1).
+          return;
         }
         const set: Partial<typeof trialState.$inferInsert> = {
           updatedAt: now(),

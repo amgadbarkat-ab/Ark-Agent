@@ -415,15 +415,24 @@ fn keep_release(root: &Path, body: &[u8]) -> Result<(), String> {
 /// Before every start of a release build: the deployment's files are exactly its release's
 /// (source_lock.rs). The kept archive is checked against the built-in fingerprint first, and
 /// downloaded again when it is missing or does not match; any deployment file that differs from
-/// it is put back. Returns how many files were put back. A build without the fingerprint, or a
-/// deployment newer than this app (an older app leaves it alone), is not checked.
+/// it is put back. Returns how many files were put back. A build without the fingerprint is not
+/// checked; a release build does not start a deployment of another version than its own.
 pub fn ensure_untouched(root: &Path) -> Result<usize, String> {
     let Some(expected) = crate::source_lock::built_in() else {
         return Ok(0);
     };
     let own = crate::source_lock::own_tag();
-    if installed(root).map(|found| found.version) != Some(own.clone()) {
-        return Ok(0);
+    // A deployment of another version is not one this app can check, so it does not start it
+    // (v0.1.70 review, M5): an older one was brought up to this app's version before this point,
+    // and a newer one needs the newer app.
+    match installed(root).map(|found| found.version) {
+        Some(version) if version == own => {}
+        Some(version) => {
+            return Err(format!(
+                "this ArkAgent is {own} and its files are {version}; install the current ArkAgent from blackark.uk"
+            ))
+        }
+        None => return Err("this ArkAgent's files are not set up yet".into()),
     }
     let kept = std::fs::read(crate::source_lock::kept_path(root)).ok();
     let body = match kept {

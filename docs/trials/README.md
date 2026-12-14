@@ -139,6 +139,9 @@ Without one of them, the **Activate ArkAgent** screen is the only screen.
 bun scripts/ark-trial.ts sign-trial-code --customer demo-shop --until 2026-12-17T23:59:59+02:00 [--plan team] [--addons phone]
 
 # Paid: valid until the period end plus 7 days' grace. --renew-url is where the app asks daily.
+# From v0.1.70 a key with --renew-url needs blackark.uk's confirmation at least every 3 days, which
+# blackark.uk gives only to a customer with an active (or past-due) licence there. For a key signed
+# by hand for a customer blackark.uk does not know, leave --renew-url out, or the app stops 3 days on.
 bun scripts/ark-trial.ts sign-license --customer demo-shop --period-end 2026-12-17 --seats 1 [--plan team] [--addons phone] [--renew-url https://…]
 
 bun scripts/ark-trial.ts show ARK1-… --public-key <base64>

@@ -310,14 +310,16 @@ export function createActivationService(
    * that renews only within CONFIRM_WITHIN_DAYS of the later of its own issue and BlackArk's last
    * confirmation. Not asked where activation is not required.
    */
-  function confirmedRecently(row: Row, at: Date): boolean {
+  function confirmedRecently(row: Row): boolean {
     if (!options.required || !row.renewUrl) return true;
     const confirmed = confirmedAt(row);
     const latest = Math.max(
       row.issuedAt.getTime(),
       confirmed ? confirmed.getTime() : 0,
     );
-    return at.getTime() - latest <= CONFIRM_WITHIN_DAYS * DAY;
+    // The clock as it is now, not the latest time this install has seen: a clock that was once
+    // set ahead and then corrected must not keep a paying customer blocked (v0.1.70, L2).
+    return now().getTime() - latest <= CONFIRM_WITHIN_DAYS * DAY;
   }
 
   function stillSigned(row: Row): boolean {
@@ -352,7 +354,9 @@ export function createActivationService(
       (code.action === "license" ? code.seats : null) === row.seats &&
       (code.addons ?? []).join(",") === row.addons &&
       new Date(until).getTime() === row.validUntil.getTime() &&
-      new Date(code.issuedAt).getTime() === row.issuedAt.getTime()
+      new Date(code.issuedAt).getTime() === row.issuedAt.getTime() &&
+      (code.action === "license" ? (code.renewUrl ?? null) : null) ===
+        row.renewUrl
     );
   }
 
@@ -462,7 +466,7 @@ export function createActivationService(
     });
     const rowActive = row ? at.getTime() < row.validUntil.getTime() : false;
     let view: ActivationView;
-    if (row?.kind === "license" && rowActive && !confirmedRecently(row, at))
+    if (row?.kind === "license" && rowActive && !confirmedRecently(row))
       view = fromRow("unconfirmed");
     else if (row?.kind === "license" && rowActive) view = fromRow("paid");
     else if (profile?.status === "paid") view = fromProfile("paid", profile);
@@ -741,11 +745,14 @@ export function createActivationService(
       row?.kind !== "license" ||
       read.customer !== row.customerId ||
       read.installId !== installId ||
-      read.installId !== row.installId ||
-      Math.abs(read.at.getTime() - now().getTime()) > 10 * MINUTE
+      read.installId !== row.installId
     ) {
       return;
     }
+    // Dated by BlackArk, not by this computer's clock, which may be wrong (Security Engineer,
+    // v0.1.70, H1): kept whatever the local time says, as long as it is not older than the one kept.
+    const kept = confirmedAt(row);
+    if (kept && kept.getTime() >= read.at.getTime()) return;
     await database
       .update(activationState)
       .set({ confirmedPayload: payload, confirmedSignature: signature })
