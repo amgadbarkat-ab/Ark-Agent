@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The desktop app runs only its own release's code (Amgad, 8 Dec 2026)
+
+- **Only its own version:** a release build of the desktop app downloads only its own version, from blackark.uk, and keeps it only when it matches the fingerprint built into the signed app.
+- **Checked every start:** before every start, it compares its files with that release and puts back any that differ.
+- **No other download location:** the computer's own settings can no longer point it at another download location.
+
 ### A paid licence is confirmed with BlackArk at least every 3 days (Amgad, 8 Dec 2026)
 
 - **What happens:** a licence key that renews itself now needs BlackArk's signed confirmation at least every 3 days. ArkAgent asks for it with its daily renewal. A cancelled, refunded or unpaid subscription gets no confirmation, so ArkAgent stops within 3 days.

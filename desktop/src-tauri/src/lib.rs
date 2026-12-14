@@ -28,6 +28,7 @@ pub mod pull_metrics;
 pub mod quiet;
 pub mod retired_plan;
 pub mod saved_intent;
+pub mod source_lock;
 pub mod stack;
 pub mod supervise;
 pub mod tray;

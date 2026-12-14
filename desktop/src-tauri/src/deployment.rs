@@ -41,9 +41,18 @@ pub struct Installed {
 /// this string ends up in a URL the app downloads and runs code from.
 pub const DEFAULT_RELEASE_REPO: &str = "amgadbarkat-ab/ark-agent";
 
+/// A machine's own override of where releases come from, which a release build does not take: it
+/// downloads only its own version, from where it was built to (source_lock.rs, 8 Dec 2026).
+fn runtime_override(name: &str) -> Option<String> {
+    if crate::source_lock::locked() {
+        return None;
+    }
+    std::env::var(name).ok()
+}
+
 pub fn release_repo() -> String {
     release_repo_from(
-        std::env::var("ARK_RELEASE_REPO").ok().as_deref(),
+        runtime_override("ARK_RELEASE_REPO").as_deref(),
         option_env!("ARK_RELEASE_REPO"),
     )
 }
@@ -82,7 +91,7 @@ fn release_repo_from(runtime: Option<&str>, built: Option<&str>) -> String {
 /// ends up in a URL the app downloads and runs code from.
 pub fn release_base() -> Option<String> {
     release_base_from(
-        std::env::var("ARK_RELEASE_BASE_URL").ok().as_deref(),
+        runtime_override("ARK_RELEASE_BASE_URL").as_deref(),
         option_env!("ARK_RELEASE_BASE_URL"),
     )
 }
@@ -361,18 +370,91 @@ pub const ALSO_COPIED: [&str; 12] = [
 /// The stamp is written last. Anything that fails before that leaves a directory without one, which
 /// `needs_fetch` treats as absent, so an interrupted download is retried rather than half-run.
 pub fn fetch(root: &Path, version: &str) -> Result<(), String> {
+    // A release build runs only its own release's code (source_lock.rs).
+    let expected = crate::source_lock::built_in();
+    if expected.is_some() && version != crate::source_lock::own_tag() {
+        return Err(format!(
+            "this ArkAgent runs only its own version, {}, not {version}",
+            crate::source_lock::own_tag()
+        ));
+    }
     let body = get(&tarball_url(version)).map_err(|error| {
         format!("could not fetch {version}: {error}. Is that a released version?")
     })?;
+    if let Some(expected) = expected {
+        if !crate::source_lock::matches(&body, expected) {
+            return Err(format!(
+                "the download of {version} is not the one this ArkAgent was built with"
+            ));
+        }
+    }
 
     std::fs::create_dir_all(root)
         .map_err(|error| format!("could not make {}: {error}", root.display()))?;
 
     unpack(root, &body)?;
+    if expected.is_some() {
+        keep_release(root, &body)?;
+    }
 
     fetch_images(root, version)?;
 
     record(root, version).map_err(|error| format!("could not record the version: {error}"))
+}
+
+/// Keep the verified archive beside the deployment, for the check before every start.
+fn keep_release(root: &Path, body: &[u8]) -> Result<(), String> {
+    let path = crate::source_lock::kept_path(root);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("could not make {}: {error}", parent.display()))?;
+    }
+    std::fs::write(&path, body).map_err(|error| format!("could not keep the release: {error}"))
+}
+
+/// Before every start of a release build: the deployment's files are exactly its release's
+/// (source_lock.rs). The kept archive is checked against the built-in fingerprint first, and
+/// downloaded again when it is missing or does not match; any deployment file that differs from
+/// it is put back. Returns how many files were put back. A build without the fingerprint, or a
+/// deployment newer than this app (an older app leaves it alone), is not checked.
+pub fn ensure_untouched(root: &Path) -> Result<usize, String> {
+    let Some(expected) = crate::source_lock::built_in() else {
+        return Ok(0);
+    };
+    let own = crate::source_lock::own_tag();
+    if installed(root).map(|found| found.version) != Some(own.clone()) {
+        return Ok(0);
+    }
+    let kept = std::fs::read(crate::source_lock::kept_path(root)).ok();
+    let body = match kept {
+        Some(body) if crate::source_lock::matches(&body, expected) => body,
+        _ => {
+            let body = get(&tarball_url(&own)).map_err(|error| {
+                format!("could not fetch {own} to check this ArkAgent: {error}")
+            })?;
+            if !crate::source_lock::matches(&body, expected) {
+                return Err(format!(
+                    "the download of {own} is not the one this ArkAgent was built with"
+                ));
+            }
+            keep_release(root, &body)?;
+            body
+        }
+    };
+    let changed = crate::source_lock::changed_files(root, &body)?;
+    if changed.is_empty() {
+        return Ok(0);
+    }
+    unpack(root, &body)?;
+    let still = crate::source_lock::changed_files(root, &body)?;
+    if !still.is_empty() {
+        return Err(format!(
+            "{} of ArkAgent's own files could not be put back, the first {}",
+            still.len(),
+            still[0].display()
+        ));
+    }
+    Ok(changed.len())
 }
 
 /// Where an archive entry may be written under `root`, or `None` when it is not
@@ -384,7 +466,7 @@ pub fn fetch(root: &Path, version: &str) -> Result<(), String> {
 /// it -- which made the check that was there read as a guard without being one.
 /// Every component of a path inside the tree is an ordinary name, so anything
 /// else (`..`, an absolute path, a Windows drive prefix) is refused outright.
-fn destination_in(root: &Path, path: &Path) -> Result<Option<PathBuf>, String> {
+pub(crate) fn destination_in(root: &Path, path: &Path) -> Result<Option<PathBuf>, String> {
     // GitHub wraps everything in one directory named for the tag. Strip it, so the deployment
     // lands at `root` rather than at `root/OpenBot-0.0.7`.
     let mut parts = path.components();
