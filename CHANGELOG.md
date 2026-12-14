@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.70
+
 ### The desktop app runs only its own release's code (Amgad, 8 Dec 2026)
 
 - **Only its own version:** a release build of the desktop app downloads only its own version, from blackark.uk, and keeps it only when it matches the fingerprint built into the signed app.
