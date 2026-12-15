@@ -396,7 +396,7 @@ first="$(location "$buy?customer=demo-phone&tier=5&phone=1")"
   && grep -q 'Bearer rk_test_fake' <(last) && grep -q 'mode=subscription' <(last) && grep -q 'client_reference_id=demo-phone' <(last) \
   && grep -q 'price%5D=price_team' <(last) && grep -q 'price%5D=price_phone' <(last) && grep -q 'price%5D=price_block5h' <(last) \
   && grep -q 'phone_blocks%5D=1' <(last) && grep -q 'custom_fields%5B0%5D%5Bkey%5D=autotopup' <(last) \
-  && php -r 'exit(str_contains(urldecode($argv[1]), "Αυτόματη προσθήκη 23,40 € χρόνου ομιλίας") ? 0 : 1);' "$(last)" \
+  && php -r 'exit(str_contains(urldecode($argv[1]), "Add €23.40 of talk time automatically") ? 0 : 1);' "$(last)" \
   && { pass=$((pass+1)); echo "ok   buying with the phone add-on opens one checkout: plan, add-on, first block, automatic top-up choice"; } || { fail=$((fail+1)); echo "FAIL buy page ($first): $(last)"; }
 expect "a top-up for a customer with no phone add-on is refused" 404 "$buy?customer=nobody-here&topup=1"
 
@@ -1363,6 +1363,24 @@ grep -q 'amgad|licence.issue|licence:board_' <<<"$log" && grep -q 'amgad|phone.c
 admin_log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action FROM board_actions WHERE actor = \"admin-page\" ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), " ";' "$db")"
 [[ "$admin_log" == *"admin-page|number.attach"* ]] \
   && { pass=$((pass+1)); echo "ok   changes made on the admin page are logged on blackark.uk too"; } || { fail=$((fail+1)); echo "FAIL admin page log: $admin_log"; }
+
+# Every checkout in English, with VAT worked out by Stripe and a business's VAT number taken for reverse
+# charge (Amgad, 15 Dec 2026, #240). The config above leaves stripe_automatic_tax unset: on is the default.
+checkouts="$(grep '^/fakestripe/v1/checkout/sessions ' "$work/fake/sent.log")"
+kinds="$(grep -o 'metadata%5Bkind%5D=[a-z_0-9]*' <<<"$checkouts" | sort -u | tr '\n' ' ')"
+untaxed="$(grep -v 'automatic_tax%5Benabled%5D=true' <<<"$checkouts" | grep -c . || true)"
+no_vat_id="$(grep -v 'tax_id_collection%5Benabled%5D=true' <<<"$checkouts" | grep -c . || true)"
+no_address="$(grep -v 'billing_address_collection=required' <<<"$checkouts" | grep -c . || true)"
+not_english="$(grep -v 'locale=en&\|locale=en$' <<<"$checkouts" | grep -c . || true)"
+[[ "$kinds" == *phone_number* && "$kinds" == *phone_topup* && "$kinds" == *private_server* && "$kinds" == *subprofiles* && "$kinds" == *subscription* && "$kinds" == *support_247* ]] \
+  && [[ "$untaxed" -eq 0 && "$no_vat_id" -eq 0 && "$no_address" -eq 0 && "$not_english" -eq 0 ]] \
+  && { pass=$((pass+1)); echo "ok   every checkout (plans, phone, numbers, top-ups, servers, support, sub-profiles) is in English, adds VAT and takes a VAT number"; } \
+  || { fail=$((fail+1)); echo "FAIL checkout tax and language: kinds=[$kinds] untaxed=$untaxed no_vat_id=$no_vat_id no_address=$no_address not_english=$not_english"; }
+! grep -q 'custom%5D=%CE\|label%5D=%CE' <<<"$checkouts" \
+  && { pass=$((pass+1)); echo "ok   and its own field labels are in English too"; } || { fail=$((fail+1)); echo "FAIL Greek labels on an English checkout"; }
+invoices="$(grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log")"
+[[ -n "$invoices" ]] && ! grep -qv 'automatic_tax%5Benabled%5D=true' <<<"$invoices" \
+  && { pass=$((pass+1)); echo "ok   an automatic phone top-up's invoice adds VAT the same way"; } || { fail=$((fail+1)); echo "FAIL top-up invoice tax: $invoices"; }
 
 echo; echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]
