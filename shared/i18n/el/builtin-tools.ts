@@ -12,6 +12,9 @@ export const EL_BUILTIN_TOOLS: Record<string, string> = {
     "{file}: {rows} προϊόντα, ανέβηκε στις {date}.",
   Replace: "Αντικατάσταση",
   "Video editing": "Επεξεργασία βίντεο",
+  "Used by the digital employee": "Τη χρησιμοποιεί ο ψηφιακός υπάλληλος",
+  ", which makes property videos. Add it from the Marketplace.":
+    ", που φτιάχνει βίντεο ακινήτων. Προσθέστε τον από το Marketplace.",
   "Ready: FFmpeg was found on this computer.":
     "Έτοιμο: το FFmpeg βρέθηκε σε αυτόν τον υπολογιστή.",
   "Not ready.": "Δεν είναι έτοιμο.",
