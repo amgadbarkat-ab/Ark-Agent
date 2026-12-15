@@ -821,4 +821,18 @@ describe("when the app asks for its key (#109, v0.1.49)", () => {
       keyFetchDue({ ...paid, fastUntil: at(30 * 60_000), now: at(20_000) }),
     ).toBe(false);
   });
+
+  test("after the phone add-on's payment page opens, a paid install asks every 20 seconds too (15 Dec 2026)", () => {
+    const paid = {
+      ...base,
+      paid: true,
+      lastRenewAt: start,
+      lastAttemptAt: start,
+      addonFastUntil: at(30 * 60_000),
+    };
+    expect(keyFetchDue({ ...paid, now: at(19_000) })).toBe(false);
+    expect(keyFetchDue({ ...paid, now: at(20_000) })).toBe(true);
+    const late = { ...paid, lastAttemptAt: at(30 * 60_000) };
+    expect(keyFetchDue({ ...late, now: at(30 * 60_000 + 20_000) })).toBe(false);
+  });
 });

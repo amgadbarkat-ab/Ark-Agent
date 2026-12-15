@@ -98,3 +98,20 @@ export function callbackDoneMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey: phoneLineKeys.calls() }),
   });
 }
+
+/**
+ * "Add phone answering" (Amgad's test, 15 Dec 2026): BlackArk's payment page for the phone add-on,
+ * signed for this install. The server then asks BlackArk every 20 seconds, so the add-on unlocks by
+ * itself once it is paid; BlackArk charges and switches it on.
+ */
+export function buyPhoneAddonMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (): Promise<{ buyUrl: string }> =>
+      (
+        await client("/api/activation/phone-addon", {
+          method: "POST",
+          fallback: "Could not open the payment page",
+        })
+      ).json(),
+  });
+}

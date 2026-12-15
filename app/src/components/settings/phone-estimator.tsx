@@ -5,15 +5,23 @@
  * add-on a month, with one local number, and incoming calls at BlackArk's own per-minute price, paid
  * from a prepaid balance (Partner Pack v1.3, the only rates: Amgad, 30 Nov 2026; the same numbers as
  * `phone_rates_mils` on blackark.uk). Never BlackArk's own supplier costs, a speech model or a
- * currency rate. "Request activation" makes a summary for the administrator to send to BlackArk;
- * nothing is sent or paid from here.
+ * currency rate.
+ *
+ * "Add phone answering" (Amgad's test, 15 Dec 2026) opens BlackArk's payment page for this install in
+ * the person's own browser: nothing to copy and send. BlackArk charges and switches the add-on on;
+ * this screen reads the phone line again every few seconds meanwhile, so Phone line settings take
+ * its place by themselves once it is paid.
  */
-import { IconCopy, IconPhone } from "@tabler/icons-react";
-import { useId, useMemo, useState } from "react";
+import { IconCreditCard, IconPhone } from "@tabler/icons-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { openInBrowser } from "@/lib/external-links";
 import { useT } from "@/lib/i18n";
+import { buyPhoneAddonMutationOptions } from "@/lib/phone-line/mutations";
+import { phoneLineQueryOptions } from "@/lib/phone-line/queries";
 import { euros } from "../../../../shared/phone-estimate";
 import { PHONE_RATES } from "../../../../shared/phone-rates";
 
@@ -27,12 +35,34 @@ export const PHONE_PRICES = {
   topUpEur: 23.4,
 } as const;
 
+/** As long as the server asks BlackArk often after the payment page opens. */
+const WATCH_FOR_MS = 30 * 60_000;
+const WATCH_EVERY_MS = 5_000;
+
+function openPage(address: string) {
+  if (!openInBrowser(address)) {
+    window.open(address, "_blank", "noopener,noreferrer");
+  }
+}
+
 export function PhoneEstimator() {
   const t = useT();
   const id = useId();
   const [iso, setIso] = useState("GR");
   const [incoming, setIncoming] = useState("10");
-  const [summary, setSummary] = useState<string | null>(null);
+  const buy = useMutation(buyPhoneAddonMutationOptions());
+  const [watching, setWatching] = useState(false);
+  // Read again often while the person pays: the phone line's settings replace this once it is on.
+  useQuery({
+    ...phoneLineQueryOptions(),
+    refetchInterval: watching ? WATCH_EVERY_MS : false,
+    enabled: watching,
+  });
+  useEffect(() => {
+    if (!watching) return;
+    const stop = setTimeout(() => setWatching(false), WATCH_FOR_MS);
+    return () => clearTimeout(stop);
+  }, [watching]);
 
   const countries = useMemo(
     () =>
@@ -45,7 +75,6 @@ export function PhoneEstimator() {
       ),
     [],
   );
-  const country = countries.find((entry) => entry.iso === iso);
   const hours = Number(incoming);
   const valid = Number.isFinite(hours) && hours >= 0 && hours <= 10_000;
   const calls = valid
@@ -61,21 +90,6 @@ export function PhoneEstimator() {
       other: euros(PHONE_PRICES.forwardOtherPerMinuteEur, 3),
     },
   );
-
-  const request = () => {
-    if (!valid || !country) return;
-    setSummary(
-      [
-        t("Phone answering add-on: request for activation"),
-        `${t("Country")}: ${t(country.name)}`,
-        `${t("Incoming calls")}: ${hours} ${t("hours a month")}`,
-        `${t("Phone answering add-on, one local number included")}: ${euros(PHONE_PRICES.addonMonthlyEur)} ${t("a month")}`,
-        `${t("Incoming calls, at {price} a minute", { price: euros(PHONE_PRICES.incomingPerMinuteEur, 3) })}: ${euros(calls)}`,
-        `${t("Estimated total a month")}: ${euros(total)}, ${t("excluding VAT")}`,
-        forwarding,
-      ].join("\n"),
-    );
-  };
 
   return (
     <section aria-label={t("Phone answering (paid add-on)")} className="mt-8">
@@ -178,34 +192,43 @@ export function PhoneEstimator() {
                 )}
               </li>
             </ul>
-            <div className="mt-4 flex gap-2">
-              <Button onClick={request} size="sm">
-                {t("Request activation")}
-              </Button>
-            </div>
-            {summary ? (
-              <div className="mt-3">
-                <p className="text-muted-foreground text-xs">
-                  {t(
-                    "Send this to BlackArk. Nothing has been sent or paid. BlackArk switches the add-on on once it is paid for.",
-                  )}
-                </p>
-                <textarea
-                  className="mt-2 h-40 w-full rounded-md border border-input bg-transparent p-2 font-mono text-xs"
-                  readOnly
-                  value={summary}
-                />
+            <div className="mt-4 flex flex-col gap-2">
+              <div>
                 <Button
-                  className="mt-2"
-                  onClick={() => void navigator.clipboard?.writeText(summary)}
+                  disabled={buy.isPending}
+                  onClick={() =>
+                    buy.mutate(undefined, {
+                      onSuccess: ({ buyUrl }) => {
+                        setWatching(true);
+                        openPage(buyUrl);
+                      },
+                    })
+                  }
                   size="sm"
-                  variant="outline"
                 >
-                  <IconCopy aria-hidden="true" className="size-4" />
-                  {t("Copy")}
+                  <IconCreditCard aria-hidden="true" className="size-4" />
+                  {t("Add phone answering")}
                 </Button>
               </div>
-            ) : null}
+              {buy.error ? (
+                <p className="text-destructive text-sm" role="alert">
+                  {t(buy.error.message)}
+                </p>
+              ) : watching ? (
+                <p className="text-muted-foreground text-xs">
+                  {t(
+                    "Waiting for your payment. Phone line settings open here by themselves as soon as it is paid; nothing needs to be typed.",
+                  )}
+                </p>
+              ) : (
+                <p className="text-muted-foreground text-xs">
+                  {t(
+                    "Opens the payment page in your browser: the add-on and the first {amount} of talk time, prices excluding VAT. Phone answering is on as soon as it is paid.",
+                    { amount: euros(PHONE_PRICES.topUpEur) },
+                  )}
+                </p>
+              )}
+            </div>
           </div>
         )}
       </div>
