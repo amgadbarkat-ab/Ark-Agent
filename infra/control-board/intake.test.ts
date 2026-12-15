@@ -390,3 +390,54 @@ describe("the support mailbox", () => {
     expect(await listCases(t.sql, {})).toHaveLength(0);
   });
 });
+
+describe("BlackArk hears of a new case by email (Amgad's test, 15 Dec 2026)", () => {
+  type Sent = { to: string; subject: string; text: string; caseNumber: number };
+
+  async function withMailer(fail = false) {
+    const sent: Sent[] = [];
+    const t = await testBoard((sql, clock) => [
+      appIntake(sql, {
+        secret: SECRET,
+        now: () => clock.now,
+        mailer: {
+          async send(mail) {
+            if (fail) throw new Error("Graph said no");
+            sent.push(mail);
+          },
+        },
+        notify: "General@blackark.uk",
+      }),
+    ]);
+    current = t;
+    return { t, sent };
+  }
+
+  test("a case from the app is announced to General@, with its number, customer and subject", async () => {
+    const { t, sent } = await withMailer();
+    const answer = await post(t, JSON.stringify(forwarded({ urgent: true })));
+    expect(answer.status).toBe(201);
+    const { case: number } = (await answer.json()) as { case: number };
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe("General@blackark.uk");
+    expect(sent[0]?.caseNumber).toBe(number);
+    expect(sent[0]?.subject).toContain(`#${number}`);
+    expect(sent[0]?.subject).toContain("urgent");
+    expect(sent[0]?.text).toContain("demo-bakery");
+    expect(sent[0]?.text).toContain("Δεν ανοίγει το Gmail");
+  });
+
+  test("the same request sent again announces nothing new", async () => {
+    const { t, sent } = await withMailer();
+    const body = JSON.stringify(forwarded());
+    await post(t, body);
+    await post(t, body, { nonce: randomBytes(18).toString("base64url") });
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a mail that cannot be sent never loses the case", async () => {
+    const { t } = await withMailer(true);
+    const answer = await post(t, JSON.stringify(forwarded()));
+    expect(answer.status).toBe(201);
+  });
+});

@@ -206,7 +206,14 @@ export default {
     ];
     if ((env.INTAKE_SECRET ?? "").length >= 32) {
       extensions.push(
-        appIntake(sql, { secret: env.INTAKE_SECRET as string, calendar }),
+        appIntake(sql, {
+          secret: env.INTAKE_SECRET as string,
+          calendar,
+          // A new case from the app is announced to General@ (Amgad, 15 Dec 2026), by the same
+          // sender as replies: only once REPLY_EMAIL is on.
+          mailer: replyMailer(env),
+          notify: env.MAIL_USER ?? null,
+        }),
         appReplies(sql, { secret: env.INTAKE_SECRET as string }),
         appOrders(sql, { secret: env.INTAKE_SECRET as string }),
       );

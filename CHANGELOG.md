@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Control Board: a new case from the app is emailed to General@ (Amgad, 15 Dec 2026)
+
+- **New case email:** when a customer opens a case in the app, the board emails General@blackark.uk with the case number, the customer, the subject and the message. A case is never lost if the email fails, and a resent request emails nothing new.
+- **When it starts:** it uses the same sending as staff replies, so it starts once the board may send mail (`REPLY_EMAIL = "on"`, with Mail.Send granted for General@ only). Replies to customers then go by email too.
+
 ### blackark.uk checkouts: English, with VAT added (Amgad, 15 Dec 2026, #240)
 
 - **English:** every payment page that blackark.uk opens is in English. That covers plans, the phone add-on, more numbers, phone top-ups, private servers, 24/7 support and sub-profiles. So are its own fields (the automatic top-up choice, the company name).

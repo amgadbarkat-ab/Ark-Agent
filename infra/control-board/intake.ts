@@ -25,6 +25,7 @@ import {
   setReach,
   UNVERIFIED_CUSTOMER,
 } from "./cases";
+import { type ReplyMailer, replyHtml } from "./replies";
 import type { Sql } from "./sql";
 
 const WINDOW_SECONDS = 300;
@@ -222,9 +223,43 @@ export function readAppRequest(value: unknown): AppRequest | null {
 }
 
 /** `POST /intake/app`: a signed request forwarded by blackark.uk opens one in-app case. */
+/**
+ * The email that tells BlackArk a case came in from the app (Amgad's test, 15 Dec 2026: a case opened
+ * in the app was found only by opening the board). To General@, in English, with the number, the
+ * customer, the subject and the message. Mail to support@ needs none: it is in General@ already.
+ */
+export function newCaseNotice(input: {
+  number: number;
+  customerId: string;
+  plan: AppRequest["plan"];
+  urgent: boolean;
+  subject: string;
+  message: string;
+  appVersion: string;
+}): { subject: string; text: string } {
+  return {
+    subject: `New support case #${input.number}${input.urgent ? " (urgent)" : ""}: ${input.subject}`,
+    text: [
+      `A new support case came in from the ArkAgent app: #${input.number}${input.urgent ? ", marked urgent" : ""}.`,
+      `Customer: ${input.customerId} (${input.plan === "none" ? "not activated, unverified" : input.plan}), app ${input.appVersion}.`,
+      `Subject: ${input.subject}`,
+      input.message,
+      "Answer it on the Control Board, under Cases.",
+    ].join("\n\n"),
+  };
+}
+
 export function appIntake(
   db: Sql,
-  options: { secret: string; now?: () => number; calendar?: Calendar },
+  options: {
+    secret: string;
+    now?: () => number;
+    calendar?: Calendar;
+    /** Sends the new-case email; null or absent while the board may not send mail. */
+    mailer?: ReplyMailer | null;
+    /** Where it goes: General@blackark.uk. */
+    notify?: string | null;
+  },
 ): Extension {
   const now = options.now ?? Date.now;
   return {
@@ -317,6 +352,28 @@ export function appIntake(
         },
         now(),
       );
+      if (options.mailer && options.notify) {
+        const notice = newCaseNotice({ number: made.number, ...input });
+        try {
+          await options.mailer.send({
+            to: options.notify,
+            subject: notice.subject,
+            text: notice.text,
+            html: replyHtml(notice.text, "en", notice.subject),
+            language: "en",
+            caseNumber: made.number,
+          });
+        } catch {
+          // The case is open whatever happens to the email; the board lists it either way.
+          await addNote(
+            db,
+            made.number,
+            "intake:app",
+            "The new-case email to BlackArk could not be sent.",
+            now(),
+          );
+        }
+      }
       return json(201, { case: made.number });
     },
   };
