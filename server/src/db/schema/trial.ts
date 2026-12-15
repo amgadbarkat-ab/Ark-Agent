@@ -119,6 +119,13 @@ export const activationState = pgTable("activation_state", {
    */
   confirmedPayload: text("confirmed_payload"),
   confirmedSignature: text("confirmed_signature"),
+  /**
+   * The daily check-in to blackark.uk (v0.1.72; Amgad, 15 Dec 2026): every activated install reports,
+   * not only one with a trial profile that names a check-in address. When it last went through, and
+   * the reason the latest one did not.
+   */
+  lastCheckInAt: at("last_check_in_at"),
+  lastCheckInError: text("last_check_in_error"),
   activatedAt: at("activated_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow(),
 });

@@ -24,6 +24,13 @@
  * that this is that customer's install (its signed trial setup file, activation code or licence key,
  * exactly as BlackArk issued it; install-proof.ts). Nothing else: no conversation, name or file. A
  * key that comes back is applied exactly as a typed key is, so a payment unlocks the app by itself.
+ *
+ * THE DAILY CHECK-IN (v0.1.72; Amgad, 15 Dec 2026). An install activated by a licence key or a trial
+ * activation code checks in once a day to blackark.uk's check-in (`checkin/`, next to the licence
+ * address), as a trial profile's install always has, so the Control Board sees every install. Same
+ * request as the profile's (service.ts), with the key or code as its proof: the customer id, this
+ * install's random id, the version, the state and days left, and counts only (counts.ts). Not when
+ * the trial profile names a check-in address of its own: that install already reports there.
  */
 import type { KeyObject } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -49,6 +56,7 @@ import { signedByAny } from "../../../shared/trial-sign";
 import type { Entitlement } from "../accounts/store";
 import type { Database } from "../db/client";
 import { activationState } from "../db/schema";
+import type { CheckInCounts } from "./counts";
 import { installIdentity, preActivationInstallId } from "./install-proof";
 import {
   TrialRefusedError,
@@ -239,6 +247,10 @@ export function createActivationService(
     buyUrl?: string;
     /** How often the scheduler looks whether asking is due; tests make it short. */
     tickMs?: number;
+    /** The counts a check-in carries (counts.ts). Absent, or failing: the check-in goes without. */
+    counts?: () => Promise<CheckInCounts>;
+    /** Where the daily check-in goes; blackark.uk's `checkin/`, next to the licence address, unless set. */
+    checkInUrl?: string;
   },
 ) {
   const { trial } = options;
@@ -247,6 +259,8 @@ export function createActivationService(
   const licenseUrl = options.licenseUrl ?? DEFAULT_LICENSE_URL;
   const buyUrl = options.buyUrl ?? DEFAULT_BUY_URL;
   const trialUrl = options.trialUrl ?? new URL("../trial/", buyUrl).toString();
+  const checkInUrl =
+    options.checkInUrl ?? new URL("../", licenseUrl).toString();
   /** A self-serve trial being started: the email the code went to, and this install's id for it. */
   let selfServePending: {
     email: string;
@@ -768,6 +782,85 @@ export function createActivationService(
    * (install-proof.ts). A key that comes back is applied exactly as a typed one: the same signature
    * check, the same customer check, the same rule that only a longer key replaces one.
    */
+  /**
+   * The activation that checks in itself: a licence key or trial activation code, on an install whose
+   * trial profile names no check-in address. Undefined otherwise.
+   */
+  async function checkInRow(): Promise<Row | undefined> {
+    const row = await load();
+    if (!row) return undefined;
+    const profile = await trial.current();
+    return profile?.checkInHost ? undefined : row;
+  }
+
+  /** Once a day, and hourly after a failure; never with nothing to report. */
+  async function checkInDue(): Promise<boolean> {
+    const row = await checkInRow();
+    if (!row) return false;
+    if (row.lastCheckInError) {
+      return (
+        now().getTime() - (row.lastCheckInAt?.getTime() ?? 0) >= 60 * MINUTE &&
+        now().getTime() - row.updatedAt.getTime() >= 60 * MINUTE
+      );
+    }
+    const last = row.lastCheckInAt?.getTime() ?? 0;
+    return now().getTime() - last >= DAY - 5 * MINUTE;
+  }
+
+  /** Reports this install to blackark.uk (v0.1.72), as the trial profile's check-in does. */
+  async function checkIn(): Promise<"sent" | "none" | "failed"> {
+    const row = await checkInRow();
+    if (!row) return "none";
+    const { view } = await resolve();
+    let counts: CheckInCounts | Record<string, never> = {};
+    try {
+      counts = (await options.counts?.()) ?? {};
+    } catch {
+      counts = {};
+    }
+    const status =
+      view.state === "paid"
+        ? "paid"
+        : view.state === "trial"
+          ? "trial"
+          : "ended";
+    const body = {
+      customerId: row.customerId,
+      installId: row.installId,
+      version: options.version,
+      status,
+      daysLeft: Math.min(10_000, Math.max(0, view.daysLeft ?? 0)),
+      ...(view.until ? { endsAt: view.until } : {}),
+      ...counts,
+      // The key or code itself, exactly as BlackArk signed it: blackark.uk checks it.
+      proof: { kind: "code", payload: row.payload, signature: row.signature },
+    };
+    let error: string | null = null;
+    try {
+      const response = await send(checkInUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+      await response.body?.cancel();
+      if (!response.ok)
+        error = `The check-in was refused (${response.status}).`;
+    } catch {
+      error = "The check-in address could not be reached.";
+    }
+    await database
+      .update(activationState)
+      .set(
+        error
+          ? { lastCheckInError: error, updatedAt: now() }
+          : { lastCheckInAt: now(), lastCheckInError: null },
+      )
+      .where(eq(activationState.id, row.id));
+    return error ? "failed" : "sent";
+  }
+
   async function fetchKey(): Promise<
     "activated" | "renewed" | "unchanged" | "none" | "failed"
   > {
@@ -1038,6 +1131,41 @@ export function createActivationService(
      * or waiting on Activate, every 20 seconds after the buy page opens, daily once paid. Returns the
      * stop function.
      */
+    checkIn,
+
+    checkInDue,
+
+    /** Soon after start, then hourly it looks whether the daily check-in is due. Returns the stop. */
+    startCheckIns(): () => void {
+      let stopped = false;
+      let running = false;
+      const tick = async () => {
+        if (stopped || running) return;
+        running = true;
+        try {
+          if (await checkInDue()) await checkIn();
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: "activation-check-in-failed",
+              error: String(error),
+            }),
+          );
+        } finally {
+          running = false;
+        }
+      };
+      const first = setTimeout(tick, 30_000);
+      const every = setInterval(tick, 60 * MINUTE);
+      first.unref?.();
+      every.unref?.();
+      return () => {
+        stopped = true;
+        clearTimeout(first);
+        clearInterval(every);
+      };
+    },
+
     startKeyFetch(): () => void {
       let stopped = false;
       let running = false;

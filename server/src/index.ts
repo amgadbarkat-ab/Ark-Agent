@@ -391,6 +391,8 @@ const activation = createActivationService(database, {
     : {}),
   trial,
   version: appVersion(),
+  // The daily check-in of an install activated by a key or code carries the same counts (v0.1.72).
+  counts: () => installCounts(database),
   // blackark.uk unless set (v0.1.49): where the key is fetched before there is one, and the buy page.
   ...(process.env.ARK_LICENSE_URL?.trim()
     ? { licenseUrl: process.env.ARK_LICENSE_URL.trim() }
@@ -2273,6 +2275,8 @@ trial.startCheckIns();
 support.startRetries();
 // Once a day, the renewed licence key from the address the key names; nothing when it names none.
 activation.startKeyFetch();
+// Once a day, an install activated by a licence key or trial code reports to blackark.uk (v0.1.72).
+activation.startCheckIns();
 phoneLine.start();
 // Each mail employee's folders, From address and the AMKA block, from the trial profile (#109).
 useMailboxPolicy((botId) => trial.mailPolicyFor(botId));
