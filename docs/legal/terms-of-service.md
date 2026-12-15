@@ -33,7 +33,7 @@ where it runs: on your own computer, or (as an optional paid add-on) on ours.
 
 ## 3. Your account
 
-Keep your sign-in details to yourself and tell us at **[support contact email]** if you think someone
+Keep your sign-in details to yourself and tell us at **support@blackark.uk** if you think someone
 else has used them. You are responsible for what is done under your account, including by the digital
 employees you create and the people you invite. Give us accurate information, and keep it up to date.
 
@@ -90,10 +90,15 @@ Ark has paid plans, described on the plan screen with their price, what they inc
 digital employees can be working at once. A digital employee counts toward that number while it has
 a run in progress.
 
-Our order process is handled by our reseller **Paddle**, who is the **merchant of record** for our
-orders: Paddle takes your payment, issues the receipt, calculates and collects sales tax and VAT, and
-handles payment queries and refunds under [Paddle's buyer terms: confirm the current wording Paddle
-requires and link it]. Prices are shown including or excluding tax as the checkout says.
+**For the ArkAgent desktop app,** you buy from us, on blackark.uk: we are the seller. Our payment
+provider takes your card details, which we never see. Prices are shown **excluding VAT**; VAT is added at
+checkout according to your billing address, and an EU business that gives its VAT number is charged
+under the reverse charge. We send you the invoice.
+
+**For the hosted service,** our order process is handled by our reseller **Paddle**, who is the
+**merchant of record** for those orders: Paddle takes your payment, issues the receipt, calculates and
+collects sales tax and VAT, and handles payment queries and refunds under [Paddle's buyer terms: confirm
+the current wording Paddle requires and link it].
 
 Subscriptions renew automatically each [month/year] until you cancel. You can change plan or cancel
 at any time on the plan screen; a cancellation takes effect at the end of the period you have paid for.
@@ -158,5 +163,5 @@ mandatory law where you live and may bring a claim in the courts there: lawyer t
 
 ## 15. Contact
 
-Questions about these terms: **[contact email]**. Notices to us go to [address]. We will use the email
+Questions about these terms: **support@blackark.uk**. Notices to us go to [address]. We will use the email
 address on your account to contact you.

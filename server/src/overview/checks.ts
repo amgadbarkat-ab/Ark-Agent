@@ -85,7 +85,7 @@ export function goLiveChecks(facts: DeploymentFacts): Check[] {
     detail:
       facts.termsAcceptance === "required"
         ? "New customers must accept the current terms before using Ark."
-        : "Customers are not asked to accept the terms. Once a lawyer has reviewed the text, set TERMS_ACCEPTANCE=required.",
+        : "Customers of this hosted deployment are not asked to accept the terms; set TERMS_ACCEPTANCE=required to ask them. (The desktop app always asks.)",
   });
 
   if (facts.cloud.mode === "metered") {
