@@ -1250,7 +1250,71 @@ function ark_has_phone_addon(PDO $db, string $customerId): bool
     $known = $db->prepare("SELECT 1 FROM phone_accounts WHERE customer_id = ?
         UNION SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND (',' || addons || ',') LIKE '%,phone,%'");
     $known->execute([$customerId, $customerId]);
-    return (bool) $known->fetchColumn();
+    return (bool) $known->fetchColumn() || ark_phone_addon_active($db, $customerId);
+}
+
+/**
+ * The phone answering add-on bought from inside the app (Amgad's test, 15 Dec 2026: no copy-paste,
+ * no step at BlackArk). One row per customer, written by the Stripe webhook once the first block is
+ * paid. `mode` is "item" when the add-on is an item on the customer's licence subscription (the key
+ * carries it), or "subscription" when it has a subscription of its own (bought on a trial; renew/
+ * then signs the app BlackArk's word that it is on, and a licence bought later carries it). Status:
+ * active, past_due, cancelled, or failed (paid for the block, but Stripe did not add the item).
+ */
+function ark_phone_addons_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS phone_addons (
+        customer_id TEXT PRIMARY KEY,
+        mode TEXT NOT NULL,
+        subscription_id TEXT,
+        item_id TEXT,
+        session_id TEXT,
+        status TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )');
+    $db->exec('CREATE INDEX IF NOT EXISTS phone_addons_subscription ON phone_addons (subscription_id)');
+}
+
+/** Whether this customer's phone add-on, bought in the app, is on (paid, or Stripe still retrying). */
+function ark_phone_addon_active(PDO $db, string $customerId): bool
+{
+    ark_phone_addons_table($db);
+    $find = $db->prepare("SELECT 1 FROM phone_addons WHERE customer_id = ? AND status IN ('active', 'past_due')");
+    $find->execute([$customerId]);
+    return (bool) $find->fetchColumn();
+}
+
+/** The add-on's monthly price in cents excl. VAT, as the checkout states it; null while not set. */
+function ark_phone_addon_cents(): ?int
+{
+    $cents = ark_config('phone_addon_monthly_cents', null);
+    return is_int($cents) && $cents > 0 ? $cents : null;
+}
+
+/**
+ * BlackArk's signed word to one install that this customer's add-ons are on (15 Dec 2026), for an
+ * add-on with a subscription of its own, which no licence key carries: payload base64url JSON
+ * {v, action "addons", customer, installId, addons, at}, a dot, and the Ed25519 signature with the
+ * licence key, like the confirmation. The app trusts it for that install only, and only for a few
+ * days, so it lapses by itself once renew/ stops sending it. Null when this server cannot sign.
+ */
+function ark_sign_addons(string $customerId, string $installId, array $addons): ?string
+{
+    $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
+    if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
+        return null;
+    }
+    $payload = [
+        'v' => 1,
+        'action' => 'addons',
+        'customer' => $customerId,
+        'installId' => $installId,
+        'addons' => array_values($addons),
+        'at' => ark_now(),
+    ];
+    $encoded = ark_base64url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    return $encoded . '.' . ark_base64url(sodium_crypto_sign_detached($encoded, $secret));
 }
 
 /**

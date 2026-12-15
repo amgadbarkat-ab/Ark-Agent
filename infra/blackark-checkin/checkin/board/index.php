@@ -190,6 +190,11 @@ switch ($action) {
         } catch (Throwable $error) {
             $bound = null;
         }
+        // The phone add-on bought in the app (15 Dec 2026).
+        ark_phone_addons_table($db);
+        $addon = $db->prepare('SELECT mode, subscription_id, status, started_at FROM phone_addons WHERE customer_id = ?');
+        $addon->execute([$customer]);
+        $addonRow = $addon->fetch() ?: null;
         $trials = $db->prepare('SELECT install_id, issued_at, until FROM selfserve_trials WHERE customer_id = ? ORDER BY issued_at DESC');
         $trials->execute([$customer]);
         board_answer(200, [
@@ -237,6 +242,12 @@ switch ($action) {
                 'startedAt' => $at($row['started_at']),
                 'paidUntil' => $at($row['paid_until']),
             ], $support->fetchAll()),
+            'phoneAddon' => $addonRow ? [
+                'mode' => $addonRow['mode'],
+                'subscriptionId' => $addonRow['subscription_id'],
+                'status' => $addonRow['status'],
+                'startedAt' => $at($addonRow['started_at']),
+            ] : null,
             'subprofiles' => [
                 'subscriptionId' => $plan['subscription_id'] ?? null,
                 'paid' => $plan ? (int) $plan['paid'] : 0,

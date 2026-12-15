@@ -79,6 +79,17 @@ export const TABLES: Record<string, Covered> = {
     page: "customer",
     manage: ["stripe.seats", "blackark.subprofiles.free", "stripe.cancel"],
   },
+  phone_addons: {
+    page: "customer",
+    manage: [
+      "stripe.cancel",
+      "stripe.cancel_now",
+      "stripe.resume",
+      "blackark.phone.credit",
+      "blackark.licence.issue",
+    ],
+    note: "The phone add-on bought in the app (15 Dec 2026): on the customer's page and its manage page, with its order and case.",
+  },
   team_bindings: { page: "customer", manage: ["blackark.team.unbind"] },
   team_changes: {
     internal: "The team endpoint's own record of changes it sent to Stripe.",
@@ -133,6 +144,7 @@ export const TABLES: Record<string, Covered> = {
 
 /** The kinds of order the buy page opens (`'kind' => '…'` in its checkouts). */
 export const ORDER_KINDS: Record<string, Covered> = {
+  phone_addon: TABLES.phone_addons as Covered,
   phone_number: TABLES.phone_numbers as Covered,
   phone_topup: { page: "customer", manage: ["blackark.phone.credit"] },
   private_server: TABLES.private_servers as Covered,
@@ -180,6 +192,7 @@ export const ENDPOINTS: Record<string, Covered> = {
   buy: {
     page: "billing",
     manage: ["stripe.price", "stripe.seats", "stripe.cancel"],
+    note: "Plans, top-ups, numbers, servers, 24/7 support, and the phone add-on bought in the app (?addphone=1, shown on the customer's page).",
   },
   export: { internal: "This board's source." },
   key: { internal: "The buyer's key page, right after paying." },

@@ -24,6 +24,11 @@
  *   ?customer=<id>&number=1  one more phone number (Amgad, 4 Dec 2026), for a customer who has the
  *                            phone add-on: its monthly price, in a subscription of its own; BlackArk
  *                            then sets the number up and attaches it in checkin/admin/
+ *   ?customer=<id>&addphone=1  the phone answering add-on alone, from inside the app (Amgad's test,
+ *                            15 Dec 2026), on a signed link only: with an active licence subscription,
+ *                            a payment checkout for the first prepaid block, after which the webhook
+ *                            adds the add-on to that subscription (prorated) and signs the key again;
+ *                            on a trial, a subscription checkout of the add-on and the first block
  *   ?customer=<id>&support=247  24/7 Priority Support (Amgad, 24 Nov): EUR 100 a month plus VAT, the
  *                            price found by its lookup key and checked against the offer the app
  *                            shows; the name, email and an optional company are asked on Stripe's
@@ -32,6 +37,7 @@
  *   ?done=server             where a private server order returns after paying
  *   ?done=support            where a 24/7 support order returns after paying
  *   ?done=number             where an order for one more phone number returns after paying
+ *   ?done=phone              where the phone answering add-on returns after paying
  *
  * The customer id is the ArkAgent one (lower-case letters, digits, hyphens), carried to Stripe as
  * client_reference_id so the webhook knows whose key and balance it is. From v0.1.57 every link but a
@@ -76,6 +82,9 @@ if (($_GET['done'] ?? '') === 'team') {
 if (($_GET['done'] ?? '') === 'number') {
     page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η BlackArk ετοιμάζει τον νέο αριθμό μέσα σε 1 εργάσιμη ημέρα. Το ArkAgent δείχνει πότε είναι έτοιμος, στις Ρυθμίσεις, στην Τηλεφωνική γραμμή, όπου επιλέγετε ποιοι ψηφιακοί υπάλληλοι απαντούν.', 'Thank you. BlackArk sets up the new number within 1 working day. ArkAgent shows when it is ready, in Settings, Phone line, where you choose which digital employees answer it.');
 }
+if (($_GET['done'] ?? '') === 'phone') {
+    page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η τηλεφωνική απάντηση ενεργοποιείται μόλις επιβεβαιωθεί η πληρωμή, σε λίγα λεπτά, και τα 23,40 € χρόνου ομιλίας προστίθενται στο υπόλοιπο. Το ArkAgent το δείχνει μόνο του στις Ρυθμίσεις, Τηλεφωνική γραμμή.', 'Thank you. Phone answering is switched on as soon as the payment is confirmed, within a few minutes, and the €23.40 of talk time is added to the balance. ArkAgent shows it by itself in Settings, Phone line.');
+}
 if (($_GET['done'] ?? '') === 'support') {
     page(200, 'Ευχαριστούμε!', 'Η πληρωμή ολοκληρώθηκε. Η υποστήριξη 24/7 είναι ενεργή μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Βοήθεια και υποστήριξη.', 'Thank you. 24/7 support is active as soon as Stripe confirms the payment, within a few minutes. ArkAgent shows it in Settings, Help & support.');
 }
@@ -102,6 +111,7 @@ if (!$proven && !$topupOnly && ark_config('buy_requires_token', true)) {
     page(403, 'ArkAgent', 'Αυτός ο σύνδεσμος αγοράς έληξε ή δεν προέρχεται από το ArkAgent. Ενημερώστε το ArkAgent στην τελευταία έκδοση και ανοίξτε ξανά την «Αγορά άδειας» μέσα στο ArkAgent.', 'This buy link has run out or did not come from ArkAgent. Update ArkAgent to the latest version, then open "Buy a licence" in ArkAgent again.');
 }
 $signed = $proven ? '&e=' . rawurlencode((string) $_GET['e']) . '&t=' . rawurlencode((string) $_GET['t']) : '';
+$prices = (array) ark_config('stripe_buy', []);
 
 if (($_GET['support'] ?? '') === '247') {
     $price = ark_support_247_price();
@@ -168,6 +178,75 @@ if (isset($_GET['number'])) {
     exit;
 }
 
+if (isset($_GET['addphone'])) {
+    /*
+     * The phone answering add-on, bought from inside the app (Amgad's test, 15 Dec 2026). Never on a
+     * link blackark.uk did not sign, whatever `buy_requires_token` says: the add-on goes onto the
+     * licence subscription of the customer the link names.
+     */
+    if (!$proven) {
+        page(403, 'ArkAgent', 'Αυτός ο σύνδεσμος αγοράς έληξε ή δεν προέρχεται από το ArkAgent. Ανοίξτε ξανά την «Προσθήκη τηλεφωνικής απάντησης» μέσα στο ArkAgent.', 'This buy link has run out or did not come from ArkAgent. Open "Add phone answering" in ArkAgent again.');
+    }
+    $db = ark_db();
+    $carried = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND (',' || addons || ',') LIKE '%,phone,%'");
+    $carried->execute([$customer]);
+    if (ark_phone_addon_active($db, $customer) || $carried->fetchColumn()) {
+        page(200, 'ArkAgent', 'Η τηλεφωνική απάντηση είναι ήδη ενεργή για αυτό το ArkAgent. Δεν χρειάζεται νέα αγορά.', 'Phone answering is already on for this ArkAgent. Nothing more to buy.');
+    }
+    $phonePrice = (string) ($prices['phone'] ?? '');
+    $blockPrice = (string) ($prices['block'] ?? '');
+    if (preg_match('/^price_[A-Za-z0-9_]{1,80}$/', $phonePrice) !== 1 || preg_match('/^price_[A-Za-z0-9_]{1,80}$/', $blockPrice) !== 1) {
+        page(503, 'ArkAgent', 'Οι αγορές δεν είναι ακόμη διαθέσιμες.', 'Buying is not available yet.');
+    }
+    // The customer's licence subscription, as the webhook keeps it: active, not held, with a plan.
+    $find = $db->prepare("SELECT subscription_id, stripe_customer FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2)
+        AND plan IS NOT NULL AND subscription_id LIKE 'sub_%' ORDER BY updated_at DESC LIMIT 1");
+    $find->execute([$customer]);
+    $licence = $find->fetch() ?: null;
+    $meta = ['kind' => 'phone_addon', 'customer_id' => $customer, 'phone_blocks' => '1', 'proven' => '1'];
+    if ($licence !== null) {
+        // On the licence subscription: this checkout takes the first block; once it is paid, the
+        // webhook adds the add-on to the subscription, prorated, charged to the card it already has.
+        $cents = ark_phone_addon_cents();
+        $monthly = $cents === null ? '' : ' at €' . number_format($cents / 100, 2, '.', ',') . ' a month excl. VAT';
+        $meta += ['mode' => 'item', 'subscription_id' => (string) $licence['subscription_id']];
+        $form = [
+            'mode' => 'payment',
+            'client_reference_id' => $customer,
+            'success_url' => $base . '/buy/?done=phone',
+            'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
+            'metadata' => $meta,
+            'payment_intent_data' => ['metadata' => $meta],
+            'line_items' => [['price' => $blockPrice, 'quantity' => 1]],
+            'custom_text' => ['submit' => ['message' => 'This pays the first €23.40 of talk time. Phone answering is then added to your ArkAgent subscription'
+                . $monthly . ', one local number included; the rest of this month is charged at once to the card on that subscription.']],
+        ];
+        if (preg_match('/^cus_[A-Za-z0-9]+$/', (string) ($licence['stripe_customer'] ?? '')) === 1) {
+            $form['customer'] = (string) $licence['stripe_customer'];
+        }
+    } else {
+        // A trial: the add-on and the first block on a subscription of their own.
+        $meta += ['mode' => 'subscription'];
+        $form = [
+            'mode' => 'subscription',
+            'client_reference_id' => $customer,
+            'success_url' => $base . '/buy/?done=phone',
+            'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
+            'metadata' => $meta,
+            'subscription_data' => ['metadata' => $meta],
+            'line_items' => [['price' => $phonePrice, 'quantity' => 1], ['price' => $blockPrice, 'quantity' => 1]],
+        ];
+    }
+    $session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
+    $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
+    if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
+        error_log('ark-buy: Stripe did not open a phone add-on checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
+        page(502, 'ArkAgent', 'Η σελίδα πληρωμής δεν άνοιξε. Δοκιμάστε ξανά σε λίγο.', 'The payment page did not open. Try again shortly.');
+    }
+    header('Location: ' . $url, true, 303);
+    exit;
+}
+
 if (isset($_GET['server'])) {
     $serverTier = (string) $_GET['server'];
     if (!isset(ark_server_catalogue()[$serverTier])) {
@@ -202,7 +281,6 @@ if (isset($_GET['server'])) {
     exit;
 }
 
-$prices = (array) ark_config('stripe_buy', []);
 $topup = isset($_GET['topup']);
 $phone = $topup || isset($_GET['phone']);
 
@@ -302,6 +380,11 @@ if (!$topup && !$arkAgent) {
 
 if ($arkAgent && $annual && !$annualReady) {
     page(503, 'ArkAgent', 'Η ετήσια πληρωμή δεν είναι ακόμη διαθέσιμη. Επιλέξτε μηνιαία.', 'Paying yearly is not available yet. Choose monthly.');
+}
+// A customer whose phone add-on already has a subscription of its own (bought on a trial) is not
+// sold it again with the plan: the licence key carries it anyway (stripe/, issue()).
+if ($phone && !$topup && ark_phone_addon_active(ark_db(), $customer)) {
+    $phone = false;
 }
 $items = [];
 if ($arkAgent) {

@@ -60,6 +60,12 @@ const DETAIL: CustomerDetail = {
   },
   boundInstall: null,
   trials: [],
+  phoneAddon: {
+    mode: "subscription",
+    subscriptionId: "sub_addon_t1",
+    status: "active",
+    startedAt: "2026-12-15T10:00:00+00:00",
+  },
 };
 
 type Sent = { url: string; method: string; body: string; headers: Headers };
@@ -280,6 +286,24 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     expect(form.get("payment_intent")).toBe("pi_1");
     expect(form.get("amount")).toBe("2000");
     expect(form.get("metadata[by]")).toBe("amgad");
+  });
+
+  test("the phone add-on bought in the app shows, and its own subscription can be cancelled", async () => {
+    const { browser, sent } = await setup();
+    const page = await browser.get("/customers/demo-shop/manage");
+    expect(page.text).toContain("Phone answering add-on");
+    expect(page.text).toContain("sub_addon_t1");
+    const done = await act(browser, {
+      action: "stripe.cancel",
+      target: "sub_addon_t1",
+      sure: "yes",
+    });
+    expect(done.location).not.toContain("error=");
+    expect(
+      sent.some((one) =>
+        one.url.startsWith(`${STRIPE}/v1/subscriptions/sub_addon_t1`),
+      ),
+    ).toBe(true);
   });
 
   test("a Stripe action on a subscription that is not this customer's is refused, and Stripe is not called", async () => {

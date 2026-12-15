@@ -82,6 +82,8 @@ return [
     'agent_annual' => 'price_agentAnnual', 'tiers_annual' => [5 => 'price_teamAnnual', 10 => 'price_tier10Annual', 20 => 'price_tier20Annual'], 'phone_annual' => 'price_phoneAnnual'],
   // One more phone number (Amgad, 4 Dec): its monthly price as the app shows it, excl. VAT.
   'phone_number_monthly_cents' => 500,
+  // The phone answering add-on's monthly price as the checkout states it, excl. VAT (15 Dec 2026).
+  'phone_addon_monthly_cents' => 2000,
   'relay_secret' => 'relay-secret-for-tests-0123456789abcdef',
   'buy_link_secret' => 'buy-link-secret-for-tests-0123456789abcdef',
   // Off for the older tests, which use unsigned links as apps before v0.1.57 do; on is the default.
@@ -1514,6 +1516,107 @@ admin_log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SEL
 [[ "$admin_log" == *"admin-page|number.attach"* ]] \
   && { pass=$((pass+1)); echo "ok   changes made on the admin page are logged on blackark.uk too"; } || { fail=$((fail+1)); echo "FAIL admin page log: $admin_log"; }
 
+# The phone answering add-on bought from inside the app (Amgad's test, 15 Dec 2026): no copy-paste and
+# no step at BlackArk. A customer with a licence subscription gets the add-on as an item on it, after
+# paying the first block on a checkout; a trial customer pays the add-on and the first block on a
+# subscription checkout of its own. Either way the app picks it up from renew/ by itself.
+signed_query() { # customer -> "customer=…&e=…&t=…", as buy/link/ makes it
+  local e=$(( $(date +%s) + 3600 ))
+  echo "customer=$1&e=$e&t=$(php -r 'echo rtrim(strtr(base64_encode(hash_hmac("sha256", "buy|" . $argv[1] . "|" . $argv[2], "buy-link-secret-for-tests-0123456789abcdef", true)), "+/", "-_"), "=");' "$1" "$e")"
+}
+addon_key() { php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->prepare("SELECT license_key FROM licenses WHERE customer_id = ? ORDER BY updated_at DESC LIMIT 1"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1"; }
+addons_of_key() { php -r '$p = explode(".", substr($argv[1], 5))[0]; echo implode(",", json_decode(base64_decode(strtr($p, "-_", "+/")), true)["addons"] ?? []);' "$1"; }
+balance_of() { php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->prepare("SELECT balance_mils FROM phone_accounts WHERE customer_id = ?"); $q->execute([$argv[2]]); echo (int) $q->fetchColumn();' "$db" "$1"; }
+# demo-addon has Ark Team, bought through a signed link: an active subscription with a key, no phone.
+addon_end=$(( $(date +%s) + 20*86400 ))
+send_event '{"id":"evt_addon_1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_addonplan01","client_reference_id":"demo-addon","customer":"cus_addon","subscription":"sub_addon_1"}}}' >/dev/null
+send_event '{"id":"evt_addon_2","type":"invoice.paid","data":{"object":{"subscription":"sub_addon_1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$addon_end"'}}]}}}}' >/dev/null
+plan_key="$(addon_key demo-addon)"
+[[ -n "$plan_key" && "$(addons_of_key "$plan_key")" == "" ]] || { fail=$((fail+1)); echo "FAIL demo-addon setup: $plan_key"; }
+
+expect "the phone add-on is never sold on an unsigned link, even with the requirement off" 403 "$buy?customer=demo-addon&addphone=1"
+link_add="$(curl -s -X POST --data "$(link_body demo-clinic "$(profile_proof "$other")" ',"addPhone":true')" "$buy_link" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["buyUrl"] ?? "";')"
+[[ "$link_add" =~ ^https://blackark\.example/checkin/buy/\?customer=demo-clinic\&e=[0-9]+\&t=[A-Za-z0-9_-]{43}\&addphone=1$ ]] \
+  && { pass=$((pass+1)); echo "ok   a proven install gets a signed link to add phone answering"; } || { fail=$((fail+1)); echo "FAIL add-phone link: $link_add"; }
+expect "another customer's proof gets no such link" 403 -X POST --data "$(link_body demo-clinic "$(profile_proof "$good")" ',"addPhone":true')" "$buy_link"
+
+got="$(location "$buy?$(signed_query demo-addon)&addphone=1")"
+[[ "$got" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'mode=payment' <(last) \
+  && grep -q 'line_items%5B0%5D%5Bprice%5D=price_block5h' <(last) && ! grep -q 'line_items%5B1%5D' <(last) \
+  && grep -q 'metadata%5Bkind%5D=phone_addon' <(last) && grep -q 'metadata%5Bmode%5D=item' <(last) \
+  && grep -q 'metadata%5Bsubscription_id%5D=sub_addon_1' <(last) && grep -q 'metadata%5Bphone_blocks%5D=1' <(last) \
+  && grep -q 'client_reference_id=demo-addon' <(last) && grep -q '&customer=cus_addon' <(last) && grep -q 'done%3Dphone' <(last) \
+  && php -r 'exit(str_contains(urldecode($argv[1]), "€20.00 a month") && str_contains(urldecode($argv[1]), "excl. VAT") ? 0 : 1);' "$(last)" \
+  && { pass=$((pass+1)); echo "ok   with a licence subscription: a payment checkout for the first block, saying the add-on's monthly price"; } || { fail=$((fail+1)); echo "FAIL add-on checkout with licence ($got): $(last)"; }
+branded "the phone add-on thank-you page" "$buy?done=phone"
+grep -q 'Settings, Phone line' <(curl -s "$buy?done=phone") \
+  && { pass=$((pass+1)); echo "ok   the thank-you page says where it shows in ArkAgent"; } || { fail=$((fail+1)); echo "FAIL done=phone text"; }
+
+items_before="$(sent_count /fakestripe/v1/subscription_items)"
+addon_paid='{"id":"evt_addon_3","type":"checkout.session.completed","data":{"object":{"id":"cs_test_addonitem01","client_reference_id":"demo-addon","customer":"cus_addon","subscription":null,"mode":"payment","payment_status":"paid","metadata":{"kind":"phone_addon","mode":"item","customer_id":"demo-addon","subscription_id":"sub_addon_1","phone_blocks":"1","proven":"1"}}}}'
+[[ "$(send_event "$addon_paid")" == 200 ]] || { fail=$((fail+1)); echo "FAIL add-on paid event"; }
+item_req="$(sent_to /v1/subscription_items)"
+[[ "$(sent_count /fakestripe/v1/subscription_items)" -eq $((items_before + 1)) ]] && grep -q 'subscription=sub_addon_1' <<<"$item_req" && grep -q 'price=price_phone' <<<"$item_req" \
+  && grep -q 'proration_behavior=always_invoice' <<<"$item_req" && grep -q 'payment_behavior=pending_if_incomplete' <<<"$item_req" \
+  && { pass=$((pass+1)); echo "ok   once paid, the add-on is added to the licence subscription, prorated and charged at once"; } || { fail=$((fail+1)); echo "FAIL add-on item: $item_req"; }
+new_key="$(addon_key demo-addon)"
+[[ "$(addons_of_key "$new_key")" == "phone" && "$new_key" != "$plan_key" && "$(balance_of demo-addon)" == 23400 ]] \
+  && { pass=$((pass+1)); echo "ok   the first block is credited, and the licence key is signed again with phone"; } || { fail=$((fail+1)); echo "FAIL add-on key or balance: $(addons_of_key "$new_key") $(balance_of demo-addon)"; }
+got="$(curl -s -X POST --data "{\"customerId\":\"demo-addon\",\"installId\":\"${r1}d1\",\"version\":\"0.1.72\",\"validUntil\":\"$(until_of demo-addon)\",\"nonce\":\"$(key_nonce "$plan_key")\",\"proof\":$(key_proof "$plan_key")}" "$renew")"
+[[ "$(php -r 'echo json_decode($argv[1], true)["key"] ?? "";' "$got")" == "$new_key" ]] \
+  && { pass=$((pass+1)); echo "ok   renew/ hands the app its new key with phone, with nothing typed"; } || { fail=$((fail+1)); echo "FAIL renew after add-on: $got"; }
+[[ "$(send_event "${addon_paid/evt_addon_3/evt_addon_4}")" == 200 && "$(sent_count /fakestripe/v1/subscription_items)" -eq $((items_before + 1)) && "$(balance_of demo-addon)" == 23400 ]] \
+  && { pass=$((pass+1)); echo "ok   the same checkout reported again adds nothing twice"; } || { fail=$((fail+1)); echo "FAIL add-on repeated"; }
+# A later change of the subscription keeps phone on the key while the item is there.
+send_event '{"id":"evt_addon_5","type":"customer.subscription.updated","data":{"object":{"id":"sub_addon_1","status":"active","items":{"data":[{"id":"si_x","price":{"id":"price_team"},"quantity":2,"current_period_end":'"$addon_end"'},{"id":"'"$(php -r '$i = json_decode(file_get_contents($argv[1]), true); echo array_key_last($i);' "$work/fake/items.json")"'","price":{"id":"price_phone"},"quantity":1,"current_period_end":'"$addon_end"'}]}}}}' >/dev/null
+[[ "$(addons_of_key "$(addon_key demo-addon)")" == "phone" ]] \
+  && { pass=$((pass+1)); echo "ok   a later seat change keeps phone on the key"; } || { fail=$((fail+1)); echo "FAIL phone lost on seat change"; }
+got="$(curl -s "$buy?$(signed_query demo-addon)&addphone=1")"
+grep -q 'already' <<<"$got" && [[ "$(location "$buy?$(signed_query demo-addon)&addphone=1")" == 200* ]] \
+  && { pass=$((pass+1)); echo "ok   a customer who has it is told so, and no second checkout opens"; } || { fail=$((fail+1)); echo "FAIL already has phone: $got"; }
+grep -q '"kind":"phone_addon"' "$orders" && grep '"kind":"phone_addon"' "$orders" | grep -q '"customerId":"demo-addon"' \
+  && { pass=$((pass+1)); echo "ok   the purchase reaches the Control Board as an order"; } || { fail=$((fail+1)); echo "FAIL add-on board order: $(tail -2 "$orders")"; }
+
+# A trial (no licence subscription): the add-on and the first block on a subscription checkout of its own.
+got="$(location "$buy${link_add#*buy/}")"
+[[ "$got" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'mode=subscription' <(last) \
+  && grep -q 'line_items%5B0%5D%5Bprice%5D=price_phone' <(last) && grep -q 'line_items%5B1%5D%5Bprice%5D=price_block5h' <(last) \
+  && grep -q 'metadata%5Bkind%5D=phone_addon' <(last) && grep -q 'metadata%5Bmode%5D=subscription' <(last) \
+  && grep -q 'subscription_data%5Bmetadata%5D%5Bkind%5D=phone_addon' <(last) && grep -q 'client_reference_id=demo-clinic' <(last) \
+  && { pass=$((pass+1)); echo "ok   on a trial: one subscription checkout, the add-on and the first block"; } || { fail=$((fail+1)); echo "FAIL trial add-on checkout ($got): $(last)"; }
+trial_paid='{"id":"evt_addon_t1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_addontrial1","client_reference_id":"demo-clinic","customer":"cus_clinic","subscription":"sub_addon_t1","mode":"subscription","payment_status":"paid","metadata":{"kind":"phone_addon","mode":"subscription","customer_id":"demo-clinic","phone_blocks":"1","proven":"1"}}}}'
+[[ "$(send_event "$trial_paid")" == 200 ]] || { fail=$((fail+1)); echo "FAIL trial add-on event"; }
+[[ "$(balance_of demo-clinic)" == 23400 && "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT COUNT(*) FROM licenses WHERE subscription_id = '"'"'sub_addon_t1'"'"' OR customer_id = '"'"'demo-clinic'"'"'")->fetchColumn();' "$db")" == 0 ]] \
+  && { pass=$((pass+1)); echo "ok   the first block is credited, and the add-on is never kept as a licence"; } || { fail=$((fail+1)); echo "FAIL trial add-on rows"; }
+got="$(ask_renew "$(renew_body demo-clinic "${r1}d2" null "$(profile_proof "$other")")")"
+grant="$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["addons"] ?? "";' "$work/renew.out")"
+check_grant='
+import { decodeBase64Url } from "'"$repo"'/shared/trial";
+import { publicKeyFromBase64, signedByAny } from "'"$repo"'/shared/trial-sign";
+const [text, key, install] = process.argv.slice(1);
+const [payload, signature] = text.split(".");
+const read = JSON.parse(decodeBase64Url(payload ?? ""));
+const fresh = Math.abs(Date.parse(read.at) - Date.now()) < 600_000;
+console.log(signedByAny([publicKeyFromBase64(key)], payload ?? "", signature ?? "") && read.v === 1 && read.action === "addons" && read.customer === "demo-clinic" && read.installId === install && read.addons.join() === "phone" && fresh ? "valid" : `invalid ${text}`);'
+[[ "$got" == 200 && -n "$grant" && "$(cd "$repo/server" && bun -e "$check_grant" "$grant" "$license_public" "${r1}d2")" == "valid" ]] && ! grep -q '"key"' "$work/renew.out" \
+  && { pass=$((pass+1)); echo "ok   renew/ gives the trial install BlackArk's signed word that phone answering is on"; } || { fail=$((fail+1)); echo "FAIL trial add-on grant: $got $(cat "$work/renew.out")"; }
+expect "the trial's add-on cannot be bought twice either" 200 "$buy${link_add#*buy/}"
+# Buying a plan later: the add-on is not sold again, and the new licence key carries it.
+got="$(location "$buy?$(signed_query demo-clinic)&tier=5&phone=1")"
+grep -q 'price%5D=price_team' <(last) && ! grep -q 'price%5D=price_phone' <(last) && ! grep -q 'price%5D=price_block5h' <(last) \
+  && { pass=$((pass+1)); echo "ok   a plan bought later does not sell the add-on again"; } || { fail=$((fail+1)); echo "FAIL plan after add-on: $(last)"; }
+send_event '{"id":"evt_addon_t2","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_clinicplan1","client_reference_id":"demo-clinic","customer":"cus_clinic","subscription":"sub_clinic_plan"}}}' >/dev/null
+send_event '{"id":"evt_addon_t3","type":"invoice.paid","data":{"object":{"subscription":"sub_clinic_plan","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$addon_end"'}}]}}}}' >/dev/null
+[[ "$(addons_of_key "$(addon_key demo-clinic)")" == "phone" ]] \
+  && { pass=$((pass+1)); echo "ok   and the licence key it brings carries phone"; } || { fail=$((fail+1)); echo "FAIL plan key lacks phone: $(addons_of_key "$(addon_key demo-clinic)")"; }
+send_event '{"id":"evt_addon_t4","type":"customer.subscription.deleted","data":{"object":{"id":"sub_addon_t1","metadata":{"kind":"phone_addon","customer_id":"demo-clinic"}}}}' >/dev/null
+send_event '{"id":"evt_addon_t5","type":"invoice.paid","data":{"object":{"subscription":"sub_clinic_plan","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$((addon_end + 86400))"'}}]}}}}' >/dev/null
+[[ "$(addons_of_key "$(addon_key demo-clinic)")" == "" ]] \
+  && { pass=$((pass+1)); echo "ok   once its own subscription ends, the next key no longer carries phone"; } || { fail=$((fail+1)); echo "FAIL phone kept after cancel"; }
+detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-addon"}')"
+php -r '$a = json_decode($argv[1], true)["phoneAddon"] ?? null; exit(is_array($a) && $a["mode"] === "item" && $a["subscriptionId"] === "sub_addon_1" && $a["status"] === "active" && $a["startedAt"] !== null ? 0 : 1);' "$detail" \
+  && { pass=$((pass+1)); echo "ok   the Control Board reads the customer's phone add-on bought in the app"; } || { fail=$((fail+1)); echo "FAIL board phoneAddon: $detail"; }
+
 # Every checkout in English, with VAT worked out by Stripe and a business's VAT number taken for reverse
 # charge (Amgad, 15 Dec 2026, #240). The config above leaves stripe_automatic_tax unset: on is the default.
 checkouts="$(grep '^/fakestripe/v1/checkout/sessions ' "$work/fake/sent.log")"
@@ -1522,7 +1625,7 @@ untaxed="$(grep -v 'automatic_tax%5Benabled%5D=true' <<<"$checkouts" | grep -c .
 no_vat_id="$(grep -v 'tax_id_collection%5Benabled%5D=true' <<<"$checkouts" | grep -c . || true)"
 no_address="$(grep -v 'billing_address_collection=required' <<<"$checkouts" | grep -c . || true)"
 not_english="$(grep -v 'locale=en&\|locale=en$' <<<"$checkouts" | grep -c . || true)"
-[[ "$kinds" == *phone_number* && "$kinds" == *phone_topup* && "$kinds" == *private_server* && "$kinds" == *subprofiles* && "$kinds" == *subscription* && "$kinds" == *support_247* ]] \
+[[ "$kinds" == *phone_addon* && "$kinds" == *phone_number* && "$kinds" == *phone_topup* && "$kinds" == *private_server* && "$kinds" == *subprofiles* && "$kinds" == *subscription* && "$kinds" == *support_247* ]] \
   && [[ "$untaxed" -eq 0 && "$no_vat_id" -eq 0 && "$no_address" -eq 0 && "$not_english" -eq 0 ]] \
   && { pass=$((pass+1)); echo "ok   every checkout (plans, phone, numbers, top-ups, servers, support, sub-profiles) is in English, adds VAT and takes a VAT number"; } \
   || { fail=$((fail+1)); echo "FAIL checkout tax and language: kinds=[$kinds] untaxed=$untaxed no_vat_id=$no_vat_id no_address=$no_address not_english=$not_english"; }

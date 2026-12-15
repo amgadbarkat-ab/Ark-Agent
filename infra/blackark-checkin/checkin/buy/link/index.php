@@ -3,9 +3,9 @@
  * https://blackark.uk/checkin/buy/link/ — the app's "Buy a licence" link (v0.1.57; the independent
  * assessment of 26 Nov, F1).
  *
- * POST {customerId, installId, proof, phone?: true}, the same install proof as renew/ and servers/
+ * POST {customerId, installId, proof, phone?: true, addPhone?: true}, the same install proof as renew/ and servers/
  * (lib.php, ark_install_proof_ok). An ended trial is still proof: that is who buys. Answers
- * {"buyUrl": "https://blackark.uk/checkin/buy/?customer=…&e=…&t=…[&phone=1]"}, a link that works for
+ * {"buyUrl": "https://blackark.uk/checkin/buy/?customer=…&e=…&t=…[&phone=1|&addphone=1]"}, a link that works for
  * ARK_BUY_LINK_SECONDS. Anything without proof: 403. 503 while blackark.uk has no `buy_link_secret`
  * or cannot check signatures, so the app falls back to the unsigned link.
  *
@@ -59,4 +59,6 @@ if ($ok === null) {
 if ($ok !== true) {
     link_answer(403);
 }
-link_answer(200, ['buyUrl' => ark_buy_url($customer, ($body['phone'] ?? false) === true ? '&phone=1' : '')]);
+// `addPhone` (15 Dec 2026): the phone answering add-on alone, for a customer who already uses ArkAgent.
+$extra = ($body['addPhone'] ?? false) === true ? '&addphone=1' : (($body['phone'] ?? false) === true ? '&phone=1' : '');
+link_answer(200, ['buyUrl' => ark_buy_url($customer, $extra)]);

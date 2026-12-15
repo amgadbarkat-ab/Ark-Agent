@@ -224,6 +224,56 @@ describe("24/7 Priority Support orders on the board", () => {
     ).toBe(409);
   });
 
+  test("the phone add-on bought in the app: one case per customer, a note per change, and on the customer's page", async () => {
+    const { t, browser } = await setup();
+    const addon = (event: string, status = "active") => ({
+      kind: "phone_addon",
+      event,
+      customerId: "demo-shop",
+      mode: "subscription",
+      subscriptionId: "sub_addon_t1",
+      status,
+      startedAt: "2026-12-15T10:00:00Z",
+    });
+    expect((await signed(t, "/intake/order", addon("started"))).status).toBe(
+      201,
+    );
+    expect((await signed(t, "/intake/order", addon("started"))).status).toBe(
+      200,
+    );
+    await signed(t, "/intake/order", addon("payment_failed", "past_due"));
+    await signed(t, "/intake/order", addon("cancelled", "cancelled"));
+    expect(await getCase(t.sql, 1)).toMatchObject({
+      subject: "Phone answering add-on bought in the app",
+      customer_id: "demo-shop",
+    });
+    expect((await notes(t.sql, 1)).map((n) => n.body.split("\n")[0])).toEqual([
+      "Phone answering was bought in the app and switched on, on a subscription of its own (a trial). The first EUR 23.40 block is on the balance.",
+      "Renewal payment FAILED: phone answering stays on while Stripe retries.",
+      "Subscription cancelled: phone answering has ended.",
+    ]);
+    const page = (await browser.get("/customers/demo-shop")).text;
+    expect(page).toContain("Phone answering add-on");
+    expect(page).toContain("sub_addon_t1");
+    expect(page).toContain("cancelled");
+    // A paid block whose item Stripe did not add: staff are told to add it by hand.
+    expect(
+      (
+        await signed(t, "/intake/order", {
+          ...addon("failed", "failed"),
+          customerId: "demo-lab",
+          mode: "item",
+          subscriptionId: "sub_lab_1",
+        })
+      ).status,
+    ).toBe(201);
+    expect(await getCase(t.sql, 2)).toMatchObject({ priority: "urgent" });
+    expect(
+      (await signed(t, "/intake/order", { ...addon("started"), mode: "x" }))
+        .status,
+    ).toBe(400);
+  });
+
   test("staff sub-profiles: one case per subscription, a note per change, and the team on the customer's page", async () => {
     const { t, browser } = await setup();
     const sub = (quantity: number, status = "active") => ({

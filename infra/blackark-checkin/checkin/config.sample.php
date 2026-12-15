@@ -90,7 +90,8 @@ return [
     // Ark Team trial. Empty: the app's "Start a free 7-day trial" answers that trials are not open yet.
     'selfserve_trial_secret_key' => '',
     // A RESTRICTED Stripe key (rk_live_…). It needs: Checkout Sessions write; for automatic top-up
-    // also Invoices write and Customers read. Nothing else. Never post it.
+    // also Invoices write and Customers read; for sub-profiles and the phone add-on bought in the app,
+    // Subscriptions write (subscription items). Nothing else. Never post it.
     'stripe_api_key' => '',
     // The price ids the buy page puts in a checkout: Ark Team's tier the customer picks (monthly, per
     // seat; v0.1.49), the phone add-on (monthly), and one prepaid EUR 23.40 phone block (a one-off price
@@ -125,6 +126,11 @@ return [
     // That number's monthly price in cents, excl. VAT, exactly as the Stripe price above; the app shows
     // it before anybody pays. Null: one more number is not sold.
     'phone_number_monthly_cents' => null,
+    // The phone answering add-on bought from inside the app (15 Dec 2026) uses `phone` and `block` above.
+    // Its monthly price in cents, excl. VAT, exactly as the `phone` Stripe price: the checkout of a
+    // customer with a licence subscription says it ("added at €20.00 a month excl. VAT"). Null: the
+    // checkout says the add-on is added, without the amount.
+    'phone_addon_monthly_cents' => 2000,
     // Phone usage to Stripe's meters (v0.1.49), for the customer to see only; billing stays the
     // prepaid EUR 23.40 blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
     // and nothing else. Never post it. Empty: the usage waits here and is sent once it is set.

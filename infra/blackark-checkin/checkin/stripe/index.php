@@ -161,6 +161,11 @@ function issue(PDO $db, string $subscription): void
         }
     }
     $addons = $row['addons'] ? explode(',', (string) $row['addons']) : [];
+    // The phone add-on bought in the app (15 Dec 2026) is on the key while it is on, whichever
+    // subscription pays it.
+    if (!in_array('phone', $addons, true) && ark_phone_addon_active($db, (string) $row['customer_id'])) {
+        $addons[] = 'phone';
+    }
     $maxAgents = $row['max_agents'] === null ? null : (int) $row['max_agents'];
     $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $maxAgents);
     if ($signed) {
@@ -481,6 +486,154 @@ if ($isServer) {
     }
 }
 
+/*
+ * The phone answering add-on bought from inside the app (Amgad's test, 15 Dec 2026): a checkout the
+ * buy page opened with metadata kind "phone_addon". Once Stripe says it is paid, the first block is
+ * credited and the add-on is switched on with no step at BlackArk:
+ * - mode "item" (a customer with a licence subscription): the add-on is added to that subscription
+ *   as an item, prorated and charged at once, the licence's add-ons include phone, and its key is
+ *   signed again, which renew/ hands the app;
+ * - mode "subscription" (a trial): the add-on has a subscription of its own; renew/ signs the app
+ *   BlackArk's word that it is on, and any licence key carries it while it is on.
+ * Each start and change goes to the Control Board as an order. Never kept in `licenses` as a row of
+ * its own, where a planless row would hold the customer's later purchase (M2, 5 Dec 2026).
+ */
+ark_phone_addons_table($db);
+$addonRow = null;
+if ($subscription !== '') {
+    $read = $db->prepare("SELECT * FROM phone_addons WHERE subscription_id = ? AND mode = 'subscription'");
+    $read->execute([$subscription]);
+    $addonRow = $read->fetch() ?: null;
+}
+$addonMeta = (array) ($object['metadata'] ?? []);
+if (($addonMeta['kind'] ?? '') !== 'phone_addon') {
+    $addonMeta = (array) ($object['subscription_details']['metadata'] ?? ($object['parent']['subscription_details']['metadata'] ?? []));
+}
+$addonOrder = function (string $customer, string $event) use ($db): void {
+    $read = $db->prepare('SELECT * FROM phone_addons WHERE customer_id = ?');
+    $read->execute([$customer]);
+    $row = $read->fetch();
+    if (!$row) {
+        return;
+    }
+    ark_board_send($db, '/intake/order', [
+        'kind' => 'phone_addon',
+        'event' => $event,
+        'customerId' => $customer,
+        'mode' => (string) $row['mode'],
+        'subscriptionId' => (string) ($row['subscription_id'] ?? ''),
+        'status' => (string) $row['status'],
+        'startedAt' => gmdate('Y-m-d\TH:i:s\Z', (int) $row['started_at']),
+    ]);
+};
+/** Signs every active licence of this customer again, so its key carries phone, or no longer does. */
+$reissue = function (string $customer) use ($db): void {
+    $find = $db->prepare("SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active'");
+    $find->execute([$customer]);
+    foreach ($find->fetchAll(PDO::FETCH_COLUMN) as $licence) {
+        issue($db, (string) $licence);
+    }
+};
+if ($addonRow !== null || ($addonMeta['kind'] ?? '') === 'phone_addon') {
+    switch ($event['type']) {
+        case 'checkout.session.completed':
+        case 'checkout.session.async_payment_succeeded':
+            $customer = strtolower(trim((string) ($object['client_reference_id'] ?? '')));
+            $paid = in_array($object['payment_status'] ?? '', ['paid', 'no_payment_required'], true);
+            $session = (string) ($object['id'] ?? '');
+            $mode = (string) ($addonMeta['mode'] ?? '');
+            if (!$paid || preg_match('/^[a-z0-9][a-z0-9-]{1,63}$/', $customer) !== 1 || $session === ''
+                || ($addonMeta['customer_id'] ?? '') !== $customer || !in_array($mode, ['item', 'subscription'], true)) {
+                reply(200, 'Phone add-on not paid yet, or not complete.');
+            }
+            if (($addonMeta['proven'] ?? '') !== '1') {
+                // The buy page opens it only on a link blackark.uk signed; anything else is not ours.
+                error_log('ark-phone: a phone add-on checkout for ' . $customer . ' did not come from a signed link: check it in Stripe.');
+                reply(200, 'Phone add-on not from a signed link.');
+            }
+            credit_phone($db, $object);
+            $read = $db->prepare('SELECT * FROM phone_addons WHERE customer_id = ?');
+            $read->execute([$customer]);
+            $known = $read->fetch() ?: null;
+            if ($known && (string) $known['session_id'] === $session && in_array((string) $known['status'], ['active', 'past_due'], true)) {
+                reply(200, 'Phone add-on already on.');
+            }
+            $save = $db->prepare('INSERT INTO phone_addons (customer_id, mode, subscription_id, item_id, session_id, status, started_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(customer_id) DO UPDATE SET mode = excluded.mode, subscription_id = excluded.subscription_id, item_id = excluded.item_id,
+                session_id = excluded.session_id, status = excluded.status, started_at = excluded.started_at, updated_at = excluded.updated_at');
+            if ($mode === 'subscription') {
+                if (preg_match('/^sub_[A-Za-z0-9_]+$/', $subscription) !== 1) {
+                    reply(200, 'Phone add-on without its subscription.');
+                }
+                $save->execute([$customer, 'subscription', $subscription, null, $session, 'active', $now, $now]);
+                $reissue($customer);
+                $addonOrder($customer, 'started');
+                reply(200, 'Phone add-on on, on its own subscription.');
+            }
+            // On the licence subscription the link was made for, if it is still this customer's.
+            $licence = (string) ($addonMeta['subscription_id'] ?? '');
+            $check = $db->prepare("SELECT 1 FROM licenses WHERE subscription_id = ? AND customer_id = ? AND status = 'active'");
+            $check->execute([$licence, $customer]);
+            $price = (string) (((array) ark_config('stripe_buy', []))['phone'] ?? '');
+            $itemId = '';
+            if ($check->fetchColumn() && preg_match('/^price_[A-Za-z0-9_]+$/', $price) === 1) {
+                $item = ark_stripe_api('/v1/subscription_items', [
+                    'subscription' => $licence,
+                    'price' => $price,
+                    'quantity' => 1,
+                    'proration_behavior' => 'always_invoice',
+                    'payment_behavior' => 'pending_if_incomplete',
+                    'metadata' => ['kind' => 'phone_addon', 'customer_id' => $customer],
+                ]);
+                $itemId = is_array($item) ? (string) ($item['id'] ?? '') : '';
+            }
+            if (preg_match('/^si_[A-Za-z0-9_]+$/', $itemId) !== 1) {
+                $save->execute([$customer, 'item', $licence, null, $session, 'failed', $now, $now]);
+                error_log('ark-phone: the phone add-on for ' . $customer . ' was paid, but Stripe did not add it to ' . $licence . ': add it by hand.');
+                $addonOrder($customer, 'failed');
+                reply(200, 'Phone add-on paid, not added.');
+            }
+            $save->execute([$customer, 'item', $licence, $itemId, $session, 'active', $now, $now]);
+            $addons = $db->prepare('SELECT addons FROM licenses WHERE subscription_id = ?');
+            $addons->execute([$licence]);
+            $list = array_filter(explode(',', (string) $addons->fetchColumn()));
+            if (!in_array('phone', $list, true)) {
+                $list[] = 'phone';
+            }
+            upsert($db, $licence, ['addons' => implode(',', $list)]);
+            issue($db, $licence);
+            $addonOrder($customer, 'started');
+            reply(200, 'Phone add-on on, on the licence subscription.');
+        case 'invoice.paid':
+            if ($addonRow !== null) {
+                $db->prepare("UPDATE phone_addons SET status = 'active', updated_at = ? WHERE customer_id = ? AND status = 'past_due'")
+                    ->execute([$now, $addonRow['customer_id']]);
+                if ((string) $addonRow['status'] === 'past_due') {
+                    $addonOrder((string) $addonRow['customer_id'], 'renewed');
+                }
+            }
+            reply(200, 'Phone add-on paid.');
+        case 'invoice.payment_failed':
+            if ($addonRow !== null && (string) $addonRow['status'] === 'active') {
+                $db->prepare("UPDATE phone_addons SET status = 'past_due', updated_at = ? WHERE customer_id = ?")
+                    ->execute([$now, $addonRow['customer_id']]);
+                $addonOrder((string) $addonRow['customer_id'], 'payment_failed');
+            }
+            reply(200, 'Phone add-on renewal failed.');
+        case 'customer.subscription.deleted':
+            if ($addonRow !== null) {
+                $db->prepare("UPDATE phone_addons SET status = 'cancelled', updated_at = ? WHERE customer_id = ?")
+                    ->execute([$now, $addonRow['customer_id']]);
+                $reissue((string) $addonRow['customer_id']);
+                $addonOrder((string) $addonRow['customer_id'], 'cancelled');
+            }
+            reply(200, 'Phone add-on cancelled.');
+        default:
+            reply(200, 'Phone add-on event ignored.');
+    }
+}
+
 switch ($event['type']) {
     case 'checkout.session.async_payment_succeeded':
         credit_phone($db, $object);
@@ -545,6 +698,18 @@ switch ($event['type']) {
         if ($licence === null) {
             reply(200, 'No price in this subscription is in the price table.');
         }
+        // The phone add-on bought in the app as an item of this subscription ends when the item is
+        // taken off it (the board, or Stripe's dashboard).
+        $itemIds = array_map(fn ($item) => is_array($item) ? (string) ($item['id'] ?? '') : '', (array) ($object['items']['data'] ?? []));
+        $onItem = $db->prepare("SELECT customer_id, item_id FROM phone_addons WHERE subscription_id = ? AND mode = 'item' AND status IN ('active', 'past_due')");
+        $onItem->execute([$subscription]);
+        foreach ($onItem->fetchAll() as $one) {
+            if (!in_array((string) $one['item_id'], $itemIds, true)) {
+                $db->prepare("UPDATE phone_addons SET status = 'cancelled', updated_at = ? WHERE customer_id = ?")->execute([$now, $one['customer_id']]);
+                $addonOrder((string) $one['customer_id'], 'cancelled');
+                $licence['addons'] = implode(',', array_diff(explode(',', $licence['addons']), ['phone']));
+            }
+        }
         $status = (string) ($object['status'] ?? '');
         $fields = [
             'plan' => $licence['plan'],
@@ -579,6 +744,9 @@ switch ($event['type']) {
     case 'customer.subscription.deleted':
         if ($subscription !== '') {
             upsert($db, $subscription, ['status' => 'canceled']);
+            // A phone add-on that was an item of this subscription ends with it.
+            $db->prepare("UPDATE phone_addons SET status = 'cancelled', updated_at = ? WHERE subscription_id = ? AND mode = 'item'")
+                ->execute([$now, $subscription]);
         }
         reply(200);
     default:

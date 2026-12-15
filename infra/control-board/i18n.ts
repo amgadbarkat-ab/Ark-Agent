@@ -361,6 +361,12 @@ export const EL: Record<string, string> = {
   "As the customer's app last sent it":
     "Όπως το έστειλε τελευταία η εφαρμογή του πελάτη",
   "Sub-profile orders": "Παραγγελίες προφίλ προσωπικού",
+  "Phone answering add-on": "Πρόσθετο τηλεφωνικής απάντησης",
+  "Bought in the app": "Αγοράστηκε στην εφαρμογή",
+  "on the licence subscription": "στη συνδρομή της άδειας",
+  "on its own subscription": "σε δική του συνδρομή",
+  "paid, not added: add it by hand":
+    "πληρώθηκε, δεν προστέθηκε: προσθέστε το χειροκίνητα",
   "Active: answer within 1 hour, any day, any time":
     "Ενεργή: απάντηση μέσα σε 1 ώρα, κάθε μέρα, οποιαδήποτε ώρα",
   "Renewal payment failed: not active":

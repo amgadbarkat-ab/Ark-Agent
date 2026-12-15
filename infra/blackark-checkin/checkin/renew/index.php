@@ -8,7 +8,9 @@
  * customer's active subscription has a key that lasts longer, it is returned as {"key": "ARK1-…"},
  * exactly as the webhook signed it; otherwise {}. While the subscription is active, the answer also
  * carries {"confirmed": "<payload>.<signature>"}, BlackArk's signed confirmation for this install
- * (8 Dec 2026), which the app needs at least every 3 days.
+ * (8 Dec 2026), which the app needs at least every 3 days. While the customer's phone add-on bought in
+ * the app is on, it also carries {"addons": "<payload>.<signature>"} (15 Dec 2026, lib.php
+ * ark_sign_addons), for an add-on no licence key carries yet.
  *
  * ONLY TO THE INSTALL ITSELF (v0.1.49). A customer id is not a secret, so it is not enough: the
  * request must carry the install's proof, checked as Help & support checks it (lib.php,
@@ -97,6 +99,14 @@ $standing = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND statu
 $standing->execute([$customer]);
 $confirmed = $standing->fetchColumn() ? ark_sign_confirmation($customer, $install) : null;
 $extra = $confirmed !== null ? ['confirmed' => $confirmed] : [];
+// The phone add-on bought in the app on its own subscription (15 Dec 2026), which no key carries:
+// BlackArk's signed word to this install that it is on, sent with every answer while it is.
+if (ark_phone_addon_active($db, $customer)) {
+    $grant = ark_sign_addons($customer, $install, ['phone']);
+    if ($grant !== null) {
+        $extra['addons'] = $grant;
+    }
+}
 if ($row && strtotime((string) $row['valid_until']) > $has) {
     renew_answer(200, ['key' => $row['license_key']] + $extra);
 }

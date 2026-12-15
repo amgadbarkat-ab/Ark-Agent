@@ -108,6 +108,13 @@ export type CustomerDetail = {
     freeSetHere: { count: number; until: string | null } | null;
   };
   boundInstall: { installId: string; since: string | null } | null;
+  /** The phone add-on bought in the app (15 Dec 2026); absent from blackark.uk before v0.1.72. */
+  phoneAddon?: {
+    mode: string;
+    subscriptionId: string | null;
+    status: string;
+    startedAt: string | null;
+  } | null;
   trials: {
     installId: string;
     issuedAt: string | null;
@@ -722,6 +729,7 @@ function subscriptionsOf(detail: CustomerDetail): Set<string> {
       ...detail.servers.map((one) => one.subscriptionId),
       ...detail.support.map((one) => one.subscriptionId),
       detail.subprofiles.subscriptionId ?? "",
+      detail.phoneAddon?.subscriptionId ?? "",
     ].filter((id) => /^sub_[A-Za-z0-9_]+$/.test(id)),
   );
 }
@@ -1083,6 +1091,13 @@ ${detail.licences.map(
 ${detail.phone?.autoTopupFailedAt ? html`<p><span class="tag warn">${t(l, "Automatic top-up last failed")}</span> ${when(l, detail.phone.autoTopupFailedAt)} · ${detail.phone.autoTopupFailure ?? ""}</p>` : ""}
 <div class="actions">${act("blackark.phone.credit")}${detail.phone ? act("blackark.phone.autotopup") : ""}</div>
 ${detail.ledger.length ? html`<details><summary>${t(l, "Last entries")}</summary><ul>${detail.ledger.map((one) => html`<li>${when(l, one.at)} · ${one.kind} · ${one.minutes} min · ${money(l, one.mils)}</li>`)}</ul></details>` : ""}
+${
+  detail.phoneAddon
+    ? html`<h3>${t(l, "Phone answering add-on")}</h3>
+<p>${t(l, "Bought in the app")}: ${detail.phoneAddon.startedAt ? when(l, detail.phoneAddon.startedAt) : "–"} · ${t(l, detail.phoneAddon.mode === "item" ? "on the licence subscription" : "on its own subscription")} · ${detail.phoneAddon.status}${detail.phoneAddon.status === "failed" ? html` <span class="tag warn">${t(l, "paid, not added: add it by hand")}</span>` : ""}${detail.phoneAddon.subscriptionId ? html`<br><small class="muted">${detail.phoneAddon.subscriptionId}</small>` : ""}</p>
+${detail.phoneAddon.mode === "subscription" && detail.phoneAddon.subscriptionId ? stripeActions(detail.phoneAddon.subscriptionId) : ""}`
+    : ""
+}
 <h3>${t(l, "Numbers")}</h3>
 <div class="wrap"><table><thead><tr><th>${t(l, "Number")}</th><th>${t(l, "Status")}</th><th>${t(l, "Paid until")}</th><th></th></tr></thead><tbody>
 ${detail.numbers.length === 0 ? html`<tr><td colspan="4" class="muted">${t(l, "None")}</td></tr>` : ""}
