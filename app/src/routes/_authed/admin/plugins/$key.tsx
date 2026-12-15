@@ -17,6 +17,7 @@ import {
   BrokeredAccountRow,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { StaffSharedNote } from "@/components/plugins/staff-shared-note";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -992,6 +993,7 @@ function RouteComponent() {
               <p className="mt-8 font-medium text-sm">
                 {t("By digital employee")}
               </p>
+              <StaffSharedNote pluginKey={key} />
               <PageRows>
                 {bots.map((bot, index) => (
                   <React.Fragment key={bot.id}>

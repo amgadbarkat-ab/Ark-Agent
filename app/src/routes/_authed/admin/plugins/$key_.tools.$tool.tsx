@@ -7,6 +7,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { StaffSharedNote } from "@/components/plugins/staff-shared-note";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -307,6 +308,7 @@ function RouteComponent() {
         )}
         title={t("Bots")}
       >
+        <StaffSharedNote pluginKey={key} />
         {bots.length === 0 ? (
           <PageEmpty>
             {t(
