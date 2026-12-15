@@ -336,6 +336,28 @@ export const ACTION_HANDLERS: Record<
         "Automatic top-up changed.",
       ),
   },
+  "blackark.phone.contact": {
+    label: "Low-balance email: address and country",
+    on: "customer",
+    fields: [
+      { name: "email", label: "Email address", type: "text" },
+      { name: "country", label: "Country (2 letters, GR)", type: "text" },
+    ],
+    // A balance paid without a checkout (an invoice) has no address for the low-balance email
+    // (Eurodiagnosi, 15 Dec 2026). blackark.uk checks both and that the customer has a balance.
+    run: ({ form, customerId, actor }, deps) =>
+      viaBlackark(
+        deps,
+        {
+          action: "phone.contact",
+          actor,
+          customerId,
+          email: text(form, "email").trim(),
+          country: text(form, "country").trim().toUpperCase(),
+        },
+        "The low-balance email's address and country are saved.",
+      ),
+  },
   "blackark.number.attach": {
     label: "Attach the number",
     on: "number",
@@ -1045,7 +1067,7 @@ ${detail.licences.map(
 
   const phone = html`<h2>${t(l, "Phone")}</h2>
 <p>${detail.phone ? html`${t(l, "Balance")}: ${money(l, detail.phone.balanceMils)} (${detail.phone.state}) · ${t(l, "Automatic top-up")}: ${detail.phone.autoTopup ? t(l, "on") : t(l, "off")}` : t(l, "No phone balance.")}</p>
-<div class="actions">${act("blackark.phone.credit")}${detail.phone ? act("blackark.phone.autotopup") : ""}</div>
+<div class="actions">${act("blackark.phone.credit")}${detail.phone ? act("blackark.phone.autotopup") : ""}${detail.phone ? act("blackark.phone.contact") : ""}</div>
 ${detail.ledger.length ? html`<details><summary>${t(l, "Last entries")}</summary><ul>${detail.ledger.map((one) => html`<li>${when(l, one.at)} · ${one.kind} · ${one.minutes} min · ${money(l, one.mils)}</li>`)}</ul></details>` : ""}
 <h3>${t(l, "Numbers")}</h3>
 <div class="wrap"><table><thead><tr><th>${t(l, "Number")}</th><th>${t(l, "Status")}</th><th>${t(l, "Paid until")}</th><th></th></tr></thead><tbody>

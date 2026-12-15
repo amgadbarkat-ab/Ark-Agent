@@ -11,6 +11,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Control Board: a new case from the app is emailed to General@ (Amgad, 15 Dec 2026)
 
 - **New case email:** when a customer opens a case in the app, the board emails General@blackark.uk with the case number, the customer, the subject and the message. A case is never lost if the email fails, and a resent request emails nothing new.
+- **Low-balance email for a balance paid by invoice:** on a customer's page, owner and admin can set the phone account's email address and country (Phone balance → "Low-balance email: address and country"). A checkout sets them itself, but a balance credited by hand had none, so its low-balance email never went.
 - **When it starts:** it uses the same sending as staff replies, so it starts once the board may send mail (`REPLY_EMAIL = "on"`, with Mail.Send granted for General@ only). Replies to customers then go by email too.
 
 ## 0.1.71

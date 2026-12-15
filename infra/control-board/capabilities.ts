@@ -36,6 +36,7 @@ export const ACTIONS = [
   // The prepaid phone balance.
   "blackark.phone.credit",
   "blackark.phone.autotopup",
+  "blackark.phone.contact",
   // More phone numbers.
   "blackark.number.attach",
   "blackark.number.free",

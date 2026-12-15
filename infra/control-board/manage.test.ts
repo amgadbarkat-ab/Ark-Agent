@@ -202,6 +202,26 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     ).toBe(true);
   });
 
+  test("an owner sets where the low-balance email goes, for a balance paid by invoice (Eurodiagnosi, 15 Dec 2026)", async () => {
+    const { browser, sent } = await setup();
+    const done = await act(browser, {
+      action: "blackark.phone.contact",
+      email: " accounts@clinic.example ",
+      country: "gr",
+    });
+    expect(done.status).toBe(303);
+    expect(done.location).toContain("done=");
+    const call = blackarkCalls(sent).find(
+      (one) => one.action === "phone.contact",
+    );
+    expect(call).toMatchObject({
+      actor: "amgad",
+      customerId: "demo-shop",
+      email: "accounts@clinic.example",
+      country: "GR",
+    });
+  });
+
   test("an owner extends a licence: blackark.uk is asked, signed, and the board's audit log says so", async () => {
     const { browser, t, sent } = await setup();
     const done = await act(browser, {

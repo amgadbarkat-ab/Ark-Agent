@@ -45,7 +45,11 @@ export const TABLES: Record<string, Covered> = {
   },
   phone_accounts: {
     page: "customer",
-    manage: ["blackark.phone.credit", "blackark.phone.autotopup"],
+    manage: [
+      "blackark.phone.credit",
+      "blackark.phone.autotopup",
+      "blackark.phone.contact",
+    ],
   },
   phone_ledger: {
     page: "customer",
