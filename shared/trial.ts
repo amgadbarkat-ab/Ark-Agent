@@ -83,6 +83,12 @@ export type TrialProfile = {
    * the business's phone line. Absent: none, and the add-on stays off on this install.
    */
   addons?: TrialAddon[];
+  /**
+   * A phone balance the customer already paid BlackArk for (by invoice), in mils (1/1000 euro, excl.
+   * VAT). blackark.uk credits it once per customer, at the first check-in that proves this file, with
+   * the address and country for the low-balance email (Amgad, 15 Dec 2026). The app never credits it.
+   */
+  phonePrepaid?: { mils: number; email?: string; country?: string };
   roster: RosterEntry[];
   /**
    * BlackArk's notes on this version of the profile, oldest first, signed with the rest. A change
@@ -298,6 +304,7 @@ export function readProfile(value: unknown): TrialProfile {
     ...(checkInUrl ? { checkInUrl } : {}),
     ...(raw.mailBlockAmka === true ? { mailBlockAmka: true } : {}),
     ...addonsFrom(raw.addons),
+    ...phonePrepaidFrom(raw.phonePrepaid),
     roster,
     ...notesFrom(raw.notes),
   };
@@ -319,6 +326,47 @@ function connectorsFrom(
   }
   const unique = [...new Set(value as RosterConnector[])];
   return unique.length > 0 ? { connectors: unique } : {};
+}
+
+/** A prepaid phone balance, checked as strictly as blackark.uk will: whole mils, a real address. */
+function phonePrepaidFrom(value: unknown): {
+  phonePrepaid?: { mils: number; email?: string; country?: string };
+} {
+  if (value === undefined) return {};
+  const fail = () => {
+    throw new TrialFormatError(
+      'The prepaid phone balance must be { "mils": 100000, "email": "…", "country": "GR" }: whole mils from 1 to 10,000,000 (€10,000), an email address and a 2-letter country, the last two optional.',
+    );
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail();
+  const raw = value as Record<string, unknown>;
+  const mils = raw.mils;
+  if (
+    typeof mils !== "number" ||
+    !Number.isInteger(mils) ||
+    mils < 1 ||
+    mils > 10_000_000
+  )
+    fail();
+  const out: { mils: number; email?: string; country?: string } = {
+    mils: mils as number,
+  };
+  if (raw.email !== undefined) {
+    if (
+      typeof raw.email !== "string" ||
+      raw.email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.email)
+    )
+      fail();
+    out.email = raw.email as string;
+  }
+  if (raw.country !== undefined) {
+    const country =
+      typeof raw.country === "string" ? raw.country.toUpperCase() : "";
+    if (!/^[A-Z]{2}$/.test(country)) fail();
+    out.country = country;
+  }
+  return { phonePrepaid: out };
 }
 
 /** Known add-ons only, each once; an unknown name is refused so a typo is not signed silently. */

@@ -26,6 +26,9 @@ console.log(JSON.stringify({
   otherCustomer: { profile: encode("demo-clinic"), signature: signText(privateKey, encode("demo-clinic")) },
   wrongKey: { profile: wine, signature: signText(other, wine) },
   ended: { profile: ended, signature: signText(privateKey, ended) },
+  // Eurodiagnosi's €100 paid by invoice, in the signed trial file (Amgad, 15 Dec 2026).
+  prepaid: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: { id: "demo-prepaid", name: "Prepaid" }, endsAt: "2099-01-01T00:00:00Z", phonePrepaid: { mils: 100000, email: "accounts@prepaid.example", country: "GR" } })); return { profile: p, signature: signText(privateKey, p) }; })(),
+  prepaidForged: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: { id: "demo-forged", name: "Forged" }, endsAt: "2099-01-01T00:00:00Z", phonePrepaid: { mils: 100000 } })); return { profile: p, signature: signText(other, p) }; })(),
   // Ended five days ago: still within the 30 days for paid features, but not enough to bind.
   recentlyEnded: (() => { const p = encode("demo-lab", new Date(Date.now() - 5 * 86400000).toISOString()); return { profile: p, signature: signText(privateKey, p) }; })(),
   // A trial unlock code: signed with the trial key, but a message to an install, not proof of one.
@@ -255,6 +258,19 @@ expect "a signed profile for this customer is accepted" 204 -X POST -H 'content-
 expect "a second signed install of the same customer is accepted" 204 -X POST -H 'content-type: application/json' --data "$(proofed 0a1b2c3d-0000-4000-8000-000000000004 "$good")" "$url"
 expect "a profile signed for another customer is refused" 403 -X POST -H 'content-type: application/json' --data "$(proofed 0a1b2c3d-0000-4000-8000-000000000002 "$other")" "$url"
 expect "a profile signed with another key is refused" 403 -X POST -H 'content-type: application/json' --data "$(proofed 0a1b2c3d-0000-4000-8000-000000000003 "$wrong")" "$url"
+# A prepaid phone balance in the signed trial file is credited once, at the first check-in, with the
+# address and country for the low-balance email (Amgad, 15 Dec 2026). Never twice, never unsigned.
+prepaid="$(json prepaid)"
+prepaid_body() { echo "{\"customerId\":\"$2\",\"installId\":\"$1\",\"version\":\"0.1.72\",\"status\":\"trial\",\"daysLeft\":16,\"proof\":$3}"; }
+pbal() { php -r '$d = new PDO("sqlite:" . $argv[1]); $r = $d->query("SELECT balance_mils || \"|\" || ifnull(email, \"\") || \"|\" || ifnull(country, \"\") FROM phone_accounts WHERE customer_id = \"" . $argv[2] . "\"")->fetchColumn(); echo $r === false ? "none" : $r;' "$work/checkin/data/checkins.sqlite" "$1"; }
+curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepaid_body 0a1b2c3d-0000-4000-8000-0000000000f1 demo-prepaid "$prepaid")" "$url"
+first="$(pbal demo-prepaid)"
+curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepaid_body 0a1b2c3d-0000-4000-8000-0000000000f2 demo-prepaid "$prepaid")" "$url"
+[[ "$first" == "100000|accounts@prepaid.example|GR" && "$(pbal demo-prepaid)" == "100000|accounts@prepaid.example|GR" ]] \
+  && { pass=$((pass+1)); echo "ok   a prepaid phone balance in the signed trial file is credited once, with the low-balance email's address"; } || { fail=$((fail+1)); echo "FAIL prepaid credit: $first then $(pbal demo-prepaid)"; }
+curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepaid_body 0a1b2c3d-0000-4000-8000-0000000000f3 demo-forged "$(json prepaidForged)")" "$url"
+[[ "$(pbal demo-forged)" == "none" ]] \
+  && { pass=$((pass+1)); echo "ok   and never from a file signed by anyone else"; } || { fail=$((fail+1)); echo "FAIL forged prepaid: $(pbal demo-forged)"; }
 expect "the config file is not served" 404 "http://127.0.0.1:$port/checkin/lib.php"
 
 # The admin lock (Amgad, 30 Nov): the browser's own password prompt comes first, before any page.

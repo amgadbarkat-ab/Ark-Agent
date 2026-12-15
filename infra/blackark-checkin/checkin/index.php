@@ -144,4 +144,32 @@ try {
     ark_refuse(500, 'The check-in could not be stored.');
 }
 
+// A prepaid phone balance in the signed trial file (Amgad, 15 Dec 2026: Eurodiagnosi's €100 paid by
+// invoice): credited once per customer, at the first check-in that proves the file, under one ledger
+// reference that can be taken only once. With it, the address and country for the low-balance email,
+// unless the account already has them.
+if ($verified === 1) {
+    $signedProfile = json_decode((string) ark_base64url_decode((string) $body['proof']['profile']), true);
+    $prepaid = is_array($signedProfile) ? ($signedProfile['phonePrepaid'] ?? null) : null;
+    $mils = is_array($prepaid) ? ($prepaid['mils'] ?? null) : null;
+    if (is_int($mils) && $mils > 0 && $mils <= 10000000) {
+        try {
+            $db = $db ?? ark_db();
+            if (ark_phone_post($db, $customerId, 'trial-prepaid:' . $customerId, 'trial_prepaid', 0, $mils)) {
+                $email = $prepaid['email'] ?? null;
+                $country = strtoupper((string) ($prepaid['country'] ?? ''));
+                if (is_string($email) && strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+                    $db->prepare('UPDATE phone_accounts SET email = COALESCE(email, ?) WHERE customer_id = ?')->execute([$email, $customerId]);
+                }
+                if (preg_match('/^[A-Z]{2}$/', $country) === 1) {
+                    $db->prepare('UPDATE phone_accounts SET country = COALESCE(country, ?) WHERE customer_id = ?')->execute([$country, $customerId]);
+                }
+            }
+        } catch (Throwable $error) {
+            // The check-in itself is stored; the credit is tried again at the next check-in.
+            error_log('ark-checkin: prepaid phone balance not credited: ' . $error->getMessage());
+        }
+    }
+}
+
 http_response_code(204);

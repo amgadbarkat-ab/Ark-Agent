@@ -372,6 +372,9 @@ function signDraft(
   console.log(
     `  paid add-ons: ${profile.addons?.join(", ") ?? "none (phone answering stays off)"}`,
   );
+  console.log(
+    `  prepaid phone balance: ${profile.phonePrepaid ? `€${(profile.phonePrepaid.mils / 1000).toFixed(2)} excl. VAT, credited once by blackark.uk at the first check-in${profile.phonePrepaid.email ? `; low-balance email to ${profile.phonePrepaid.email} (${profile.phonePrepaid.country ?? "no country"})` : ""}` : "none"}`,
+  );
 }
 
 function signCode(args: string[]) {
