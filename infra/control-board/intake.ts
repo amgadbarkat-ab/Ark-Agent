@@ -135,6 +135,11 @@ export type AppRequest = {
   diagnostics: Diagnostics | null;
   /** Only on an unverified request: an address the person chose to give, not checked by anyone. */
   contactEmail: string | null;
+  /**
+   * Only on a signed request: the address the person signs in to ArkAgent with, taken from their
+   * session by their own computer (15 Dec 2026). Where the acknowledgement and replies go.
+   */
+  replyEmail: string | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -186,6 +191,11 @@ export function readAppRequest(value: unknown): AppRequest | null {
     typeof contact === "string" && contact.length <= 254 && EMAIL.test(contact)
       ? contact
       : null;
+  const reply = body.replyEmail;
+  const replyEmail =
+    typeof reply === "string" && reply.length <= 254 && EMAIL.test(reply)
+      ? reply
+      : null;
   if (
     !requestId ||
     !UUID.test(requestId) ||
@@ -202,6 +212,8 @@ export function readAppRequest(value: unknown): AppRequest | null {
     (contact !== undefined &&
       contact !== null &&
       (!unverified || !contactEmail)) ||
+    // A signed request alone may carry the person's own address.
+    (reply !== undefined && reply !== null && (unverified || !replyEmail)) ||
     typeof body.urgent !== "boolean" ||
     diagnostics === "bad"
   ) {
@@ -219,6 +231,29 @@ export function readAppRequest(value: unknown): AppRequest | null {
     plan,
     diagnostics,
     contactEmail: unverified ? contactEmail : null,
+    replyEmail: unverified ? null : replyEmail,
+  };
+}
+
+/** "We received your case": in the case's language, with the English below a Greek one. */
+export function receivedNotice(input: {
+  number: number;
+  subject: string;
+  language: "el" | "en";
+}): { subject: string; text: string } {
+  const en = [
+    `We received your case #${input.number}: ${input.subject}`,
+    "We answer within our support hours, by email and in ArkAgent, under Help & support. To add something, reply to this email.",
+    "BlackArk Support",
+  ].join("\n\n");
+  const el = [
+    `Λάβαμε το αίτημά σας #${input.number}: ${input.subject}`,
+    "Απαντάμε μέσα στις ώρες υποστήριξης, με email και στο ArkAgent, στη Βοήθεια και υποστήριξη. Για να προσθέσετε κάτι, απαντήστε σε αυτό το email.",
+    "BlackArk Support",
+  ].join("\n\n");
+  return {
+    subject: `[Case #${input.number}] ${input.subject}`,
+    text: input.language === "el" ? `${el}\n---\n${en}` : en,
   };
 }
 
@@ -323,7 +358,7 @@ export function appIntake(
       // So BlackArk's replies reach this install (and the address given before activation).
       await setReach(db, made.number, {
         installId: input.installId,
-        email: input.contactEmail,
+        email: input.contactEmail ?? input.replyEmail,
       });
       if (input.diagnostics) {
         const d = input.diagnostics;
@@ -352,6 +387,32 @@ export function appIntake(
         },
         now(),
       );
+      const reachEmail = input.contactEmail ?? input.replyEmail;
+      if (options.mailer && reachEmail) {
+        const received = receivedNotice({
+          number: made.number,
+          subject: input.subject,
+          language: input.language,
+        });
+        try {
+          await options.mailer.send({
+            to: reachEmail,
+            subject: received.subject,
+            text: received.text,
+            html: replyHtml(received.text, input.language, received.subject),
+            language: input.language,
+            caseNumber: made.number,
+          });
+        } catch {
+          await addNote(
+            db,
+            made.number,
+            "intake:app",
+            "The 'we received your case' email to the customer could not be sent.",
+            now(),
+          );
+        }
+      }
       if (options.mailer && options.notify) {
         const notice = newCaseNotice({ number: made.number, ...input });
         try {

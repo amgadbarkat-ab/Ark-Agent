@@ -435,6 +435,46 @@ describe("BlackArk hears of a new case by email (Amgad's test, 15 Dec 2026)", ()
     expect(sent).toHaveLength(1);
   });
 
+  test("the person who opened it gets 'we received your case' in their language, and replies reach them by email", async () => {
+    const { t, sent } = await withMailer();
+    const answer = await post(
+      t,
+      JSON.stringify(forwarded({ replyEmail: "maria@bakery.example" })),
+    );
+    const { case: number } = (await answer.json()) as { case: number };
+    const mine = sent.find((one) => one.to === "maria@bakery.example");
+    expect(mine?.caseNumber).toBe(number);
+    expect(mine?.subject).toContain(`#${number}`);
+    // The case is Greek, so the acknowledgement is Greek, with the English below it.
+    expect(mine?.text).toContain("Λάβαμε");
+    expect(mine?.text).toContain("We received");
+    const reach = await t.sql.first<{ email: string | null }>(
+      "SELECT email FROM case_reach WHERE case_number = ?",
+      number,
+    );
+    expect(reach?.email).toBe("maria@bakery.example");
+  });
+
+  test("a reply address only on a signed request, and only a real one", async () => {
+    const { t } = await withMailer();
+    const unverified = await post(
+      t,
+      JSON.stringify(
+        forwarded({
+          customerId: "unverified",
+          plan: "none",
+          replyEmail: "a@b.example",
+        }),
+      ),
+    );
+    expect(unverified.status).toBe(400);
+    const bad = await post(
+      t,
+      JSON.stringify(forwarded({ replyEmail: "a@b.cd\r\nBcc: x@y.z" })),
+    );
+    expect(bad.status).toBe(400);
+  });
+
   test("a mail that cannot be sent never loses the case", async () => {
     const { t } = await withMailer(true);
     const answer = await post(t, JSON.stringify(forwarded()));
