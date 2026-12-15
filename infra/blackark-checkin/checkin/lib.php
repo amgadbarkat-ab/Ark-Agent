@@ -874,7 +874,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         'pending_invoice_items_behavior' => 'include',
         'collection_method' => 'charge_automatically',
         'metadata' => ['kind' => 'phone_topup', 'customer_id' => $customerId, 'phone_blocks' => '1'],
-    ], ark_config('stripe_automatic_tax', false) ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
+    ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     if (preg_match('/^in_[A-Za-z0-9_]+$/', $id) !== 1) {
         error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created');
@@ -888,6 +888,33 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
  * Calls Stripe's API with the restricted key in config.php (form-encoded, as Stripe takes it).
  * Returns the decoded answer, or null when the key is missing or Stripe could not be reached.
  */
+/** Whether Stripe works out VAT on what BlackArk charges (on by default; Amgad, 15 Dec 2026, #240). */
+function ark_stripe_tax(): bool
+{
+    return (bool) ark_config('stripe_automatic_tax', true);
+}
+
+/**
+ * What every Stripe checkout here shares (Amgad, 15 Dec 2026, #240): the page in English; the billing
+ * address, which Stripe needs to work out the VAT; the VAT itself, added on top of the prices, which
+ * are all exclusive of it (24% for a customer in Greece); and the customer's VAT number, so an EU
+ * business elsewhere gets the reverse charge.
+ */
+function ark_checkout_form(array $form): array
+{
+    $form['locale'] = 'en';
+    $form['billing_address_collection'] = 'required';
+    if (ark_stripe_tax()) {
+        $form['automatic_tax'] = ['enabled' => 'true'];
+        $form['tax_id_collection'] = ['enabled' => 'true'];
+        if (isset($form['customer'])) {
+            // A VAT number and address given on the page are kept on a customer Stripe already knows.
+            $form['customer_update'] = ['address' => 'auto', 'name' => 'auto'];
+        }
+    }
+    return $form;
+}
+
 function ark_stripe_api(string $path, array $form): ?array
 {
     $key = (string) ark_config('stripe_api_key', '');

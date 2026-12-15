@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### blackark.uk checkouts: English, with VAT added (Amgad, 15 Dec 2026, #240)
+
+- **English:** every payment page that blackark.uk opens is in English. That covers plans, the phone add-on, more numbers, phone top-ups, private servers, 24/7 support and sub-profiles. So are its own fields (the automatic top-up choice, the company name).
+- **VAT on top:** VAT is added on top of the prices, which stay exclusive of it. For a customer in Greece, €100 becomes €124. Automatic phone top-ups add it the same way.
+- **Reverse charge:** a business can give its VAT number on the page, and an EU business outside Greece then gets the reverse charge.
+- **Billing address:** it is now asked for on every payment page, because the VAT depends on it.
+- **Existing subscriptions:** subscriptions bought before this change get VAT on renewal only once they are switched over in Stripe.
+
 ## 0.1.70
 
 ### The desktop app runs only its own release's code (Amgad, 8 Dec 2026)
