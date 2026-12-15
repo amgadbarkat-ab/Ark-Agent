@@ -12,8 +12,10 @@ import { apiKeyOrPlaceholder } from "./model-key";
 /**
  * Whether this model must be driven through OpenAI's newer Responses API.
  *
- * Only OpenAI's own endpoint. Anything else that speaks "the OpenAI API" implements the older chat
- * endpoint, and asking one for the newer API is a request it cannot answer.
+ * Only OpenAI's own endpoint: called directly, or behind the deployment's gateway, which says so
+ * (`endpoint`), because there the address is the deployment's. Anything else that speaks "the OpenAI
+ * API" implements the older chat endpoint, and asking one for the newer API is a request it cannot
+ * answer.
  */
 function needsResponsesApi(override: ModelOverride): boolean {
   let host: string;
@@ -22,9 +24,8 @@ function needsResponsesApi(override: ModelOverride): boolean {
   } catch {
     return false;
   }
-  return (
-    host === "api.openai.com" && /^gpt-5\.[6-9]|^gpt-[6-9]/.test(override.model)
-  );
+  const openai = host === "api.openai.com" || override.endpoint === "openai";
+  return openai && /^gpt-5\.[6-9]|^gpt-[6-9]/.test(override.model);
 }
 
 /** Anthropic's SDKs add the version themselves, so the base must not already carry it. */

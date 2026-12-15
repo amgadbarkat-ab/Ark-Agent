@@ -332,7 +332,9 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       // was off on every desktop install from per-person sign-in on, so Vitrina never had its tools.
       const video = await page.evaluate(async () => {
         const answer = await fetch("/api/video/status");
-        return answer.ok ? ((await answer.json()) as { enabled?: boolean }) : {};
+        return answer.ok
+          ? ((await answer.json()) as { enabled?: boolean })
+          : {};
       });
       expect(video.enabled).toBe(true);
 

@@ -34,11 +34,11 @@ import {
 } from "@/lib/account/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { dateLocale, sentenceNow, tNow, useT } from "@/lib/i18n";
+import { usePurchasesAllowed } from "@/lib/store-app";
 import {
   type AgentAllowance,
   agentAllowanceQueryOptions,
 } from "@/lib/trial/queries";
-import { usePurchasesAllowed } from "@/lib/store-app";
 import { queryClient } from "@/query-client";
 import {
   AGENT_TIERS,
@@ -285,7 +285,9 @@ function PlanPage() {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{t("Digital employees")}</ItemTitle>
-                  <ItemDescription>{workingLine(data.account, agents)}</ItemDescription>
+                  <ItemDescription>
+                    {workingLine(data.account, agents)}
+                  </ItemDescription>
                 </ItemContent>
               </Item>
             </PageRows>
