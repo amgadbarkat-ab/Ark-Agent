@@ -16,6 +16,7 @@ import {
 } from "@/components/layout/page-shell";
 import { ModelDialog } from "@/components/settings/model-dialog";
 import { PrivateServerSection } from "@/components/settings/private-server-section";
+import { VoiceSettingsSection } from "@/components/settings/voice-settings-section";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -183,6 +184,8 @@ function ModelsPage() {
       </PageSection>
 
       {isAdmin ? <PrivateServerSection /> : null}
+
+      {isAdmin ? <VoiceSettingsSection /> : null}
 
       <PageSection
         description={t(

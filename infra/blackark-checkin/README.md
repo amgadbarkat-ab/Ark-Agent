@@ -33,6 +33,12 @@ in 2 days.
 - `'require_proof' => true` (the default from v0.1.57): check-ins without proof are refused. Every
   install has sent one since v0.1.38. Only signed installs count towards the "second install" flag.
 
+- **From v0.1.72** every activated install checks in once a day, not only one with a trial profile
+  (Amgad, 15 Dec 2026). An install activated by a licence key or a trial activation code sends that
+  key or code as its proof (`{"kind":"code", payload, signature}`, as renew/ takes it). The receiver
+  checks it against `license_public_key` or `trial_public_keys` (and the self-serve trial key) and
+  stores it as **verified**. A trial unlock code is never proof. Same counts as before, nothing more.
+
 If one.com's PHP has no sodium extension, signed check-ins are still stored, but they show as
 unverified. You can check with a one-line `phpinfo()` file; delete it afterwards.
 

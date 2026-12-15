@@ -343,3 +343,33 @@ test("voice identity comes from the authorized profile and unavailable profiles 
   expect(await response.text()).not.toContain("database-secret");
   expect(calls).toBe(1);
 });
+
+test("the provider can follow the administrator's setting, asked on every request (v0.1.72)", async () => {
+  let current: VoiceProvider | undefined;
+  const seen: unknown[] = [];
+  const provider: VoiceProvider = {
+    transport: "webrtc",
+    connect: async (input) => {
+      seen.push(input.language);
+      return connection;
+    },
+  };
+  const app = createVoiceRoutes(user, async () => current, channels);
+  expect((await app.request("/config")).status).toBe(503);
+  expect((await app.request("/calls", request())).status).toBe(503);
+  current = provider;
+  expect(await (await app.request("/config")).json()).toEqual({
+    transport: "webrtc",
+  });
+  expect((await app.request("/calls", request())).status).toBe(200);
+  // The person's language goes with the call, Greek or English; anything else is left out.
+  await app.request(
+    "/calls",
+    request({ channelId: channel.id, sdp, language: "el" }),
+  );
+  await app.request(
+    "/calls",
+    request({ channelId: channel.id, sdp, language: "xx" }),
+  );
+  expect(seen).toEqual([undefined, "el", undefined]);
+});

@@ -163,6 +163,9 @@ export const EL: Record<string, string> = {
   "The check-in service could not be reached.":
     "Η υπηρεσία check-in δεν απάντησε.",
   "No check-in data yet.": "Δεν υπάρχουν ακόμη στοιχεία check-in.",
+  "The check-in data is more than a day old: last updated {time}.":
+    "Τα στοιχεία check-in είναι παλαιότερα από μία ημέρα: τελευταία ενημέρωση {time}.",
+  "Last updated": "Τελευταία ενημέρωση",
   Installs: "Εγκαταστάσεις",
   Install: "Εγκατάσταση",
   "On trial": "Σε δοκιμή",

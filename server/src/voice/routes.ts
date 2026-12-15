@@ -1,9 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AgentProfileStore } from "../agents/profile-store";
-import type { AppVariables } from "../auth/guards";
+import { type AppVariables, requireAdmin } from "../auth/guards";
 import type { ChannelStore } from "../channels/routes";
 import {
+  isVoiceLanguage,
   isVoiceSdp,
   MAX_VOICE_SDP_BYTES,
   type VoiceConnection,
@@ -13,26 +14,51 @@ import {
   createVoiceSessionRoutes,
   type VoiceSessionServices,
 } from "./session-routes";
+import {
+  VoiceSettingsError,
+  type VoiceSettingsPatch,
+  type VoiceSettingsService,
+} from "./settings";
 
 const VOICE_HANDSHAKE_TIMEOUT_MS = 20_000;
 const ATTEMPT_WINDOW_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 const MAX_TRACKED_USERS = 1024;
 
+/**
+ * The provider, or how to find it now: since v0.1.72 an administrator switches live voice on in
+ * Settings, so the routes ask on every request rather than once at start.
+ */
+export type VoiceProviderSource =
+  | VoiceProvider
+  | undefined
+  | (() => Promise<VoiceProvider | undefined>);
+
 export function createVoiceRoutes(
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
-  provider: VoiceProvider | undefined,
+  source: VoiceProviderSource,
   channels: Pick<ChannelStore, "get"> | undefined,
   profiles?: Pick<AgentProfileStore, "get">,
   sessions?: VoiceSessionServices,
+  settings?: VoiceSettingsService,
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
   const active = new Set<string>();
   const attempts = new Map<string, { count: number; expires: number }>();
+  const current = async (): Promise<VoiceProvider | undefined> => {
+    if (typeof source !== "function") return source;
+    try {
+      return await source();
+    } catch {
+      return undefined;
+    }
+  };
   app.use("*", requireUser);
   app.route("/sessions", createVoiceSessionRoutes(sessions));
-  app.get("/config", (context) => {
+  if (settings) app.route("/settings", createVoiceSettingsRoutes(settings));
+  app.get("/config", async (context) => {
     context.header("Cache-Control", "no-store");
+    const provider = await current();
     if (!provider || !channels || !profiles)
       return context.json({ error: "Live voice is not configured." }, 503);
     return context.json({ transport: provider.transport });
@@ -45,7 +71,7 @@ export function createVoiceRoutes(
       if (context.req.header("x-openbot-voice") !== "1") {
         return context.json({ error: "Invalid voice request." }, 403);
       }
-      if (!provider || !channels || !profiles)
+      if (!(await current()) || !channels || !profiles)
         return context.json({ error: "Live voice is not configured." }, 503);
       const userId = context.var.actor.id;
       const now = Date.now();
@@ -107,9 +133,14 @@ export function createVoiceRoutes(
           400,
         );
       }
+      const provider = await current();
       if (!provider || !channels || !profiles)
         return context.json({ error: "Live voice is not configured." }, 503);
       const offer = "sdp" in body ? body.sdp : undefined;
+      const language =
+        "language" in body && isVoiceLanguage(body.language)
+          ? body.language
+          : undefined;
       if (
         (provider.transport === "webrtc" || offer !== undefined) &&
         !isVoiceSdp(offer)
@@ -165,6 +196,7 @@ export function createVoiceRoutes(
           agentTitle: profile.title,
           agentRole: profile.roleDescription,
           userId: context.var.actor.id,
+          ...(language ? { language } : {}),
           signal,
         });
         return context.json(connection);
@@ -189,6 +221,64 @@ export function createVoiceRoutes(
       }
     },
   );
+  return app;
+}
+
+/**
+ * Live voice in Settings (v0.1.72), for administrators: whether it is on, the speech model, and
+ * whose key it uses. What comes back never holds a key, only whether one is stored.
+ */
+function createVoiceSettingsRoutes(settings: VoiceSettingsService) {
+  const app = new Hono<{ Variables: AppVariables }>();
+  app.use("*", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    await next();
+  });
+  app.get("/", async (context) =>
+    context.json(await settings.view(context.var.actor.id)),
+  );
+  app.put("/", async (context) => {
+    const body: unknown = await context.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      return context.json(
+        { error: "A voice settings change is required." },
+        400,
+      );
+    const input = body as Record<string, unknown>;
+    const patch: VoiceSettingsPatch = {};
+    if ("enabled" in input) {
+      if (typeof input.enabled !== "boolean")
+        return context.json({ error: "Say whether live voice is on." }, 400);
+      patch.enabled = input.enabled;
+    }
+    if ("model" in input) {
+      if (typeof input.model !== "string")
+        return context.json({ error: "Choose a speech model." }, 400);
+      patch.model = input.model;
+    }
+    if ("connectionId" in input) {
+      if (input.connectionId !== null && typeof input.connectionId !== "string")
+        return context.json({ error: "Choose a model connection." }, 400);
+      patch.connectionId = input.connectionId;
+    }
+    if ("apiKey" in input) {
+      if (
+        input.apiKey !== null &&
+        (typeof input.apiKey !== "string" || input.apiKey.length > 512)
+      )
+        return context.json({ error: "Enter a valid key." }, 400);
+      patch.apiKey = input.apiKey;
+    }
+    try {
+      return context.json(await settings.update(context.var.actor.id, patch));
+    } catch (error) {
+      if (error instanceof VoiceSettingsError)
+        return context.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
   return app;
 }
 
