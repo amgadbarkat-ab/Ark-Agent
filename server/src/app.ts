@@ -171,6 +171,7 @@ import { userPreferencesRoutes } from "./user-preferences-routes";
 import { createVoiceProvider } from "./voice/provider";
 import { createVoiceRoutes } from "./voice/routes";
 import type { VoiceSessionServices } from "./voice/session-routes";
+import type { VoiceSettingsService } from "./voice/settings";
 
 /**
  * How much of a multipart body is boundary, headers and other fields rather than file.
@@ -542,6 +543,12 @@ export function createApp(
    * to this one, over HTTPS with its own certificate. Only with a team. Appended last, as above.
    */
   office?: OfficeService,
+  /**
+   * Live voice switched on in Settings by an administrator (v0.1.72), read from the database on
+   * every call; the deployment's VOICE_* settings still win. Appended last, as above. Absent: only
+   * the VOICE_* settings, as before.
+   */
+  voiceSettings?: VoiceSettingsService,
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
   // First, so it sees every request and every answer, including the ones a later guard refuses.
@@ -901,10 +908,15 @@ export function createApp(
     "/api/voice",
     createVoiceRoutes(
       requireUser,
-      config.voice ? createVoiceProvider(config.voice) : undefined,
+      voiceSettings
+        ? () => voiceSettings.provider()
+        : config.voice
+          ? createVoiceProvider(config.voice)
+          : undefined,
       channelStore,
       agentProfileStore,
       voiceSessions,
+      voiceSettings,
     ),
   );
 

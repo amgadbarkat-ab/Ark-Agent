@@ -253,6 +253,7 @@ import { appVersion } from "./trial/version";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
 import { createVoiceSessionStore } from "./voice/sessions";
+import { createVoiceSettings } from "./voice/settings";
 import { createVoiceSummarizer } from "./voice/summary";
 import { repeatAfterEach } from "./work/loop";
 import {
@@ -2253,6 +2254,12 @@ const app = createApp(
   team,
   // Staff computers on the office network sign in to this one (desktop only, off until switched on).
   office,
+  // Live voice, switched on in Settings (v0.1.72); the deployment's VOICE_* settings still win.
+  createVoiceSettings(database, {
+    encryptionKey: config.keyEncryptionKey,
+    connections: modelConnectionStore,
+    ...(config.voice ? { environment: config.voice } : {}),
+  }),
 );
 // The Sunday-night summary and cleanup, checked every 15 minutes; each person's own window.
 repeatAfterEach(async () => {

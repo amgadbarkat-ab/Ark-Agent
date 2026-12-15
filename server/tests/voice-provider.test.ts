@@ -219,3 +219,47 @@ test("Grok rejects malformed, expired, or reflected permanent credentials", asyn
     await expect(provider.connect(input)).rejects.toThrow("voice service");
   }
 });
+
+describe("the call speaks the person's language (v0.1.72)", () => {
+  async function sessionFor(language?: "en" | "el") {
+    let sent: Record<string, unknown> = {};
+    const provider = createVoiceProvider(config, async (_url, init) => {
+      if (!(init.body instanceof FormData))
+        throw new Error("Expected multipart");
+      sent = JSON.parse(String(init.body.get("session")));
+      return new Response(offer);
+    });
+    await provider.connect({ ...input, ...(language ? { language } : {}) });
+    return sent as {
+      instructions: string;
+      audio: { input: { transcription: Record<string, unknown> } };
+    };
+  }
+
+  test("Greek: replies in Greek and hears Greek", async () => {
+    const session = await sessionFor("el");
+    expect(session.instructions).toContain(
+      "The person's app is set to Greek. Speak Greek",
+    );
+    expect(session.audio.input.transcription).toEqual({
+      model: "gpt-4o-mini-transcribe",
+      language: "el",
+    });
+  });
+
+  test("English: replies in English and hears English", async () => {
+    const session = await sessionFor("en");
+    expect(session.instructions).toContain(
+      "The person's app is set to English. Speak English",
+    );
+    expect(session.audio.input.transcription.language).toBe("en");
+  });
+
+  test("not said: follows whatever language the person speaks", async () => {
+    const session = await sessionFor();
+    expect(session.instructions).toContain(
+      "Reply in the language the person speaks",
+    );
+    expect(session.audio.input.transcription.language).toBeUndefined();
+  });
+});
