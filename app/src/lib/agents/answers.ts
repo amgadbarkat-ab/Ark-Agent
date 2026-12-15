@@ -1,5 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
+import {
+  agentPluginsQueryOptions,
+  pluginsPageQueryOptions,
+} from "@/lib/plugins/queries";
 import { describeBot, describeBots, describeGrantableSkills } from "./proposal";
 import { agentListQueryOptions } from "./queries";
 
@@ -38,7 +41,12 @@ export async function answerReadBot(
   if (!agent) {
     return `There is no digital employee called ${name} that this person can see. Call list_bots for the ones there are.`;
   }
-  return describeBot(agent);
+  // Its skills by slug and title only; see `describeBot` for why nothing it runs on is returned.
+  const skills = await client
+    .ensureQueryData(agentPluginsQueryOptions(agent.id))
+    .then((granted) => granted.skills)
+    .catch(() => null);
+  return describeBot(agent, skills);
 }
 
 export async function answerListBotSkills(
