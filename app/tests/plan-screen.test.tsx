@@ -180,6 +180,10 @@ test("a paid Ark Team licence shows how many digital employees are in use of its
       SLOW,
     ),
   ).toBeTruthy();
+  // The plan's own row says the same, not how many happen to be busy against the plan's run limit
+  // ("0 of 15 working now" with 2 employees made: Amgad's test, 15 Dec 2026).
+  expect(await screen.findByText("12 of 30", {}, SLOW)).toBeTruthy();
+  expect(screen.queryByText(/working now/)).toBeNull();
 });
 
 test("offers the three plans with their prices, and marks the one you have", async () => {
