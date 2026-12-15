@@ -109,7 +109,6 @@ if (($_GET['support'] ?? '') === '247') {
         'client_reference_id' => $customer,
         'success_url' => $base . '/buy/?done=support',
         'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
-        'locale' => 'el',
         'metadata' => $meta,
         'subscription_data' => ['metadata' => $meta],
         'line_items' => [['price' => $price, 'quantity' => 1]],
@@ -117,15 +116,12 @@ if (($_GET['support'] ?? '') === '247') {
         'billing_address_collection' => 'required',
         'custom_fields' => [[
             'key' => 'company',
-            'label' => ['type' => 'custom', 'custom' => 'Εταιρεία / Company'],
+            'label' => ['type' => 'custom', 'custom' => 'Company'],
             'type' => 'text',
             'optional' => 'true',
         ]],
     ];
-    if (ark_config('stripe_automatic_tax', false)) {
-        $form['automatic_tax'] = ['enabled' => 'true'];
-    }
-    $session = ark_stripe_api('/v1/checkout/sessions', $form);
+    $session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
     $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
     if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
         error_log('ark-buy: Stripe did not open a 24/7 support checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
@@ -152,16 +148,12 @@ if (isset($_GET['number'])) {
         'client_reference_id' => $customer,
         'success_url' => $base . '/buy/?done=number',
         'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
-        'locale' => 'el',
         'metadata' => $meta,
         // On the subscription too, so its invoices and its end are known for what they are.
         'subscription_data' => ['metadata' => $meta],
         'line_items' => [['price' => $price, 'quantity' => 1]],
     ];
-    if (ark_config('stripe_automatic_tax', false)) {
-        $form['automatic_tax'] = ['enabled' => 'true'];
-    }
-    $session = ark_stripe_api('/v1/checkout/sessions', $form);
+    $session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
     $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
     if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
         error_log('ark-buy: Stripe did not open a phone number checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
@@ -186,7 +178,6 @@ if (isset($_GET['server'])) {
         'client_reference_id' => $customer,
         'success_url' => $base . '/buy/?done=server',
         'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
-        'locale' => 'el',
         'metadata' => $meta,
         // On the subscription too, so its invoices and its end are known for what they are.
         'subscription_data' => ['metadata' => $meta],
@@ -196,10 +187,7 @@ if (isset($_GET['server'])) {
         // The GPU tiers' one-time activation, on the first invoice of the same subscription (COO).
         $form['line_items'][] = ['price' => $ids['activation'], 'quantity' => 1];
     }
-    if (ark_config('stripe_automatic_tax', false)) {
-        $form['automatic_tax'] = ['enabled' => 'true'];
-    }
-    $session = ark_stripe_api('/v1/checkout/sessions', $form);
+    $session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
     $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
     if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
         error_log('ark-buy: Stripe did not open a server checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));
@@ -294,7 +282,6 @@ $form = [
     'client_reference_id' => $customer,
     'success_url' => $topup ? $base . '/buy/?done=1' : $base . '/key/?session_id={CHECKOUT_SESSION_ID}',
     'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
-    'locale' => 'el',
     'metadata' => ['kind' => $topup ? 'phone_topup' : 'subscription', 'phone_blocks' => $phone ? '1' : '0', 'proven' => $proven ? '1' : '0'],
 ];
 foreach (array_values($items) as $index => $price) {
@@ -309,19 +296,16 @@ if ($phone && !$topup) {
     // Automatic top-up is the customer's choice, off unless they pick yes (Amgad, 17 Nov).
     $form['custom_fields'][0] = [
         'key' => 'autotopup',
-        'label' => ['type' => 'custom', 'custom' => 'Αυτόματη προσθήκη 23,40 € χρόνου ομιλίας'],
+        'label' => ['type' => 'custom', 'custom' => 'Add €23.40 of talk time automatically'],
         'type' => 'dropdown',
         'optional' => 'true',
         'dropdown' => ['options' => [
-            ['label' => 'Όχι', 'value' => 'no'],
-            ['label' => 'Ναι, όταν απομένει 1 ώρα', 'value' => 'yes'],
+            ['label' => 'No', 'value' => 'no'],
+            ['label' => 'Yes, when 1 hour is left', 'value' => 'yes'],
         ]],
     ];
 }
-if (ark_config('stripe_automatic_tax', false)) {
-    $form['automatic_tax'] = ['enabled' => 'true'];
-}
-$session = ark_stripe_api('/v1/checkout/sessions', $form);
+$session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
 $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
 if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
     error_log('ark-buy: Stripe did not open a checkout: ' . json_encode($session['error']['message'] ?? 'no answer'));

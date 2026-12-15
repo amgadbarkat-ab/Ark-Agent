@@ -108,8 +108,10 @@ return [
     // prepaid EUR 23.40 blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
     // and nothing else. Never post it. Empty: the usage waits here and is sent once it is set.
     'stripe_meter_key' => '',
-    // Let Stripe add VAT at checkout (Stripe Tax must be set up in the dashboard first).
-    'stripe_automatic_tax' => false,
+    // Stripe adds VAT on top of every checkout and top-up, and takes an EU business's VAT number for the
+    // reverse charge (Amgad, 15 Dec 2026, #240). On unless set to false here. Stripe Tax must stay set up
+    // in the dashboard, with BlackArk's Greek registration active.
+    'stripe_automatic_tax' => true,
     // Sub-profiles a customer gets free while its trial lasts (Amgad, 2 Dec 2026): no checkout, no charge,
     // until the date; beyond the count only the extra ones are paid for. Empty: none for anybody.
     // Example: 'subprofiles_free' => ['<customer id>' => ['count' => 2, 'until' => '2027-01-01T00:00:00+02:00']],

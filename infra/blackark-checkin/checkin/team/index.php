@@ -157,15 +157,11 @@ if ($want !== null && $want !== $before['paid']) {
                 'client_reference_id' => $customer,
                 'success_url' => $base . '/buy/?done=team',
                 'cancel_url' => (string) ark_config('buy_cancel_url', 'https://blackark.uk/'),
-                'locale' => 'el',
                 'metadata' => $meta,
                 'subscription_data' => ['metadata' => $meta],
                 'line_items' => [['price' => $price, 'quantity' => $want]],
             ];
-            if (ark_config('stripe_automatic_tax', false)) {
-                $form['automatic_tax'] = ['enabled' => 'true'];
-            }
-            $session = ark_stripe_api('/v1/checkout/sessions', $form);
+            $session = ark_stripe_api('/v1/checkout/sessions', ark_checkout_form($form));
             $url = is_array($session) ? (string) ($session['url'] ?? '') : '';
             if (strpos($url, 'https://checkout.stripe.com/') !== 0) {
                 error_log('ark-team: Stripe did not open a sub-profile checkout.');
