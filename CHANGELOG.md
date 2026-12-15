@@ -21,7 +21,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - it works without a Writing Editor and never asks for programs to be installed;
   - if Video editing is off, it says where to turn it on;
   - Video editing in Settings names Vitrina and links to it.
-- **Phone add-on price:** the estimate and the activation request show only what the customer pays: €20 a month with one local number, and incoming calls at €0.129 a minute from a prepaid balance, excluding VAT. No supplier costs, "ask for a quote", speech model or currency rate. Outgoing calls are marked as not offered yet.
+- **Phone add-on price:** the estimate and the activation request show only what the customer pays: €20 a month with one local number, and incoming calls at €0.129 a minute from a prepaid balance, excluding VAT. A call passed on to a person costs €0.140 a minute more to a Greek landline, or €0.193 more to any other number. No supplier costs, "ask for a quote", speech model or currency rate. Outgoing calls are marked as not offered yet.
 - **Phone approval** is listed in Settings only where it really works.
 - **Remote staff:** after the switch is turned on, the screen moves on from "Connecting to BlackArk's relay…" to connected, or to the reason it can't connect.
 

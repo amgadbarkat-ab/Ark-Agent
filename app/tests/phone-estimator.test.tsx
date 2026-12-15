@@ -37,6 +37,10 @@ test("the add-on and the calls at the customer's own prices, with a total exclud
     expect(text).not.toContain(gone);
   }
   expect(text).toContain("Outgoing calls are not offered yet");
+  // A call passed on to a person costs more (the Security Engineer, v0.1.71, F1).
+  expect(text).toContain(
+    "A call passed on to a person costs €0.129 plus €0.140 a minute to a Greek landline, or plus €0.193 to any other number.",
+  );
 });
 
 test("the request to send BlackArk says only what the customer pays", async () => {
@@ -52,6 +56,7 @@ test("the request to send BlackArk says only what the customer pays", async () =
   expect(summary).toContain("€20.00 a month");
   expect(summary).toContain("€77.40");
   expect(summary).toContain("excluding VAT");
+  expect(summary).toContain("plus €0.193 to any other number");
   for (const gone of ["USD", "not published", "gpt-", "Outgoing"]) {
     expect(summary).not.toContain(gone);
   }

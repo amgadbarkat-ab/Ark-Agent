@@ -21,6 +21,9 @@ import { PHONE_RATES } from "../../../../shared/phone-rates";
 export const PHONE_PRICES = {
   addonMonthlyEur: PHONE_RATES.blackArkMonthlyEur,
   incomingPerMinuteEur: 0.129,
+  /** Added a minute once the caller is put through to a person (the relay's landline and mobile). */
+  forwardLandlinePerMinuteEur: 0.14,
+  forwardOtherPerMinuteEur: 0.193,
   topUpEur: 23.4,
 } as const;
 
@@ -50,6 +53,15 @@ export function PhoneEstimator() {
     : 0;
   const total = PHONE_PRICES.addonMonthlyEur + calls;
 
+  const forwarding = t(
+    "A call passed on to a person costs {incoming} plus {landline} a minute to a Greek landline, or plus {other} to any other number.",
+    {
+      incoming: euros(PHONE_PRICES.incomingPerMinuteEur, 3),
+      landline: euros(PHONE_PRICES.forwardLandlinePerMinuteEur, 3),
+      other: euros(PHONE_PRICES.forwardOtherPerMinuteEur, 3),
+    },
+  );
+
   const request = () => {
     if (!valid || !country) return;
     setSummary(
@@ -60,6 +72,7 @@ export function PhoneEstimator() {
         `${t("Phone answering add-on, one local number included")}: ${euros(PHONE_PRICES.addonMonthlyEur)} ${t("a month")}`,
         `${t("Incoming calls, at {price} a minute", { price: euros(PHONE_PRICES.incomingPerMinuteEur, 3) })}: ${euros(calls)}`,
         `${t("Estimated total a month")}: ${euros(total)}, ${t("excluding VAT")}`,
+        forwarding,
       ].join("\n"),
     );
   };
@@ -157,6 +170,7 @@ export function PhoneEstimator() {
                   { amount: euros(PHONE_PRICES.topUpEur) },
                 )}
               </li>
+              <li>{forwarding}</li>
               <li>{t("Outgoing calls are not offered yet.")}</li>
               <li>
                 {t(

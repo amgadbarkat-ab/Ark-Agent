@@ -103,4 +103,6 @@ export const EL_PHONE_ESTIMATOR: Record<string, string> = {
     "Οι εξερχόμενες κλήσεις δεν προσφέρονται ακόμη.",
   "A digital employee can answer the business's phone line. It is a paid add-on, billed apart from ArkAgent, and stays off until it is ordered and paid for.":
     "Ένας ψηφιακός υπάλληλος μπορεί να απαντά στο τηλέφωνο της επιχείρησης. Είναι πληρωμένο πρόσθετο, χρεώνεται χωριστά από το ArkAgent και μένει ανενεργό μέχρι να παραγγελθεί και να πληρωθεί.",
+  "A call passed on to a person costs {incoming} plus {landline} a minute to a Greek landline, or plus {other} to any other number.":
+    "Μια κλήση που μεταφέρεται σε άνθρωπο κοστίζει {incoming} συν {landline} το λεπτό προς ελληνικό σταθερό, ή συν {other} προς οποιονδήποτε άλλο αριθμό.",
 };
