@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.71
+
 ### From Amgad's test of v0.1.70 (15 Dec 2026)
 
 - **Video editing works on the desktop again,** and so does the business files folder (`ArkAgent\data\in`). Both had been off on every desktop install since per-person sign-in. Vitrina now gets its video tools.
