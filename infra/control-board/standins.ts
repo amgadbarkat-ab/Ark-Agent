@@ -265,6 +265,8 @@ export type StandIns = Sources & {
   /** Off by default, as on a board with no Stripe key yet. */
   stripeConnected: boolean;
   checkinCalls: number;
+  /** How long ago blackark.uk made the export it answers with (0: just now). */
+  exportAgeMs: number;
 };
 
 export function standIns(now: () => number): StandIns {
@@ -274,13 +276,20 @@ export function standIns(now: () => number): StandIns {
     githubConnected: true,
     stripeConnected: false,
     checkinCalls: 0,
+    exportAgeMs: 0,
   };
   const checkins: CheckinSource = {
     async load() {
       state.checkinCalls += 1;
       if (state.checkinsDown)
         throw new Error("The check-in export answered 503.");
-      return demoExport(now());
+      const data = demoExport(now());
+      return state.exportAgeMs
+        ? {
+            ...data,
+            generatedAt: new Date(now() - state.exportAgeMs).toISOString(),
+          }
+        : data;
     },
   };
   const relay: HealthSource = {
