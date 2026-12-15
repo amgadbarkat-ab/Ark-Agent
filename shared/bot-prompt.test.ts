@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ARKAGENT_FEATURES_GUIDANCE,
   COMPUTER_GUIDANCE,
   IDENTITY_GUIDANCE,
   SELF_DESCRIPTION_GUIDANCE,
@@ -48,5 +49,37 @@ describe("IDENTITY_GUIDANCE (DT Lab, #109, 19 Nov: a Legal Helper named its mode
       "say plainly that you are a digital employee, not a person",
     );
     expect(IDENTITY_GUIDANCE).toContain("in the language of the question");
+  });
+});
+
+describe("ArkAgent's own features before anything else (Amgad's test, 15 Dec 2026)", () => {
+  test("asked for phone calls, an employee offers ArkAgent's phone answering, and names no outside provider", () => {
+    expect(SELF_DESCRIPTION_GUIDANCE).toContain(ARKAGENT_FEATURES_GUIDANCE);
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("phone answering add-on");
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("Settings, then Phone line");
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "never name or recommend an outside product, service or company",
+    );
+    // It said "Twilio, RingCentral, Aircall": the guidance must not seed those names itself.
+    for (const name of ["Twilio", "RingCentral", "Aircall"]) {
+      expect(ARKAGENT_FEATURES_GUIDANCE).not.toContain(name);
+    }
+  });
+
+  test("it does not promise outgoing calls, which the add-on does not make yet", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("answers incoming calls");
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "does not make outgoing calls yet",
+    );
+  });
+});
+
+describe("a website that refuses automated visitors (Amgad's test, 15 Dec 2026)", () => {
+  test("is not worked around, and the employee offers what does work", () => {
+    expect(COMPUTER_GUIDANCE).toContain(
+      "Some websites refuse automated visitors",
+    );
+    expect(COMPUTER_GUIDANCE).toContain("never try to get round it");
+    expect(COMPUTER_GUIDANCE).toContain("paste the text");
   });
 });
