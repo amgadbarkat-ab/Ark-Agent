@@ -207,8 +207,17 @@ if (isset($_GET['addphone'])) {
     if ($licence !== null) {
         // On the licence subscription: this checkout takes the first block; once it is paid, the
         // webhook adds the add-on to the subscription, prorated, charged to the card it already has.
+        $interval = ark_subscription_interval((string) $licence['subscription_id']) ?? 'month';
+        if (ark_phone_addon_price($interval) === null) {
+            page(503, 'ArkAgent', 'Οι αγορές δεν είναι ακόμη διαθέσιμες.', 'Buying is not available yet.');
+        }
         $cents = ark_phone_addon_cents();
-        $monthly = $cents === null ? '' : ' at €' . number_format($cents / 100, 2, '.', ',') . ' a month excl. VAT';
+        if ($interval === 'year') {
+            // An annual licence (#192): the add-on joins it by the year, at its yearly price.
+            $added = 'your yearly ArkAgent subscription at the add-on\'s yearly price (12 months less 20%) excl. VAT';
+        } else {
+            $added = 'your ArkAgent subscription' . ($cents === null ? '' : ' at €' . number_format($cents / 100, 2, '.', ',') . ' a month excl. VAT');
+        }
         $meta += ['mode' => 'item', 'subscription_id' => (string) $licence['subscription_id']];
         $form = [
             'mode' => 'payment',
@@ -218,8 +227,8 @@ if (isset($_GET['addphone'])) {
             'metadata' => $meta,
             'payment_intent_data' => ['metadata' => $meta],
             'line_items' => [['price' => $blockPrice, 'quantity' => 1]],
-            'custom_text' => ['submit' => ['message' => 'This pays the first €23.40 of talk time. Phone answering is then added to your ArkAgent subscription'
-                . $monthly . ', one local number included; the rest of this month is charged at once to the card on that subscription.']],
+            'custom_text' => ['submit' => ['message' => 'This pays the first €23.40 of talk time. Phone answering is then added to '
+                . $added . ', one local number included; the rest of the current period is charged at once to the card on that subscription.']],
         ];
         if (preg_match('/^cus_[A-Za-z0-9]+$/', (string) ($licence['stripe_customer'] ?? '')) === 1) {
             $form['customer'] = (string) $licence['stripe_customer'];

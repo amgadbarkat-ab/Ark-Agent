@@ -1577,6 +1577,17 @@ grep -q 'already' <<<"$got" && [[ "$(location "$buy?$(signed_query demo-addon)&a
 grep -q '"kind":"phone_addon"' "$orders" && grep '"kind":"phone_addon"' "$orders" | grep -q '"customerId":"demo-addon"' \
   && { pass=$((pass+1)); echo "ok   the purchase reaches the Control Board as an order"; } || { fail=$((fail+1)); echo "FAIL add-on board order: $(tail -2 "$orders")"; }
 
+# On an annual licence (#192) the add-on joins it by the year: Stripe keeps one period per subscription.
+send_event '{"id":"evt_addonyr_1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_addonyear01","client_reference_id":"demo-addonyr","customer":"cus_addonyr","subscription":"sub_addon_annual"}}}' >/dev/null
+send_event '{"id":"evt_addonyr_2","type":"invoice.paid","data":{"object":{"subscription":"sub_addon_annual","lines":{"data":[{"price":{"id":"price_teamAnnual"},"quantity":1,"period":{"end":'"$addon_end"'}}]}}}}' >/dev/null
+location "$buy?$(signed_query demo-addonyr)&addphone=1" >/dev/null
+grep -q 'metadata%5Bmode%5D=item' <(last) && php -r 'exit(str_contains(urldecode($argv[1]), "yearly ArkAgent subscription") && !str_contains(urldecode($argv[1]), "a month excl. VAT") ? 0 : 1);' "$(last)" \
+  && { pass=$((pass+1)); echo "ok   on an annual licence the checkout says the add-on joins it by the year"; } || { fail=$((fail+1)); echo "FAIL annual add-on checkout: $(last)"; }
+send_event '{"id":"evt_addonyr_3","type":"checkout.session.completed","data":{"object":{"id":"cs_test_addonyear02","client_reference_id":"demo-addonyr","customer":"cus_addonyr","subscription":null,"mode":"payment","payment_status":"paid","metadata":{"kind":"phone_addon","mode":"item","customer_id":"demo-addonyr","subscription_id":"sub_addon_annual","phone_blocks":"1","proven":"1"}}}}' >/dev/null
+grep -q 'subscription=sub_addon_annual' <(sent_to /v1/subscription_items) && grep -q 'price=price_phoneAnnual' <(sent_to /v1/subscription_items) \
+  && [[ "$(addons_of_key "$(addon_key demo-addonyr)")" == "phone" ]] \
+  && { pass=$((pass+1)); echo "ok   and once paid it is added at the add-on's yearly price, and the key carries phone"; } || { fail=$((fail+1)); echo "FAIL annual add-on item: $(sent_to /v1/subscription_items)"; }
+
 # A trial (no licence subscription): the add-on and the first block on a subscription checkout of its own.
 got="$(location "$buy${link_add#*buy/}")"
 [[ "$got" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'mode=subscription' <(last) \

@@ -1285,6 +1285,17 @@ function ark_phone_addon_active(PDO $db, string $customerId): bool
     return (bool) $find->fetchColumn();
 }
 
+/**
+ * The phone add-on's Stripe price for a subscription billed by `interval` ('month', or 'year' on an
+ * annual licence, #192: Stripe keeps one billing period per subscription); null while not set.
+ */
+function ark_phone_addon_price(string $interval): ?string
+{
+    $prices = (array) ark_config('stripe_buy', []);
+    $price = (string) ($prices[$interval === 'year' ? 'phone_annual' : 'phone'] ?? '');
+    return preg_match('/^price_[A-Za-z0-9_]{1,80}$/', $price) === 1 ? $price : null;
+}
+
 /** The add-on's monthly price in cents excl. VAT, as the checkout states it; null while not set. */
 function ark_phone_addon_cents(): ?int
 {

@@ -575,9 +575,10 @@ if ($addonRow !== null || ($addonMeta['kind'] ?? '') === 'phone_addon') {
             $licence = (string) ($addonMeta['subscription_id'] ?? '');
             $check = $db->prepare("SELECT 1 FROM licenses WHERE subscription_id = ? AND customer_id = ? AND status = 'active'");
             $check->execute([$licence, $customer]);
-            $price = (string) (((array) ark_config('stripe_buy', []))['phone'] ?? '');
+            // By the year on an annual licence (#192): one billing period per subscription.
+            $price = $check->fetchColumn() ? ark_phone_addon_price(ark_subscription_interval($licence) ?? 'month') : null;
             $itemId = '';
-            if ($check->fetchColumn() && preg_match('/^price_[A-Za-z0-9_]+$/', $price) === 1) {
+            if ($price !== null) {
                 $item = ark_stripe_api('/v1/subscription_items', [
                     'subscription' => $licence,
                     'price' => $price,
