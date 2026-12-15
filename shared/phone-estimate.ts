@@ -139,6 +139,6 @@ export function estimatePhoneCost(
 }
 
 /** Euros as the estimator shows them: two decimals. */
-export function euros(value: number): string {
-  return `€${value.toFixed(2)}`;
+export function euros(value: number, decimals = 2): string {
+  return `€${value.toFixed(decimals)}`;
 }
