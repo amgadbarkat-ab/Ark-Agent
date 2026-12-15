@@ -154,6 +154,9 @@ export function createModelHeaderForActor(
       ),
       model: connection.model,
       via: "gateway",
+      // OpenAI's own: the bot drives its newer models through the newer API, as the built-in
+      // employees do (language-model.ts), which the gateway forwards.
+      ...(provider.id === "openai" ? { endpoint: "openai" as const } : {}),
     });
   };
 }

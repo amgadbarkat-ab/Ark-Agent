@@ -108,6 +108,27 @@ export function createdBotIdIn(result: string): string | null {
 export const BOT_CREATOR_SLUG = "bot-creator";
 
 /**
+ * Whether the Bot in this conversation is offered the tools to propose a new digital employee: a Bot
+ * holding the bot-creator skill, as before, or the lead of an administrator's team (Amgad, 15 Dec
+ * 2026). The lead's own instruction tells it that it can propose one (server/src/agents/team.ts), and
+ * no digital employee made on the desktop holds the skill, so the lead said it had no such tool.
+ * A proposal is only a card: the person approves it before anything is created, and the server still
+ * holds every limit (the licence's employee count, sub-profiles never adding employees).
+ */
+export function mayProposeCoworkers(input: {
+  skills: readonly string[];
+  botId: string | undefined;
+  agents: readonly { id: string; primary?: boolean }[];
+  admin: boolean;
+}): boolean {
+  if (input.skills.includes(BOT_CREATOR_SLUG)) return true;
+  if (!input.admin || !input.botId) return false;
+  return input.agents.some(
+    (agent) => agent.id === input.botId && agent.primary === true,
+  );
+}
+
+/**
  * The arguments the model is offered, described for the model rather than for us.
  *
  * Every `describe` is read by the thing filling the field in, so they say what good looks like

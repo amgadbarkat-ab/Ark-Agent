@@ -37,6 +37,15 @@ export function officeQueryOptions() {
       if (response?.status !== 200) return null;
       return (await response.json()) as OfficeStatus;
     },
+    /*
+     * While the relay is switched on and not yet connected, ask again every few seconds, so the
+     * screen moves on from "Connecting…" to connected or to the reason it cannot connect. It
+     * showed "Connecting…" for as long as anyone watched (Amgad's test, 15 Dec 2026).
+     */
+    refetchInterval: (query) => {
+      const remote = query.state.data?.remote;
+      return remote?.enabled && !remote.connected ? 3_000 : false;
+    },
   });
 }
 

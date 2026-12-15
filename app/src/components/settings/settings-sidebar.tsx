@@ -103,6 +103,28 @@ const ITEMS: {
   },
 ];
 
+/**
+ * Which settings pages are listed for this person here.
+ *
+ * Phone approval only where the deployment really offers it: its settings load. A 404 reads as no
+ * settings (null), and the page then said "Phone approval is off for this deployment. An
+ * administrator turns it on" to an administrator with no way to (Amgad's test, 15 Dec 2026).
+ */
+export function settingsPageListed(
+  to: string | undefined,
+  here: {
+    phoneApproval: boolean;
+    help: boolean;
+    role: string | undefined;
+  },
+): boolean {
+  if (to === "/settings/phone-approval") return here.phoneApproval;
+  if (to === "/settings/help") return here.help;
+  if (to === "/settings/team") return here.role === "admin";
+  if (to === "/settings/plan") return here.role !== "subprofile";
+  return true;
+}
+
 export function SettingsSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>) {
@@ -117,13 +139,12 @@ export function SettingsSidebar({
   const support = useQuery(supportStateQueryOptions(), queryClient);
   // The team is the administrator's; a sub-profile has no billing or people rights, so no Plan either.
   const me = useQuery(teamMeQueryOptions(), queryClient);
-  const items = ITEMS.filter(
-    (item) =>
-      (item.linkOptions.to !== "/settings/phone-approval" || phone.isSuccess) &&
-      (item.linkOptions.to !== "/settings/help" || Boolean(support.data)) &&
-      (item.linkOptions.to !== "/settings/team" || me.data?.role === "admin") &&
-      (item.linkOptions.to !== "/settings/plan" ||
-        me.data?.role !== "subprofile"),
+  const items = ITEMS.filter((item) =>
+    settingsPageListed(item.linkOptions.to, {
+      phoneApproval: Boolean(phone.data),
+      help: Boolean(support.data),
+      role: me.data?.role,
+    }),
   );
   return (
     <Sidebar {...props}>

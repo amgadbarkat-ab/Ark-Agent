@@ -120,6 +120,7 @@ export const EL_SCREENS3: Record<string, string> = {
     "{activeBots} σε εργασία τώρα, χωρίς όριο",
   "{activeBots} of {limit} working now":
     "{activeBots} από {limit} σε εργασία τώρα",
+  "{inUse} of {limit}": "{inUse} από {limit}",
   "key saved": "το κλειδί αποθηκεύτηκε",
   "Suspended: {reason}": "Σε αναστολή: {reason}",
   Suspended: "Σε αναστολή",

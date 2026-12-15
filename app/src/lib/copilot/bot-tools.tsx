@@ -15,12 +15,13 @@ import type { AgentFormValues } from "@/lib/agents/form";
 import { agentInputFrom } from "@/lib/agents/form";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import {
-  BOT_CREATOR_SLUG,
+  mayProposeCoworkers,
   ownershipOf,
   type ProposedBot,
   proposedBotSchema,
 } from "@/lib/agents/proposal";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { grantPlugin, invalidatePlugins } from "@/lib/plugins/mutations";
 import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
@@ -57,17 +58,23 @@ export function BotTools() {
   // Empty rather than undefined: the factory's own `enabled: agentId.length > 0` is the guard for
   // "no Bot declared yet", so the placeholder never reaches the server.
   const { data: granted } = useQuery(agentPluginsQueryOptions(declared ?? ""));
-  const authoring = (granted?.skills ?? []).some(
-    (skill) => skill.slug === BOT_CREATOR_SLUG,
-  );
+  const { data: me } = useQuery(currentUserQueryOptions());
+  const admin = me?.role === "admin";
 
   /*
    * The roster, kept in a query because the card reads it on every render to notice a name that is
-   * already taken. What the TOOLS answer with is fetched at the moment they are called — see below.
+   * already taken, and because it says which Bot leads the team. What the TOOLS answer with is
+   * fetched at the moment they are called — see below.
    */
   const { data: agents } = useQuery({
     ...agentListQueryOptions(),
-    enabled: authoring,
+    enabled: admin || (granted?.skills ?? []).length > 0,
+  });
+  const authoring = mayProposeCoworkers({
+    skills: (granted?.skills ?? []).map((skill) => skill.slug),
+    botId: declared ?? undefined,
+    agents: agents ?? [],
+    admin,
   });
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
 

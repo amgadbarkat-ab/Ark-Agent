@@ -244,6 +244,24 @@ describe("the roles added from the knowledge-work plugins (#127)", () => {
 describe("Vitrina Property Video (Amgad 6 Dec 2026)", () => {
   const vitrina = () => listing("vitrina");
 
+  test("works alone, and never reaches for other programs when its video tools are missing (Amgad's test, 15 Dec 2026)", () => {
+    const role = vitrina();
+    const video = role.role.skills.find(
+      (s) => s.slug === "vitrina-listing-video",
+    )?.instructions;
+    // It looked for espeak and ffmpeg and asked for them to be installed.
+    expect(video).toContain(
+      "if list_media, make_voiceover or render_video is not among your tools",
+    );
+    expect(video).toContain(
+      "Settings, then Connect your data, then Video editing",
+    );
+    expect(video).toContain("never look for other programs");
+    // It waited on a Writing Editor nobody had hired, and on a handoff it had no grant for.
+    expect(video).toContain("polish the script yourself");
+    expect(role.version).toBeGreaterThan(1);
+  });
+
   test("is a marketing role whose skills use the video tools, and every shown text has its Greek", () => {
     const role = vitrina();
     expect(role.category).toBe("marketing");

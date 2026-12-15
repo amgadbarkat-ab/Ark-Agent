@@ -248,9 +248,16 @@ async function arriveAt(page: Page, words: string, path?: string) {
 }
 
 /**
- * The welcome walk-through: Continue until Get started. The administrator's first step on a desktop
- * install (the terms are asked of staff, not of the administrator: server/src/people/terms.ts).
+ * The terms, before anything else (Amgad, 15 Dec 2026: the administrator accepts them at first sign-in,
+ * as everybody on a desktop install does). Only once: a restart or a reinstall does not ask again.
  */
+async function acceptTerms(page: Page) {
+  await arriveAt(page, "Before you start", "/accept-terms");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Agree and continue" }).click();
+}
+
+/** The welcome walk-through: Continue until Get started. */
 async function finishOnboarding(page: Page) {
   await arriveAt(page, "Welcome to", "/onboarding");
   for (let screen = 0; screen < 10; screen++) {
@@ -316,9 +323,20 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
         .getByRole("button", { name: "Make the account and sign in" })
         .click();
 
+      await acceptTerms(page);
       await finishOnboarding(page);
       await activate(page, install.licence);
       await arriveHome(page);
+
+      // The desktop's own tools are there for its administrator (Amgad, 15 Dec 2026): Video editing
+      // was off on every desktop install from per-person sign-in on, so Vitrina never had its tools.
+      const video = await page.evaluate(async () => {
+        const answer = await fetch("/api/video/status");
+        return answer.ok
+          ? ((await answer.json()) as { enabled?: boolean })
+          : {};
+      });
+      expect(video.enabled).toBe(true);
 
       // Opened again after a restart: straight in, nothing asked twice.
       await page.goto(install.appUrl);
@@ -377,7 +395,11 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await page.getByLabel("Password").fill(ADMIN.password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-      // Restarted on the welcome screen, still signed in: it opens there again, not an error.
+      // Restarted on the terms, still signed in: it opens there again, not an error.
+      await arriveAt(page, "Before you start", "/accept-terms");
+      await page.reload();
+      await acceptTerms(page);
+      // And on the welcome screen.
       await arriveAt(page, "Welcome to", "/onboarding");
       await page.reload();
       await finishOnboarding(page);
@@ -433,6 +455,7 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await page.getByLabel("Email").fill(ADMIN.email);
       await page.getByLabel("Password").fill(ADMIN.password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await acceptTerms(page);
       await finishOnboarding(page);
       await arriveAt(page, "Activate ArkAgent", "/activate");
       // The key the settings name, not this install's own: `install.licence` is signed with it.

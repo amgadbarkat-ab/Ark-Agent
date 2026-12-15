@@ -249,6 +249,22 @@ test("without a valid licence the relay refuses the company's computer, and says
   });
 });
 
+test("a relay address with nothing behind it says so, not 'Connecting' for ever", async () => {
+  // Amgad's test, 15 Dec 2026: the relay was not deployed yet, its address answered a 404 page, and
+  // Settings said "Connecting to BlackArk's relay…" for as long as he watched.
+  const nothing = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("Error code: 1042", { status: 404 }),
+  });
+  stops.push(() => nothing.stop(true));
+  const { server } = companyListener();
+  const away = host(`ws://127.0.0.1:${nothing.port}`, server.port as number);
+  await until(() => away.status().error !== null);
+  expect(away.status().connected).toBe(false);
+  expect(away.status().error).toContain("cannot be reached");
+});
+
 test("without any licence the company's computer does not even try", async () => {
   const { server } = companyListener();
   const relayed = relay();

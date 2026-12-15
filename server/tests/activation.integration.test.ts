@@ -279,6 +279,49 @@ describe("activation (#109, v0.1.42)", () => {
     expect(await activation.addonEnabled("phone")).toBe(false);
   });
 
+  /*
+   * Amgad, 8 Dec 2026 (no profit risk, for good): what is stored is believed only while it still
+   * matches the signed key it came from. Read on every check, not only when typed in.
+   */
+  test("a stored licence edited in the database is not believed", async () => {
+    const { activation, setClock } = harness();
+    await activation.apply(license({ seats: 1 }));
+    expect(await activation.current()).toMatchObject({
+      allowed: true,
+      seats: 1,
+    });
+
+    // A later end, more seats or another plan, written straight into the table.
+    await database
+      .update(activationState)
+      .set({ validUntil: new Date("2030-01-01T00:00:00Z"), seats: 50 });
+    expect(await activation.current()).toMatchObject({
+      allowed: false,
+      state: "none",
+    });
+
+    // A row whose signature is not BlackArk's at all.
+    await clear();
+    await activation.apply(license());
+    const forged = license(
+      { validUntil: "2030-01-01T00:00:00Z" },
+      stranger.privateKey,
+    );
+    const [payload, signature] = forged.slice(CODE_PREFIX.length).split(".");
+    await database.update(activationState).set({
+      payload,
+      signature,
+      validUntil: new Date("2030-01-01T00:00:00Z"),
+    });
+    setClock("2026-12-25T00:00:00Z");
+    expect(await activation.current()).toMatchObject({ allowed: false });
+
+    // And a genuine key typed in again afterwards is taken as usual.
+    setClock("2026-11-17T09:00:00Z");
+    await activation.apply(license());
+    expect(await activation.current()).toMatchObject({ allowed: true });
+  });
+
   test("the same licence key typed again changes nothing; a shorter one is refused", async () => {
     const { activation } = harness();
     const key = license();
@@ -394,6 +437,94 @@ describe("activation (#109, v0.1.42)", () => {
     );
     expect(await activation.renew()).toBe("failed");
     expect((await activation.current()).until).toBe("2027-01-24T00:00:00.000Z");
+  });
+
+  test("a licence that renews needs BlackArk's signed confirmation within 3 days", async () => {
+    const { activation, answerWith, setClock } = harness();
+    const renewUrl = "https://blackark.example/checkin/renew/";
+    await activation.apply(license({ renewUrl }));
+    expect(await activation.current()).toMatchObject({
+      state: "paid",
+      allowed: true,
+    });
+    const [row] = await database.select().from(activationState);
+    const confirm = (
+      over: Record<string, unknown>,
+      key = licenseKey.privateKey,
+    ) => {
+      const encoded = encodeBase64Url(
+        JSON.stringify({
+          v: 1,
+          action: "confirm",
+          customer: "demo-shop",
+          installId: row?.installId,
+          at: "2026-11-21T09:00:00Z",
+          ...over,
+        }),
+      );
+      return `${encoded}.${signText(key, encoded)}`;
+    };
+
+    // Four days on, with nothing from BlackArk: not run, and the reason is said.
+    setClock("2026-11-21T09:00:00Z");
+    answerWith(() => Response.json({}));
+    expect(await activation.current()).toMatchObject({
+      state: "unconfirmed",
+      allowed: false,
+    });
+    expect(await activation.entitlement(internal)).toMatchObject({
+      canRun: false,
+      blockedCode: "license_unconfirmed",
+    });
+    // A confirmation signed by anyone else, for another install, or from another day is not kept.
+    answerWith(() =>
+      Response.json({ confirmed: confirm({}, stranger.privateKey) }),
+    );
+    await activation.renew();
+    answerWith(() =>
+      Response.json({
+        confirmed: confirm({
+          installId: "00000000-0000-0000-0000-000000000000",
+        }),
+      }),
+    );
+    await activation.renew();
+    expect((await activation.current()).state).toBe("unconfirmed");
+    // Dated by BlackArk, not this computer: a clock 15 minutes off still takes it (H1).
+    answerWith(() =>
+      Response.json({ confirmed: confirm({ at: "2026-11-21T09:15:00Z" }) }),
+    );
+    await activation.renew();
+    expect((await activation.current()).state).toBe("paid");
+    await database
+      .update(activationState)
+      .set({ confirmedPayload: null, confirmedSignature: null });
+    expect((await activation.current()).state).toBe("unconfirmed");
+    // BlackArk's own confirmation opens it again, for 3 more days.
+    answerWith(() => Response.json({ confirmed: confirm({}) }));
+    await activation.renew();
+    expect(await activation.current()).toMatchObject({
+      state: "paid",
+      allowed: true,
+    });
+    setClock("2026-11-24T08:00:00Z");
+    expect((await activation.current()).state).toBe("paid");
+    setClock("2026-11-24T10:00:00Z");
+    expect((await activation.current()).state).toBe("unconfirmed");
+    // The renewal address blanked in the database: the row no longer matches its key (M1).
+    await database.update(activationState).set({ renewUrl: null });
+    expect((await activation.current()).allowed).toBe(false);
+    await database.update(activationState).set({ renewUrl });
+    // Edited in the database to a later day, it no longer checks.
+    await database.update(activationState).set({ confirmedSignature: "x" });
+    expect((await activation.current()).state).toBe("unconfirmed");
+  });
+
+  test("a licence issued for use offline needs no confirmation", async () => {
+    const { activation, setClock } = harness();
+    await activation.apply(license());
+    setClock("2026-12-20T09:00:00Z");
+    expect((await activation.current()).state).toBe("paid");
   });
 
   test("a trial code's add-on switches it on while the trial runs", async () => {
