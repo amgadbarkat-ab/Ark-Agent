@@ -50,7 +50,7 @@ export const TABLES: Record<string, Covered> = {
   phone_ledger: {
     page: "customer",
     manage: ["blackark.phone.credit"],
-    note: "Append-only; a correction is a credit or debit with a note.",
+    note: "Append-only; a correction is a credit or debit with a note. Landline and mobile rows are forwarded legs and, from v0.1.72, outgoing calls.",
   },
   phone_numbers: {
     page: "numbers",
@@ -152,7 +152,7 @@ export const ENDPOINTS: Record<string, Covered> = {
   phone: {
     page: "numbers",
     manage: ["blackark.phone.credit", "blackark.number.attach"],
-    note: "The relay's balance and charges, and phone/numbers/ for the app.",
+    note: "The relay's balance and charges, and phone/numbers/ for the app. From v0.1.72 the charges include outgoing calls, as landline or mobile minutes in phone_ledger like a forwarded leg.",
   },
   renew: {
     page: "customer",

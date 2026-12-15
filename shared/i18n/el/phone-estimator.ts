@@ -99,8 +99,8 @@ export const EL_PHONE_ESTIMATOR: Record<string, string> = {
     "Γράψτε τις ώρες ως αριθμό, π.χ. 10.",
   "Calls are paid from a prepaid balance, topped up {amount} at a time. The balance never goes below zero.":
     "Οι κλήσεις πληρώνονται από προπληρωμένο υπόλοιπο, που ανανεώνεται κατά {amount} κάθε φορά. Το υπόλοιπο δεν πέφτει ποτέ κάτω από το μηδέν.",
-  "Outgoing calls are not offered yet.":
-    "Οι εξερχόμενες κλήσεις δεν προσφέρονται ακόμη.",
+  "Outgoing calls, once an administrator allows them and each one approved by a person, cost {landline} a minute to a Greek landline and {mobile} to a Greek mobile. Numbers abroad and premium-rate numbers are not called.":
+    "Οι εξερχόμενες κλήσεις, όταν τις επιτρέψει ένας διαχειριστής και με έγκριση κάθε κλήσης από έναν άνθρωπο, κοστίζουν {landline} το λεπτό προς ελληνικό σταθερό και {mobile} προς ελληνικό κινητό. Δεν γίνονται κλήσεις σε αριθμούς του εξωτερικού ή σε αριθμούς υψηλής χρέωσης.",
   "A digital employee can answer the business's phone line. It is a paid add-on, billed apart from ArkAgent, and stays off until it is ordered and paid for.":
     "Ένας ψηφιακός υπάλληλος μπορεί να απαντά στο τηλέφωνο της επιχείρησης. Είναι πληρωμένο πρόσθετο, χρεώνεται χωριστά από το ArkAgent και μένει ανενεργό μέχρι να παραγγελθεί και να πληρωθεί.",
   "A call passed on to a person costs {incoming} plus {landline} a minute to a Greek landline, or plus {other} to any other number.":

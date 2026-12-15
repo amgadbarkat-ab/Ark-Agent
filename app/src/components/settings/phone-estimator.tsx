@@ -171,7 +171,18 @@ export function PhoneEstimator() {
                 )}
               </li>
               <li>{forwarding}</li>
-              <li>{t("Outgoing calls are not offered yet.")}</li>
+              <li>
+                {t(
+                  "Outgoing calls, once an administrator allows them and each one approved by a person, cost {landline} a minute to a Greek landline and {mobile} to a Greek mobile. Numbers abroad and premium-rate numbers are not called.",
+                  {
+                    landline: euros(
+                      PHONE_PRICES.forwardLandlinePerMinuteEur,
+                      3,
+                    ),
+                    mobile: euros(PHONE_PRICES.forwardOtherPerMinuteEur, 3),
+                  },
+                )}
+              </li>
               <li>
                 {t(
                   "A number in some countries, including Greece, needs papers with the provider first.",

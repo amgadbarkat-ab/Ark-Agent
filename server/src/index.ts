@@ -187,10 +187,19 @@ import { createOverviewStore } from "./overview/store";
 import { createOnboardingStore } from "./people/onboarding";
 import { createPeopleStore } from "./people/store";
 import { createTermsStore } from "./people/terms";
-import { simulatedPhoneProvider } from "./phone/provider";
+import { relayPhoneProvider, simulatedPhoneProvider } from "./phone/provider";
 import { createPhoneApprovals } from "./phone/service";
+import {
+  PHONE_CALL_KIND,
+  PHONE_TOOL_PREFIX,
+  phoneCallExecutor,
+  phoneCallTools,
+} from "./phone-line/call-tool";
 import { createPhoneNumberService } from "./phone-line/numbers";
-import { createPhoneLineService } from "./phone-line/service";
+import {
+  createPhoneLineService,
+  type PhoneLineService,
+} from "./phone-line/service";
 import { listTools as listBoxNowTools } from "./plugins/boxnow";
 import { builtinOAuthClientsFrom } from "./plugins/builtin-oauth-clients";
 import { useRoutineTools } from "./plugins/builtin-routines";
@@ -917,8 +926,23 @@ const memoryStore = createMemoryStore(database, { auditStore: bootAuditStore });
  */
 const resumeHeldWork = resumeInConversation(createWorkQueue(database));
 
+/*
+ * The business's phone line is built further down; outgoing calls (v0.1.72) and approval calls need
+ * it before then, so they reach it through this once it exists.
+ */
+let phoneLineRef: PhoneLineService | undefined;
+const outgoingDialer = {
+  outgoingAllowed: async () => Boolean(await phoneLineRef?.outgoingAllowed()),
+  dial: async (input: Parameters<PhoneLineService["dial"]>[0]) =>
+    phoneLineRef
+      ? phoneLineRef.dial(input)
+      : ({ ok: false, reason: "unavailable" } as const),
+};
+
 const approvalStore = createApprovalStore(database, {
   executors: {
+    // An outgoing call a digital employee asked for: dialled only once the person approves it.
+    [PHONE_CALL_KIND]: phoneCallExecutor(outgoingDialer),
     ...approvalExecutors({
       routines: routineStore,
       profiles: agentProfileStore,
@@ -937,17 +961,26 @@ const approvalStore = createApprovalStore(database, {
 useRoutineTools(routineStore);
 
 /**
- * Approving by phone (P2 idea 10), only when an administrator turned it on, and only through the
- * simulated provider, which rings inside the app: a real provider needs Amgad's separate yes.
+ * Approving by phone (P2 idea 10). Rings through the business's phone line once an administrator
+ * switches it on (v0.1.72; Amgad, 15 Dec 2026: "make it real"); where there is no line or it is off,
+ * `PHONE_APPROVAL_ENABLED=true` keeps the simulated phone that rings inside the app.
  */
-const phoneApprovals = config.phoneApproval
-  ? createPhoneApprovals({
-      database,
-      approvals: approvalStore,
-      audit: bootAuditStore,
-      provider: simulatedPhoneProvider(),
-    })
-  : undefined;
+const simulatedApprovalPhone = simulatedPhoneProvider();
+const phoneApprovals = createPhoneApprovals({
+  database,
+  approvals: approvalStore,
+  audit: bootAuditStore,
+  provider: {
+    name: "phone",
+    place: async (call) =>
+      phoneLineRef && (await phoneLineRef.approvalCallsOn())
+        ? relayPhoneProvider(phoneLineRef).place(call)
+        : simulatedApprovalPhone.place(call),
+  },
+  available: async () =>
+    config.phoneApproval || Boolean(await phoneLineRef?.approvalCallsOn()),
+  simulatedMount: config.phoneApproval,
+});
 
 /**
  * Where a Bot handing work to another gets decided.
@@ -1163,6 +1196,14 @@ const loadToolsForActor =
     // Only the lead of the team, and only for its own owner; empty for everybody else.
     ...(await teamTools({ deps: teamToolDependencies, botId, actorId })),
     ...memoryTools({ store: memoryStore, botId, actorId }),
+    // Outgoing calls (v0.1.72): only while an administrator allows them; each one only asks.
+    ...(await phoneCallTools({
+      dialer: outgoingDialer,
+      approvals: approvalStore,
+      auditStore: bootAuditStore,
+      botId,
+      actorId,
+    })),
     ...hostAccessTools({
       broker: hostAccessBroker,
       botId,
@@ -1935,6 +1976,13 @@ const phoneLine = createPhoneLineService(database, {
   // A paid add-on, off unless BlackArk signed it into this customer's profile (MD, 15 Nov).
   allowed: () => activation.addonEnabled("phone"),
 });
+phoneLineRef = phoneLine;
+// An approval call on a real phone: the keypad goes to phone approval, which decides.
+phoneLine.useApprovalCalls({
+  answered: (callId) => phoneApprovals.answeredByPhone(callId),
+  digit: (callId, digit) => phoneApprovals.digitByPhone(callId, digit),
+  ended: (callId) => phoneApprovals.endedByPhone(callId),
+});
 /*
  * More numbers bought in the app (Amgad, 4 Dec 2026): each one BlackArk sets up becomes a line here,
  * with the token BlackArk attached, once an administrator chooses who answers it.
@@ -2030,6 +2078,27 @@ const app = createApp(
         };
       }
       const text = await tool.execute(args);
+      return { text, isError: text.startsWith(REFUSAL_MARKER) };
+    }
+    if (name.startsWith(PHONE_TOOL_PREFIX)) {
+      const tool = (
+        await phoneCallTools({
+          dialer: outgoingDialer,
+          approvals: approvalStore,
+          auditStore: bootAuditStore,
+          botId,
+          actorId,
+        })
+      ).find((candidate) => candidate.name === name);
+      if (!tool) {
+        return {
+          text: `${REFUSAL_MARKER} Outgoing calls are not allowed here. An administrator allows them under Settings, then Phone line.`,
+          isError: true,
+        };
+      }
+      const text = await (tool.executeInRun && run
+        ? tool.executeInRun(args, run)
+        : tool.execute(args));
       return { text, isError: text.startsWith(REFUSAL_MARKER) };
     }
     if (!name.startsWith("host_")) return null;

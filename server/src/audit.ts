@@ -439,6 +439,14 @@ export const auditEventTypes = [
   "phone.line_saved",
   "phone.line_removed",
   "phone.line_refused",
+  /*
+   * Outgoing calls (v0.1.72): an employee asked to call (it waits for the person's approval), the
+   * relay dialled it or did not, and the administrator's switches for outgoing and approval calls.
+   */
+  "phone.outgoing_requested",
+  "phone.outgoing_placed",
+  "phone.outgoing_refused",
+  "phone.features_changed",
 
   /* The lead of a team looking at, or switching off, a colleague's routine, or asking its owner for a change. */
   "team.action",

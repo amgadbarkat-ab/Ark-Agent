@@ -67,7 +67,33 @@ export function createPhoneLineRoutes(options: {
       allowed,
       line: allowed ? await phoneLine.settings() : null,
       lines: allowed ? await phoneLine.lines() : [],
+      features: allowed
+        ? await phoneLine.features()
+        : { outgoingCalls: false, approvalCalls: false },
     });
+  });
+
+  /** "Allow outgoing calls" (v0.1.72): each call is still approved by the person who asked for it. */
+  routes.put("/features", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const parsed = z
+      .strictObject({ outgoingCalls: z.boolean() })
+      .safeParse(await context.req.json().catch(() => null));
+    if (!parsed.success) return context.json({ error: "Say on or off." }, 400);
+    try {
+      return context.json({
+        features: await phoneLine.setFeatures(
+          context.var.actor.id,
+          parsed.data,
+        ),
+      });
+    } catch (error) {
+      if (error instanceof PhoneLineRefusedError) {
+        return context.json({ error: error.message }, 400);
+      }
+      throw error;
+    }
   });
 
   const INVALID =

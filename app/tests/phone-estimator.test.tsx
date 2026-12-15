@@ -36,7 +36,11 @@ test("the add-on and the calls at the customer's own prices, with a total exclud
   ]) {
     expect(text).not.toContain(gone);
   }
-  expect(text).toContain("Outgoing calls are not offered yet");
+  expect(text).not.toContain("Outgoing calls are not offered yet");
+  // Outgoing calls (v0.1.72), at the relay's landline and mobile rates.
+  expect(text).toContain(
+    "Outgoing calls, once an administrator allows them and each one approved by a person, cost €0.140 a minute to a Greek landline and €0.193 to a Greek mobile. Numbers abroad and premium-rate numbers are not called.",
+  );
   // A call passed on to a person costs more (the Security Engineer, v0.1.71, F1).
   expect(text).toContain(
     "A call passed on to a person costs €0.129 plus €0.140 a minute to a Greek landline, or plus €0.193 to any other number.",

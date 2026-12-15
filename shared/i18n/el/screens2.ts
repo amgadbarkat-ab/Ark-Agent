@@ -274,6 +274,15 @@ export const EL_SCREENS2: Record<string, string> = {
   "Calls ring inside ArkAgent for now, not on your phone: a real phone line needs a separate yes.":
     "Προς το παρόν οι κλήσεις χτυπούν μέσα στο ArkAgent, όχι στο τηλέφωνό σας: μια πραγματική τηλεφωνική γραμμή χρειάζεται ξεχωριστή έγκριση.",
   "New PIN (leave empty to keep it)": "Νέο PIN (αφήστε κενό για να διατηρηθεί)",
+  // Phone approval through the phone line (v0.1.72)
+  "When this is on, a digital employee waiting for an approval can ring the person's own phone through the business's phone line. Each call is paid from the phone balance.":
+    "Όταν είναι ενεργό, ένας ψηφιακός υπάλληλος που περιμένει έγκριση μπορεί να καλέσει το τηλέφωνο του ανθρώπου μέσω της τηλεφωνικής γραμμής της επιχείρησης. Κάθε κλήση πληρώνεται από το υπόλοιπο τηλεφώνου.",
+  "For the whole business": "Για όλη την επιχείρηση",
+  "Ring through the phone line": "Κλήση μέσω της τηλεφωνικής γραμμής",
+  "Calls ring your phone through the business's phone line, and are paid from the phone balance.":
+    "Οι κλήσεις χτυπούν στο τηλέφωνό σας μέσω της τηλεφωνικής γραμμής της επιχείρησης και πληρώνονται από το υπόλοιπο τηλεφώνου.",
+  "Phone approval rings nobody until it is switched on above.":
+    "Η έγκριση μέσω τηλεφώνου δεν καλεί κανέναν μέχρι να ενεργοποιηθεί παραπάνω.",
   "Type your email address, {email}, to confirm":
     "Πληκτρολογήστε τη διεύθυνση email σας, {email}, για επιβεβαίωση",
   "Delete everything": "Διαγραφή όλων",

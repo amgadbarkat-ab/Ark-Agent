@@ -23,6 +23,8 @@ const PAYMENT_SERVERS = /stripe|paypal|wise|revolut|square|adyen|braintree/i;
 const MONEY = /[€$£]\s?\d|\d\s?(€|eur|usd|gbp)\b/i;
 
 export type PhoneRefusal =
+  | "off"
+  | "not-placed"
   | "device-control"
   | "payment"
   | "kind"
@@ -84,6 +86,8 @@ export type ActiveCall = {
   /** What the call said last. */
   said: string;
   startedAt: Date;
+  /** Keys pressed on a real phone and not yet a whole entry (a PIN waits for #). Never shown. */
+  keys?: string;
 };
 
 export type PhoneSettingsView = {
@@ -107,6 +111,10 @@ export function createPhoneApprovals(options: {
   approvals: ApprovalStore;
   audit: AuditStore;
   provider: PhoneProvider;
+  /** Whether approval calls are on for this deployment now. Absent: always (the simulated mount). */
+  available?: () => Promise<boolean>;
+  /** `PHONE_APPROVAL_ENABLED=true`: the in-app simulated phone is offered where the line is not. */
+  simulatedMount?: boolean;
   now?: () => Date;
 }) {
   const { database, approvals, audit, provider } = options;
@@ -148,6 +156,7 @@ export function createPhoneApprovals(options: {
 
   return {
     providerName: provider.name,
+    simulatedMount: options.simulatedMount ?? false,
 
     async settings(userId: string): Promise<PhoneSettingsView> {
       const row = await settingsRow(userId);
@@ -204,6 +213,9 @@ export function createPhoneApprovals(options: {
       approvalId: string,
     ): Promise<{ call: ActiveCall } | { refused: PhoneRefusal }> {
       await expire();
+      if (options.available && !(await options.available())) {
+        return { refused: "off" };
+      }
       const record = await approvals.get(ownerUserId, approvalId);
       if (record?.status !== "pending") {
         return { refused: "not-pending" };
@@ -225,11 +237,17 @@ export function createPhoneApprovals(options: {
         startedAt: now(),
       };
       calls.set(call.id, call);
-      await provider.place({
-        id: call.id,
-        userId: ownerUserId,
-        to: settings.phone,
-      });
+      try {
+        await provider.place({
+          id: call.id,
+          userId: ownerUserId,
+          to: settings.phone,
+        });
+      } catch {
+        // Not rung (the line is down, the balance is used up): nothing is decided.
+        await finish(call, "no-answer");
+        return { refused: "not-placed" };
+      }
       await recordAuditEvent(audit, {
         eventType: "phone.call_placed",
         targetType: "approval",
@@ -262,6 +280,42 @@ export function createPhoneApprovals(options: {
         payload: { call: call.id, provider: provider.name },
       });
       return call;
+    },
+
+    /** A real phone answered the call (v0.1.72): what it says first. */
+    async answeredByPhone(callId: string): Promise<string | null> {
+      const call = calls.get(callId);
+      if (!call) return null;
+      return (await this.answer(call.userId, callId))?.said ?? null;
+    },
+
+    /**
+     * One key on a real phone. A PIN is gathered until # (or 9 keys); a choice is one key. Returns
+     * what to say, or null while a PIN is still being typed.
+     */
+    async digitByPhone(
+      callId: string,
+      digit: string,
+    ): Promise<{ say: string; ended: boolean } | null> {
+      const call = calls.get(callId);
+      if (!call || !/^[0-9*#]$/.test(digit)) return null;
+      let entry = digit;
+      if (call.state.step === "pin") {
+        call.keys = `${call.keys ?? ""}${digit}`;
+        if (digit !== "#" && call.keys.length < 9) return null;
+        entry = call.keys;
+        call.keys = "";
+      } else if (call.state.step !== "choose") return null;
+      const after = await this.press(call.userId, callId, entry);
+      if (!after) return null;
+      return { say: after.said, ended: after.state.step === "ended" };
+    },
+
+    /** The real phone call ended: whatever was not decided stays waiting in the app. */
+    async endedByPhone(callId: string): Promise<void> {
+      const call = calls.get(callId);
+      if (!call) return;
+      await this.hangUp(call.userId, callId);
     },
 
     async hangUp(userId: string, callId: string): Promise<void> {

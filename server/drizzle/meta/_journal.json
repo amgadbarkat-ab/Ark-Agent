@@ -617,6 +617,13 @@
       "when": 1797244620027,
       "tag": "0087_licence_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797363443793,
+      "tag": "0088_phone_outgoing_calls",
+      "breakpoints": true
     }
   ]
 }
