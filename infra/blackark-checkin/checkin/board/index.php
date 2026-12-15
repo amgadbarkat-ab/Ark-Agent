@@ -166,7 +166,7 @@ switch ($action) {
                 'updatedAt' => $row['updated_at'],
             ];
         }
-        $account = $db->prepare('SELECT balance_mils, auto_topup, updated_at FROM phone_accounts WHERE customer_id = ?');
+        $account = $db->prepare('SELECT balance_mils, auto_topup, auto_topup_failed_at, auto_topup_failure, updated_at FROM phone_accounts WHERE customer_id = ?');
         $account->execute([$customer]);
         $phone = $account->fetch() ?: null;
         $ledger = $db->prepare('SELECT kind, minutes, mils, written_off_mils, at FROM phone_ledger WHERE customer_id = ? ORDER BY id DESC LIMIT 50');
@@ -199,6 +199,9 @@ switch ($action) {
                 'balanceMils' => (int) $phone['balance_mils'],
                 'state' => ark_phone_state((int) $phone['balance_mils']),
                 'autoTopup' => (int) $phone['auto_topup'] === 1,
+                // When the automatic top-up last failed and Stripe's reason (F2c); null once one works.
+                'autoTopupFailedAt' => $phone['auto_topup_failed_at'] ?: null,
+                'autoTopupFailure' => $phone['auto_topup_failure'] ?: null,
                 'updatedAt' => $phone['updated_at'],
             ] : null,
             'ledger' => array_map(fn ($row) => [

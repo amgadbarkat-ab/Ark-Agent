@@ -138,6 +138,13 @@ function ark_db(): PDO
         auto_topup_at TEXT,
         updated_at TEXT NOT NULL
     )');
+    // When the automatic top-up last failed and why (Security Engineer v0.1.71, F2c), for the board.
+    $phoneColumns = array_column($pdo->query('PRAGMA table_info(phone_accounts)')->fetchAll(), 'name');
+    foreach (['auto_topup_failed_at' => 'TEXT', 'auto_topup_failure' => 'TEXT'] as $column => $type) {
+        if (!in_array($column, $phoneColumns, true)) {
+            $pdo->exec("ALTER TABLE phone_accounts ADD COLUMN $column $type");
+        }
+    }
     $pdo->exec('CREATE TABLE IF NOT EXISTS phone_ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         customer_id TEXT NOT NULL,
@@ -845,6 +852,11 @@ function ark_phone_view(PDO $db, string $customerId): array
  * with the subscription for one EUR 23.40 block, through a Stripe invoice so VAT is added the same way.
  * The block is credited only when Stripe says the invoice is paid (invoice.paid). At most one attempt
  * per block: a declined card leaves the app's notice and the "Add €23.40 of phone time" button.
+ *
+ * When Stripe refuses to make the invoice (an older customer with no address, once VAT is on: Security
+ * Engineer v0.1.71, F2c), nothing is charged: the pending item is taken back, the failure is kept on
+ * the account for the board, the block is not counted as tried, so the next low point tries again,
+ * and the customer gets the low-balance email (when it is on) to top up by hand.
  */
 function ark_phone_auto_topup(PDO $db, string $customerId): void
 {
@@ -877,17 +889,36 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     if (preg_match('/^in_[A-Za-z0-9_]+$/', $id) !== 1) {
-        error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created');
+        $itemId = is_array($item) ? (string) ($item['id'] ?? '') : '';
+        if (preg_match('/^ii_[A-Za-z0-9_]+$/', $itemId) === 1) {
+            // Left pending, it would be charged with the next subscription invoice, and never credited.
+            ark_stripe_api('/v1/invoiceitems/' . $itemId, [], 'DELETE');
+        }
+        $reason = ark_stripe_failure(is_array($item) && isset($item['id']) ? $invoice : $item);
+        error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created: ' . $reason);
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([ark_now(), $reason, $customerId]);
+        ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
         return;
     }
+    $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
+        ->execute([$customerId]);
     ark_stripe_api('/v1/invoices/' . $id . '/finalize', []);
     ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
 }
 
-/**
- * Calls Stripe's API with the restricted key in config.php (form-encoded, as Stripe takes it).
- * Returns the decoded answer, or null when the key is missing or Stripe could not be reached.
- */
+/** Why a Stripe call did not give what was asked, in Stripe's own code and words, for the board. */
+function ark_stripe_failure(?array $answer): string
+{
+    if ($answer === null) {
+        return 'Stripe could not be reached.';
+    }
+    $error = is_array($answer['error'] ?? null) ? $answer['error'] : [];
+    $code = (string) ($error['code'] ?? $error['type'] ?? 'unknown');
+    $message = (string) ($error['message'] ?? 'no answer');
+    return mb_substr(preg_replace('/[^\P{C}]+/u', ' ', $code . ': ' . $message) ?? $code, 0, 300);
+}
+
 /** Whether Stripe works out VAT on what BlackArk charges (on by default; Amgad, 15 Dec 2026, #240). */
 function ark_stripe_tax(): bool
 {
@@ -915,14 +946,18 @@ function ark_checkout_form(array $form): array
     return $form;
 }
 
-function ark_stripe_api(string $path, array $form): ?array
+/**
+ * Calls Stripe's API with the restricted key in config.php (form-encoded, as Stripe takes it).
+ * Returns the decoded answer, or null when the key is missing or Stripe could not be reached.
+ */
+function ark_stripe_api(string $path, array $form, string $method = 'POST'): ?array
 {
     $key = (string) ark_config('stripe_api_key', '');
     if ($key === '') {
         return null;
     }
     $context = stream_context_create(['http' => [
-        'method' => 'POST',
+        'method' => $method,
         'header' => "Authorization: Bearer $key\r\nContent-Type: application/x-www-form-urlencoded\r\n",
         'content' => http_build_query($form, '', '&'),
         'timeout' => 15,

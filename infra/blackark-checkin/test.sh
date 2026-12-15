@@ -104,6 +104,9 @@ cat > "$work/fake/router.php" <<'FAKE'
 <?php
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 file_put_contents(__DIR__ . '/sent.log', $path . ' ' . ($_SERVER['HTTP_AUTHORIZATION'] ?? '') . ' ' . file_get_contents('php://input') . "\n", FILE_APPEND);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE') {
+    file_put_contents(__DIR__ . '/deleted.log', $path . "\n", FILE_APPEND);
+}
 header('Content-Type: application/json');
 if ($path === '/fakestripe/v1/checkout/sessions') {
     echo json_encode(['id' => 'cs_test_fake', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_fake']);
@@ -164,7 +167,15 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
 } elseif ($path === '/fakestripe/v1/checkout/sessions/cs_test_fake') {
     echo json_encode(['id' => 'cs_test_fake', 'status' => is_file(__DIR__ . '/checkout_done') ? 'complete' : 'open', 'subscription' => is_file(__DIR__ . '/checkout_done') ? 'sub_trial_team' : null]);
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
-    echo json_encode(['id' => 'ii_test_1']);
+    $body = file_get_contents('php://input');
+    echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
+} elseif (preg_match('#^/fakestripe/v1/invoiceitems/ii_[A-Za-z0-9_]+$#', $path)) {
+    echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
+} elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')
+    && str_contains(file_get_contents('php://input'), 'automatic_tax')) {
+    // An older customer with no address: Stripe cannot work out the VAT and refuses the invoice.
+    http_response_code(400);
+    echo json_encode(['error' => ['code' => 'customer_tax_location_invalid', 'message' => 'The customer\'s location is not recognized.']]);
 } elseif (preg_match('#^/fakestripe/v1/invoices(/in_test_1/(finalize|pay))?$#', $path)) {
     echo json_encode(['id' => 'in_test_1']);
 } else {
@@ -521,6 +532,28 @@ eml="$work/outbox/demo-gulf.eml"
 [[ "$(subject "$eml")" == "ArkAgent: less than one hour of phone time left" ]] && decoded "$eml" | head -1 | grep -q '^Dear customer,' && ! decoded "$eml" | grep -q 'Αγαπητέ' \
   && decoded "$eml" | grep -qxF 'To keep it running without a break, add €23.40 of phone time (excl. VAT) here:' && ! decoded "$eml" | grep -q '5 hours' \
   && { pass=$((pass+1)); echo "ok   a GCC customer (AE) gets the English text only"; } || { fail=$((fail+1)); echo "FAIL GCC email: $(subject "$eml") / $(decoded "$eml" | head -3)"; }
+
+# Automatic top-up once VAT is on (Security Engineer v0.1.71, F2c): an older customer with no address
+# is refused by Stripe. The failure is kept on the account for the board, the block is not marked as
+# tried so the next low point tries again, the pending item is taken back, and the low email goes out.
+noaddr='{"id":"evt_na1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_noaddr1","client_reference_id":"demo-noaddr","customer":"cus_noaddr","subscription":"sub_noaddr","payment_status":"paid","customer_details":{"email":"owner@noaddr.example","address":{"country":"GR"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
+send_event "$noaddr" >/dev/null
+na_call() { relay_call "{\"action\":\"charge\",\"customerId\":\"demo-noaddr\",\"callId\":\"CA$(printf '%032d' "$1")\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":$2}]}"; }
+na_invoices() { grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -c 'customer=cus_noaddr' || true; }
+na_row() { php -r '$d = new PDO("sqlite:" . $argv[1]); $r = $d->query("SELECT auto_topup_at, auto_topup_failed_at, auto_topup_failure FROM phone_accounts WHERE customer_id = \"demo-noaddr\"")->fetch(PDO::FETCH_NUM); echo json_encode($r);' "$work/checkin/data/checkins.sqlite"; }
+got="$(na_call 41 5520)"
+row="$(na_row)"
+[[ "$(field "$got" state)" == '"low"' && "$(na_invoices)" == 1 ]] \
+  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep 'customer=cus_noaddr' | grep -q 'automatic_tax' \
+  && php -r '$r = json_decode($argv[1], true); exit($r[0] === null && is_string($r[1]) && $r[1] !== "" && str_contains((string) $r[2], "customer_tax_location_invalid") ? 0 : 1);' "$row" \
+  && grep -qx '/fakestripe/v1/invoiceitems/ii_noaddr' "$work/fake/deleted.log" \
+  && ! grep -q '^/fakestripe/v1/invoices/[^ ]*/pay .*noaddr' "$work/fake/sent.log" \
+  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its pending item is taken back"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
+eml="$work/outbox/demo-noaddr.eml"
+[[ -f "$eml" ]] && grep -q '^To: owner@noaddr.example' "$eml" && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-noaddr$' \
+  && { pass=$((pass+1)); echo "ok   and the customer gets the low-balance email with the top-up link, to top up by hand"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up email"; }
+na_call 42 60 >/dev/null
+[[ "$(na_invoices)" == 2 ]] && { pass=$((pass+1)); echo "ok   the next low point tries the automatic top-up again"; } || { fail=$((fail+1)); echo "FAIL retry: $(na_invoices)"; }
 
 # The Control Board's read-only export (#149): signed both ways, each request taken once, nothing
 # personal in it.
@@ -1311,6 +1344,9 @@ sig="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[
 curl -s -o /dev/null -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $sig" --data "$body" "$board_url"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $sig" --data "$body" "$board_url")" == 409 ]] \
   && { pass=$((pass+1)); echo "ok   a board action sent twice is refused the second time"; } || { fail=$((fail+1)); echo "FAIL board replay"; }
+failed="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-noaddr"}')"
+php -r '$p = json_decode($argv[1], true)["phone"] ?? []; exit(is_string($p["autoTopupFailedAt"] ?? null) && str_contains((string) ($p["autoTopupFailure"] ?? ""), "customer_tax_location_invalid") ? 0 : 1);' "$failed" \
+  && { pass=$((pass+1)); echo "ok   the board shows when a customer's automatic top-up last failed, and why"; } || { fail=$((fail+1)); echo "FAIL board auto top-up failure: $failed"; }
 detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')"
 php -r '$d = json_decode($argv[1], true); exit(is_array($d["licences"] ?? null) && count($d["licences"]) > 0 && is_array($d["numbers"]) && is_array($d["servers"]) && array_key_exists("subprofiles", $d) ? 0 : 1);' "$detail" \
   && ! grep -q 'ARK1-' <<<"$detail" && ! grep -q 'line-token-for' <<<"$detail" && ! grep -q 'sk-test-0123456789abcdef' <<<"$detail" \
