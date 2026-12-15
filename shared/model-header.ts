@@ -26,6 +26,12 @@ export type ModelOverride = {
   apiKey: string | null;
   model: string;
   via?: "gateway";
+  /**
+   * Set when the model is OpenAI's own, behind the gateway or not. Through the gateway the address is
+   * the deployment's, so the bot cannot tell from it, and OpenAI's newer models answer tool calls only
+   * on its newer Responses API (GPT-6 Luna, 14 Dec 2026).
+   */
+  endpoint?: "openai";
 };
 
 /** A key, an address and a model name are small. A header bigger than this is not one of ours. */
@@ -52,7 +58,7 @@ export function decodeModelOverride(
     return undefined;
   }
   if (!parsed || typeof parsed !== "object") return undefined;
-  const { protocol, baseUrl, apiKey, model, via } = parsed as Record<
+  const { protocol, baseUrl, apiKey, model, via, endpoint } = parsed as Record<
     string,
     unknown
   >;
@@ -61,11 +67,13 @@ export function decodeModelOverride(
   if (typeof model !== "string" || !model) return undefined;
   if (apiKey !== null && typeof apiKey !== "string") return undefined;
   if (via !== undefined && via !== "gateway") return undefined;
+  if (endpoint !== undefined && endpoint !== "openai") return undefined;
+  const openai = endpoint === "openai" ? { endpoint: "openai" as const } : {};
   if (via === "gateway") {
     // A path on the deployment, never an address: `//host` would be one in disguise.
     if (!baseUrl.startsWith("/") || baseUrl.startsWith("//")) return undefined;
     if (!apiKey) return undefined;
-    return { protocol, baseUrl, apiKey, model, via };
+    return { protocol, baseUrl, apiKey, model, via, ...openai };
   }
   try {
     const url = new URL(baseUrl);
@@ -73,5 +81,5 @@ export function decodeModelOverride(
   } catch {
     return undefined;
   }
-  return { protocol, baseUrl, apiKey, model };
+  return { protocol, baseUrl, apiKey, model, ...openai };
 }

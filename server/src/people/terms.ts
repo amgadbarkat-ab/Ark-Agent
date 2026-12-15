@@ -33,7 +33,15 @@ export type TermsStore = {
 
 export function createTermsStore(
   database: Database,
-  options: { version: string; required: boolean },
+  options: {
+    version: string;
+    required: boolean;
+    /**
+     * Whether administrators are customers too. On a desktop install the administrator is the
+     * business itself, not the operator's staff, and accepts like everyone else (Amgad, 15 Dec 2026).
+     */
+    adminsAreCustomers?: boolean;
+  },
 ): TermsStore {
   return {
     async status(userId, isStaff) {
@@ -49,7 +57,8 @@ export function createTermsStore(
         .limit(1);
       return {
         version: options.version,
-        required: options.required && !isStaff,
+        required:
+          options.required && (!isStaff || options.adminsAreCustomers === true),
         acceptedAt: row ? row.acceptedAt.toISOString() : null,
       };
     },

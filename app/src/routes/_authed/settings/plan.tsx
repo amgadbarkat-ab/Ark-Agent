@@ -35,6 +35,10 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { dateLocale, sentenceNow, tNow, useT } from "@/lib/i18n";
 import { usePurchasesAllowed } from "@/lib/store-app";
+import {
+  type AgentAllowance,
+  agentAllowanceQueryOptions,
+} from "@/lib/trial/queries";
 import { queryClient } from "@/query-client";
 import {
   AGENT_TIERS,
@@ -103,7 +107,22 @@ function statusLine(
   }
 }
 
-function workingLine(account: AccountOverview["account"]): string {
+function workingLine(
+  account: AccountOverview["account"],
+  agents: AgentAllowance | null | undefined,
+): string {
+  /*
+   * Where a licence sets how many digital employees this install may have, that is the number to show:
+   * how many there are of how many are allowed, the limit that is enforced when one is added. Not how
+   * many are busy this minute against the plan's run limit, which read "0 of 15 working now" with two
+   * employees made (Amgad's test, 15 Dec 2026).
+   */
+  if (agents && agents.limit !== null) {
+    return tNow("{inUse} of {limit}", {
+      inUse: agents.inUse,
+      limit: agents.limit,
+    });
+  }
   const limit =
     account.maxActiveBots === null
       ? tNow("no limit")
@@ -150,6 +169,7 @@ function PlanPage() {
   const [gaveUp, setGaveUp] = useState(false);
   const overview = useQuery(accountQueryOptions());
   const currentUser = useQuery(currentUserQueryOptions());
+  const agents = useQuery(agentAllowanceQueryOptions()).data;
   const choose = useMutation(choosePlanMutationOptions());
   const portal = useMutation(openBillingPortalMutationOptions());
   const cancel = useMutation(cancelPlanMutationOptions(queryClient));
@@ -265,7 +285,9 @@ function PlanPage() {
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{t("Digital employees")}</ItemTitle>
-                  <ItemDescription>{workingLine(data.account)}</ItemDescription>
+                  <ItemDescription>
+                    {workingLine(data.account, agents)}
+                  </ItemDescription>
                 </ItemContent>
               </Item>
             </PageRows>

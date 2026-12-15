@@ -5,6 +5,7 @@
  */
 import { IconMovie, IconTable } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -115,6 +116,17 @@ export function VideoEditingSection() {
               {data.ready
                 ? t("Ready: FFmpeg was found on this computer.")
                 : t(data.problem ?? "Not ready.")}
+            </p>
+            <p className="mt-1 text-muted-foreground text-xs">
+              {t("Used by the digital employee")}{" "}
+              <Link
+                className="underline underline-offset-2"
+                params={{ slug: "vitrina" }}
+                to="/marketplace/$slug"
+              >
+                {t("Vitrina Property Video")}
+              </Link>
+              {t(", which makes property videos. Add it from the Marketplace.")}
             </p>
             {data.mediaDir ? (
               <p className="mt-1 text-muted-foreground text-xs">

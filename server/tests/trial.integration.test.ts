@@ -273,6 +273,44 @@ describe("a customer trial on this install (#109)", () => {
     expect(hidden).toEqual([["agent-Front Desk", false]]);
   });
 
+  /* Amgad, 8 Dec 2026: the trial counts only as far as BlackArk signed it, checked on every read. */
+  test("a trial edited in the database counts only as far as BlackArk signed it", async () => {
+    const { service, setClock } = harness();
+    await service.importProfile(profileFile());
+
+    await database.update(trialState).set({ status: "paid" });
+    expect((await service.current())?.status).toBe("trial");
+    await database.update(trialState).set({
+      status: "trial",
+      endsOverrideAt: new Date("2030-01-01T00:00:00Z"),
+    });
+    expect((await service.current())?.endsAt).not.toBe(
+      "2030-01-01T00:00:00.000Z",
+    );
+    await database.update(trialState).set({ planId: "enterprise" });
+    expect(await service.current()).toBeNull();
+
+    // A genuine extend still holds, and a code applied before its text was kept can be typed again.
+    await clear();
+    await service.importProfile(profileFile());
+    const later = code({ action: "extend", until: "2027-01-31T00:00:00Z" });
+    await service.applyCode(later);
+    expect((await service.current())?.endsAt).toBe("2027-01-31T00:00:00.000Z");
+    await database.update(trialCodes).set({ payload: null, signature: null });
+    expect((await service.current())?.endsAt).not.toBe(
+      "2027-01-31T00:00:00.000Z",
+    );
+    await service.applyCode(later);
+    expect((await service.current())?.endsAt).toBe("2027-01-31T00:00:00.000Z");
+    await expect(service.applyCode(later)).rejects.toThrow("already used");
+    // An old extend typed again after a later end is kept, not applied over the end (L1).
+    const ended = await service.applyCode(code({ action: "end" }));
+    await database.update(trialCodes).set({ payload: null, signature: null });
+    await service.applyCode(later);
+    expect((await service.current())?.endsAt).toBe(ended.trial.endsAt);
+    setClock("2026-11-18T09:00:00Z");
+  });
+
   test("unlock codes: extend, used once, for this customer only; end now; paid lifts the block and the end", async () => {
     const { service, setClock } = harness();
     await service.importProfile(profileFile());

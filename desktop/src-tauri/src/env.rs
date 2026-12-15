@@ -384,6 +384,26 @@ fn secret() -> String {
 /// loopback addresses, so either would connect, but naming one removes a whole class of question
 /// about which the resolver picked.
 /// Blank is not a value. See the note in `compose`.
+/**
+ * Whether the bundled `agent-bot` can run this model.
+ *
+ * It hand-writes the older chat API, where OpenAI's newer models (`gpt-5.6` on, `gpt-6` and later)
+ * refuse tool calls, so it refuses them and exits on start (`agent-bot/src/model-key.ts`, the same
+ * pattern). Such a model is left to the framework Bot, which uses the newer API for it, and
+ * `agent-bot` keeps its own default rather than taking down the start (GPT-6 Luna, 14 Dec 2026).
+ */
+fn agent_bot_can_run(model: &str) -> bool {
+    let Some(rest) = model.trim().strip_prefix("gpt-") else {
+        return true;
+    };
+    let mut chars = rest.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(major), _, _) if ('6'..='9').contains(&major) => false,
+        (Some('5'), Some('.'), Some(minor)) if ('6'..='9').contains(&minor) => false,
+        _ => true,
+    }
+}
+
 fn insert_if_given(env: &mut BTreeMap<String, String>, key: &str, value: &str) {
     if !value.trim().is_empty() {
         env.insert(key.into(), value.trim().to_string());
@@ -526,7 +546,9 @@ pub fn compose(
             );
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
-            env.insert("AGENT_BOT_MODEL".into(), model.clone());
+            if agent_bot_can_run(model) {
+                env.insert("AGENT_BOT_MODEL".into(), model.clone());
+            }
         }
         ModelCredential::Compatible {
             base_url,
@@ -574,7 +596,9 @@ pub fn compose(
              * heard of. The person named exactly one model on that screen and meant it for
              * whichever Bot answers.
              */
-            insert_if_given(&mut env, "AGENT_BOT_MODEL", name);
+            if agent_bot_can_run(name) {
+                insert_if_given(&mut env, "AGENT_BOT_MODEL", name);
+            }
         }
     }
 
@@ -2475,6 +2499,41 @@ mod model_tests {
                 "a key path carried a model name it never chose: {key}"
             );
         }
+    }
+
+    /// A newer OpenAI model goes to the framework Bot only: `agent-bot` exits on one (14 Dec 2026).
+    #[test]
+    fn a_model_only_the_newer_api_runs_is_not_given_to_agent_bot() {
+        for model in ["gpt-6-luna", "gpt-6", "gpt-5.6-mini", "gpt-7"] {
+            assert!(!agent_bot_can_run(model), "{model}");
+        }
+        for model in [
+            "gpt-5.5",
+            "gpt-5",
+            "gpt-4.1",
+            "local-model",
+            "llama3.1:8b",
+            "gpt-oss-20b",
+        ] {
+            assert!(agent_bot_can_run(model), "{model}");
+        }
+        let compatible = compose(
+            &Model {
+                credential: ModelCredential::Compatible {
+                    base_url: "https://models.example/v1".into(),
+                    container_base_url: None,
+                    api_key: "k".into(),
+                    model: "gpt-6-luna".into(),
+                },
+            },
+            &engine(),
+            &Ports::default(),
+            &pinned(),
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(compatible.get("BOT_MODEL"), Some(&"gpt-6-luna".to_string()));
+        assert!(!compatible.contains_key("AGENT_BOT_MODEL"));
     }
 
     /**
