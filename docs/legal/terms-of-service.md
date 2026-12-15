@@ -95,6 +95,11 @@ provider takes your card details, which we never see. Prices are shown **excludi
 checkout according to your billing address, and an EU business that gives its VAT number is charged
 under the reverse charge. We send you the invoice.
 
+**Annual plans.** You can pay for the ArkAgent desktop app's plans monthly or once a year. An annual plan
+costs 20% less than twelve monthly payments, and add-ons on it are paid for the year too. It is paid once a
+year, in advance, and **is not refunded**: the service stays available until the end of the year you have
+paid for. If you cancel it, it is not renewed, and it keeps working until that year ends.
+
 **For the hosted service,** our order process is handled by our reseller **Paddle**, who is the
 **merchant of record** for those orders: Paddle takes your payment, issues the receipt, calculates and
 collects sales tax and VAT, and handles payment queries and refunds under [Paddle's buyer terms: confirm

@@ -61,6 +61,12 @@ export function BuyLicence({ activation }: { activation: Activation }) {
         <IconCreditCard />
         {t("Buy a licence")}
       </Button>
+      {/* The annual plan at 20% off (Amgad, 1 Dec 2026, #192): the buy page carries the choice. */}
+      <p className="text-muted-foreground text-xs">
+        {t(
+          "Pay monthly, or yearly at 20% off. A yearly plan is not refunded and runs to the end of the paid year.",
+        )}
+      </p>
       {buy.error ? (
         <p className="text-destructive text-sm" role="alert">
           {buy.error.message}

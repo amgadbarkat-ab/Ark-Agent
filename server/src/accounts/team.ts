@@ -67,10 +67,14 @@ export type TeamRosterEntry = {
 
 /** BlackArk's side of the EUR 15 sub-profiles: how many are paid for, and asking for a new number. */
 export type TeamBilling = {
-  /** Asks for `quantity` paid sub-profiles (prorated). A checkout address when it must be paid first. */
+  /**
+   * Asks for `quantity` paid sub-profiles (prorated). A checkout address when it must be paid first.
+   * `shrink`: the team got smaller, so what is bought may only go down or stay (Security Engineer, M1).
+   */
   request(
     quantity: number,
     members?: TeamRosterEntry[],
+    options?: { shrink?: boolean },
   ): Promise<{ paidQuantity: number; checkoutUrl: string | null }>;
   /** How many sub-profiles are paid for right now. */
   paid(members?: TeamRosterEntry[]): Promise<number>;
@@ -379,7 +383,7 @@ export function createTeamService(dependencies: {
     }));
   }
 
-  async function askBilling(quantity: number) {
+  async function askBilling(quantity: number, options?: { shrink?: boolean }) {
     const billing = dependencies.billing?.() ?? null;
     const notActivated = {
       paidQuantity: 0,
@@ -388,7 +392,7 @@ export function createTeamService(dependencies: {
     };
     if (!billing) return notActivated;
     try {
-      const answer = await billing.request(quantity, await roster());
+      const answer = await billing.request(quantity, await roster(), options);
       await applyPaid(answer.paidQuantity);
       return { ...answer, error: null };
     } catch (error) {
@@ -679,7 +683,8 @@ export function createTeamService(dependencies: {
             eq(accounts.providerId, "credential"),
           ),
         );
-      return askBilling(await subprofileCount());
+      // Never buys more after a removal (Security Engineer, M1), whatever is paid now.
+      return askBilling(await subprofileCount(), { shrink: true });
     },
 
     /** BlackArk's paid number, applied: pending ones activate once paid, unpaid ones are suspended. */

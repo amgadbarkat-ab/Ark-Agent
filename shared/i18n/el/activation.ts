@@ -46,6 +46,9 @@ export const EL_ACTIVATION: Record<string, string> = {
   "Buy a licence": "Αγορά άδειας",
   "Opens BlackArk's payment page in your browser. After you pay, ArkAgent unlocks by itself.":
     "Ανοίγει τη σελίδα πληρωμής της BlackArk στο πρόγραμμα περιήγησής σας. Μετά την πληρωμή, το ArkAgent ξεκλειδώνει μόνο του.",
+  // The annual plan at 20% off (#192).
+  "Pay monthly, or yearly at 20% off. A yearly plan is not refunded and runs to the end of the paid year.":
+    "Πληρωμή μηνιαία ή ετήσια με έκπτωση 20%. Το ετήσιο πρόγραμμα δεν επιστρέφεται και ισχύει ως το τέλος του πληρωμένου έτους.",
   "Waiting for your payment. ArkAgent unlocks by itself as soon as it is paid; nothing needs to be typed.":
     "Αναμονή της πληρωμής σας. Το ArkAgent ξεκλειδώνει μόνο του μόλις ολοκληρωθεί η πληρωμή· δεν χρειάζεται να πληκτρολογήσετε τίποτα.",
   "Payment received: ArkAgent is activated.":
