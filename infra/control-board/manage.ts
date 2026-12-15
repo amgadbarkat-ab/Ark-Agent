@@ -184,6 +184,25 @@ async function paymentOf(
   return first?.payment?.payment_intent ?? null;
 }
 
+/**
+ * Whether a subscription is billed by the year (the annual plan at 20% off; Amgad, 1 Dec 2026, #192):
+ * no refunds, and the service runs to the end of the paid year, so it is never cancelled at once.
+ */
+async function isAnnual(deps: Deps, subscription: string): Promise<boolean> {
+  const sub = await deps.stripe(
+    "GET",
+    `/v1/subscriptions/${encodeURIComponent(subscription)}`,
+  );
+  const items = (
+    sub.items as
+      | { data?: { price?: { recurring?: { interval?: string } | null } }[] }
+      | undefined
+  )?.data;
+  return (items ?? []).some(
+    (item) => item.price?.recurring?.interval === "year",
+  );
+}
+
 /** Stripe's first item of a subscription (one plan per subscription in ArkAgent's checkouts). */
 async function firstItem(deps: Deps, subscription: string): Promise<string> {
   const sub = await deps.stripe(
@@ -455,6 +474,12 @@ export const ACTION_HANDLERS: Record<
     danger: true,
     on: "stripe",
     run: async ({ target }, deps) => {
+      if (await isAnnual(deps, target))
+        return {
+          ok: false,
+          error:
+            'An annual plan runs to the end of the paid year: use "Cancel at the end of the period".',
+        };
       await deps.stripe("DELETE", `/v1/subscriptions/${target}`);
       return { ok: true, message: "Cancelled now." };
     },
@@ -554,6 +579,13 @@ export const ACTION_HANDLERS: Record<
     run: async ({ form, target, actor }, deps) => {
       const note = text(form, "note");
       if (!note) return { ok: false, error: "Say why, in a sentence." };
+      // No refunds on the annual plan (Amgad, 1 Dec 2026, #192): it runs to the end of the paid year.
+      if (await isAnnual(deps, target))
+        return {
+          ok: false,
+          error:
+            "An annual plan is not refunded: the service stays available until the end of the paid year.",
+        };
       const list = await deps.stripe(
         "GET",
         `/v1/invoices?subscription=${target}&status=paid&limit=1`,

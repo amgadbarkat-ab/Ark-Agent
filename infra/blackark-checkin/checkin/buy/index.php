@@ -2,6 +2,11 @@
 /**
  * https://blackark.uk/checkin/buy/ — opens a Stripe Checkout (#109, v0.1.47; Amgad 17 Nov).
  *
+ *   &period=annual           the annual plan at 20% off (Amgad, 1 Dec 2026, #192): the year's prices
+ *                            from config.php (`stripe_buy` `agent_annual`, `tiers_annual`,
+ *                            `phone_annual`) for the plan and the recurring add-on, paid once a year,
+ *                            no refunds, the service until the end of the paid year; the prepaid block
+ *                            stays one-off. Without it, monthly. The tier page offers both.
  *   ?customer=<id>[&phone=1] without a tier: a page where the customer chooses ArkAgent (one digital
  *                            employee, EUR 50; Amgad, 4 Dec 2026) or Ark Team's tier, 5, 10 or 20
  *                            digital employees per person, with each price (v0.1.49)
@@ -219,6 +224,23 @@ $tier = null;
 // ArkAgent (Amgad, 4 Dec 2026): one digital employee, EUR 50 a month, offered beside Ark Team's tiers.
 $arkAgentCents = 5000;
 $arkAgent = false;
+/*
+ * Monthly or annual (Amgad, 1 Dec 2026, #192). Annual is 12 months less 20%, paid once a year, with no
+ * refund; the plan and every recurring add-on on it are billed by the year, because Stripe keeps one
+ * period per subscription. The prepaid phone block stays a one-off payment.
+ */
+$period = (string) ($_GET['period'] ?? 'monthly');
+if (!in_array($period, ['monthly', 'annual'], true)) {
+    page(400, 'ArkAgent', 'Αυτή η επιλογή δεν διατίθεται.', 'This choice is not available.');
+}
+$annual = $period === 'annual' && !$topup;
+$yearCents = static fn (int $monthCents): int => intdiv($monthCents * 12 * 80, 100);
+$euros = static fn (int $cents): string => '€' . number_format(intdiv($cents, 100), 0, '.', ',');
+$isPrice = static fn ($id): bool => preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) $id) === 1;
+// Annual is offered only once every year's price it needs is in config.php.
+$annualReady = count(array_filter(array_map($isPrice, (array) ($prices['tiers_annual'] ?? [])))) === count($tiers)
+    && (!$phone || $isPrice($prices['phone_annual'] ?? ''));
+$periodQuery = $annual ? '&period=annual' : '';
 if (!$topup && isset($_GET['plan'])) {
     if ($_GET['plan'] !== 'agent') {
         page(400, 'ArkAgent', 'Αυτή η επιλογή δεν διατίθεται.', 'This choice is not available.');
@@ -226,22 +248,40 @@ if (!$topup && isset($_GET['plan'])) {
     $arkAgent = true;
 }
 if (!$topup && !$arkAgent) {
+    if ($annual && !$annualReady) {
+        page(503, 'ArkAgent', 'Η ετήσια πληρωμή δεν είναι ακόμη διαθέσιμη. Επιλέξτε μηνιαία.', 'Paying yearly is not available yet. Choose monthly.');
+    }
     if (!isset($_GET['tier'])) {
         $links = '';
-        if (preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($prices['agent'] ?? '')) === 1) {
-            $href = '?customer=' . rawurlencode($customer) . $signed . '&plan=agent' . ($phone ? '&phone=1' : '');
-            $euro = '€' . intdiv($arkAgentCents, 100);
+        $here = '?customer=' . rawurlencode($customer) . $signed . ($phone ? '&phone=1' : '');
+        $agentPrice = $prices[$annual ? 'agent_annual' : 'agent'] ?? '';
+        if ($isPrice($agentPrice)) {
+            $href = '?customer=' . rawurlencode($customer) . $signed . '&plan=agent' . $periodQuery . ($phone ? '&phone=1' : '');
+            $euro = $euros($annual ? $yearCents($arkAgentCents) : $arkAgentCents);
             $links .= '<li><a href="' . h($href) . '"><strong>ArkAgent: 1 ψηφιακός υπάλληλος</strong>'
-                . '<span class="price">' . h($euro) . '</span> τον μήνα'
-                . '<span class="en" lang="en">ArkAgent: 1 digital employee · ' . h($euro) . ' a month</span></a></li>';
+                . '<span class="price">' . h($euro) . '</span> ' . ($annual ? 'τον χρόνο' : 'τον μήνα')
+                . '<span class="en" lang="en">ArkAgent: 1 digital employee · ' . h($euro) . ($annual ? ' a year' : ' a month') . '</span></a></li>';
         }
         foreach ($tiers as $agents => $cents) {
-            $href = '?customer=' . rawurlencode($customer) . $signed . '&tier=' . $agents . ($phone ? '&phone=1' : '');
-            $euro = '€' . intdiv($cents, 100);
+            $href = '?customer=' . rawurlencode($customer) . $signed . '&tier=' . $agents . $periodQuery . ($phone ? '&phone=1' : '');
+            $euro = $euros($annual ? $yearCents($cents) : $cents);
             $links .= '<li><a href="' . h($href) . '"><strong>' . $agents . ' ψηφιακοί υπάλληλοι ανά άτομο</strong>'
-                . '<span class="price">' . h($euro) . '</span> ανά άτομο τον μήνα'
-                . '<span class="en" lang="en">' . $agents . ' digital employees per person · ' . h($euro) . ' per person a month</span></a></li>';
+                . '<span class="price">' . h($euro) . '</span> ανά άτομο ' . ($annual ? 'τον χρόνο' : 'τον μήνα')
+                . '<span class="en" lang="en">' . $agents . ' digital employees per person · ' . h($euro) . ' per person ' . ($annual ? 'a year' : 'a month') . '</span></a></li>';
         }
+        // The choice of period, when annual can be bought.
+        $periods = '';
+        if ($annualReady) {
+            $periods = '<ul class="choices">'
+                . '<li><a href="' . h($here) . '"' . ($annual ? '' : ' aria-current="page"') . '><strong>Μηνιαία</strong>'
+                . '<span class="en" lang="en">Monthly</span></a></li>'
+                . '<li><a href="' . h($here . '&period=annual') . '"' . ($annual ? ' aria-current="page"' : '') . '><strong>Ετήσια (−20%)</strong>'
+                . '<span class="en" lang="en">Annual (−20%)</span></a></li></ul>';
+        }
+        $terms = $annual
+            ? '<p>Ετήσια πληρωμή: 12 μήνες με έκπτωση 20%, πληρωμή μία φορά τον χρόνο. Χωρίς επιστροφή χρημάτων· η υπηρεσία μένει διαθέσιμη ως το τέλος του πληρωμένου έτους.</p>'
+                . '<p lang="en">Paid yearly: 12 months less 20%, paid once a year. No refunds; the service stays available until the end of the paid year.</p>'
+            : '';
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
         echo ark_page_open('Ark Team')
@@ -250,6 +290,7 @@ if (!$topup && !$arkAgent) {
             . '<p lang="en">Choose how many digital employees each person needs. Prices before VAT. You set the number of people on the payment page and can change it later.</p>'
             . '<p>Για ένα άτομο με έναν ψηφιακό υπάλληλο: ArkAgent.</p>'
             . '<p lang="en">For one person with one digital employee: ArkAgent.</p>'
+            . $periods . $terms
             . '<ul class="choices">' . $links . '</ul>' . ark_page_close();
         exit;
     }
@@ -259,14 +300,17 @@ if (!$topup && !$arkAgent) {
     }
 }
 
+if ($arkAgent && $annual && !$annualReady) {
+    page(503, 'ArkAgent', 'Η ετήσια πληρωμή δεν είναι ακόμη διαθέσιμη. Επιλέξτε μηνιαία.', 'Paying yearly is not available yet. Choose monthly.');
+}
 $items = [];
 if ($arkAgent) {
-    $items[] = (string) ($prices['agent'] ?? '');
+    $items[] = (string) ($prices[$annual ? 'agent_annual' : 'agent'] ?? '');
 } elseif (!$topup) {
-    $items[] = (string) ($prices['tiers'][$tier] ?? '');
+    $items[] = (string) ($prices[$annual ? 'tiers_annual' : 'tiers'][$tier] ?? '');
 }
 if ($phone && !$topup) {
-    $items[] = (string) ($prices['phone'] ?? '');
+    $items[] = (string) ($prices[$annual ? 'phone_annual' : 'phone'] ?? '');
 }
 if ($phone) {
     $items[] = (string) ($prices['block'] ?? '');
@@ -286,6 +330,10 @@ $form = [
 ];
 foreach (array_values($items) as $index => $price) {
     $form['line_items'][$index] = ['price' => $price, 'quantity' => 1];
+}
+if ($annual) {
+    // So the board, the invoices and the webhook's order know it is the annual plan (#192).
+    $form['metadata']['period'] = 'annual';
 }
 if (!$topup && !$arkAgent) {
     // The tier is per seat (one per person): the customer sets how many on Stripe's page.

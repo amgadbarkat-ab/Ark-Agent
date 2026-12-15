@@ -64,7 +64,11 @@ const PAID: Invoice = {
   amount_paid: 14000,
 };
 
-function fakes(invoice: Invoice = PAID, blackarkLogs = true) {
+function fakes(
+  invoice: Invoice = PAID,
+  blackarkLogs = true,
+  interval: "month" | "year" = "month",
+) {
   const sent: Sent[] = [];
   const fakeFetch: typeof fetch = (async (
     input: string | URL | Request,
@@ -101,7 +105,16 @@ function fakes(invoice: Invoice = PAID, blackarkLogs = true) {
     if (url.startsWith(`${STRIPE}/v1/invoices`))
       return Response.json({ data: [invoice] });
     if (url.startsWith(`${STRIPE}/v1/subscriptions/`) && init?.method === "GET")
-      return Response.json({ items: { data: [{ id: "si_1" }] } });
+      return Response.json({
+        items: {
+          data: [
+            {
+              id: "si_1",
+              price: { id: "price_tier10", recurring: { interval } },
+            },
+          ],
+        },
+      });
     return Response.json({ id: "ok" });
   }) as typeof fetch;
   return { sent, fetch: fakeFetch };
@@ -117,8 +130,9 @@ async function setup(
   role: "owner" | "support" = "owner",
   invoice: Invoice = PAID,
   blackarkLogs = true,
+  interval: "month" | "year" = "month",
 ) {
-  const fake = fakes(invoice, blackarkLogs);
+  const fake = fakes(invoice, blackarkLogs, interval);
   const t = await testBoard((sql) => [
     manageExtension({
       sql,
@@ -394,6 +408,64 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     const refund = sent.find((one) => one.url === `${STRIPE}/v1/refunds`);
     expect(new URLSearchParams(refund?.body).get("payment_intent")).toBe(
       "pi_2",
+    );
+  });
+
+  test("an annual subscription is never refunded: the board refuses before Stripe is asked (Amgad, 1 Dec 2026, #192)", async () => {
+    const { browser, sent, t } = await setup("owner", PAID, true, "year");
+    const refused = await act(browser, {
+      action: "stripe.refund",
+      target: "sub_team_1",
+      note: "The customer asked.",
+      sure: "yes",
+    });
+    expect(decodeURIComponent(refused.location ?? "")).toContain(
+      "annual plan is not refunded",
+    );
+    expect(sent.some((one) => one.url === `${STRIPE}/v1/refunds`)).toBe(false);
+    const audit = await readAudit(t.sql, 50, 0);
+    expect(
+      audit.some(
+        (one) =>
+          one.action === "manage.stripe.refund" && one.outcome === "refused",
+      ),
+    ).toBe(true);
+  });
+
+  test("a monthly subscription can still be refunded", async () => {
+    const { browser, sent } = await setup("owner", PAID, true, "month");
+    await act(browser, {
+      action: "stripe.refund",
+      target: "sub_team_1",
+      note: "Goodwill.",
+      sure: "yes",
+    });
+    expect(sent.some((one) => one.url === `${STRIPE}/v1/refunds`)).toBe(true);
+  });
+
+  test("an annual subscription is cancelled only at the end of the paid year, never at once (#192)", async () => {
+    const { browser, sent } = await setup("owner", PAID, true, "year");
+    const refused = await act(browser, {
+      action: "stripe.cancel_now",
+      target: "sub_team_1",
+      sure: "yes",
+    });
+    expect(decodeURIComponent(refused.location ?? "")).toContain(
+      "end of the paid year",
+    );
+    expect(sent.some((one) => one.method === "DELETE")).toBe(false);
+    await act(browser, {
+      action: "stripe.cancel",
+      target: "sub_team_1",
+      sure: "yes",
+    });
+    const cancel = sent.find(
+      (one) =>
+        one.url === `${STRIPE}/v1/subscriptions/sub_team_1` &&
+        one.method === "POST",
+    );
+    expect(new URLSearchParams(cancel?.body).get("cancel_at_period_end")).toBe(
+      "true",
     );
   });
 

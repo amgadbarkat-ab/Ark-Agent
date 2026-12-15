@@ -120,6 +120,10 @@ export const TABLES: Record<string, Covered> = {
   request_log: { internal: "Rate limits by install and by address." },
   servers_requests: { internal: "Rate limit on servers/." },
   team_requests: { internal: "Rate limit on team/." },
+  team_asked: {
+    internal:
+      "The last number of sub-profiles each app asked for, so a smaller one never raises what is bought (SE M1).",
+  },
   priority_requests: { internal: "Rate limit on support/priority/." },
   stripe_events: { internal: "Stripe events already handled, by id." },
   meter_events: {
@@ -134,6 +138,36 @@ export const ORDER_KINDS: Record<string, Covered> = {
   private_server: TABLES.private_servers as Covered,
   subprofiles: TABLES.subprofile_plans as Covered,
   support_247: TABLES.support_plans as Covered,
+};
+
+/**
+ * The prices the buy page sells (`stripe_buy` in config.sample.php), monthly and annual. The annual
+ * plan at 20% off (Amgad, 1 Dec 2026, #192) has no refunds and runs to the end of the paid year: the
+ * board refuses a refund on it and cancels it only at the period's end (manage.ts). Each subscription's
+ * period (month or year) shows on the customer's page, from Stripe.
+ */
+const LICENCE_PRICE: Covered = {
+  page: "customer",
+  manage: ["stripe.price", "stripe.seats", "stripe.cancel", "stripe.refund"],
+};
+const ANNUAL_PRICE: Covered = {
+  page: "customer",
+  manage: ["stripe.price", "stripe.seats", "stripe.cancel"],
+  note: "Annual: no refund, cancelled only at the end of the paid year.",
+};
+export const PRICES: Record<string, Covered> = {
+  agent: LICENCE_PRICE,
+  tiers: LICENCE_PRICE,
+  phone: { page: "customer", manage: ["stripe.cancel", "stripe.refund"] },
+  block: { page: "customer", manage: ["blackark.phone.credit"] },
+  number: TABLES.phone_numbers as Covered,
+  agent_annual: ANNUAL_PRICE,
+  tiers_annual: ANNUAL_PRICE,
+  phone_annual: {
+    page: "customer",
+    manage: ["stripe.cancel"],
+    note: "On an annual subscription: no refund.",
+  },
 };
 
 /** blackark.uk's endpoints (the folders of infra/blackark-checkin/checkin). */

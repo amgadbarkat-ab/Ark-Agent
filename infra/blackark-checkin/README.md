@@ -294,6 +294,32 @@ tax exclusive. `config.sample.php` has all four in `'stripe_prices'`, and the th
   on 19 Nov. A payment on a price not in the table changes nothing and is answered "not in the price
   table".
 
+## The annual plan at 20% off (v0.1.72; Amgad, 1 Dec 2026, #192)
+
+Paid once a year, 12 months less 20%, for every customer. **No refunds**: the service stays available
+until the end of the paid year. The buy page offers **Monthly** or **Annual (−20%)** (`&period=annual`)
+once every annual price below is in `config.php`. Stripe keeps one period per subscription, so every
+recurring add-on on an annual subscription is billed by the year too. The prepaid phone block stays a
+one-off payment.
+
+COO makes these in Stripe: EUR, recurring yearly, tax exclusive. Each id goes in `'stripe_buy'` (the
+key below) and in `'stripe_prices'`, mapped like its monthly price.
+
+| What | A year, per person | `stripe_buy` key | Suggested lookup key |
+|---|---|---|---|
+| ArkAgent (1 digital employee) | €480 | `agent_annual` | `arkagent_agent_annual_eur` |
+| Ark Team 5 | €960 | `tiers_annual` → `5` | `arkagent_team5_annual_eur` |
+| Ark Team 10 | €1,344 | `tiers_annual` → `10` | `arkagent_team10_annual_eur` |
+| Ark Team 20 | €1,920 | `tiers_annual` → `20` | `arkagent_team20_annual_eur` |
+| Phone add-on | €192 | `phone_annual` | `arkagent_phone_annual_eur` |
+| Staff sub-profile | €144 | none: found by lookup key | **`arkagent_subprofile_annual_eur`** (exactly) |
+
+- **The key** of an annual subscription is valid to the end of the paid year plus the grace days, as a
+  month's is; the app still needs BlackArk's signed confirmation every 3 days.
+- **Sub-profiles** on an annual subscription use the EUR 144 price (team/), prorated to the year's end.
+- **The Control Board** refuses a refund on an annual subscription, and cancels one only at the end of
+  the paid year, never at once.
+
 ## Phone usage in Stripe's meters (v0.1.49)
 
 **For the customer to see their usage only.** Billing stays the prepaid blocks (EUR 23.40,
