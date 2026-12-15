@@ -320,6 +320,14 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await activate(page, install.licence);
       await arriveHome(page);
 
+      // The desktop's own tools are there for its administrator (Amgad, 15 Dec 2026): Video editing
+      // was off on every desktop install from per-person sign-in on, so Vitrina never had its tools.
+      const video = await page.evaluate(async () => {
+        const answer = await fetch("/api/video/status");
+        return answer.ok ? ((await answer.json()) as { enabled?: boolean }) : {};
+      });
+      expect(video.enabled).toBe(true);
+
       // Opened again after a restart: straight in, nothing asked twice.
       await page.goto(install.appUrl);
       await arriveHome(page);

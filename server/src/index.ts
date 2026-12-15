@@ -1877,8 +1877,17 @@ async function grantServerTools(
 // The price list lives in this database; video editing runs only in the desktop app (#109).
 usePriceListDatabase(database);
 useBusinessFilesDatabase(database);
+/*
+ * This computer is the business's own desktop install. The desktop app always sets
+ * ARK_ACTIVATION_REQUIRED, which is what tells its server apart from a hosted deployment. Not single-user
+ * mode: the desktop has signed in each person since per-person sign-in, and the tools below, which
+ * read and write this computer's own folders, went off with that (Amgad, 15 Dec 2026).
+ */
+const desktopInstall =
+  config.singleUser || process.env.ARK_ACTIVATION_REQUIRED?.trim() === "true";
+
 // On the desktop app, exports saved into ArkAgent/data/in are loaded as business data files (#109).
-if (config.singleUser) {
+if (desktopInstall) {
   startBusinessFolderWatch(
     process.env.ARK_DATA_IN_DIR?.trim() ||
       join(homedir(), "ArkAgent", "data", "in"),
@@ -1887,7 +1896,7 @@ if (config.singleUser) {
 usePriceWatchDatabase(database);
 useVideoSetup(
   detectVideoSetup({
-    enabled: config.singleUser,
+    enabled: desktopInstall,
     ...(process.env.ARK_MEDIA_DIR?.trim()
       ? { mediaDir: process.env.ARK_MEDIA_DIR.trim() }
       : {}),
