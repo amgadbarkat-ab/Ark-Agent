@@ -12,6 +12,10 @@
  *   employees   0–1000 (optional)
  * From v0.1.38 also:
  *   proof       { profile, signature }: the install's signed trial profile, checked here.
+ * From v0.1.72 (every activated install checks in daily; Amgad, 15 Dec 2026) the proof may also be
+ * { kind: "profile", profile, signature } or { kind: "code", payload, signature }: the install's
+ * licence key or trial activation code, exactly as BlackArk issued it, checked against this
+ * server's own public keys (ark_install_proof_ok). A trial unlock code is never proof.
  * From v0.1.49 also (#149, Amgad 18 Nov 2026: counts only, never a name or an email), each optional:
  *   people           0–10000: people with an account on this install
  *   activePeople7d   0–10000: of those, how many used it in the last 7 days
@@ -97,9 +101,13 @@ $installId = strtolower($installId);
 
 $verified = 0;
 if (array_key_exists('proof', $body)) {
-    $ok = ark_proof_ok($body['proof'], $customerId);
+    $proof = $body['proof'];
+    // Before v0.1.72 the proof is the bare signed profile, with no kind.
+    $ok = is_array($proof) && array_key_exists('kind', $proof)
+        ? ark_install_proof_ok($proof, $customerId)
+        : ark_proof_ok($proof, $customerId);
     if ($ok === false) {
-        ark_refuse(403, 'The proof is not a BlackArk trial profile for this customer.');
+        ark_refuse(403, 'The proof is not BlackArk\'s for this customer.');
     }
     $verified = $ok === true ? 1 : 0;
 } elseif (ark_config('require_proof', true)) {

@@ -30,6 +30,8 @@ console.log(JSON.stringify({
   recentlyEnded: (() => { const p = encode("demo-lab", new Date(Date.now() - 5 * 86400000).toISOString()); return { profile: p, signature: signText(privateKey, p) }; })(),
   // A trial unlock code: signed with the trial key, but a message to an install, not proof of one.
   unlock: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: "demo-shop", nonce: "unlock-nonce-1", action: "extend", until: "2099-01-01T00:00:00Z", issuedAt: "2026-11-26T00:00:00Z" })); return { kind: "code", payload: p, signature: signText(privateKey, p) }; })(),
+  // A trial activation code (v0.1.72 check-in proof): signed with the trial key, action "trial".
+  trialCode: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: "demo-shop", nonce: "trial-nonce-1", action: "trial", plan: "team", until: "2099-01-01T00:00:00Z", issuedAt: "2026-12-15T00:00:00Z" })); return { kind: "code", payload: p, signature: signText(privateKey, p) }; })(),
 }));
 TS
 cp "$work/sign.ts" "$repo/.checkin-sign.ts"
@@ -381,6 +383,21 @@ expect "and a request without proof from that install is refused the same way" 4
 send_event '{"id":"evt_3","type":"customer.subscription.deleted","data":{"object":{"id":"sub_1"}}}' >/dev/null
 got="$(ask_renew "$(renew_body demo-shop "${r1}c2" '"2026-01-01T00:00:00Z"' "$(key_proof "$key")")")"
 [[ "$(cat "$work/renew.out")" == '{}' ]] && { pass=$((pass+1)); echo "ok   a cancelled subscription gets no more keys, and no confirmation"; } || { fail=$((fail+1)); echo "FAIL after cancel: $got"; }
+# Every activated install checks in (v0.1.72): a licence key or a trial activation code is proof too.
+checkin_body() { # install status proof-json
+  echo "{\"customerId\":\"demo-shop\",\"installId\":\"$1\",\"version\":\"0.1.72\",\"status\":\"$2\",\"daysLeft\":30,\"endsAt\":\"2099-01-01T00:00:00Z\",\"people\":2,\"activePeople7d\":1,\"conversations7d\":4,\"phoneLine\":false,\"os\":\"windows\",\"proof\":$3}"
+}
+verified_of() { php -r '$db = new PDO("sqlite:" . $argv[1]); $q = $db->prepare("SELECT verified, status, version FROM installs WHERE install_id = ?"); $q->execute([$argv[2]]); echo implode(" ", $q->fetch(PDO::FETCH_NUM) ?: ["none"]);' "$work/checkin/data/checkins.sqlite" "$1"; }
+ci="7c0d1e2f-0000-4000-8000-0000000000"
+expect "a check-in proved by the install's licence key is stored" 204 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}01" paid "$(key_proof "$key")")" "$url"
+[[ "$(verified_of "${ci}01")" == "1 paid 0.1.72" ]] && { pass=$((pass+1)); echo "ok   and it counts as verified"; } || { fail=$((fail+1)); echo "FAIL licence check-in row: $(verified_of "${ci}01")"; }
+expect "a check-in proved by a trial activation code is stored" 204 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}02" trial "$(json trialCode)")" "$url"
+[[ "$(verified_of "${ci}02")" == "1 trial 0.1.72" ]] && { pass=$((pass+1)); echo "ok   and it counts as verified too"; } || { fail=$((fail+1)); echo "FAIL trial-code check-in row: $(verified_of "${ci}02")"; }
+expect "a profile sent with kind:profile is accepted as before" 204 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}03" trial "$(profile_proof "$good")")" "$url"
+expect "a licence key for this customer does not prove another customer's check-in" 403 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}04" paid "$(key_proof "$key")" | sed 's/"customerId":"demo-shop"/"customerId":"demo-clinic"/')" "$url"
+expect "a trial unlock code is not proof of an install" 403 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}05" trial "$(json unlock)")" "$url"
+expect "a code signed with another key is refused" 403 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}06" trial "$(php -r '$d = json_decode($argv[1], true); $d["signature"] = $argv[2]; echo json_encode($d);' "$(json trialCode)" "$(php -r '$d = json_decode($argv[1], true); echo $d["signature"];' "$wrong")")")" "$url"
+expect "a proof of an unknown kind is refused" 403 -X POST -H 'content-type: application/json' --data "$(checkin_body "${ci}07" paid '{"kind":"other","payload":"x","signature":"y"}')" "$url"
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_unknownsession1")"
 grep -q 'ετοιμάζεται' <<<"$page" && { pass=$((pass+1)); echo "ok   an unknown session sees 'being prepared', no key"; } || { fail=$((fail+1)); echo "FAIL unknown session"; }
 
@@ -548,7 +565,8 @@ answer_sig="$(grep -i '^x-ark-signature:' "$work/export.h" | tr -d '\r' | awk '{
 [[ "$got" == 200 && "$answer_sig" == "$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . file_get_contents($argv[3]), $argv[4]);' "$answered_at" "$n" "$work/export.b" "$export_secret")" ]] \
   && { pass=$((pass+1)); echo "ok   a signed request gets the export, and the answer is signed for its nonce"; } || { fail=$((fail+1)); echo "FAIL export good: $got $(head -c 300 "$work/export.b")"; }
 summary="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $b = []; foreach ($d["phone"] as $p) { $b[$p["customerId"]] = $p["balanceMils"] . "/" . $p["state"]; } $i = array_filter($d["installs"], fn($r) => $r["customerId"] === "demo-shop"); echo count($i), " ", $b["demo-phone"] ?? "-", " ", count($d["ledger"]) > 0 ? "ledger" : "none"; foreach ($d["licences"] as $l) { if ($l["customerId"] === "demo-shop") { echo " ", $l["status"], ":", $l["plan"], ":", implode("+", $l["addons"]); } }' "$work/export.b")"
-[[ "$summary" == "3 23400/ok ledger canceled:team:phone" ]] \
+# 3 trial-profile installs of demo-shop, and 3 more that checked in with a licence key, a trial code and a kind:profile proof (v0.1.72).
+[[ "$summary" == "6 23400/ok ledger canceled:team:phone" ]] \
   && { pass=$((pass+1)); echo "ok   the export carries installs, phone balances with their state, the ledger and licences"; } || { fail=$((fail+1)); echo "FAIL export content: $summary"; }
 ! grep -q -e 'owner@shop.example' -e 'owner@gulf.example' -e 'ARK1-' -e 'cus_' -e 'sub_' -e 'cs_test' -e '"CA0' -e '"GR"' -e '"AE"' -e '127.0.0.1' "$work/export.b" \
   && { pass=$((pass+1)); echo "ok   the export has no email, country, licence key, Stripe id, call id or IP"; } || { fail=$((fail+1)); echo "FAIL export leaks: $(grep -o -e 'owner@[a-z.]*' -e 'ARK1-.\{8\}' -e 'cus_[0-9]*' -e 'sub_[0-9]*' "$work/export.b" | head -3)"; }
