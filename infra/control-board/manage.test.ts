@@ -29,7 +29,14 @@ const DETAIL: CustomerDetail = {
       keySigned: true,
     },
   ],
-  phone: { balanceMils: 23400, state: "ok", autoTopup: true },
+  phone: {
+    balanceMils: 23400,
+    state: "ok",
+    autoTopup: true,
+    autoTopupFailedAt: "2026-12-15T10:00:00Z",
+    autoTopupFailure:
+      "customer_tax_location_invalid: The location is not recognized.",
+  },
   ledger: [],
   numbers: [
     {
@@ -167,6 +174,11 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     expect(page.text).toContain('value="blackark.licence.extend"');
     expect(page.text).toContain('value="stripe.refund"');
     expect(page.text).toContain('value="blackark.number.attach"');
+    // Security Engineer v0.1.71, F2c: a refused automatic top-up is shown with Stripe's reason.
+    expect(page.text).toContain("Automatic top-up last failed");
+    expect(page.text).toContain(
+      "customer_tax_location_invalid: The location is not recognized.",
+    );
     const read = sent.find((one) => one.url === BLACKARK);
     expect(JSON.parse(read?.body ?? "{}")).toMatchObject({
       action: "customer",

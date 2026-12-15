@@ -12,8 +12,8 @@ mod test_support;
 
 use openbot_desktop_lib::{
     about, acquire, crash_log, deployment, deployment_release, engine, env as openbot_env, harness,
-    host_access, install, own_browser, preparation, problem::Problem, provider, pull_metrics,
-    quiet, stack, supervise, tray, windows as win,
+    healthcheck, host_access, install, own_browser, preparation, problem::Problem, provider,
+    pull_metrics, quiet, stack, supervise, tray, windows as win,
 };
 
 const QUIT_CLEANUP_NOTICE_FILE: &str = ".openbot-quit-cleanup-notice";
@@ -75,6 +75,9 @@ struct Shell {
     bridges: Mutex<Vec<openbot_desktop_lib::bridge::Forwarder>>,
     /// Containers may outlive a failed Start before any host root is published.
     containers: Mutex<Option<ContainerDeployment>>,
+    /// Runs the containers' health checks where the engine cannot (Podman on Linux without
+    /// systemd, DT Lab 14 Dec 2026). Held while the stack runs; dropped once Compose down succeeds.
+    health_checks: Mutex<Option<healthcheck::Poller>>,
     /// A verified down allows a following Stop/Quit to be an idempotent no-op.
     stopped_container_root: Mutex<Option<PathBuf>>,
     /// The configured setup destination, resolved using Tauri's build mode and platform.
@@ -1582,6 +1585,13 @@ async fn start_stack_inner<R: tauri::Runtime>(
             root: root.clone(),
             address: found.clone(),
         });
+        // Before `up`, which waits for the health its services depend on.
+        {
+            let mut health_checks = shell.health_checks.lock().unwrap();
+            if health_checks.is_none() {
+                *health_checks = healthcheck::for_engine(&found);
+            }
+        }
         let requested_services =
             stack::up(&found, &root, installed_harness, bundled_bots, &secrets)?;
         report(&app, "services", true, "containers up");
@@ -2047,6 +2057,7 @@ where
         .map(|owned| owned.root.clone())
         .unwrap_or_else(|| fallback_root.to_path_buf());
     down(&root)?;
+    shell.health_checks.lock().unwrap().take();
     if shell.containers.lock().unwrap().take().is_some() {
         *shell.stopped_container_root.lock().unwrap() = Some(root);
     }

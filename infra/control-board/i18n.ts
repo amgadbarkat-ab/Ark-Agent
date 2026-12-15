@@ -33,6 +33,8 @@ export const EL: Record<string, string> = {
   "no key": "χωρίς κλειδί",
   Balance: "Υπόλοιπο",
   "Automatic top-up": "Αυτόματη ανανέωση υπολοίπου",
+  "Automatic top-up last failed":
+    "Τελευταία αποτυχία αυτόματης ανανέωσης υπολοίπου",
   on: "ενεργή",
   off: "ανενεργή",
   "No phone balance.": "Δεν υπάρχει υπόλοιπο τηλεφωνίας.",
