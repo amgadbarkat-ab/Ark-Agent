@@ -611,6 +611,13 @@ got="$(send_support "$(unverified_body "$fresh" ',"contactEmail":"maria@example.
   && { pass=$((pass+1)); echo "ok   before activation: a request with no proof is forwarded as customer unverified, plan none, with the contact address"; } || { fail=$((fail+1)); echo "FAIL unverified forward: $got $(cat "$work/support.out") $(head -c 300 "$received")"; }
 expect "an unverified request with any proof is refused (proof means a customer is named)" 400 -X POST --data "$(support_body unverified "$fresh" "$(profile_proof "$good")")" "$support"
 expect "a contact address on a signed request is refused" 400 -X POST --data "$(php -r '$d = json_decode($argv[1], true); $d["contactEmail"] = "a@b.cd"; echo json_encode($d);' "$(support_body demo-phone 1b2c3d4e-0000-4000-8000-0000000000a2 "$licence")")" "$support"
+# Once activated, the signed-in person's own address goes with the request, so the answer reaches them
+# by email too (Amgad's test, 15 Dec 2026); never on an unverified one, and only a real address.
+got="$(send_support "$(php -r '$d = json_decode($argv[1], true); $d["replyEmail"] = "amgad@shop.example"; echo json_encode($d);' "$(support_body demo-phone 1b2c3d4e-0000-4000-8000-0000000000a3 "$licence")")")"
+[[ "$got" == 200 && "$(php -r '$d = json_decode(file_get_contents($argv[1]), true); echo $d["replyEmail"] ?? "none", " ", array_key_exists("contactEmail", $d) ? "contact!" : "no-contact";' "$received")" == "amgad@shop.example no-contact" ]] \
+  && { pass=$((pass+1)); echo "ok   a signed request carries the person's own address on to the board"; } || { fail=$((fail+1)); echo "FAIL reply address forward: $got $(cat "$work/support.out")"; }
+expect "a reply address on an unverified request is refused" 400 -X POST --data "$(unverified_body "$fresh" ',"replyEmail":"a@b.cd"')" "$support"
+expect "a reply address that is not one is refused" 400 -X POST --data "$(php -r '$d = json_decode($argv[1], true); $d["replyEmail"] = "a@b.cd\r\nBcc: x@y.z"; echo json_encode($d);' "$(support_body demo-phone 1b2c3d4e-0000-4000-8000-0000000000a4 "$licence")")" "$support"
 expect "a contact address that is not one is refused" 400 -X POST --data "$(unverified_body "$fresh" ',"contactEmail":"a@b.cd\r\nBcc: x@y.z"')" "$support"
 expect "a customer id with no proof is still refused" 403 -X POST --data "$(support_body demo-shop "$fresh" null)" "$support"
 send_support "$(unverified_body "$fresh")" >/dev/null; send_support "$(unverified_body "$fresh")" >/dev/null
