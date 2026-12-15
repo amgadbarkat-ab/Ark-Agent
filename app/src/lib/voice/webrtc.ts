@@ -1,4 +1,4 @@
-import { tNow } from "@/lib/i18n";
+import { storedLanguage, tNow } from "@/lib/i18n";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
 /** WebRTC owns audio buffering and interruption truncation; the data channel carries controls. */
@@ -122,7 +122,12 @@ export const connectWebRtc: ConnectVoice = async ({
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", "x-openbot-voice": "1" },
-      body: JSON.stringify({ channelId, sdp: offer.sdp }),
+      // The call speaks and hears the language the person chose for the app (v0.1.72).
+      body: JSON.stringify({
+        channelId,
+        sdp: offer.sdp,
+        language: storedLanguage(),
+      }),
       signal,
     });
     if (!response.ok) {

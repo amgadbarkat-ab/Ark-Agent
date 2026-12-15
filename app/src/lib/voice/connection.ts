@@ -22,7 +22,7 @@ export const connectVoice: ConnectVoice = async (options) => {
   if (!response.ok)
     throw new Error(
       tNow(
-        "Voice calls are unavailable. Check the deployment's voice configuration.",
+        "Live voice is off. An administrator can switch it on in Settings, Models.",
       ),
     );
   const config: unknown = await response.json();
