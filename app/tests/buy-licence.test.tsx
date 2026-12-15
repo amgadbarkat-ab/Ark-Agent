@@ -80,6 +80,16 @@ test("the buy button tells the server, opens the buy page for this customer, and
   ).toBeTruthy();
 });
 
+test("before buying, it says the plan is paid monthly or yearly, with 20% off yearly and no refund (#192)", () => {
+  stub();
+  const screen = render(wrap(<BuyLicence activation={activation()} />));
+  expect(
+    screen.getByText(
+      "Pay monthly, or yearly at 20% off. A yearly plan is not refunded and runs to the end of the paid year.",
+    ),
+  ).toBeTruthy();
+});
+
 test("no buy button when there is nothing to buy here", () => {
   stub();
   const screen = render(

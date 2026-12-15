@@ -70,13 +70,16 @@ return [
   'license_renew_url' => 'https://blackark.example/checkin/renew/',
   'renew_per_install_per_hour' => 30,
   'stripe_webhook_secret' => 'whsec_test',
-  'stripe_prices' => ['price_agent' => ['plan' => 'agent', 'seats' => 1], 'price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone']],
+  'stripe_prices' => ['price_agent' => ['plan' => 'agent', 'seats' => 1], 'price_team' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5], 'price_tier10' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10], 'price_tier20' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20], 'price_phone' => ['addon' => 'phone'],
+    // The annual plan at 20% off (Amgad, 1 Dec 2026, #192): a year's price for each, mapped the same way.
+    'price_agentAnnual' => ['plan' => 'agent', 'seats' => 1, 'interval' => 'year'], 'price_teamAnnual' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5, 'interval' => 'year'], 'price_tier10Annual' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10, 'interval' => 'year'], 'price_tier20Annual' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20, 'interval' => 'year'], 'price_phoneAnnual' => ['addon' => 'phone', 'interval' => 'year']],
   'public_base_url' => 'https://blackark.example/checkin',
   'buy_url' => 'https://blackark.example/checkin/buy/',
   'stripe_api_key' => 'rk_test_fake',
   'stripe_meter_key' => 'rk_test_meter',
   'stripe_api_base' => 'http://127.0.0.1:18766/fakestripe',
-  'stripe_buy' => ['agent' => 'price_agent', 'tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h', 'number' => 'price_number'],
+  'stripe_buy' => ['agent' => 'price_agent', 'tiers' => [5 => 'price_team', 10 => 'price_tier10', 20 => 'price_tier20'], 'phone' => 'price_phone', 'block' => 'price_block5h', 'number' => 'price_number',
+    'agent_annual' => 'price_agentAnnual', 'tiers_annual' => [5 => 'price_teamAnnual', 10 => 'price_tier10Annual', 20 => 'price_tier20Annual'], 'phone_annual' => 'price_phoneAnnual'],
   // One more phone number (Amgad, 4 Dec): its monthly price as the app shows it, excl. VAT.
   'phone_number_monthly_cents' => 500,
   'relay_secret' => 'relay-secret-for-tests-0123456789abcdef',
@@ -131,11 +134,14 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
         'private_server_gpu_entry_activation' => ['price_srvGpuA', 34800, 'one_time'],
         'arkagent_support_247_monthly_eur' => ['price_sup247', 10000, 'recurring'],
         'arkagent_subprofile_monthly_eur' => ['price_sub15', 1500, 'recurring'],
+        // Its annual twin at 20% off (#192), for a sub-profile on an annual subscription.
+        'arkagent_subprofile_annual_eur' => ['price_sub144', 14400, 'recurring', 'year'],
     ];
     $data = [];
     foreach ((array) ($q['lookup_keys'] ?? []) as $key) {
         if (isset($table[$key])) {
             [$id, $amount, $type] = $table[$key];
+            $interval = $table[$key][3] ?? 'month';
             if (is_file(__DIR__ . '/price_drift') && $key === 'private_server_small_monthly') {
                 $amount = 1050;
             }
@@ -143,7 +149,7 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
                 $amount = 9000;
             }
             $data[] = ['id' => $id, 'lookup_key' => $key, 'active' => true, 'unit_amount' => $amount, 'currency' => 'eur', 'type' => $type, 'tax_behavior' => 'exclusive']
-                + ($type === 'recurring' ? ['recurring' => ['interval' => 'month']] : []);
+                + ($type === 'recurring' ? ['recurring' => ['interval' => $interval]] : []);
         }
     }
     echo json_encode(['object' => 'list', 'data' => $data]);
@@ -168,6 +174,9 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
     if ($m[1] === 'sub_trial_team') {
         $data = [['id' => 'si_trial', 'price' => ['id' => 'price_sub15'], 'quantity' => 2]];
     }
+    // An annual subscription (#192): its plan item is billed by the year.
+    $interval = str_contains($m[1], 'annual') ? 'year' : 'month';
+    array_unshift($data, ['id' => 'si_plan_' . $m[1], 'price' => ['id' => $interval === 'year' ? 'price_tier10Annual' : 'price_team', 'recurring' => ['interval' => $interval]], 'quantity' => 1]);
     echo json_encode(['id' => $m[1], 'status' => is_file(__DIR__ . '/sub_past_due') ? 'past_due' : 'active', 'items' => ['data' => $data]]);
 } elseif ($path === '/fakestripe/v1/checkout/sessions/cs_test_fake') {
     echo json_encode(['id' => 'cs_test_fake', 'status' => is_file(__DIR__ . '/checkout_done') ? 'complete' : 'open', 'subscription' => is_file(__DIR__ . '/checkout_done') ? 'sub_trial_team' : null]);
@@ -1215,6 +1224,70 @@ got="$(curl -s -X POST --data "{\"customerId\":\"demo-phone\",\"installId\":\"$o
   && { pass=$((pass+1)); echo "ok   it can still read how many are paid"; } || { fail=$((fail+1)); echo "FAIL other install read: $got"; }
 expect "more than 5 more sub-profiles at once is refused" 400 -X POST --data "$(team_body demo-phone "$licence" ',"quantity":6')" "$team_url"
 branded "the sub-profile thank-you page" "$buy?done=team"
+
+# Never raise what is bought when the team shrinks (Security Engineer, M1). demo-phone has 1 paid; a
+# charge for 3 fails, so the app has 3 (1 active, 2 waiting for payment). Removing the active one asks
+# for 2: what Stripe bills must go down or stay, never up to 2.
+ask_team "$(team_body demo-phone "$licence" ',"quantity":1')" >/dev/null
+touch "$work/fake/pay_fails"
+ask_team "$(team_body demo-phone "$licence" ',"quantity":3')" >/dev/null
+rm -f "$work/fake/pay_fails"
+items_before="$(grep -c '^/fakestripe/v1/subscription_items' "$work/fake/sent.log")"
+got="$(ask_team "$(team_body demo-phone "$licence" ',"quantity":2')")"
+[[ "$got" == '{"paid":1,"status":"active","checkoutUrl":null}' ]] && [[ "$(grep -c '^/fakestripe/v1/subscription_items' "$work/fake/sent.log")" == "$items_before" ]] \
+  && { pass=$((pass+1)); echo "ok   asking for fewer than last time never raises what is bought: still 1, Stripe not asked"; } || { fail=$((fail+1)); echo "FAIL shrink raised: $got $(sent_to /v1/subscription_items)"; }
+got="$(ask_team "$(team_body demo-phone "$licence" ',"quantity":0,"shrink":true')")"
+[[ "$got" == '{"paid":0,"status":"active","checkoutUrl":null}' ]] && grep -q 'quantity=0' <(grep "^/fakestripe/v1/subscription_items/si_" "$work/fake/sent.log" | tail -1) \
+  && { pass=$((pass+1)); echo "ok   and a removal below what is paid lowers it"; } || { fail=$((fail+1)); echo "FAIL shrink lower: $got"; }
+ask_team "$(team_body demo-phone "$licence" ',"quantity":0')" >/dev/null
+items_before="$(grep -c '^/fakestripe/v1/subscription_items' "$work/fake/sent.log")"
+got="$(ask_team "$(team_body demo-phone "$licence" ',"quantity":1,"shrink":true')")"
+[[ "$got" == '{"paid":0,"status":"active","checkoutUrl":null}' ]] && [[ "$(grep -c '^/fakestripe/v1/subscription_items' "$work/fake/sent.log")" == "$items_before" ]] \
+  && { pass=$((pass+1)); echo "ok   a request the app marks as a removal never buys more, whatever number it carries"; } || { fail=$((fail+1)); echo "FAIL shrink flag: $got"; }
+
+# The annual plan at 20% off (Amgad, 1 Dec 2026, #192): the buy page offers Monthly or Annual; annual
+# uses the year's prices from config.php, for the plan and every recurring add-on, and no refunds.
+tier_page="$(curl -s "$buy?customer=demo-shop")"
+grep -q 'period=annual' <<<"$tier_page" && grep -q '20%' <<<"$tier_page" \
+  && { pass=$((pass+1)); echo "ok   the tier page offers the annual choice at 20% off"; } || { fail=$((fail+1)); echo "FAIL annual choice missing"; }
+annual_page="$(curl -s "$buy?customer=demo-shop&period=annual")"
+grep -q '<span class="price">€960</span>' <<<"$annual_page" && grep -q '<span class="price">€1,344</span>' <<<"$annual_page" \
+  && grep -q '<span class="price">€1,920</span>' <<<"$annual_page" && grep -q '<span class="price">€480</span>' <<<"$annual_page" \
+  && grep -q 'tier=10&amp;period=annual' <<<"$annual_page" && grep -q 'plan=agent&amp;period=annual' <<<"$annual_page" \
+  && grep -qi 'no refund' <<<"$annual_page" \
+  && { pass=$((pass+1)); echo "ok   the annual page shows each year's price per person, EUR 960, 1,344, 1,920 and 480, and says there is no refund"; } || { fail=$((fail+1)); echo "FAIL annual page"; }
+branded "the annual tier page" "$buy?customer=demo-shop&period=annual"
+expect "a period that is not monthly or annual is refused" 400 "$buy?customer=demo-shop&tier=5&period=weekly"
+first="$(location "$buy?customer=demo-annual&tier=10&period=annual&phone=1")"
+[[ "$first" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'mode=subscription' <(last) \
+  && grep -q 'line_items%5B0%5D%5Bprice%5D=price_tier10Annual' <(last) && grep -q 'line_items%5B1%5D%5Bprice%5D=price_phoneAnnual' <(last) \
+  && grep -q 'line_items%5B2%5D%5Bprice%5D=price_block5h' <(last) && grep -q 'adjustable_quantity%5D%5Benabled%5D=true' <(last) \
+  && grep -q 'metadata%5Bperiod%5D=annual' <(last) && grep -q 'metadata%5Bmax_agents%5D=10' <(last) && grep -q 'automatic_tax%5Benabled%5D=true' <(last) \
+  && { pass=$((pass+1)); echo "ok   annual Ark Team 10 with the phone: the year's plan and add-on prices, the one-off block, VAT on top"; } || { fail=$((fail+1)); echo "FAIL annual checkout ($first): $(last)"; }
+first="$(location "$buy?customer=demo-annual&plan=agent&period=annual")"
+[[ "$first" == "303 https://checkout.stripe.com/c/pay/cs_test_fake" ]] && grep -q 'line_items%5B0%5D%5Bprice%5D=price_agentAnnual' <(last) && ! grep -q 'adjustable_quantity' <(last) \
+  && { pass=$((pass+1)); echo "ok   annual ArkAgent: the year's price for one person"; } || { fail=$((fail+1)); echo "FAIL annual agent: $(last)"; }
+location "$buy?customer=demo-annual&tier=5" >/dev/null
+grep -q 'line_items%5B0%5D%5Bprice%5D=price_team&' <(last) && ! grep -q 'metadata%5Bperiod%5D=annual' <(last) \
+  && { pass=$((pass+1)); echo "ok   without the choice it stays monthly, as before"; } || { fail=$((fail+1)); echo "FAIL monthly default: $(last)"; }
+# Paid for a year: the licence runs to the end of that year plus the grace days, exactly as a month does.
+year_end=$(( $(date +%s) + 365*86400 ))
+send_event '{"id":"evt_annual_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_annual1","client_reference_id":"demo-annual","customer":"cus_annual","subscription":"sub_annual_1","metadata":{"proven":"1","kind":"subscription","period":"annual"}}}}' >/dev/null
+send_event '{"id":"evt_annual_2","type":"invoice.paid","data":{"object":{"subscription":"sub_annual_1","lines":{"data":[{"price":{"id":"price_tier10Annual"},"quantity":3,"period":{"end":'"$year_end"'}},{"price":{"id":"price_phoneAnnual"},"quantity":1,"period":{"end":'"$year_end"'}}]}}}}' >/dev/null
+row="$(php -r '$d = new PDO("sqlite:" . $argv[1]); $r = $d->query("SELECT plan, seats, max_agents, addons, period_end, valid_until, license_key FROM licenses WHERE subscription_id = '"'"'sub_annual_1'"'"'")->fetch(PDO::FETCH_ASSOC); echo $r ? $r["plan"] . "|" . $r["seats"] . "|" . $r["max_agents"] . "|" . $r["addons"] . "|" . $r["period_end"] . "|" . $r["valid_until"] . "|" . (str_starts_with((string) $r["license_key"], "ARK1-") ? "key" : "nokey") : "none";' "$db")"
+[[ "$row" == "team|3|10|phone|$year_end|$(php -r 'echo gmdate("Y-m-d\TH:i:s\Z", (int) $argv[1] + 7 * 86400);' "$year_end")|key" ]] \
+  && { pass=$((pass+1)); echo "ok   an annual subscription's key: Ark Team 10, 3 people, the phone, valid to the year's end plus 7 days"; } || { fail=$((fail+1)); echo "FAIL annual licence: $row"; }
+# Sub-profiles on an annual subscription use the year's sub-profile price (EUR 144), as Stripe needs one
+# period per subscription.
+annual_licence="$(php -r '$p = rtrim(strtr(base64_encode(json_encode(["v" => 1, "action" => "license", "customer" => "demo-annual", "nonce" => "na1", "issuedAt" => "2026-12-15T00:00:00Z", "plan" => "team", "seats" => 3, "validUntil" => "2099-01-01T00:00:00Z"])), "+/", "-_"), "="); $s = rtrim(strtr(base64_encode(sodium_crypto_sign_detached($p, base64_decode($argv[1]))), "+/", "-_"), "="); echo json_encode(["kind" => "code", "payload" => $p, "signature" => $s]);' "$license_secret")"
+team_inst=7e8f9012-0000-4000-8000-0000000000e3
+got="$(ask_team "$(team_body demo-annual "$annual_licence" ',"quantity":2')")"
+[[ "$got" == '{"paid":2,"status":"active","checkoutUrl":null}' ]] && grep -q 'subscription=sub_annual_1' <(sent_to /v1/subscription_items) && grep -q 'price=price_sub144' <(sent_to /v1/subscription_items) \
+  && { pass=$((pass+1)); echo "ok   sub-profiles on an annual subscription: the EUR 144 a year price, on that subscription, and they count"; } || { fail=$((fail+1)); echo "FAIL annual sub-profiles: $got $(sent_to /v1/subscription_items)"; }
+got="$(ask_team "$(team_body demo-annual "$annual_licence" ',"quantity":1')")"
+[[ "$got" == '{"paid":1,"status":"active","checkoutUrl":null}' ]] && grep -q 'quantity=1' <(grep "^/fakestripe/v1/subscription_items/si_" "$work/fake/sent.log" | tail -1) \
+  && { pass=$((pass+1)); echo "ok   and removing one lowers it"; } || { fail=$((fail+1)); echo "FAIL annual sub-profile lower: $got"; }
+team_inst=7e8f9012-0000-4000-8000-0000000000e1
 
 # The self-serve trial (v0.1.58; Amgad, 26 Nov): a verified email gets 7 days of Ark Team 5, signed here.
 buy_link="http://127.0.0.1:$port/checkin/buy/link/"

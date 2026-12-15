@@ -99,19 +99,23 @@ function billing(start = 0) {
   let paid = start;
   const asked: number[] = [];
   const rosters: unknown[] = [];
+  const shrinks: boolean[] = [];
   const bill: TeamBilling & {
     setPaid(n: number): void;
     asked: number[];
     rosters: unknown[];
+    shrinks: boolean[];
   } = {
     asked,
     rosters,
+    shrinks,
     setPaid: (n) => {
       paid = n;
     },
-    async request(quantity, members) {
+    async request(quantity, members, options) {
       asked.push(quantity);
       rosters.push(members);
+      shrinks.push(options?.shrink === true);
       return {
         paidQuantity: paid,
         checkoutUrl:
@@ -533,6 +537,9 @@ describe("a customer's team", () => {
       );
     await team.remove(adminId, sub.userId);
     expect(bill.asked.at(-1)).toBe(0);
+    // A removal never buys more (Security Engineer, M1): BlackArk is told it is one.
+    expect(bill.shrinks.at(-1)).toBe(true);
+    expect(bill.shrinks.slice(0, -1).every((one) => one === false)).toBe(true);
     expect((await team.mayUse(sub.userId)).ok).toBe(false);
     expect(await database.select().from(subprofileAgents)).toEqual([]);
   });

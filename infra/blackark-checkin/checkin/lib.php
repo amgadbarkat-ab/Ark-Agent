@@ -1520,25 +1520,65 @@ function ark_board_flush(PDO $db, int $limit = 10): int
  */
 const ARK_SUBPROFILE_LOOKUP = 'arkagent_subprofile_monthly_eur';
 const ARK_SUBPROFILE_CENTS = 1500;
+/**
+ * The annual twin (Amgad, 1 Dec 2026, #192): EUR 144 a year, 12 months less 20%, for a sub-profile on
+ * an annual subscription, because Stripe keeps one billing period per subscription.
+ */
+const ARK_SUBPROFILE_ANNUAL_LOOKUP = 'arkagent_subprofile_annual_eur';
+const ARK_SUBPROFILE_ANNUAL_CENTS = 14400;
 const ARK_SUBPROFILE_MAX = 50;
 /** At most this many more sub-profiles in one change (security review of v0.1.54, F7). */
 const ARK_SUBPROFILE_STEP = 5;
 
-function ark_subprofile_price(): ?string
+/**
+ * The live sub-profile prices, by billing period: ['month' => id|null, 'year' => id|null]. A price is
+ * left out (null) when it is missing, inactive, or differs from what the customer is shown.
+ */
+function ark_subprofile_prices(): array
 {
-    $answer = ark_stripe_get('/v1/prices', ['lookup_keys' => [ARK_SUBPROFILE_LOOKUP], 'active' => 'true', 'limit' => 1]);
-    $price = $answer['data'][0] ?? null;
-    if (
-        !is_array($price) || ($price['lookup_key'] ?? '') !== ARK_SUBPROFILE_LOOKUP || ($price['active'] ?? false) !== true
-        || (int) ($price['unit_amount'] ?? -1) !== ARK_SUBPROFILE_CENTS || strtolower((string) ($price['currency'] ?? '')) !== 'eur'
-        || ($price['type'] ?? '') !== 'recurring' || ($price['recurring']['interval'] ?? '') !== 'month'
-        || ($price['tax_behavior'] ?? '') !== 'exclusive'
-        || preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($price['id'] ?? '')) !== 1
-    ) {
-        error_log('ark-subprofile: the Stripe price is missing or differs from EUR 15 a month.');
-        return null;
+    $want = [
+        'month' => [ARK_SUBPROFILE_LOOKUP, ARK_SUBPROFILE_CENTS],
+        'year' => [ARK_SUBPROFILE_ANNUAL_LOOKUP, ARK_SUBPROFILE_ANNUAL_CENTS],
+    ];
+    $answer = ark_stripe_get('/v1/prices', ['lookup_keys' => [ARK_SUBPROFILE_LOOKUP, ARK_SUBPROFILE_ANNUAL_LOOKUP], 'active' => 'true', 'limit' => 2]);
+    $found = ['month' => null, 'year' => null];
+    foreach ((array) ($answer['data'] ?? []) as $price) {
+        foreach ($want as $interval => [$lookup, $cents]) {
+            if (
+                is_array($price) && ($price['lookup_key'] ?? '') === $lookup && ($price['active'] ?? false) === true
+                && (int) ($price['unit_amount'] ?? -1) === $cents && strtolower((string) ($price['currency'] ?? '')) === 'eur'
+                && ($price['type'] ?? '') === 'recurring' && ($price['recurring']['interval'] ?? '') === $interval
+                && ($price['tax_behavior'] ?? '') === 'exclusive'
+                && preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($price['id'] ?? '')) === 1
+            ) {
+                $found[$interval] = (string) $price['id'];
+            }
+        }
     }
-    return (string) $price['id'];
+    return $found;
+}
+
+/** The sub-profile price for a billing period ('month', or 'year' on an annual subscription), or null. */
+function ark_subprofile_price(string $interval = 'month'): ?string
+{
+    $price = ark_subprofile_prices()[$interval] ?? null;
+    if ($price === null) {
+        error_log('ark-subprofile: the Stripe price is missing or differs from ' . ($interval === 'year' ? 'EUR 144 a year.' : 'EUR 15 a month.'));
+    }
+    return $price;
+}
+
+/** How a Stripe subscription is billed: 'month' or 'year', from its plan item; null when unknown. */
+function ark_subscription_interval(string $subscription): ?string
+{
+    $sub = ark_stripe_get('/v1/subscriptions/' . rawurlencode($subscription), []);
+    foreach ((array) ($sub['items']['data'] ?? []) as $one) {
+        $interval = (string) ($one['price']['recurring']['interval'] ?? '');
+        if (in_array($interval, ['month', 'year'], true)) {
+            return $interval;
+        }
+    }
+    return null;
 }
 
 /**
@@ -1636,9 +1676,10 @@ function ark_subprofile_paid(PDO $db, string $customer): array
     $sub = ark_stripe_get('/v1/subscriptions/' . rawurlencode($subscription), []);
     $status = (string) ($sub['status'] ?? '');
     $quantity = 0;
-    $price = ark_subprofile_price();
+    // Monthly, or the annual twin on an annual subscription (#192).
+    $ours = array_values(array_filter(ark_subprofile_prices()));
     foreach ((array) ($sub['items']['data'] ?? []) as $one) {
-        if ($price !== null && ($one['price']['id'] ?? '') === $price) {
+        if (in_array((string) ($one['price']['id'] ?? ''), $ours, true)) {
             $quantity = (int) ($one['quantity'] ?? 0);
             if ($item === '') {
                 $item = (string) ($one['id'] ?? '');

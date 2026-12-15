@@ -10,6 +10,7 @@ import {
   ENDPOINTS,
   ORDER_KINDS,
   PLANS,
+  PRICES,
   TABLES,
 } from "./coverage";
 import { ACTION_HANDLERS } from "./manage";
@@ -71,6 +72,16 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
     check("order kind", found(/'kind' => '([a-z_0-9]+)'/g), ORDER_KINDS);
   });
 
+  test("every price the buy page sells, monthly and annual (#192)", () => {
+    const sample = readFileSync(join(checkin, "config.sample.php"), "utf8");
+    const buy = /'stripe_buy' => \[([\s\S]*?)\n {4}\],/.exec(sample)?.[1] ?? "";
+    const keys = [...buy.matchAll(/^ {8}'([a-z_]+)' =>/gm)].map(
+      (match) => match[1] as string,
+    );
+    expect(keys).toContain("tiers_annual");
+    check("price", keys, PRICES);
+  });
+
   test("every blackark.uk endpoint", () => {
     const folders = readdirSync(checkin).filter(
       (entry) =>
@@ -101,10 +112,11 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
 
   test("every action is in the manifest somewhere, so none is hidden", () => {
     const used = new Set(
-      [TABLES, ORDER_KINDS, ENDPOINTS, PLANS, ADDONS].flatMap((manifest) =>
-        Object.values(manifest).flatMap((entry) =>
-          "manage" in entry ? [...entry.manage] : [],
-        ),
+      [TABLES, ORDER_KINDS, ENDPOINTS, PLANS, ADDONS, PRICES].flatMap(
+        (manifest) =>
+          Object.values(manifest).flatMap((entry) =>
+            "manage" in entry ? [...entry.manage] : [],
+          ),
       ),
     );
     expect(ACTIONS.filter((action) => !used.has(action))).toEqual([]);

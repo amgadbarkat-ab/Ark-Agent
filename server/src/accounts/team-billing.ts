@@ -18,12 +18,18 @@ export class NotActivatedError extends Error {
 
 export function blackarkTeamBilling(
   database: Database,
-  options: { url?: string; send?: typeof fetch } = {},
+  options: {
+    url?: string;
+    send?: typeof fetch;
+    /** Who this install is; its own proof by default (tests give one). */
+    identity?: () => ReturnType<typeof installIdentity>;
+  } = {},
 ): TeamBilling {
   const url = options.url ?? DEFAULT_TEAM_URL;
   const send = options.send ?? fetch;
+  const identity = options.identity ?? (() => installIdentity(database));
   async function ask(extra: Record<string, unknown>) {
-    const who = await installIdentity(database);
+    const who = await identity();
     if (!who) throw new NotActivatedError("not activated");
     const response = await send(url, {
       method: "POST",
@@ -52,8 +58,17 @@ export function blackarkTeamBilling(
     };
   }
   return {
-    request: (quantity: number, members?: TeamRosterEntry[]) =>
-      ask({ quantity, ...(members ? { members } : {}) }),
+    request: (
+      quantity: number,
+      members?: TeamRosterEntry[],
+      options?: { shrink?: boolean },
+    ) =>
+      ask({
+        quantity,
+        ...(members ? { members } : {}),
+        // A removal: blackark.uk then never raises what is bought (Security Engineer, M1).
+        ...(options?.shrink ? { shrink: true } : {}),
+      }),
     paid: async (members?: TeamRosterEntry[]) =>
       (await ask(members ? { members } : {})).paidQuantity,
   };
