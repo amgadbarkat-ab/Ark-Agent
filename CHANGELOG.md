@@ -8,6 +8,23 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### From Amgad's test of v0.1.70 (15 Dec 2026)
+
+- **Video editing works on the desktop again,** and so does the business files folder (`ArkAgent\data\in`). Both had been off on every desktop install since per-person sign-in. Vitrina now gets its video tools.
+- **Terms at first sign-in:** everybody on a desktop install accepts the terms at their first sign-in, the administrator included (Amgad's decision). Until now nobody was asked on the desktop.
+- **The main digital employee can propose new ones:** the lead of the administrator's team can propose a new digital employee in a conversation. The person approves each one before it is created.
+- **GPT-6 and other newer OpenAI models** work for chat and tool calls, chosen in Settings, then Models, or when the desktop is set up.
+- **Plan:** the digital employees row reads, for example, "2 of 5": how many there are, of how many the licence allows. It used to read "0 of 15 working now".
+- **ArkAgent's own features first:** every digital employee knows them (phone answering, Vitrina and Video editing, staff sign-in, new employees, Help & support) and offers them first. It never names or recommends an outside product or company for something it can't do.
+- **Websites that refuse automated visitors** are not worked around. The employee says so, and offers what works: paste the text, put the files in its folder, or use the business's own source.
+- **Vitrina:**
+  - it works without a Writing Editor and never asks for programs to be installed;
+  - if Video editing is off, it says where to turn it on;
+  - Video editing in Settings names Vitrina and links to it.
+- **Phone add-on price:** the estimate and the activation request show only what the customer pays: €20 a month with one local number, and incoming calls at €0.129 a minute from a prepaid balance, excluding VAT. No supplier costs, "ask for a quote", speech model or currency rate. Outgoing calls are marked as not offered yet.
+- **Phone approval** is listed in Settings only where it really works.
+- **Remote staff:** after the switch is turned on, the screen moves on from "Connecting to BlackArk's relay…" to connected, or to the reason it can't connect.
+
 ### blackark.uk checkouts: English, with VAT added (Amgad, 15 Dec 2026, #240)
 
 - **English:** every payment page that blackark.uk opens is in English. That covers plans, the phone add-on, more numbers, phone top-ups, private servers, 24/7 support and sub-profiles. So are its own fields (the automatic top-up choice, the company name).
