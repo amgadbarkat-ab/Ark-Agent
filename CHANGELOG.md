@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.72
+
 ### Phone: outgoing calls, real phone approval, buying it in the app (Amgad, 15 Dec 2026)
 
 - **Outgoing calls.** A digital employee can ask to phone a Greek landline or mobile and say why. Nothing is dialled until a person approves that one call in Requests. An administrator first allows outgoing calls under Settings, then Phone line (off by default).
