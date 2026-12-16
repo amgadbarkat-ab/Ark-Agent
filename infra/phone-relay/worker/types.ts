@@ -80,6 +80,8 @@ export type Platform = {
     marginMs?: number;
     refreshMs?: number;
     retryMs?: number;
+    /** How long a call's audio socket may stay open without starting a call. */
+    idleMediaMs?: number;
   };
 };
 

@@ -38,6 +38,7 @@ import {
   forwardKind,
   GIVE_UP_MS,
   handOver,
+  IDLE_MEDIA_MS,
   isSipAddress,
   type Line,
   lineNumberFromAddress,
@@ -45,6 +46,7 @@ import {
   MAX_AUDIO_B64,
   MAX_CALL_MS,
   MAX_FRAME,
+  MAX_IDLE_MEDIA,
   MINUTE_MS,
   OUT_MAX_DAY,
   OUT_MAX_LIVE,
@@ -158,6 +160,8 @@ type TwilioAttachment = {
   streamSid?: string;
   startedAt?: number;
   ended?: boolean;
+  /** When the socket was opened: one that starts no call is closed after a short while. */
+  openedAt?: number;
 };
 
 /** A Vonage call's media socket (tagged "twilio" too: the tag means a call's media socket). */
@@ -167,6 +171,8 @@ type VonageAttachment = {
   rate?: 8000 | 16000;
   startedAt?: number;
   ended?: boolean;
+  /** When the socket was opened: one that starts no call is closed after a short while. */
+  openedAt?: number;
 };
 
 /** An outgoing call (v0.1.72): its rate, when it was dialled, and whether it is still going. */
@@ -200,6 +206,7 @@ export class LineObject {
   private telnyx: TelnyxCalls;
   /** The install's audio for a Vonage call short of a whole 20 ms frame, until the next comes. */
   private carries = new Map<string, Uint8Array>();
+  private idleMediaMs: number;
 
   constructor(
     private state: DurableObjectState,
@@ -211,6 +218,7 @@ export class LineObject {
     this.marginMs = platform.timing?.marginMs ?? MARGIN_MS;
     this.refreshMs = platform.timing?.refreshMs ?? REFRESH_MS;
     this.retryMs = platform.timing?.retryMs ?? RETRY_MS;
+    this.idleMediaMs = platform.timing?.idleMediaMs ?? IDLE_MEDIA_MS;
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
     );
@@ -722,6 +730,8 @@ export class LineObject {
     } else this.setMeta("refreshAt", null);
     const bye = this.telnyx.nextBye();
     if (bye !== null) times.push(bye);
+    for (const opened of this.idleMediaOpenedAt())
+      times.push(opened + this.idleMediaMs);
     if (times.length === 0) await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(Math.min(...times));
   }
@@ -751,7 +761,51 @@ export class LineObject {
       }
     }
     await this.telnyx.hangUpDue(now);
+    this.closeIdleMedia(now);
     await this.reschedule();
+  }
+
+  /**
+   * When each call audio socket that has started no call was opened (Security Engineer, #109). The
+   * address of a line's audio socket can be opened by anyone; only the one-time key in its start
+   * message ties it to a call. One that never sends it is closed, so they cannot pile up on a line.
+   */
+  private idleMediaOpenedAt(): number[] {
+    const opened: number[] = [];
+    for (const socket of this.state.getWebSockets("twilio")) {
+      const attachment = socket.deserializeAttachment() as
+        | TwilioAttachment
+        | VonageAttachment
+        | null;
+      if (attachment && !attachment.callId && !attachment.ended)
+        opened.push(attachment.openedAt ?? 0);
+    }
+    return opened;
+  }
+
+  /**
+   * Closes call audio sockets that started no call in time, and the oldest of them beyond `keep`
+   * waiting at once.
+   */
+  private closeIdleMedia(now: number, keep = MAX_IDLE_MEDIA) {
+    const idle: { socket: CfWebSocket; openedAt: number }[] = [];
+    for (const socket of this.state.getWebSockets("twilio")) {
+      const attachment = socket.deserializeAttachment() as
+        | TwilioAttachment
+        | VonageAttachment
+        | null;
+      if (attachment && !attachment.callId && !attachment.ended)
+        idle.push({ socket, openedAt: attachment.openedAt ?? 0 });
+    }
+    idle.sort((a, b) => a.openedAt - b.openedAt);
+    idle.forEach(({ socket, openedAt }, i) => {
+      if (now - openedAt >= this.idleMediaMs || idle.length - i > keep)
+        try {
+          socket.close(1008, "No call started on this socket.");
+        } catch {
+          // Already closed.
+        }
+    });
   }
 
   // ---- requests from the Worker ----------------------------------------------------------------
@@ -766,6 +820,7 @@ export class LineObject {
         return this.acceptDesk();
       case "/media":
       case "/plivo/media": {
+        this.closeIdleMedia(Date.now(), MAX_IDLE_MEDIA - 1);
         const { client, server } = this.platform.socketPair();
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
@@ -773,15 +828,20 @@ export class LineObject {
           telnyx:
             new URL(request.url).searchParams.get("provider") === "telnyx",
           ...(path === "/plivo/media" ? { plivo: true } : {}),
+          openedAt: Date.now(),
         } satisfies TwilioAttachment);
+        await this.reschedule();
         return this.platform.upgraded(client);
       }
       case "/media-vonage": {
+        this.closeIdleMedia(Date.now(), MAX_IDLE_MEDIA - 1);
         const { client, server } = this.platform.socketPair();
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
           kind: "vonage",
+          openedAt: Date.now(),
         } satisfies VonageAttachment);
+        await this.reschedule();
         return this.platform.upgraded(client);
       }
       case "/forget":
@@ -793,6 +853,8 @@ export class LineObject {
       case "/update":
         await this.reschedule();
         return Response.json({ ok: true });
+      case "/busy":
+        return Response.json({ busy: this.hasLiveCall() });
     }
     if (!line)
       // Plivo's next-XML for a line this object has not seen a call on: nothing but a hang-up.
@@ -817,6 +879,37 @@ export class LineObject {
     else answer = new Response("Not found.", { status: 404 });
     await this.reschedule();
     return answer;
+  }
+
+  /**
+   * Whether this line has a call that is not over (Security Engineer, #109): a call answered and
+   * waiting for its audio, a metered call, an outgoing call, an open audio stream, or a Telnyx call
+   * not yet hung up. A line's provider is not changed under such a call: its later webhooks would
+   * come on the old provider's routes and be refused, and it would never be charged or cut.
+   */
+  private hasLiveCall(): boolean {
+    const now = Date.now();
+    const count = (query: string, ...bindings: unknown[]) =>
+      Number(
+        this.sql.exec<{ n: number }>(query, ...bindings).toArray()[0]?.n ?? 0,
+      );
+    if (
+      count("SELECT COUNT(*) AS n FROM pending WHERE at >= ?", now - PENDING_MS)
+    )
+      return true;
+    if (count("SELECT COUNT(*) AS n FROM meters")) return true;
+    if (count("SELECT COUNT(*) AS n FROM outgoing WHERE live = 1")) return true;
+    if (
+      count(
+        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'telnyx_calls'",
+      ) &&
+      count(
+        "SELECT COUNT(*) AS n FROM telnyx_calls WHERE ended = 0 AND at >= ?",
+        now - MAX_CALL_MS,
+      )
+    )
+      return true;
+    return this.state.getWebSockets("twilio").length > 0;
   }
 
   /** How long a last sentence may run before its call is hung up regardless (Telnyx, #109). */

@@ -366,6 +366,30 @@ export function createWorker(platform: Platform) {
     )
       return new Response("Not found.", { status: 404 });
     const body = await request.json().catch(() => ({}));
+    // A line's provider is never changed under a live call: that call's later webhooks would come on
+    // the old provider's routes and be refused, so it would be neither charged nor cut (#109).
+    if (command === "provider") {
+      const name = String((body as Record<string, unknown>).name ?? "");
+      const { line } = await call<{ line: Line | null }>(
+        directory(env),
+        "/by-name",
+        { name },
+      );
+      if (line) {
+        const busy = (await (
+          await lineObject(env, line.name).fetch(
+            new Request("https://line/busy", { method: "POST" }),
+          )
+        ).json()) as { busy?: boolean };
+        if (busy.busy)
+          return Response.json(
+            {
+              error: `Line ${line.name} has a call in progress. Change its provider once its calls have ended.`,
+            },
+            { status: 409 },
+          );
+      }
+    }
     const answer = await directory(env).fetch(
       new Request(`https://directory/${command}`, {
         method: "POST",
@@ -447,6 +471,13 @@ export function createWorker(platform: Platform) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (path === "/health") return new Response("ok");
+      // No provider's webhook comes near this: a body declared larger is refused before it is read
+      // (Security Engineer, #109). Each route still checks the length of what it reads.
+      if (
+        Number(request.headers.get("content-length") ?? 0) > MAX_FORM * 4 &&
+        !path.startsWith("/admin/")
+      )
+        return new Response("Too large.", { status: 413 });
       // A line at SignalWire (#109, 16 Dec 2026): its own routes, checked with its own key.
       if (path.startsWith("/signalwire/"))
         return signalwireRoute(request, env, { byNumber, toLine, lineObject });
