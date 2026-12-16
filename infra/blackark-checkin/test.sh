@@ -1490,6 +1490,17 @@ board_call '{"action":"phone.credit","actor":"amgad","customerId":"demo-phone","
 board_call '{"action":"phone.autotopup","actor":"amgad","customerId":"demo-phone","on":false}' >/dev/null
 [[ "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT auto_topup FROM phone_accounts WHERE customer_id = '"'"'demo-phone'"'"'")->fetchColumn();' "$db")" == 0 ]] \
   && { pass=$((pass+1)); echo "ok   automatic top-up can be switched off from the board"; } || { fail=$((fail+1)); echo "FAIL autotopup"; }
+# A balance paid by invoice has no checkout behind it, so no address for the low-balance email
+# (Eurodiagnosi, 15 Dec 2026): the board sets the account's email and country.
+got="$(board_call '{"action":"phone.contact","actor":"amgad","customerId":"demo-phone","email":"accounts@clinic.example","country":"gr"}')"
+contact="$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT email || \"|\" || country FROM phone_accounts WHERE customer_id = '"'"'demo-phone'"'"'")->fetchColumn();' "$db")"
+grep -q '"ok":true' <<<"$got" && [[ "$contact" == "accounts@clinic.example|GR" ]] \
+  && { pass=$((pass+1)); echo "ok   the board sets a phone account's email and country for the low-balance email"; } || { fail=$((fail+1)); echo "FAIL phone contact: $got $contact"; }
+got="$(board_call '{"action":"phone.contact","actor":"amgad","customerId":"demo-phone","email":"not an address","country":"GR"}')"
+got2="$(board_call '{"action":"phone.contact","actor":"amgad","customerId":"demo-phone","email":"a@b.example","country":"Greece"}')"
+got3="$(board_call '{"action":"phone.contact","actor":"amgad","customerId":"nobody-here","email":"a@b.example","country":"GR"}')"
+! grep -q '"ok":true' <<<"$got$got2$got3" \
+  && { pass=$((pass+1)); echo "ok   and refuses a bad address, a country that is not a 2-letter code, and a customer with no balance"; } || { fail=$((fail+1)); echo "FAIL phone contact refusals: $got $got2 $got3"; }
 got="$(board_call '{"action":"number.relay_removed","actor":"amgad","subscriptionId":"sub_num_1"}')"
 grep -q '"ok":true' <<<"$got" && { pass=$((pass+1)); echo "ok   a cancelled number is marked removed at the relay from the board"; } || { fail=$((fail+1)); echo "FAIL relay removed: $got"; }
 got="$(board_call '{"action":"server.stop","actor":"amgad","subscriptionId":"sub_srv_1"}')"
@@ -1509,7 +1520,7 @@ got="$(board_call '{"action":"nonsense","actor":"amgad"}')"
 grep -q 'Unknown action' <<<"$got" && { pass=$((pass+1)); echo "ok   an unknown action is refused"; } || { fail=$((fail+1)); echo "FAIL unknown action: $got"; }
 log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action, target, detail FROM board_actions WHERE actor != \"admin-page\" ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), "\n";' "$db")"
 grep -q 'amgad|licence.issue|licence:board_' <<<"$log" && grep -q 'amgad|phone.credit|phone:demo-phone|.*Goodwill' <<<"$log" && ! grep -q 'ARK1-\|line-token-for' <<<"$log" \
-  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 10 ]] \
+  && grep -q 'amgad|stripe.refund|stripe:sub_x1|.*"stage":"asked"' <<<"$log" && [[ "$(grep -c . <<<"$log")" -eq 11 ]] \
   && { pass=$((pass+1)); echo "ok   blackark.uk logs each change the board made, who made it, and no secret"; } || { fail=$((fail+1)); echo "FAIL board log: $log"; }
 
 admin_log="$(php -r '$d = new PDO("sqlite:" . $argv[1]); foreach ($d->query("SELECT actor, action FROM board_actions WHERE actor = \"admin-page\" ORDER BY id", PDO::FETCH_NUM) as $r) echo implode("|", $r), " ";' "$db")"

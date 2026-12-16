@@ -459,7 +459,7 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
 - `FIRST_FACTOR`: `passkey` (default). For `access`, also `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`.
 - `RELAY_HEALTH_URL`, `BOARD_HOLIDAYS` (e.g. `2026-12-25,2027-01-01,2027-01-06`).
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
-- `REPLY_EMAIL`: `off` until the Graph app also has `Mail.Send` (Amgad's yes, "Replies to customers"); then `on`.
+- `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
 ### 4. The secrets (Worker secrets, at wrangler's hidden prompt)
 

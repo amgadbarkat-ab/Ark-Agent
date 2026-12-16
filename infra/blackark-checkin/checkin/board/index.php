@@ -351,6 +351,22 @@ switch ($action) {
         ark_phone_post($db, $customer, 'board:' . $nonce, $mils > 0 ? 'board_credit' : 'board_debit', 0, $mils);
         board_done($db, $actor, $action, "phone:$customer", ['mils' => $mils, 'note' => $note], $nonce, $secret);
 
+    case 'phone.contact':
+        // Where the low-balance email goes and in which language, for a balance paid without a
+        // checkout (an invoice: Eurodiagnosi, 15 Dec 2026). A checkout sets the same two itself.
+        $email = trim((string) ($request['email'] ?? ''));
+        $country = strtoupper(trim((string) ($request['country'] ?? '')));
+        if (!$customerOk || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false
+            || preg_match('/^[A-Z]{2}$/', $country) !== 1) {
+            board_refuse('Give the customer, an email address and a 2-letter country code (GR).', $nonce, $secret);
+        }
+        $update = $db->prepare('UPDATE phone_accounts SET email = ?, country = ?, updated_at = ? WHERE customer_id = ?');
+        $update->execute([$email, $country, ark_now(), $customer]);
+        if ($update->rowCount() !== 1) {
+            board_refuse('This customer has no phone balance.', $nonce, $secret);
+        }
+        board_done($db, $actor, $action, "phone:$customer", ['email' => $email, 'country' => $country], $nonce, $secret);
+
     case 'phone.autotopup':
         $on = $request['on'] ?? null;
         if (!$customerOk || !is_bool($on)) {
