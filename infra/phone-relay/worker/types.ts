@@ -91,6 +91,14 @@ export type Env = {
   TWILIO_ACCOUNT_SID: string;
   /** Secret. */
   TWILIO_AUTH_TOKEN: string;
+  /** Vonage (#109): the account's API key (not a secret), from the dashboard. Unset: no Vonage. */
+  VONAGE_API_KEY?: string;
+  /** The Vonage application's id (not a secret). */
+  VONAGE_APPLICATION_ID?: string;
+  /** Secret: the account's signature secret, which signs Vonage's webhooks (HS256). */
+  VONAGE_SIGNATURE_SECRET?: string;
+  /** Secret: the Vonage application's private key (PKCS#8 PEM), which signs the relay's API calls. */
+  VONAGE_PRIVATE_KEY?: string;
   /** `https://blackark.uk/checkin/phone/`. Empty: no line is billed. */
   BILLING_URL?: string;
   /** Secret: the same as `relay_secret` in blackark.uk's `config.php`. Unset: no line is billed. */

@@ -11,6 +11,7 @@ import {
   ALERT_GAP_MS,
   CUSTOMER_ID,
   E164,
+  isProvider,
   LINE_NAME,
   type Line,
   outageAlert,
@@ -26,6 +27,7 @@ type LineRow = {
   fallback: string | null;
   customer: string | null;
   sip?: string | null;
+  provider?: string | null;
 };
 
 function toLine(row: LineRow): Line {
@@ -36,6 +38,9 @@ function toLine(row: LineRow): Line {
     ...(row.fallback ? { fallback: row.fallback } : {}),
     ...(row.customer ? { customerId: row.customer } : {}),
     ...(row.sip ? { sip: row.sip } : {}),
+    ...(row.provider && row.provider !== "twilio" && isProvider(row.provider)
+      ? { provider: row.provider }
+      : {}),
   };
 }
 
@@ -50,7 +55,8 @@ export function validLine(value: unknown): value is Line {
       typeof line.tokenSha256 === "string" &&
       /^[0-9a-f]{64}$/.test(line.tokenSha256) &&
       (line.fallback === undefined ||
-        (typeof line.fallback === "string" && E164.test(line.fallback))),
+        (typeof line.fallback === "string" && E164.test(line.fallback))) &&
+      (line.provider === undefined || isProvider(line.provider)),
   );
 }
 
@@ -109,6 +115,9 @@ export class DirectoryObject {
       .map((row) => row.name);
     if (!columns.includes("sip"))
       this.sql.exec("ALTER TABLE lines ADD COLUMN sip TEXT");
+    // Who carries the line's calls (#109, 16 Dec 2026); a line made before it is Twilio's.
+    if (!columns.includes("provider"))
+      this.sql.exec("ALTER TABLE lines ADD COLUMN provider TEXT");
     this.sql.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS lines_sip ON lines (sip) WHERE sip IS NOT NULL",
     );
@@ -191,6 +200,28 @@ export class DirectoryObject {
           line: this.lines("WHERE name = ?", line.name)[0],
         });
       }
+      case "/provider": {
+        const [line] = this.lines("WHERE name = ?", String(body.name));
+        if (!line)
+          return Response.json(
+            { error: `There is no line called ${String(body.name)}.` },
+            { status: 404 },
+          );
+        if (!isProvider(body.provider))
+          return Response.json(
+            { error: "The provider is twilio or vonage." },
+            { status: 400 },
+          );
+        this.sql.exec(
+          "UPDATE lines SET provider = ? WHERE name = ?",
+          body.provider === "twilio" ? null : body.provider,
+          line.name,
+        );
+        return Response.json({
+          ok: true,
+          line: this.lines("WHERE name = ?", line.name)[0],
+        });
+      }
       case "/by-token":
         return Response.json({
           line:
@@ -241,7 +272,7 @@ export class DirectoryObject {
       return Response.json(
         {
           error:
-            "A line is a name (2-40 lower-case letters, digits, hyphens), a +E.164 number, a token SHA-256 and an optional +E.164 fallback.",
+            "A line is a name (2-40 lower-case letters, digits, hyphens), a +E.164 number, a token SHA-256, an optional +E.164 fallback and an optional provider (twilio or vonage).",
         },
         { status: 400 },
       );
@@ -258,11 +289,12 @@ export class DirectoryObject {
       value.tokenSha256,
     );
     this.sql.exec(
-      "INSERT INTO lines (name, number, token_sha256, fallback, customer) VALUES (?, ?, ?, ?, NULL)",
+      "INSERT INTO lines (name, number, token_sha256, fallback, customer, provider) VALUES (?, ?, ?, ?, NULL, ?)",
       value.name,
       value.number,
       value.tokenSha256,
       value.fallback ?? null,
+      value.provider && value.provider !== "twilio" ? value.provider : null,
     );
     return Response.json({ ok: true, replaced });
   }

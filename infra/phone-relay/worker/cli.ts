@@ -5,7 +5,8 @@
  * line or in a file):
  *
  *   read -rs PHONE_ADMIN_TOKEN && export PHONE_ADMIN_TOKEN     # the ADMIN_TOKEN Worker secret
- *   bun cli.ts add-line <name> <+twilio-number> [<+fallback>]  prints the line token ONCE
+ *   bun cli.ts add-line <name> <+number> [<+fallback>] [--provider vonage]  prints the line token ONCE
+ *   bun cli.ts provider-line <name> <twilio|vonage>             who carries the line's calls
  *   bun cli.ts bill-line <name> <customer-id|none>             pays the line from that prepaid balance
  *   bun cli.ts sip-line <name> <sip-domain|none>               binds an unguessable SIP address to it
  *   bun cli.ts remove-line <name>                               its install is let go and refused
@@ -18,6 +19,7 @@
 import {
   CUSTOMER_ID,
   E164,
+  isProvider,
   LINE_NAME,
   type Line,
   randomKey,
@@ -32,7 +34,7 @@ export type CliOptions = {
 };
 
 const USE =
-  "Use: add-line <name> <+number> [<+fallback>] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | remove-line <name> | lines | alerts";
+  "Use: add-line <name> <+number> [<+fallback>] [--provider twilio|vonage] | provider-line <name> <twilio|vonage> | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | remove-line <name> | lines | alerts";
 
 export async function runCli(
   args: string[],
@@ -40,7 +42,11 @@ export async function runCli(
   options: CliOptions,
 ): Promise<number> {
   const send = options.fetch ?? ((input, init) => fetch(input, init));
-  const [command, name = "", third, fourth] = args;
+  // `--provider <name>` may come anywhere after the command (add-line).
+  const at = args.indexOf("--provider");
+  const provider = at >= 0 ? (args[at + 1] ?? "") : undefined;
+  const plain = at >= 0 ? [...args.slice(0, at), ...args.slice(at + 2)] : args;
+  const [command, name = "", third, fourth] = plain;
   const fail = (text: string) => {
     io.err(text);
     return 1;
@@ -106,15 +112,20 @@ export async function runCli(
         );
       if (fallback && !E164.test(fallback))
         return fail("The fallback is a number in +E.164 form.");
+      if (provider !== undefined && !isProvider(provider))
+        return fail("The provider is twilio or vonage.");
       const token = randomKey(32);
       const line: Line = {
         name,
         number,
         tokenSha256: await sha256HexWeb(token),
         ...(fallback ? { fallback } : {}),
+        ...(provider && provider !== "twilio" ? { provider } : {}),
       };
       if (!(await admin("add", { line }))) return 1;
-      io.out(`Line ${name} on ${number} saved.`);
+      io.out(
+        `Line ${name} on ${number} saved${line.provider ? ` (${line.provider})` : ""}.`,
+      );
       io.err(
         "Line token (shown once; type it into the install's masked field, never into a chat):",
       );
@@ -155,6 +166,13 @@ export async function runCli(
       );
       return 0;
     }
+    case "provider-line": {
+      const chosen = third ?? "";
+      if (!isProvider(chosen)) return fail("The provider is twilio or vonage.");
+      if (!(await admin("provider", { name, provider: chosen }))) return 1;
+      io.out(`Line ${name} takes its calls from ${chosen}.`);
+      return 0;
+    }
     case "remove-line":
       if (!(await admin("remove", { name }))) return 1;
       io.out(`Line ${name} removed. Its install can no longer connect.`);
@@ -164,7 +182,7 @@ export async function runCli(
       if (!answer) return 1;
       for (const line of answer.lines as Line[])
         io.out(
-          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}`,
+          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}${line.provider ? `\t${line.provider}` : ""}`,
         );
       return 0;
     }

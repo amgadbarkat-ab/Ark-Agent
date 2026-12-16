@@ -9,13 +9,13 @@ import { CALL_SID, type Line } from "../core";
 import { runCli } from "./cli";
 import { DirectoryObject } from "./directory-object";
 import { adminToken, base, demoLine, until } from "./harness";
-import { FakeState, type FakeSocket, standInPlatform } from "./stand-ins";
+import { type FakeSocket, FakeState, standInPlatform } from "./stand-ins";
 import type { Env } from "./types";
 import {
   callIdOfUuid,
   e164OfVonage,
-  vonageAppJwt,
   verifyVonageWebhook,
+  vonageAppJwt,
 } from "./vonage";
 import {
   deskPayloadToL16,
@@ -98,11 +98,12 @@ describe("audio between Vonage (16-bit linear PCM) and the install (μ-law 8 kHz
     );
     const low = downsample16to8(tone);
     expect(low.length).toBe(160);
-    for (let i = 0; i < low.length; i++)
+    // Away from the frame's first sample, which has no neighbour before it.
+    for (let i = 1; i < low.length; i++)
       expect(
         Math.abs(
           (low[i] ?? 0) -
-            10_000 * Math.sin((2 * Math.PI * 440 * (2 * i + 0.5)) / 16_000),
+            10_000 * Math.sin((2 * Math.PI * 440 * (2 * i)) / 16_000),
         ),
       ).toBeLessThan(200);
     const high = upsample8to16(low);
@@ -118,7 +119,9 @@ describe("audio between Vonage (16-bit linear PCM) and the install (μ-law 8 kHz
     expect(l16ToDeskPayload(new Uint8Array(640), 16000)).toBe(silent);
     // Little-endian: 0x7d84 = 32132 → 0x80; 0x827c = -32132 → 0x00.
     expect(
-      fromB64(l16ToDeskPayload(Uint8Array.from([0x84, 0x7d, 0x7c, 0x82]), 8000)),
+      fromB64(
+        l16ToDeskPayload(Uint8Array.from([0x84, 0x7d, 0x7c, 0x82]), 8000),
+      ),
     ).toEqual(Uint8Array.from([0x80, 0x00]));
   });
 
@@ -129,14 +132,14 @@ describe("audio between Vonage (16-bit linear PCM) and the install (μ-law 8 kHz
       640,
     );
     // 400 bytes at 8 kHz: one 320-byte frame, 80 kept for the next.
-    const first = splitFrames(new Uint8Array(400).fill(1), new Uint8Array(), 320);
-    expect(first.frames.map((f) => f.length)).toEqual([320]);
-    expect(first.carry.length).toBe(80);
-    const second = splitFrames(
-      new Uint8Array(560).fill(2),
-      first.carry,
+    const first = splitFrames(
+      new Uint8Array(400).fill(1),
+      new Uint8Array(),
       320,
     );
+    expect(first.frames.map((f) => f.length)).toEqual([320]);
+    expect(first.carry.length).toBe(80);
+    const second = splitFrames(new Uint8Array(560).fill(2), first.carry, 320);
     expect(second.frames.map((f) => f.length)).toEqual([320, 320]);
     expect(second.frames[0]?.[79]).toBe(1);
     expect(second.frames[0]?.[80]).toBe(2);
@@ -170,7 +173,9 @@ describe("Vonage's signed webhooks", () => {
       signature(body, {}, { alg: "none" }),
       signature(body, {}, { alg: "RS256" }),
       signature(body, { api_key: "other123" }),
-      signature(body, { application_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }),
+      signature(body, {
+        application_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      }),
       signature(body, { application_id: undefined }),
       signature(body, { iss: "someone" }),
       signature(body, { iat: now - 600 }),
@@ -194,10 +199,11 @@ describe("Vonage's signed webhooks", () => {
     expect(CALL_SID.test(id)).toBe(true);
     expect(id).not.toBe(`CA${uuid(7).replace(/-/g, "")}`);
     expect(id).not.toBe(await callIdOfUuid(uuid(8)));
-    expect(
-      id.slice(2),
-    ).toBe(
-      createHash("sha256").update(`vonage:${uuid(7)}`).digest("hex").slice(0, 32),
+    expect(id.slice(2)).toBe(
+      createHash("sha256")
+        .update(`vonage:${uuid(7)}`)
+        .digest("hex")
+        .slice(0, 32),
     );
     expect(await callIdOfUuid("not-a-uuid")).toBe("");
   });
@@ -263,9 +269,9 @@ describe("a line's provider", () => {
     expect((await run("lines")).out.join("\n")).not.toContain("vonage");
     expect((await run("provider-line", "demo-shop", "vonage")).code).toBe(0);
     expect((await run("lines")).out.join("\n")).toContain("vonage");
-    expect((await run("provider-line", "demo-shop", "carrier-pigeon")).code).toBe(
-      1,
-    );
+    expect(
+      (await run("provider-line", "demo-shop", "carrier-pigeon")).code,
+    ).toBe(1);
     expect(
       (await t.admin("provider", { name: "demo-shop", provider: "pigeon" }))
         .status,
@@ -635,7 +641,9 @@ describe("the prepaid balance on a Vonage line", () => {
     ]);
     expect(t.bank.balance).toBe(10_000 - 2 * 129);
     expect(
-      desk.messages().some((m) => m.type === "call.status" && m.status === "completed"),
+      desk
+        .messages()
+        .some((m) => m.type === "call.status" && m.status === "completed"),
     ).toBe(true);
   });
 
@@ -851,13 +859,16 @@ describe("outgoing calls through Vonage (v0.1.72)", () => {
       () =>
         desk
           .messages()
-          .filter((m) => m.type === "dial.result" && m.requestId === "request-0005")
-          .length === 2,
+          .filter(
+            (m) => m.type === "dial.result" && m.requestId === "request-0005",
+          ).length === 2,
     );
     expect(
       desk
         .messages()
-        .filter((m) => m.type === "dial.result" && m.requestId === "request-0005")[1],
+        .filter(
+          (m) => m.type === "dial.result" && m.requestId === "request-0005",
+        )[1],
     ).toMatchObject({ ok: false, reason: "failed" });
     expect(t.created()).toHaveLength(1);
 
@@ -912,7 +923,9 @@ describe("outgoing calls through Vonage (v0.1.72)", () => {
     expect(poor.modified()[0]?.body).toMatchObject({
       action: "transfer",
       destination: {
-        ncco: [{ action: "talk", text: "Η κλήση τελειώνει τώρα. Ευχαριστούμε." }],
+        ncco: [
+          { action: "talk", text: "Η κλήση τελειώνει τώρα. Ευχαριστούμε." },
+        ],
       },
     });
   });

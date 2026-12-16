@@ -25,7 +25,24 @@ export type Line = {
    * line (Security Engineer, PR 250).
    */
   sip?: string;
+  /**
+   * Who carries the line's calls (#109, Amgad 16 Dec 2026: not only Twilio). None: Twilio. A line
+   * takes webhooks only from its own provider. The Workers relay only; the Bun relay is Twilio's.
+   */
+  provider?: "twilio" | "vonage";
 };
+
+/** The providers a line may be on. */
+export const PROVIDERS: readonly NonNullable<Line["provider"]>[] = [
+  "twilio",
+  "vonage",
+];
+
+export function isProvider(
+  value: unknown,
+): value is NonNullable<Line["provider"]> {
+  return PROVIDERS.includes(value as NonNullable<Line["provider"]>);
+}
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */
 export const SIP_LINE_ADDRESS =
