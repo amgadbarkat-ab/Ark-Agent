@@ -671,6 +671,20 @@ describe("outgoing calls on the Workers relay (v0.1.72)", () => {
     });
   });
 
+  test("requests sent together still get at most 2 calls at once", async () => {
+    const t = await billed({ balance: 100_000 });
+    const desk = await deskWithBalance(t);
+    const ids = ["burst-0001", "burst-0002", "burst-0003", "burst-0004"];
+    for (const id of ids) dial(desk, id, "+302107654321");
+    const results = [];
+    for (const id of ids) results.push(await dialResult(desk, id));
+    expect(results.filter((r) => r?.ok === true)).toHaveLength(2);
+    expect(
+      results.filter((r) => r?.ok === false && r.reason === "limit-live"),
+    ).toHaveLength(2);
+    expect(created(t)).toHaveLength(2);
+  });
+
   test("when the next minute cannot be paid, the call ends before it starts", async () => {
     // 300 pays two landline minutes (280), not a third.
     const t = await billed({ balance: 300 });

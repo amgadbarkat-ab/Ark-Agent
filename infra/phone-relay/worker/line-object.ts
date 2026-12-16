@@ -843,28 +843,33 @@ export class LineObject {
       return reply({ ok: false, reason: "limit-live" });
     if ((counts?.day ?? 0) >= OUT_MAX_DAY)
       return reply({ ok: false, reason: "limit-day" });
-    const view = await this.balance();
-    if (!view) return reply({ ok: false, reason: "unreachable" });
-    this.tellDesk(view);
-    const rate = this.rates()[kind];
-    if (this.available() < rate) {
-      this.log(`line=${name}: outgoing call refused, balance used up`);
-      return reply({ ok: false, reason: "balance" });
-    }
-    // Held under the request until Twilio names the call.
+    // Counted at once, before anything is awaited, so that requests sent together cannot all pass
+    // the limits; given back if the call is not placed. Held under the request until Twilio names it.
     const hold = `out-${message.requestId}`;
-    this.sql.exec(
-      "INSERT OR REPLACE INTO meters (call, started, minutes, reserved, reserved_forward, forward, ending) VALUES (?, ?, 1, ?, 0, NULL, 0)",
-      hold,
-      now,
-      rate,
-    );
     this.sql.exec(
       "INSERT OR REPLACE INTO outgoing (call, request, kind, at, live) VALUES (?, ?, ?, ?, 1)",
       hold,
       message.requestId,
       kind,
       now,
+    );
+    const view = await this.balance();
+    if (!view) {
+      this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+      return reply({ ok: false, reason: "unreachable" });
+    }
+    this.tellDesk(view);
+    const rate = this.rates()[kind];
+    if (this.available() < rate) {
+      this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+      this.log(`line=${name}: outgoing call refused, balance used up`);
+      return reply({ ok: false, reason: "balance" });
+    }
+    this.sql.exec(
+      "INSERT OR REPLACE INTO meters (call, started, minutes, reserved, reserved_forward, forward, ending) VALUES (?, ?, 1, ?, 0, NULL, 0)",
+      hold,
+      now,
+      rate,
     );
     const key = randomKey();
     const base = this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");

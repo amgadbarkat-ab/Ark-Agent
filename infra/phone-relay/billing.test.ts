@@ -526,6 +526,27 @@ describe("outgoing calls on the Bun relay (v0.1.72)", () => {
     expect(poor.created()).toEqual([]);
   });
 
+  test("requests sent together still get at most 2 calls at once", async () => {
+    const t = setup({ balance: 10_000 });
+    const desk = await t.desk();
+    const ids = ["burst-0001", "burst-0002", "burst-0003", "burst-0004"];
+    for (const requestId of ids)
+      desk.send({ type: "dial", requestId, to: "+306912345678" });
+    await until(() =>
+      ids.every((id) =>
+        desk.some((m) => m.type === "dial.result" && m.requestId === id),
+      ),
+    );
+    const results = ids.map((id) =>
+      desk.find((m) => m.type === "dial.result" && m.requestId === id),
+    );
+    expect(results.filter((r) => r?.ok === true)).toHaveLength(2);
+    expect(
+      results.filter((r) => r?.ok === false && r.reason === "limit-live"),
+    ).toHaveLength(2);
+    expect(t.created()).toHaveLength(2);
+  });
+
   test("a line nobody pays for dials nothing", async () => {
     const t = setup({ balance: 10_000 });
     const socket = new WebSocket(`${t.base.replace("http", "ws")}/line`, {

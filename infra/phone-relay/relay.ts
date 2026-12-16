@@ -790,16 +790,30 @@ export function createRelay(config: RelayConfig) {
     if (live >= OUT_MAX_LIVE) return reply({ ok: false, reason: "limit-live" });
     if (placed.length >= OUT_MAX_DAY)
       return reply({ ok: false, reason: "limit-day" });
+    // Counted at once, before anything is awaited, so that requests sent together cannot all pass
+    // the limits; given back if the call is not placed. Held under the request until Twilio names it.
+    const hold = `out-${message.requestId}`;
+    const entry = { line, request: message.requestId, kind, live: true };
+    outgoing.set(hold, entry);
+    placed.push(now);
+    const giveBack = () => {
+      outgoing.delete(hold);
+      const current = dialledAt.get(line.customerId) ?? [];
+      const at = current.indexOf(now);
+      if (at >= 0) current.splice(at, 1);
+    };
     const view = await balanceFor(line);
-    if (!view) return reply({ ok: false, reason: "unreachable" });
+    if (!view) {
+      giveBack();
+      return reply({ ok: false, reason: "unreachable" });
+    }
     tellDesk(line, view);
     const rate = ratesFor(line)[kind];
     if (available(line.customerId) < rate) {
+      giveBack();
       log(`line=${line.name}: outgoing call refused, balance used up`);
       return reply({ ok: false, reason: "balance" });
     }
-    // Held under the request until Twilio names the call.
-    const hold = `out-${message.requestId}`;
     const meter: Meter = {
       line,
       startedAt: now,
@@ -808,10 +822,7 @@ export function createRelay(config: RelayConfig) {
       reservedForward: 0,
       ending: false,
     };
-    const entry = { line, request: message.requestId, kind, live: true };
     meters.set(hold, meter);
-    outgoing.set(hold, entry);
-    placed.push(now);
     const key = randomBytes(24).toString("base64url");
     const host = new URL(config.publicBaseUrl).host;
     const call = dialRequest(config.accountSid, config.authToken, {
@@ -831,12 +842,12 @@ export function createRelay(config: RelayConfig) {
         )
       : "";
     meters.delete(hold);
-    outgoing.delete(hold);
     if (!CALL_SID.test(sid)) {
-      placed.pop();
+      giveBack();
       log(`line=${line.name}: outgoing call NOT PLACED (Twilio refused)`);
       return reply({ ok: false, reason: "failed" });
     }
+    outgoing.delete(hold);
     meters.set(sid, meter);
     outgoing.set(sid, entry);
     schedule(sid, meter);
