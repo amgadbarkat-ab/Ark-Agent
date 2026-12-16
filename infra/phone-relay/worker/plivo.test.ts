@@ -1093,6 +1093,35 @@ describe("the Security Engineer's Plivo findings (16 Dec 2026)", () => {
     ]);
   });
 
+  test("P2: Plivo asking again before the audio connects gets the stream again, with a new key, and the call is not admitted twice", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const first = await t.answer(billedPlivo, 45);
+    expect(first).toContain("<Stream");
+    t.asked.length = 0;
+    const again = await t.answer(billedPlivo, 45);
+    expect(again).toContain("<Stream");
+    expect(again).not.toBe(first);
+    // Not admitted again: no new balance question or hold.
+    expect(t.asked).toEqual([]);
+    // The first answer's key no longer opens the audio; the second's does.
+    const stale = (await t.plivoMedia(first)) as FakeSocket;
+    t.plivoStart(stale, first, plivoUuid(45));
+    await until(() => stale.readyState === 3);
+    const plivo = (await t.plivoMedia(again)) as FakeSocket;
+    t.plivoStart(plivo, again, plivoUuid(45));
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    await t.hangup(billedPlivo, 45, "completed", 30);
+    expect(t.asked.filter((a) => a.action === "charge")).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: await idOf(45),
+        parts: [{ kind: "incoming", seconds: 30 }],
+      },
+    ]);
+  });
+
   test("P2: /plivo/media/<line> is refused for a line that is not Plivo's", async () => {
     const t = fresh();
     expect((await t.admin("add", { line: demoLine })).status).toBe(200);

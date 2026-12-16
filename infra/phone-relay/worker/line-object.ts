@@ -919,6 +919,16 @@ export class LineObject {
     return this.state.getWebSockets("twilio").length > 0;
   }
 
+  /** Whether a call's audio socket has started on this line. */
+  private hasMedia(callId: string): boolean {
+    return this.state.getWebSockets("twilio").some((socket) => {
+      const attachment = socket.deserializeAttachment() as {
+        callId?: string;
+      } | null;
+      return attachment?.callId === callId;
+    });
+  }
+
   /** How long a last sentence may run before its call is hung up regardless (Telnyx, #109). */
   private byeMs(): number {
     return Math.round(this.marginMs * 0.75);
@@ -1436,6 +1446,25 @@ export class LineObject {
       )
       .toArray();
     if ((seen?.n ?? 0) > 0) {
+      // Plivo asking again before the audio connected (it did not get the first answer): the same
+      // stream with a new key, the first key withdrawn; the call is not admitted or reset again.
+      // A request seen before is already refused by its nonce, so this is never a replay.
+      if (this.meter(callId) && !this.hasMedia(callId) && this.desk()) {
+        this.sql.exec("DELETE FROM pending WHERE call = ?", callId);
+        const key = plivoKey();
+        this.sql.exec(
+          "INSERT INTO pending (key, call, at) VALUES (?, ?, ?)",
+          await sha256HexWeb(key),
+          callId,
+          now,
+        );
+        this.log(
+          `call ${callId} line=${line.name}: answered again, same stream`,
+        );
+        return plivoXml(
+          `${plivoStream(streamUrl, key, plivoNumber(form.From))}<Hangup/>`,
+        );
+      }
       this.log(`call ${callId} line=${line.name}: answered already, hung up`);
       return plivoXml("<Hangup/>");
     }
