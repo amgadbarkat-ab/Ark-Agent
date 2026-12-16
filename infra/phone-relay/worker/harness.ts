@@ -68,6 +68,8 @@ export function setup(
     alerts?: boolean;
     /** False: deployed before Twilio exists (no Account SID or Auth Token yet). */
     twilio?: boolean;
+    /** Another provider's API stand-in: answers its own URLs, undefined for the rest. */
+    api?: (url: string, init: RequestInit) => Response | undefined;
   } = {},
 ) {
   const logs: string[] = [];
@@ -94,6 +96,8 @@ export function setup(
   /** Outgoing calls Twilio's stand-in creates get these ids, from 900 up. */
   let nextSid = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
+    const own = options.api?.(url, init);
+    if (own) return own;
     if (url !== billingUrl) {
       twilio.push({ url, body: String(init.body) });
       if (url.endsWith("/Calls.json"))
