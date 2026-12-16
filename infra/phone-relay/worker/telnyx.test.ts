@@ -15,6 +15,7 @@ import {
   ccid,
   connectionId,
   state,
+  type TelnyxApiHooks,
   telnyxLine,
   telnyxSetup,
 } from "./telnyx-harness";
@@ -28,8 +29,11 @@ afterEach(() => {
     expect(t.logs.filter((line) => line.includes("+3069"))).toEqual([]);
   }
 });
-async function fresh(options: Parameters<typeof telnyxSetup>[0] = {}) {
-  const t = await telnyxSetup(options);
+async function fresh(
+  options: Parameters<typeof telnyxSetup>[0] = {},
+  hooks: TelnyxApiHooks = {},
+) {
+  const t = await telnyxSetup(options, hooks);
   made.push(t);
   return t;
 }
@@ -691,5 +695,357 @@ describe("the CLI and a Telnyx line", () => {
     await t.incoming(40, "+302102222222");
     await t.pickUp(ccid(40));
     expect(t.commands(ccid(40))).toEqual(["answer", "transfer"]);
+  });
+});
+
+// ---- the Security Engineer's findings on Telnyx (T1–T4, 16 Dec 2026) ---------------------------
+
+type T = Awaited<ReturnType<typeof telnyxSetup>>;
+
+/** What blackark.uk was asked to charge for one call: each request's parts. */
+const charges = (t: T, callId: string) =>
+  t.asked
+    .filter((asked) => asked.action === "charge" && asked.callId === callId)
+    .map((asked) => asked.parts);
+
+/** The install asks for an outgoing call; the Telnyx command that placed it. */
+async function placeCall(t: T, desk: FakeSocket, requestId: string) {
+  desk.send(JSON.stringify({ type: "dial", requestId, to: "+302107654321" }));
+  await until(() =>
+    desk
+      .messages()
+      .some((m) => m.type === "dial.result" && m.requestId === requestId),
+  );
+  const result = desk
+    .messages()
+    .find((m) => m.type === "dial.result" && m.requestId === requestId);
+  expect(result).toMatchObject({ ok: true });
+  const placed = t.api.find(
+    (entry) => entry.action === "dial" && entry.body.command_id === requestId,
+  );
+  if (!placed) throw new Error("not placed");
+  return placed;
+}
+
+/** Telnyx's webhook for one call, with the client_state the relay last gave it. */
+const on = (
+  t: T,
+  type: string,
+  call: string,
+  clientState: unknown,
+  at: number,
+  extra: Record<string, unknown> = {},
+) =>
+  t.webhook(
+    type,
+    { call_control_id: call, client_state: clientState, ...extra },
+    { at },
+  );
+
+describe("T1: every answered Telnyx call is charged once, whatever happens to call.answered", () => {
+  test("an outgoing call whose call.answered is lost is charged from its verified stream start", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    const placed = await placeCall(t, desk, "lost-answer-01");
+    const socket = (await t.media(
+      String(placed.body.stream_url),
+    )) as FakeSocket;
+    t.start(socket, placed.call, placed.body.client_state);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    t.asked.length = 0;
+    await on(
+      t,
+      "call.hangup",
+      placed.call,
+      placed.body.client_state,
+      Date.now() + 61_000,
+      { hangup_cause: "normal_clearing" },
+    );
+    expect(charges(t, idOf(placed.call))).toEqual([
+      [{ kind: "landline", seconds: 61 }],
+    ]);
+    // call.answered arriving late changes nothing: the call is charged already.
+    await on(
+      t,
+      "call.answered",
+      placed.call,
+      placed.body.client_state,
+      Date.now() - 1000,
+    );
+    expect(charges(t, idOf(placed.call))).toHaveLength(1);
+  });
+
+  test("a hang-up that arrives before the answer: charged when the answer comes, and only then, once", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    const placed = await placeCall(t, desk, "out-of-order-01");
+    const at = Date.now();
+    t.asked.length = 0;
+    await on(
+      t,
+      "call.hangup",
+      placed.call,
+      placed.body.client_state,
+      at + 61_000,
+      {
+        hangup_cause: "normal_clearing",
+      },
+    );
+    expect(charges(t, idOf(placed.call))).toEqual([]);
+    await on(t, "call.answered", placed.call, placed.body.client_state, at);
+    expect(charges(t, idOf(placed.call))).toEqual([
+      [{ kind: "landline", seconds: 61 }],
+    ]);
+    // Telnyx sends both again under new event ids: nothing more.
+    await on(t, "call.answered", placed.call, placed.body.client_state, at);
+    await on(
+      t,
+      "call.hangup",
+      placed.call,
+      placed.body.client_state,
+      at + 61_000,
+      {
+        hangup_cause: "normal_clearing",
+      },
+    );
+    expect(charges(t, idOf(placed.call))).toHaveLength(1);
+    expect(
+      desk
+        .messages()
+        .some(
+          (m) =>
+            m.type === "call.status" &&
+            m.callId === idOf(placed.call) &&
+            m.status === "completed" &&
+            m.duration === 61,
+        ),
+    ).toBe(true);
+  });
+
+  test("call.answered arriving while the relay still waits for Telnyx to take the call is kept, and the call charged", async () => {
+    let answeredAt = 0;
+    let t: T | undefined;
+    t = await fresh(
+      { balance: 10_000 },
+      {
+        onDial: async (call, body) => {
+          answeredAt = Date.now();
+          await t?.webhook(
+            "call.answered",
+            { call_control_id: call, client_state: body.client_state },
+            { at: answeredAt },
+          );
+        },
+      },
+    );
+    const desk = await lineWithInstall(t, true);
+    const placed = await placeCall(t, desk, "early-answer-01");
+    t.asked.length = 0;
+    await on(
+      t,
+      "call.hangup",
+      placed.call,
+      placed.body.client_state,
+      answeredAt + 61_000,
+      { hangup_cause: "normal_clearing" },
+    );
+    expect(charges(t, idOf(placed.call))).toEqual([
+      [{ kind: "landline", seconds: 61 }],
+    ]);
+  });
+
+  test("the answer and the hang-up both arriving while the relay waits for Telnyx: charged once the call is stored", async () => {
+    let t: T | undefined;
+    t = await fresh(
+      { balance: 10_000 },
+      {
+        onDial: async (call, body) => {
+          const at = Date.now();
+          const payload = {
+            call_control_id: call,
+            client_state: body.client_state,
+          };
+          await t?.webhook("call.answered", payload, { at });
+          await t?.webhook(
+            "call.hangup",
+            { ...payload, hangup_cause: "normal_clearing" },
+            { at: at + 42_000 },
+          );
+        },
+      },
+    );
+    const desk = await lineWithInstall(t, true);
+    t.asked.length = 0;
+    const placed = await placeCall(t, desk, "early-both-0001");
+    await until(() => charges(t as T, idOf(placed.call)).length > 0);
+    expect(charges(t, idOf(placed.call))).toEqual([
+      [{ kind: "landline", seconds: 42 }],
+    ]);
+    // The ended call is no longer live: another call can be placed.
+    await placeCall(t, desk, "early-both-0002");
+  });
+
+  /** A billed incoming call, answered at `at` and put through; the forwarded leg's client_state. */
+  async function forwarded(t: T, desk: FakeSocket, n: number, at: number) {
+    const { answer } = await answered(t, desk, n);
+    await on(t, "call.answered", ccid(n), answer.body.client_state, at);
+    desk.send(JSON.stringify({ type: "transfer", callId: idOf(ccid(n)) }));
+    const transfer = await t.sent(ccid(n), "transfer");
+    return {
+      answer,
+      parentState: transfer.body.client_state,
+      leg: transfer.body.target_leg_client_state,
+    };
+  }
+
+  test("a forwarded leg whose call.answered is lost is charged from Telnyx's call.bridged", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    const at = Date.now();
+    const { leg } = await forwarded(t, desk, 80, at);
+    await on(t, "call.bridged", "v3:leg-80", leg, at + 10_000);
+    t.asked.length = 0;
+    await on(t, "call.hangup", "v3:leg-80", leg, at + 71_000, {
+      hangup_cause: "normal_clearing",
+    });
+    expect(charges(t, idOf(ccid(80)))).toEqual([
+      [{ kind: "mobile", seconds: 61 }],
+    ]);
+  });
+
+  test("a forwarded leg that hangs up before any answer of it arrives: charged from the call's own call.bridged, once", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    const at = Date.now();
+    const { leg, parentState } = await forwarded(t, desk, 81, at);
+    t.asked.length = 0;
+    await on(t, "call.hangup", "v3:leg-81", leg, at + 71_000, {
+      hangup_cause: "normal_clearing",
+    });
+    expect(charges(t, idOf(ccid(81)))).toEqual([]);
+    // The caller's own leg reports the bridge late; that is the answer time.
+    await on(t, "call.bridged", ccid(81), parentState, at + 10_000);
+    expect(charges(t, idOf(ccid(81)))).toEqual([
+      [{ kind: "mobile", seconds: 61 }],
+    ]);
+    // The leg's own answer arriving later still is not charged again.
+    await on(t, "call.answered", "v3:leg-81", leg, at + 9_000);
+    await on(t, "call.bridged", "v3:leg-81", leg, at + 10_000);
+    expect(charges(t, idOf(ccid(81)))).toHaveLength(1);
+  });
+});
+
+describe("T2: TELNYX_REQUIRE_MEDIA_SIGNATURE", () => {
+  async function streamUrl(t: T, n: number) {
+    await lineWithInstall(t);
+    await t.incoming(n, telnyxLine.number);
+    return String((await t.sent(ccid(n), "answer")).body.stream_url);
+  }
+
+  test('unset or "false": an unsigned upgrade still reaches the line, a badly signed one does not', async () => {
+    const t = await fresh({ billing: false });
+    const url = await streamUrl(t, 90);
+    expect((await t.media(url, null)) instanceof Response).toBe(false);
+    t.env.TELNYX_REQUIRE_MEDIA_SIGNATURE = "false";
+    expect((await t.media(url, null)) instanceof Response).toBe(false);
+    expect(((await t.media(url, "AAAA")) as Response).status).toBe(403);
+  });
+
+  test('"true": an upgrade without a valid Telnyx signature is refused; a signed one is carried', async () => {
+    const t = await fresh({
+      billing: false,
+      env: { TELNYX_REQUIRE_MEDIA_SIGNATURE: "true" },
+    });
+    const url = await streamUrl(t, 91);
+    expect(((await t.media(url, null)) as Response).status).toBe(403);
+    expect(((await t.media(url, "AAAA")) as Response).status).toBe(403);
+    expect((await t.media(url)) instanceof Response).toBe(false);
+  });
+});
+
+describe("T3: the hang-up after a last sentence is sent until Telnyx says the call ended", () => {
+  const hangups = (t: T, call: string) =>
+    t.commands(call).filter((action) => action === "hangup").length;
+
+  test("after the time-up sentence, the hang-up is sent again on the alarm until call.hangup arrives", async () => {
+    const t = await fresh({
+      balance: 300,
+      timing: { minuteMs: 300, marginMs: 100 },
+    });
+    const desk = await lineWithInstall(t, true);
+    const { answer } = await answered(t, desk, 95);
+    await until(() => hangups(t, ccid(95)) >= 3, 3000);
+    await on(t, "call.hangup", ccid(95), answer.body.client_state, Date.now(), {
+      hangup_cause: "normal_clearing",
+    });
+    await Bun.sleep(50);
+    const sent = hangups(t, ccid(95));
+    await Bun.sleep(400);
+    expect(hangups(t, ccid(95))).toBe(sent);
+  });
+
+  test("the sorry for a number that is no line has the same backstop", async () => {
+    const t = await fresh({
+      billing: false,
+      timing: { minuteMs: 300, marginMs: 100 },
+    });
+    await t.incoming(96, "+302109999999");
+    await t.pickUp(ccid(96));
+    const speak = await t.sent(ccid(96), "speak");
+    // Telnyx never reports that the sentence ended: the call is hung up all the same, again and again.
+    await until(() => hangups(t, ccid(96)) >= 2, 3000);
+    await on(t, "call.hangup", ccid(96), speak.body.client_state, Date.now(), {
+      hangup_cause: "normal_clearing",
+    });
+    await Bun.sleep(50);
+    const sent = hangups(t, ccid(96));
+    await Bun.sleep(400);
+    expect(hangups(t, ccid(96))).toBe(sent);
+    // A repeated call.answered does not say the sorry again.
+    await t.pickUp(ccid(96));
+    expect(t.commands(ccid(96)).filter((a) => a === "speak")).toHaveLength(1);
+  });
+});
+
+describe("hardening: Telnyx's API", () => {
+  test("every request with the key refuses to follow a redirect, and a 3xx counts as a failure", async () => {
+    const t = await fresh(
+      { balance: 10_000 },
+      {
+        reply: (entry) =>
+          entry.action === "dial"
+            ? new Response(null, {
+                status: 302,
+                headers: { location: "https://elsewhere.example/" },
+              })
+            : undefined,
+      },
+    );
+    const desk = await lineWithInstall(t, true);
+    await t.incoming(97, telnyxLine.number);
+    await t.sent(ccid(97), "answer");
+    desk.send(
+      JSON.stringify({
+        type: "dial",
+        requestId: "redirected-001",
+        to: "+302107654321",
+      }),
+    );
+    await until(() =>
+      desk
+        .messages()
+        .some(
+          (m) => m.type === "dial.result" && m.requestId === "redirected-001",
+        ),
+    );
+    expect(
+      desk
+        .messages()
+        .find(
+          (m) => m.type === "dial.result" && m.requestId === "redirected-001",
+        ),
+    ).toMatchObject({ ok: false, reason: "failed" });
+    expect(t.api.length).toBeGreaterThan(1);
+    expect(t.api.every((entry) => entry.redirect === "manual")).toBe(true);
   });
 });

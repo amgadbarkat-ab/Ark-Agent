@@ -99,16 +99,23 @@ import {
 } from "./plivo";
 import {
   billingCallId,
+  lastSentence,
   routePrefix,
+  SW_END_RETRY_MS,
+  SW_END_TRIES,
   SW_OUT_MAX_MINUTES,
   signalwireReady,
+  swCallIdOf,
   swDialRequest,
+  swEndRequest,
   swRedirectRequest,
   validCallId,
 } from "./signalwire";
 import {
   decodeState,
+  type Ended,
   fromTelnyxMedia,
+  TELNYX_BYE_RETRY_MS,
   TelnyxCalls,
   type TelnyxEvent,
   telnyxCallId,
@@ -257,6 +264,11 @@ export class LineObject {
     // SignalWire (#109): the cXML a call fetches next, by the SHA-256 of a one-time key, single use.
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS sw_next (key TEXT PRIMARY KEY, call TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)",
+    );
+    // SignalWire (S1): calls to end with REST Status=completed, when, and how often it failed; kept
+    // until it is taken or the status callback says the call ended.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS sw_ends (call TEXT PRIMARY KEY, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
     );
     this.telnyx = new TelnyxCalls(this.sql, env, platform);
     // A Plivo line's calls (#109, 16 Dec 2026): the id the install sees, Plivo's call UUID (an
@@ -410,19 +422,15 @@ export class LineObject {
     if (this.isPlivo()) return this.plivoRedirect(callId, body);
     // A Vonage call: a hang-up, or a transfer to a new NCCO, through Vonage's API (#109).
     if (line?.provider === "vonage") return this.vonageRedirect(callId, body);
-    const request =
-      line?.provider === "signalwire"
-        ? swRedirectRequest(
-            this.env,
-            callId,
-            await this.nextUrl(line, callId, body),
-          )
-        : redirectRequest(
-            this.env.TWILIO_ACCOUNT_SID,
-            this.env.TWILIO_AUTH_TOKEN,
-            callId,
-            body,
-          );
+    // A SignalWire call: a hang-up through REST Status=completed, new cXML through a Url (S1).
+    if (line?.provider === "signalwire")
+      return this.swRedirect(line, callId, body);
+    const request = redirectRequest(
+      this.env.TWILIO_ACCOUNT_SID,
+      this.env.TWILIO_AUTH_TOKEN,
+      callId,
+      body,
+    );
     if (!request) return false;
     const response = await this.platform
       .fetch(request.url, request.init)
@@ -450,6 +458,100 @@ export class LineObject {
       now,
     );
     return `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/signalwire/next/${line.name}?k=${key}`;
+  }
+
+  /**
+   * A live SignalWire call moved to new TwiML (S1). SignalWire takes no TimeLimit, so the relay's
+   * hang-up must not depend on SignalWire fetching cXML: a hang-up is REST Status=completed; a last
+   * sentence plays through cXML, then the call is ended the same way once it has had its time, or at
+   * once if the cXML redirect failed.
+   */
+  private async swRedirect(
+    line: Line,
+    callId: string,
+    body: string,
+  ): Promise<boolean> {
+    if (body === "<Hangup/>") return this.swEnd(callId, Date.now());
+    const request = swRedirectRequest(
+      this.env,
+      callId,
+      await this.nextUrl(line, callId, body),
+    );
+    const response = request
+      ? await this.platform.fetch(request.url, request.init).catch(() => null)
+      : null;
+    const ok = Boolean(response?.ok);
+    if (lastSentence(body)) {
+      if (!ok) return this.swEnd(callId, Date.now());
+      await this.swEnd(callId, Date.now() + this.byeMs());
+    }
+    return ok;
+  }
+
+  /**
+   * Ends a SignalWire call with REST Status=completed at `due` (now, or after a last sentence). It is
+   * kept until SignalWire takes it or the status callback says the call ended; one that fails is sent
+   * again at the next alarm. True when it was taken now.
+   */
+  private async swEnd(callId: string, due: number): Promise<boolean> {
+    const now = Date.now();
+    this.sql.exec(
+      "INSERT INTO sw_ends (call, due, tries, at) VALUES (?, ?, 0, ?) ON CONFLICT (call) DO UPDATE SET due = MIN(due, excluded.due)",
+      callId,
+      due,
+      now,
+    );
+    if (due > now) return false;
+    return this.swEndNow(callId);
+  }
+
+  private async swEndNow(callId: string): Promise<boolean> {
+    const request = swEndRequest(this.env, callId);
+    const response = request
+      ? await this.platform.fetch(request.url, request.init).catch(() => null)
+      : null;
+    if (response?.ok) {
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
+      return true;
+    }
+    const [row] = this.sql
+      .exec<{ tries: number }>(
+        "SELECT tries FROM sw_ends WHERE call = ?",
+        callId,
+      )
+      .toArray();
+    if (!row) return false;
+    if (row.tries + 1 >= SW_END_TRIES) {
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
+      this.log(
+        `call ${callId} line=${this.line()?.name}: SignalWire REFUSED ${SW_END_TRIES} hang-ups; left`,
+      );
+      return false;
+    }
+    this.sql.exec(
+      "UPDATE sw_ends SET tries = tries + 1, due = ? WHERE call = ?",
+      Date.now() + Math.min(SW_END_RETRY_MS, this.byeMs()),
+      callId,
+    );
+    return false;
+  }
+
+  /** The alarm: every SignalWire hang-up that is due, or due again after a failure. */
+  private async swEndsDue(now: number) {
+    for (const row of this.sql
+      .exec<{ call: string }>(
+        "SELECT call FROM sw_ends WHERE due <= ? LIMIT 40",
+        now,
+      )
+      .toArray())
+      await this.swEndNow(row.call);
+  }
+
+  private nextSwEnd(): number | null {
+    const [row] = this.sql
+      .exec<{ at: number | null }>("SELECT MIN(due) AS at FROM sw_ends")
+      .toArray();
+    return row?.at ?? null;
   }
 
   /** SignalWire fetches the cXML kept for its call: once, for that call only, else it hangs up. */
@@ -765,6 +867,8 @@ export class LineObject {
     if (bye !== null) times.push(bye);
     for (const opened of this.idleMediaOpenedAt())
       times.push(opened + this.idleMediaMs);
+    const swEnd = this.nextSwEnd();
+    if (swEnd !== null) times.push(swEnd);
     if (times.length === 0) await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(Math.min(...times));
   }
@@ -793,7 +897,11 @@ export class LineObject {
         if (view) this.tellDesk(view);
       }
     }
-    await this.telnyx.hangUpDue(now);
+    await this.telnyx.hangUpDue(
+      now,
+      Math.min(TELNYX_BYE_RETRY_MS, this.byeMs()),
+    );
+    await this.swEndsDue(now);
     this.closeIdleMedia(now);
     await this.reschedule();
   }
@@ -893,6 +1001,14 @@ export class LineObject {
         return Response.json({ ok: true });
       case "/busy":
         return Response.json({ busy: this.hasLiveCall() });
+      case "/telnyx-sorry":
+        // The object that keeps Telnyx calls to a number that is no line (T3): no line of its own.
+        await this.telnyx.sorry(
+          (await request.json()) as TelnyxEvent,
+          this.byeMs(),
+        );
+        await this.reschedule();
+        return Response.json({ ok: true });
     }
     if (!line) return new Response("Not found.", { status: 404 });
     const form = (await request.json()) as Record<string, string>;
@@ -967,9 +1083,21 @@ export class LineObject {
    */
   private async onTelnyx(event: TelnyxEvent, line: Line): Promise<Response> {
     const done = new Response(null, { status: 200 });
+    const ccid = String(event.payload?.call_control_id ?? "");
+    const id = String(event.id);
+    if (!ccid || !this.telnyx.firstTime(id)) return done;
+    try {
+      await this.onTelnyxEvent(event, line, ccid);
+      // Handled only now (T1 d): a webhook whose handling stopped half-way is taken again.
+      this.telnyx.handled(id);
+    } finally {
+      this.telnyx.release(id);
+    }
+    return done;
+  }
+
+  private async onTelnyxEvent(event: TelnyxEvent, line: Line, ccid: string) {
     const payload = event.payload ?? {};
-    const ccid = String(payload.call_control_id ?? "");
-    if (!ccid || !this.telnyx.firstTime(String(event.id))) return done;
     const state = decodeState(payload.client_state);
     if (event.type === "call.initiated" && payload.direction === "incoming") {
       const callId = await telnyxCallId(ccid);
@@ -985,39 +1113,51 @@ export class LineObject {
         "initial",
         this.byeMs(),
       );
-      return done;
+      return;
     }
     // A leg the relay put a call through to: only for a call of this line.
     if (state.fwd) {
-      if (!this.telnyx.has(state.fwd)) return done;
-      if (event.type === "call.answered")
-        this.telnyx.legAnswered(ccid, state.fwd, event.at);
+      if (!this.telnyx.has(state.fwd)) return;
+      if (event.type === "call.answered" || event.type === "call.bridged")
+        await this.telnyxLegCharge(
+          state.fwd,
+          this.telnyx.legAnswered(state.fwd, event.at),
+          line,
+        );
       if (event.type === "call.hangup") {
-        const seconds = this.telnyx.legEnded(ccid, event.at);
-        if (seconds > 0)
-          await this.dialed(
-            { CallSid: state.fwd, DialCallDuration: String(seconds) },
-            line,
-          );
+        const seconds = this.telnyx.legEnded(state.fwd, event.at);
+        if (seconds === null) return;
+        await this.telnyxLegCharge(state.fwd, seconds, line);
         // As Twilio's <Dial>: when the forwarded leg ends, so does the call.
         await this.redirect(state.fwd, "<Hangup/>");
       }
-      return done;
+      return;
     }
     const callId = await telnyxCallId(ccid);
-    if (!this.telnyx.has(callId)) return done;
+    if (!this.telnyx.has(callId)) {
+      // An outgoing call's answer or end can come before dial() has stored it (T1 c).
+      this.telnyx.early(ccid, event.type, event.at, payload.hangup_cause);
+      return;
+    }
     if (event.type === "call.answered") {
-      const next = this.telnyx.answered(callId, event.at);
+      const { next, late } = this.telnyx.answered(callId, event.at);
       if (next)
         await this.telnyx.apply(callId, next, line, "answered", this.byeMs());
+      // An answer after the hang-up: the call is charged now (T1 b).
+      await this.telnyxEnded(callId, late);
+    } else if (event.type === "call.bridged") {
+      // The caller's own leg reports the bridge to the fallback: the forwarded leg's answer (T1 a).
+      if (this.telnyx.forwarded(callId))
+        await this.telnyxLegCharge(
+          callId,
+          this.telnyx.legAnswered(callId, event.at),
+          line,
+        );
     } else if (event.type === "call.hangup") {
-      const ended = this.telnyx.ended(callId, event.at, payload.hangup_cause);
-      if (ended)
-        await this.status({
-          CallSid: callId,
-          CallStatus: ended.status,
-          CallDuration: String(ended.duration),
-        });
+      await this.telnyxEnded(
+        callId,
+        this.telnyx.ended(callId, event.at, payload.hangup_cause),
+      );
     } else if (
       event.type === "streaming.stopped" ||
       event.type === "streaming.failed"
@@ -1027,7 +1167,25 @@ export class LineObject {
       if (after)
         await this.telnyx.apply(callId, after, line, "redirect", this.byeMs());
     }
-    return done;
+  }
+
+  /** A Telnyx call's end, as Twilio's status callback: charged when answered. */
+  private async telnyxEnded(callId: string, ended: Ended | null) {
+    if (ended)
+      await this.status({
+        CallSid: callId,
+        CallStatus: ended.status,
+        CallDuration: String(ended.duration),
+      });
+  }
+
+  /** A Telnyx forwarded leg's seconds, as Twilio's <Dial action>: charged at its number's rate. */
+  private async telnyxLegCharge(callId: string, seconds: number, line: Line) {
+    if (seconds > 0)
+      await this.dialed(
+        { CallSid: callId, DialCallDuration: String(seconds) },
+        line,
+      );
   }
 
   private acceptDesk(): Response {
@@ -1098,6 +1256,9 @@ export class LineObject {
       return new Response(null, { status: 204 });
     const status = form.CallStatus ?? "";
     const duration = seconds(form.CallDuration);
+    // The call ended: a SignalWire hang-up still to be sent is not needed (S1).
+    if (ENDED.includes(status))
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
     this.toDesk({ type: "call.status", callId, status, duration });
     const release = () =>
       this.sql.exec("DELETE FROM meters WHERE call = ?", callId);
@@ -2109,6 +2270,9 @@ export class LineObject {
     if (attachment?.plivo && event.start)
       // Plivo names the call by its UUID; the line knows it by the id the install sees.
       event.start.callSid = this.plivoCallOf(event.start.callSid ?? "") ?? "";
+    // SignalWire may write a call id in upper case: the line knows it in lower case (S2).
+    if (event.start?.callSid && this.line()?.provider === "signalwire")
+      event.start.callSid = swCallIdOf(event.start.callSid);
     if (event.event === "start") {
       const key = event.start?.customParameters?.key ?? "";
       const hash = key ? await sha256HexWeb(key) : "";
@@ -2130,6 +2294,8 @@ export class LineObject {
         socket.close(1008, "unknown call");
         return;
       }
+      // A Telnyx call's verified stream start is its answer, if Telnyx's call.answered is lost (T1).
+      if (attachment?.telnyx) this.telnyx.answering(entry.call);
       socket.serializeAttachment({
         kind: "twilio",
         telnyx: attachment?.telnyx,
@@ -2303,6 +2469,9 @@ export class LineObject {
     reply({ ok: true, callId: sid });
     // Vonage may have reported the call's end before it was stored (L5).
     if (provider === "vonage") await this.vonageEarlyEnd(sid);
+    // A Telnyx call that ended while dial() waited for Telnyx: its end applied now (T1 c).
+    if (provider === "telnyx")
+      await this.telnyxEnded(sid, this.telnyx.endedEarly(sid));
   }
 
   /** Whether the provider's settings are there for the relay to place a call through it. */
@@ -2350,7 +2519,7 @@ export class LineObject {
     const response = await this.platform
       .fetch(request.url, request.init)
       .catch(() => null);
-    return response?.ok
+    const sid = response?.ok
       ? String(
           (
             (await response.json().catch(() => null)) as {
@@ -2359,6 +2528,8 @@ export class LineObject {
           )?.sid ?? "",
         )
       : "";
+    // SignalWire may write the id in upper case: the line knows it in lower case (S2).
+    return line.provider === "signalwire" ? swCallIdOf(sid) : sid;
   }
 
   /** Tells the install once that a call's stream ended (the mark survives hibernation). */

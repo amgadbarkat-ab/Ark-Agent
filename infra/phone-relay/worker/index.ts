@@ -51,11 +51,9 @@ import {
 import { signalwireRoute } from "./signalwire";
 import {
   decodeState,
-  encodeState,
   parseTelnyxEvent,
-  readTwiml,
   sorryState,
-  TELNYX_VOICE,
+  TELNYX_SORRY_OBJECT,
   telnyxCommand,
   telnyxReady,
   verifyTelnyx,
@@ -168,14 +166,15 @@ export function createWorker(platform: Platform) {
       await telnyxCommand(platform, env, ccid, "hangup");
       return done();
     }
-    // A number that is no Telnyx line here, now answered: the Greek sorry, then the end.
-    if (event.type === "call.answered" && state.s) {
-      const sorry = readTwiml(SORRY);
-      await telnyxCommand(platform, env, ccid, "speak", {
-        payload: sorry.kind === "say" ? sorry.text : "",
-        voice: TELNYX_VOICE,
-        client_state: encodeState({ bye: 1 }),
-      });
+    // A number that is no Telnyx line here: once answered, the Greek sorry, then the end, kept by
+    // the sorry object so its hang-up is sent again until Telnyx says the call ended (T3).
+    if (state.s) {
+      await lineObject(env, TELNYX_SORRY_OBJECT).fetch(
+        new Request("https://line/telnyx-sorry", {
+          method: "POST",
+          body: JSON.stringify(event),
+        }),
+      );
       return done();
     }
     let line: Line | null = null;
@@ -210,7 +209,11 @@ export function createWorker(platform: Platform) {
     )
       return new Response("Expected a WebSocket.", { status: 426 });
     // Telnyx signs the upgrade over the stream URL it was given; a signature that is there must hold.
+    // With TELNYX_REQUIRE_MEDIA_SIGNATURE "true" (once COO's first real call showed Telnyx sends it,
+    // T2), one must be there too.
     const signature = request.headers.get("telnyx-signature-ed25519");
+    if (!signature && env.TELNYX_REQUIRE_MEDIA_SIGNATURE?.trim() === "true")
+      return new Response("Forbidden", { status: 403 });
     if (signature) {
       const host = new URL(env.PUBLIC_BASE_URL).host;
       const url = new URL(request.url);
@@ -506,7 +509,12 @@ export function createWorker(platform: Platform) {
         return new Response("Too large.", { status: 413 });
       // A line at SignalWire (#109, 16 Dec 2026): its own routes, checked with its own key.
       if (path.startsWith("/signalwire/"))
-        return signalwireRoute(request, env, { byNumber, toLine, lineObject });
+        return signalwireRoute(request, env, {
+          byNumber,
+          toLine,
+          lineObject,
+          log: (line) => platform.log(line),
+        });
       // Twilio can come after the deploy (19 Nov): lines and installs work without it; only
       // Twilio's own routes wait for its Account SID.
       if (
