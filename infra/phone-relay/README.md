@@ -33,6 +33,7 @@ install ◀──▶ speech service (customer's own key; the relay never sees it
 | From | Checked by |
 |---|---|
 | Twilio webhooks | `X-Twilio-Signature` (HMAC-SHA1 with the auth token), and the Account SID must match |
+| SignalWire webhooks (Workers relay) | `X-SignalWire-Signature` (HMAC-SHA1 with the project's Signing Key), and the Project ID must match. See [SignalWire](#signalwire-16-dec-2026) |
 | Twilio's media socket | the one-time key the signed webhook handed out for that call (30 s, single use) |
 | An install | its line token (SHA-256 compared to `lines.json`); it can only act on calls on its own line |
 | The hand-over number | `lines.json` only; the install cannot choose a number |
@@ -196,6 +197,66 @@ Ordered by Amgad on 16 Dec 2026 (#109), so ArkAgent Phone is not tied to a Twili
 **Test after set-up:**
 - one call to the number: answered in Greek, it shows in the app's call log with the caller's number, and the board's ledger has an incoming row;
 - one call with the install closed: it rings the fallback, which shows the line's number.
+
+## SignalWire (16 Dec 2026)
+
+Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio. A line can have its number at **SignalWire** instead.
+
+**Not yet tried on a real call.** Built from SignalWire's public documentation (read on 16 Dec 2026) and tested against stand-ins only. COO's first test calls are the first real ones.
+
+**Workers relay only** (`worker/`). The Bun relay (`relay.ts`) is unchanged and serves Twilio lines only: a `provider` on a line in `lines.json` is not read there.
+
+**What is the same as Twilio:** SignalWire's Compatibility API (cXML) speaks Twilio's contract. A SignalWire call goes through the same code as a Twilio one:
+- the same admission, prepaid balance, busy at zero, one call while blackark.uk is down, Greek sorry, fallback, hand-over, per-minute set-aside, time-up sentence, charges at the end and for the forwarded leg;
+- outgoing calls with the same checks: Greek landlines and mobiles only, a billed line, blackark.uk answering, the first minute paid, 2 at once, 50 a day, one call per request id;
+- the same messages to the install over `/line`: nothing changes for the app.
+
+**What differs, and what the relay does about it:**
+
+| | Twilio | SignalWire |
+|---|---|---|
+| Routes | `/twilio/voice`, `/status`, `/dialed`, `/media/<line>` | `/signalwire/voice`, `/status`, `/dialed`, `/media/<line>`, and `/signalwire/next/<line>` |
+| Webhook signature | `X-Twilio-Signature`, HMAC-SHA1 with the auth token | `X-SignalWire-Signature` (or its `X-Twilio-Signature` alias), HMAC-SHA1 with the project's **Signing Key**: Twilio's base64 over the URL and sorted fields, or hex over the URL and raw body, with or without `:443`. Unsigned or other-keyed: 403 |
+| Account check | `AccountSid` is the Account SID | `AccountSid` is the **Project ID** (a UUID) |
+| Call ids | `CA` + 32 hex | UUIDs. blackark.uk is sent `CA` + the first 32 hex of SHA-256(`signalwire:` + the id): the same every time, so a resent charge is booked once |
+| REST | `api.twilio.com`, Account SID + auth token | `https://<space>.signalwire.com/api/laml/2010-04-01/Accounts/<project>/…`, Project ID + API token |
+| New cXML for a live call, and an outgoing call's cXML | sent inline (`Twiml`) | SignalWire documents no inline cXML, so the relay sends a `Url`: `/signalwire/next/<line>?k=…`, single use, for that call only, signed like any webhook, 60 s. Anything else gets `<Hangup/>` |
+| An outgoing call's 15 minutes | Twilio's `TimeLimit` | not documented at SignalWire: **the relay ends the call itself**, at the 15th minute's set-aside (about 12 s before 15:00), with the Greek sentence |
+
+**Which routes a line answers:** a line answers only its own provider's routes, each checked with that provider's key before anything else is read.
+- **Why separate routes:** the key that checks a webhook is known from the address before the line is looked up. A webhook signed by one provider can never reach the other's line, and Twilio's routes are byte-for-byte as before.
+- **The Greek sentences:** SignalWire's documentation does not list Greek for `<Say>` without a voice. If the first test call is silent or not in Greek, COO sets `SIGNALWIRE_SAY_VOICE` to a Greek voice from SignalWire's text-to-speech list (for example a Google `gcloud.el-GR-…` voice). It is added to every Greek `<Say>` on SignalWire lines only.
+
+**Set-up (COO, after Amgad's yes; never with a real key in a file, a commit or a chat):**
+1. **SignalWire Dashboard:**
+   - the space's address (`<space>.signalwire.com`);
+   - the **Project ID**;
+   - **API Credentials → Signing Key**;
+   - a new **API token** with the **Voice** scope.
+   - Use a prepaid balance with auto-recharge off, as for Twilio.
+2. **`worker/wrangler.toml`:** `SIGNALWIRE_SPACE` and `SIGNALWIRE_PROJECT_ID` (not secrets). Then `$W deploy`.
+3. **The secrets,** at wrangler's hidden prompt:
+   ```bash
+   $W secret put SIGNALWIRE_API_TOKEN     # the API token (Voice scope)
+   $W secret put SIGNALWIRE_SIGNING_KEY   # API Credentials → Signing Key
+   ```
+   Until all four are set, `/signalwire/*` answers 503 and Twilio lines work as before.
+4. **The line:**
+   - a new one: `bun cli.ts add-line <name> +30XXXXXXXXXX <fallback> --provider signalwire`;
+   - an existing one: `bun cli.ts provider-line <name> signalwire`, which keeps its token;
+   - `bun cli.ts lines` shows `via signalwire`. Billing is as before (`bill-line`).
+5. **The number in SignalWire** (Phone Numbers → the number → Voice settings), handled as **cXML/LaML webhooks**:
+   - **When a call comes in:** `https://blackark-phone.blackark.workers.dev/signalwire/voice`, **POST**;
+   - **Status change callback:** `https://blackark-phone.blackark.workers.dev/signalwire/status`, **POST**.
+   - Nothing else: `/signalwire/dialed` and `/signalwire/next/…` are given to SignalWire by the relay itself.
+6. **Outgoing calls:** the SignalWire project must be allowed to call Greece.
+
+**Test after set-up:**
+- one call to the number: answered in Greek, shown in the app's call log with the caller's number, and the board's ledger has an incoming row;
+- one call with the install closed: it rings the fallback;
+- one outgoing call from the app: it rings, and the ledger has a landline or mobile row;
+- `$W tail`: no `403` on `/signalwire/…`.
+  - **A 403 means** the signature did not match: check `PUBLIC_BASE_URL` is exactly the address given to SignalWire, and that the Signing Key, not the API token, is the secret.
 
 ## On Cloudflare Workers (Free plan)
 
@@ -368,4 +429,5 @@ bun test infra/phone-relay        # the Bun relay, the shared core, the Workers 
   - the second billed line refused.
 - **Admin:** the admin door, and a removed line's install let go.
 - **The CLI:** the token printed once, on stderr only.
+- **A SignalWire line** (`worker/signalwire.test.ts`): unsigned, badly signed, other-keyed and other-project webhooks refused; each provider's line only on its own routes; carried both ways; hand-over and time-up through SignalWire's API and the single-use cXML address; fallback with no install; busy; charged per part under its Twilio-form id; outgoing dial to the space with the project's credentials and the same checks; the 15-minute cap; the CLI's `--provider` and `provider-line`.
 - **Logs:** after every test, no log line holds a caller's number.
