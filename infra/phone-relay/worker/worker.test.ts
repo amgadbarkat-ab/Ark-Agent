@@ -849,6 +849,33 @@ describe("changing a line's provider (Security Engineer, #109)", () => {
     expect(allowed.status).toBe(200);
   });
 
+  test("a socket nobody has started a call on does not make the line busy (re-check, L-a)", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    const twiml = await t.voice(billedLine, 74);
+    // The call ends unanswered, so nothing is pending; a stranger's socket stays open.
+    expect((await t.status(billedLine, 74, "no-answer", 0)).status).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const stranger = await t.media(twiml);
+    expect(stranger.readyState).toBe(1);
+    const allowed = await t.admin("provider", {
+      name: "billed-shop",
+      provider: "plivo",
+    });
+    expect(allowed.status).toBe(200);
+  });
+
+  test("removing or replacing a line is refused while it has a call, too (re-check, L-d)", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const twiml = await t.voice(billedLine, 75);
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 75);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    expect((await t.admin("remove", { name: "billed-shop" })).status).toBe(409);
+    expect((await t.admin("add", { line: billedLine })).status).toBe(409);
+  });
+
   test("is refused while a call has been answered but its audio has not connected yet", async () => {
     const t = await billed({ balance: 10_000 });
     await deskWithBalance(t);
@@ -877,16 +904,17 @@ describe("audio sockets that never start a call (Security Engineer, #109)", () =
     expect(twilio.readyState).toBe(1);
   });
 
-  test("no more than a few wait at once on a line: the oldest are closed", async () => {
+  test("a stranger opening many sockets on a line never closes a call's own (Security Engineer re-check, L-b)", async () => {
     const t = fresh({ billing: false });
     await t.admin("add", { line: demoLine });
-    await t.connectedDesk();
+    const desk = await t.connectedDesk();
     const twiml = await t.voice(demoLine, 73);
-    const sockets: FakeSocket[] = [];
-    for (let i = 0; i < 12; i++) sockets.push(await t.media(twiml));
-    await until(() => sockets.filter((s) => s.readyState === 3).length >= 4);
-    expect(sockets.slice(0, 4).every((s) => s.readyState === 3)).toBe(true);
-    expect(sockets.slice(4).every((s) => s.readyState === 1)).toBe(true);
+    const twilio = await t.media(twiml);
+    const strangers: FakeSocket[] = [];
+    for (let i = 0; i < 12; i++) strangers.push(await t.media(twiml));
+    expect(twilio.readyState).toBe(1);
+    t.start(twilio, twiml, 73);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
   });
 });
 

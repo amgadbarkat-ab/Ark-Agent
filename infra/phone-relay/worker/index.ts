@@ -384,8 +384,14 @@ export function createWorker(platform: Platform) {
     const body = await request.json().catch(() => ({}));
     // A line's provider is never changed under a live call: that call's later webhooks would come on
     // the old provider's routes and be refused, so it would be neither charged nor cut (#109).
-    if (command === "provider") {
-      const name = String((body as Record<string, unknown>).name ?? "");
+    // Nor is a line removed or replaced under one (re-check, L-d).
+    if (command === "provider" || command === "remove" || command === "add") {
+      const fields = body as Record<string, unknown>;
+      const name = String(
+        command === "add"
+          ? ((fields.line as Record<string, unknown> | undefined)?.name ?? "")
+          : (fields.name ?? ""),
+      );
       const { line } = await call<{ line: Line | null }>(
         directory(env),
         "/by-name",
@@ -400,7 +406,7 @@ export function createWorker(platform: Platform) {
         if (busy.busy)
           return Response.json(
             {
-              error: `Line ${line.name} has a call in progress. Change its provider once its calls have ended.`,
+              error: `Line ${line.name} has a call in progress. Change it once its calls have ended.`,
             },
             { status: 409 },
           );

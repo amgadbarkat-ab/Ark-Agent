@@ -46,7 +46,6 @@ import {
   MAX_AUDIO_B64,
   MAX_CALL_MS,
   MAX_FRAME,
-  MAX_IDLE_MEDIA,
   MINUTE_MS,
   OUT_MAX_DAY,
   OUT_MAX_LIVE,
@@ -925,28 +924,25 @@ export class LineObject {
   }
 
   /**
-   * Closes call audio sockets that started no call in time, and the oldest of them beyond `keep`
-   * waiting at once.
+   * Closes call audio sockets that started no call in time. There is no cap on how many may wait: a
+   * cap would let a stranger push out a call's own socket in the moment before it starts (re-check,
+   * L-b). A socket closed here is marked ended first, so it never counts again (L-c).
    */
-  private closeIdleMedia(now: number, keep = MAX_IDLE_MEDIA) {
-    const idle: { socket: CfWebSocket; openedAt: number }[] = [];
+  private closeIdleMedia(now: number) {
     for (const socket of this.state.getWebSockets("twilio")) {
       const attachment = socket.deserializeAttachment() as
         | TwilioAttachment
         | VonageAttachment
         | null;
-      if (attachment && !attachment.callId && !attachment.ended)
-        idle.push({ socket, openedAt: attachment.openedAt ?? 0 });
+      if (!attachment || attachment.callId || attachment.ended) continue;
+      if (now - (attachment.openedAt ?? 0) < this.idleMediaMs) continue;
+      socket.serializeAttachment({ ...attachment, ended: true });
+      try {
+        socket.close(1008, "No call started on this socket.");
+      } catch {
+        // Already closed.
+      }
     }
-    idle.sort((a, b) => a.openedAt - b.openedAt);
-    idle.forEach(({ socket, openedAt }, i) => {
-      if (now - openedAt >= this.idleMediaMs || idle.length - i > keep)
-        try {
-          socket.close(1008, "No call started on this socket.");
-        } catch {
-          // Already closed.
-        }
-    });
   }
 
   // ---- requests from the Worker ----------------------------------------------------------------
@@ -966,7 +962,6 @@ export class LineObject {
         return this.acceptDesk();
       case "/media":
       case "/plivo/media": {
-        this.closeIdleMedia(Date.now(), MAX_IDLE_MEDIA - 1);
         const { client, server } = this.platform.socketPair();
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
@@ -980,7 +975,6 @@ export class LineObject {
         return this.platform.upgraded(client);
       }
       case "/media-vonage": {
-        this.closeIdleMedia(Date.now(), MAX_IDLE_MEDIA - 1);
         const { client, server } = this.platform.socketPair();
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
@@ -1058,7 +1052,14 @@ export class LineObject {
       )
     )
       return true;
-    return this.state.getWebSockets("twilio").length > 0;
+    // Only a socket a call has started on counts: anyone can open one on a line (re-check, L-a).
+    return this.state.getWebSockets("twilio").some((socket) => {
+      const attachment = socket.deserializeAttachment() as {
+        callId?: string;
+        ended?: boolean;
+      } | null;
+      return Boolean(attachment?.callId && !attachment.ended);
+    });
   }
 
   /** Whether a call's audio socket has started on this line. */
@@ -1257,8 +1258,11 @@ export class LineObject {
     const status = form.CallStatus ?? "";
     const duration = seconds(form.CallDuration);
     // The call ended: a SignalWire hang-up still to be sent is not needed (S1).
-    if (ENDED.includes(status))
+    if (ENDED.includes(status)) {
       this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
+      // Nor is its audio key: a call that has ended is not streamed (and no longer keeps the line busy).
+      this.sql.exec("DELETE FROM pending WHERE call = ?", callId);
+    }
     this.toDesk({ type: "call.status", callId, status, duration });
     const release = () =>
       this.sql.exec("DELETE FROM meters WHERE call = ?", callId);
@@ -1636,7 +1640,22 @@ export class LineObject {
       // Plivo asking again before the audio connected (it did not get the first answer): the same
       // stream with a new key, the first key withdrawn; the call is not admitted or reset again.
       // A request seen before is already refused by its nonce, so this is never a replay.
-      if (this.meter(callId) && !this.hasMedia(callId) && this.desk()) {
+      const meter = this.meter(callId);
+      const [first] = this.sql
+        .exec<{ at: number }>(
+          "SELECT at FROM plivo_calls WHERE call = ?",
+          callId,
+        )
+        .toArray();
+      // Only soon after the first answer, and never for a call whose time is up (re-check, L-e).
+      if (
+        meter &&
+        !meter.ending &&
+        first &&
+        now - first.at < PENDING_MS &&
+        !this.hasMedia(callId) &&
+        this.desk()
+      ) {
         this.sql.exec("DELETE FROM pending WHERE call = ?", callId);
         const key = plivoKey();
         this.sql.exec(

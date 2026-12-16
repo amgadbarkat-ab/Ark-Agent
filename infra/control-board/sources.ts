@@ -323,9 +323,13 @@ export function relayLines(options: {
   return {
     async list() {
       if (!options.url || !options.token) return null;
+      // The token goes only to the relay over https, and never on to wherever a redirect points.
+      if (!options.url.startsWith("https://"))
+        throw new Error("RELAY_LINES_URL must be an https address.");
       const response = await send(options.url, {
         method: "GET",
         headers: { authorization: `Bearer ${options.token}` },
+        redirect: "manual",
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok)

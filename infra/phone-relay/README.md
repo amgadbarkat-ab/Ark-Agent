@@ -525,6 +525,8 @@ Nothing is bought here. Buying a Vonage number or account is Amgad's decision.
 - **API settings:** note the **API key** (not a secret). Under **Signed webhooks**, **replace the
   signature secret** with a long random one: at least 32 characters, made by the password manager's
   generator, kept only there. Anyone who has it can sign webhooks the relay believes come from Vonage.
+- **Spend cap:** prepaid credit with **auto-recharge off**, as for Twilio. That is the hard cap if the
+  private key ever leaked. Under the account's voice settings, allow outgoing calls to **Greece only**.
 - **Applications → Create a new application**, name `BlackArk phone`:
   - **Generate public and private key.** The browser downloads `private.key`: keep it in BlackArk's
     password manager, never in a chat, a commit or a shared folder.

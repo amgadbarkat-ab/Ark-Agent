@@ -1122,6 +1122,19 @@ describe("the Security Engineer's Plivo findings (16 Dec 2026)", () => {
     ]);
   });
 
+  test("P2: asking again 30 s or more after the first answer gets a hang-up, not a new stream (re-check, L-e)", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    const realNow = Date.now;
+    expect(await t.answer(billedPlivo, 46)).toContain("<Stream");
+    try {
+      Date.now = () => realNow() + 31_000;
+      expect(await t.answer(billedPlivo, 46)).toBe(bareHangup);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
   test("P2: /plivo/media/<line> is refused for a line that is not Plivo's", async () => {
     const t = fresh();
     expect((await t.admin("add", { line: demoLine })).status).toBe(200);

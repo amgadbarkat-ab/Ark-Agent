@@ -190,6 +190,30 @@ describe("the relay's lines (GET /board/lines)", () => {
     expect(relay.seen).toEqual([]);
   });
 
+  test("never sends its token to an address that is not https, nor follows a redirect with it (re-check, L-g)", async () => {
+    const relay = answering(() => Response.json({ v: 1, lines: [] }));
+    await expect(
+      relayLines({
+        url: "http://relay.example/board/lines",
+        token: TOKEN,
+        fetch: relay.fetch,
+      }).list(),
+    ).rejects.toThrow("https");
+    expect(relay.seen).toEqual([]);
+    let redirect: RequestRedirect | undefined;
+    const moved = (async (_url: string, init: RequestInit = {}) => {
+      redirect = init.redirect;
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://elsewhere.example/" },
+      });
+    }) as unknown as typeof globalThis.fetch;
+    await expect(
+      relayLines({ url: LINES_URL, token: TOKEN, fetch: moved }).list(),
+    ).rejects.toThrow("302");
+    expect(redirect).toBe("manual");
+  });
+
   test("connected: asks with the board's token and keeps only what the board shows", async () => {
     const relay = answering(() =>
       Response.json({
