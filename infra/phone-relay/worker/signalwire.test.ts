@@ -712,18 +712,18 @@ describe("the line CLI for a SignalWire line", () => {
       ).code,
     ).toBe(0);
     expect((await run("lines")).out.join("\n")).toContain(
-      "sw-shop\t+302102222222\tfallback +306922222222\tnot billed\tvia signalwire",
+      "sw-shop\t+302102222222\tfallback +306922222222\tnot billed\ton SignalWire",
     );
     expect(
       await (await swPost(t, "/signalwire/voice", voiceForm(40))).text(),
     ).toContain("<Dial>+306922222222</Dial>");
     expect((await run("provider-line", "sw-shop", "twilio")).code).toBe(0);
-    expect((await run("lines")).out.join("\n")).not.toContain("via signalwire");
+    expect((await run("lines")).out.join("\n")).not.toContain("on SignalWire");
     expect(
       await (await swPost(t, "/signalwire/voice", voiceForm(41))).text(),
     ).toContain('language="el-GR"');
     expect((await run("provider-line", "sw-shop", "signalwire")).code).toBe(0);
-    expect((await run("lines")).out.join("\n")).toContain("via signalwire");
+    expect((await run("lines")).out.join("\n")).toContain("on SignalWire");
     expect((await run("provider-line", "sw-shop", "acme")).code).toBe(1);
     expect(
       (await run("add-line", "x-shop", "+302104444444", "--provider", "acme"))

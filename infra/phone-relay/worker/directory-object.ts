@@ -11,9 +11,11 @@ import {
   ALERT_GAP_MS,
   CUSTOMER_ID,
   E164,
+  isProvider,
   LINE_NAME,
   type Line,
   outageAlert,
+  PROVIDERS,
   SIP_LINE_ADDRESS,
 } from "../core";
 import { type SmtpConfig, sendMailOver } from "../smtp";
@@ -29,12 +31,6 @@ type LineRow = {
   provider?: string | null;
 };
 
-/** The phone providers a line can be at (#109, 16 Dec 2026). Twilio when none is stored. */
-const PROVIDERS = new Set<string>([
-  "twilio",
-  "signalwire",
-] satisfies NonNullable<Line["provider"]>[]);
-
 function toLine(row: LineRow): Line {
   return {
     name: row.name,
@@ -43,8 +39,8 @@ function toLine(row: LineRow): Line {
     ...(row.fallback ? { fallback: row.fallback } : {}),
     ...(row.customer ? { customerId: row.customer } : {}),
     ...(row.sip ? { sip: row.sip } : {}),
-    ...(row.provider && row.provider !== "twilio" && PROVIDERS.has(row.provider)
-      ? { provider: row.provider as NonNullable<Line["provider"]> }
+    ...(row.provider && row.provider !== "twilio" && isProvider(row.provider)
+      ? { provider: row.provider }
       : {}),
   };
 }
@@ -61,7 +57,7 @@ export function validLine(value: unknown): value is Line {
       /^[0-9a-f]{64}$/.test(line.tokenSha256) &&
       (line.fallback === undefined ||
         (typeof line.fallback === "string" && E164.test(line.fallback))) &&
-      (line.provider === undefined || PROVIDERS.has(line.provider)),
+      (line.provider === undefined || isProvider(line.provider)),
   );
 }
 
@@ -205,6 +201,10 @@ export class DirectoryObject {
           line: this.lines("WHERE name = ?", line.name)[0],
         });
       }
+      case "/by-name":
+        return Response.json({
+          line: this.lines("WHERE name = ?", String(body.name))[0] ?? null,
+        });
       case "/provider": {
         const [line] = this.lines("WHERE name = ?", String(body.name));
         if (!line)
@@ -212,14 +212,14 @@ export class DirectoryObject {
             { error: `There is no line called ${String(body.name)}.` },
             { status: 404 },
           );
-        if (!PROVIDERS.has(String(body.provider)))
+        if (!isProvider(body.provider))
           return Response.json(
-            { error: `The provider is one of: ${[...PROVIDERS].join(", ")}.` },
+            { error: `The provider is one of: ${PROVIDERS.join(", ")}.` },
             { status: 400 },
           );
         this.sql.exec(
           "UPDATE lines SET provider = ? WHERE name = ?",
-          body.provider === "twilio" ? null : String(body.provider),
+          body.provider === "twilio" ? null : body.provider,
           line.name,
         );
         return Response.json({
@@ -276,8 +276,7 @@ export class DirectoryObject {
     if (!validLine(value))
       return Response.json(
         {
-          error:
-            "A line is a name (2-40 lower-case letters, digits, hyphens), a +E.164 number, a token SHA-256 and an optional +E.164 fallback.",
+          error: `A line is a name (2-40 lower-case letters, digits, hyphens), a +E.164 number, a token SHA-256, an optional +E.164 fallback and an optional provider (${PROVIDERS.join(", ")}).`,
         },
         { status: 400 },
       );

@@ -115,6 +115,12 @@ export type Env = {
   SIGNALWIRE_SIGNING_KEY?: string;
   /** SignalWire's voice for the Greek sentences, e.g. a Greek voice from its TTS list. Optional. */
   SIGNALWIRE_SAY_VOICE?: string;
+  /** Telnyx (#109): the account's webhook public key, base64, from Mission Control. Not secret. */
+  TELNYX_PUBLIC_KEY?: string;
+  /** Telnyx: BlackArk's Call Control app (connection) id. Not secret. */
+  TELNYX_CONNECTION_ID?: string;
+  /** Secret: a Telnyx API key, for the relay's commands on its own calls. */
+  TELNYX_API_KEY?: string;
 };
 
 /** The real runtime's globals, reached only when running on Workers. */

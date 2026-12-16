@@ -27,9 +27,32 @@ export type Line = {
   sip?: string;
   /**
    * The phone provider whose number this is (#109, Amgad 16 Dec 2026: not only Twilio). None: Twilio.
-   * A line takes webhooks only on its own provider's routes, checked with that provider's key.
+   * A line takes webhooks only on its own provider's routes, checked with that provider's key. Only
+   * the Workers relay takes other providers' calls; the Bun relay is Twilio only.
    */
-  provider?: "twilio" | "signalwire";
+  provider?: "twilio" | "signalwire" | "telnyx";
+};
+
+/**
+ * The providers a line may be on (#109): the one list the directory and the CLI both check against.
+ */
+export const PROVIDERS: readonly NonNullable<Line["provider"]>[] = [
+  "twilio",
+  "signalwire",
+  "telnyx",
+];
+
+export function isProvider(
+  value: unknown,
+): value is NonNullable<Line["provider"]> {
+  return PROVIDERS.includes(value as NonNullable<Line["provider"]>);
+}
+
+/** How the relay names each provider to people (the CLI's `lines`, its logs). */
+export const PROVIDER_NAMES: Record<NonNullable<Line["provider"]>, string> = {
+  twilio: "Twilio",
+  signalwire: "SignalWire",
+  telnyx: "Telnyx",
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */

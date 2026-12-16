@@ -4,8 +4,8 @@
 # Written by hand: wrangler is not a dependency of this repository. COO runs it pinned, from this
 # directory:  npx --yes wrangler@4.20.0 deploy
 # Secrets are never written here: `wrangler secret put NAME` (hidden prompt) for TWILIO_AUTH_TOKEN,
-# RELAY_SECRET, ADMIN_TOKEN, for the alert email ALERT_SMTP_PASSWORD, and for SignalWire
-# SIGNALWIRE_API_TOKEN and SIGNALWIRE_SIGNING_KEY.
+# RELAY_SECRET, ADMIN_TOKEN, for the alert email ALERT_SMTP_PASSWORD, for SignalWire
+# SIGNALWIRE_API_TOKEN and SIGNALWIRE_SIGNING_KEY, and for Telnyx TELNYX_API_KEY.
 #
 # Free plan: SQLite-backed Durable Objects only (`new_sqlite_classes`). No D1, KV, R2, Access or
 # Zero Trust: nothing here needs payment details on the account.
@@ -35,6 +35,11 @@ ALERT_TO = ""
 SIGNALWIRE_SPACE = ""        # e.g. blackark.signalwire.com
 SIGNALWIRE_PROJECT_ID = ""   # the Project ID, a UUID
 SIGNALWIRE_SAY_VOICE = ""    # optional: a Greek voice from SignalWire's TTS list, for the Greek sentences
+# Telnyx (#109, README "Telnyx"). Not secrets; COO fills them in. Empty: only /telnyx/… answers 503.
+# The account's webhook public key, base64, as Mission Control shows it (portal.telnyx.com → API Keys → Public Key).
+TELNYX_PUBLIC_KEY = ""
+# BlackArk's Call Control app id (shown on the app in the portal; Telnyx calls it connection_id).
+TELNYX_CONNECTION_ID = ""
 
 [[durable_objects.bindings]]
 name = "LINE"

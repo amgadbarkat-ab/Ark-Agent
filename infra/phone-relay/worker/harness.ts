@@ -81,6 +81,11 @@ export function setup(
     twilio?: boolean;
     /** True: a SignalWire space is set up as well (#109, 16 Dec 2026). */
     signalwire?: boolean;
+    /** Another provider's API stand-in (#109): answers its own URLs, nothing for the rest. */
+    api?: (
+      url: string,
+      init: RequestInit,
+    ) => Response | Promise<Response> | null | undefined;
   } = {},
 ) {
   const logs: string[] = [];
@@ -107,6 +112,8 @@ export function setup(
   /** Outgoing calls Twilio's stand-in creates get these ids, from 900 up. */
   let nextSid = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
+    const own = await options.api?.(url, init);
+    if (own) return own;
     if (url !== billingUrl) {
       twilio.push({
         url,

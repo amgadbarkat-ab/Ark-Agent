@@ -244,7 +244,7 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 4. **The line:**
    - a new one: `bun cli.ts add-line <name> +30XXXXXXXXXX <fallback> --provider signalwire`;
    - an existing one: `bun cli.ts provider-line <name> signalwire`, which keeps its token;
-   - `bun cli.ts lines` shows `via signalwire`. Billing is as before (`bill-line`).
+   - `bun cli.ts lines` shows `on SignalWire`. Billing is as before (`bill-line`).
 5. **The number in SignalWire** (Phone Numbers → the number → Voice settings), handled as **cXML/LaML webhooks**:
    - **When a call comes in:** `https://blackark-phone.blackark.workers.dev/signalwire/voice`, **POST**;
    - **Status change callback:** `https://blackark-phone.blackark.workers.dev/signalwire/status`, **POST**.
@@ -257,6 +257,93 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - one outgoing call from the app: it rings, and the ledger has a landline or mobile row;
 - `$W tail`: no `403` on `/signalwire/…`.
   - **A 403 means** the signature did not match: check `PUBLIC_BASE_URL` is exactly the address given to SignalWire, and that the Signing Key, not the API token, is the secret.
+
+## Telnyx (16 Dec 2026)
+
+Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
+
+**NOT TRIED ON A REAL CALL.** Everything below is built from Telnyx's public documentation and tested only against stand-ins (a fake Telnyx API, and webhooks signed with a key pair made in the test). The first real calls are COO's test calls below.
+
+**Where:** the Workers relay only (`worker/telnyx.ts`). The Bun relay (`relay.ts`) stays Twilio only.
+
+**What a Telnyx line does:** the same as a Twilio line, and the install cannot tell them apart. It gets the same `CA…` call ids, the same `call.start` / `call.status` / `call.end` messages, and the same base64 μ-law 8 kHz audio frames. Nothing changes on `/line`.
+- **Billing:** the same balance rules. Busy when the first minute can't be paid. Each next minute set aside before it starts, and the Greek time-up sentence when it can't be. The forwarded leg charged at its own rate. The charge sent when the call ends.
+- **Fallback:** the same. With no install, or the install drops, or it asks for a hand-over, the caller goes to the line's own fallback. With none, the caller hears the Greek sorry.
+- **Outgoing calls (v0.1.72):** the same checks. Greek numbers only, the limits, the balance, and one call per request id. Telnyx places the call from the line's own number.
+
+**How, and why Call Control rather than TeXML:**
+- Each step the relay takes mid-call is one documented Call Control command on the call: stop the stream, put the caller through, say one sentence, hang up.
+- The webhooks are JSON with one Ed25519 signature scheme.
+- Bidirectional μ-law streaming is a parameter of `answer` and `dial`.
+- The line object still decides in TwiML, exactly as for Twilio. `telnyx.ts` carries out those few TwiML answers (Reject, Say, Dial to the fallback, Connect/Stream, Hangup) as Telnyx commands. Anything else is hung up.
+
+**What it trusts:**
+
+| From | Checked by |
+|---|---|
+| Telnyx webhooks (`POST /telnyx/webhook`) | `telnyx-signature-ed25519` over `{telnyx-timestamp}\|{body}`, with `TELNYX_PUBLIC_KEY`; the timestamp within 5 minutes of now; `connection_id` must be `TELNYX_CONNECTION_ID`. Anything unsigned is refused (403) |
+| A new incoming call | found by the number called (E.164), and only on a line marked Telnyx. Any other number hears the Greek sorry |
+| Later webhooks of a call | the line named in the `client_state` the relay itself set, and only for a call that line object knows. A forwarded leg must name a call of that line |
+| Telnyx's media socket (`wss /telnyx/media/<line>`) | the one-time key from the signed `answer`, as for Twilio (SHA-256 only, 30 s, single use). Telnyx's signature on the upgrade is checked whenever it is sent |
+| A repeated webhook (Telnyx retries) | dropped by its event id, so nothing is charged twice |
+
+**Call ids:** a Telnyx call is `CA` plus the first 32 hex characters of SHA-256 of `telnyx:` + its `call_control_id`.
+- The same call always gets the same id, so blackark.uk takes its charge once.
+- No Telnyx id can be, or replay, a Twilio CallSid.
+- **No blackark.uk change is needed.**
+
+**What differs from Twilio (the closest safe behaviour):**
+- **Speaking waits for the answer.** Telnyx speaks, and puts a call through, only once the call is answered. So for the sorry and the fallback, the relay answers first, then acts when Telnyx's signed `call.answered` comes. The caller may hear a moment of silence first.
+- **The fallback shows the line's own number,** never the caller's. Telnyx takes a number on the account, and the Workers relay keeps no caller's number to show.
+- **Time-up:** the call is hung up 9 s after the Greek sentence starts, even if Telnyx never reports that the sentence ended. That is before the unpaid minute. The sorry for a number that is no line has no such backstop: it ends when Telnyx reports the sentence ended. No customer pays for that call.
+- **Seconds charged:** from Telnyx's `call.answered` time to its `call.hangup` time. If `call.answered` is lost, an incoming call counts from the relay's own answer. An outgoing call whose `call.answered` is lost is not charged: that cost is BlackArk's.
+- **The Greek voice:** Telnyx's `speak` with Azure's Greek voice (`Azure.el-GR-AthinaNeural`), not Twilio's `<Say language="el-GR">`.
+- **A stream that is not μ-law 8 kHz** is closed. The call then goes on as after any stream: hung up on a billed line, put through to the fallback otherwise.
+- **SIP addresses** (the Twilio SIP Domain route above) are Twilio only. A Telnyx call must come in on a number.
+
+**Set-up (COO).** Nothing is bought here: the Telnyx account, numbers and prepaid balance are Amgad's decision.
+1. **Telnyx portal:**
+   - Create a **Call Control** application (Voice API).
+   - Set its webhook URL to `https://blackark-phone.blackark.workers.dev/telnyx/webhook`, API v2, HTTP POST.
+   - Assign the line's number to it.
+   - Allow outgoing calls to Greece in its Outbound Voice Profile, for outgoing calls.
+2. **The two plain settings in `worker/wrangler.toml`** (not secrets):
+   - `TELNYX_PUBLIC_KEY`: the account's public key, base64, from the portal's API Keys → Public Key page.
+   - `TELNYX_CONNECTION_ID`: the Call Control app's id.
+3. **The secret,** at wrangler's hidden prompt, never in a file or a chat: `$W secret put TELNYX_API_KEY`, a Telnyx API key (portal → API Keys).
+   - Until all three are set, only `/telnyx/…` answers 503. Twilio lines are unaffected.
+4. **Redeploy:** `$W deploy` from `worker/`.
+5. **The line:** `bun cli.ts add-line <name> +30XXXXXXXXXX <fallback> --provider telnyx`.
+   - Or, for a line that already exists: `bun cli.ts provider-line <name> telnyx`. Its token stays the same.
+   - `bill-line` works as for any line.
+   - `bun cli.ts lines` shows `on Telnyx`.
+
+**Test calls after set-up:**
+- one call with the install connected: answered in Greek; it shows in the app's call log with the caller's number; the board's ledger has an incoming row with the right seconds;
+- one call with the install closed: after a moment it rings the fallback, which shows the line's number; the ledger has the forwarded row;
+- one call to a billed line at zero balance: busy, not answered, nothing charged;
+- one approved outgoing call to a Greek landline: it rings from the line's number; the ledger has a landline row;
+- in `$W tail`: no refused webhooks (403) during the calls. If the webhooks are refused, check `TELNYX_PUBLIC_KEY` and `TELNYX_CONNECTION_ID`.
+
+**Tests:** `bun test infra/phone-relay/worker/telnyx.test.ts`:
+- unsigned, badly signed, stale, future-dated and other-app webhooks refused;
+- 503 until set up;
+- the call id rule;
+- the sorry, then the hang-up;
+- the fallback with no install;
+- answered with a μ-law stream; audio, DTMF, clear and mark both ways; the media key working once; a forged upgrade signature refused;
+- a non-μ-law stream;
+- the install dropping;
+- the hand-over and the hang-up;
+- busy;
+- charged at the end, and not again for a repeated webhook;
+- the lost `call.answered`;
+- an unanswered call not charged;
+- the forwarded leg charged, then the call ended;
+- a leg naming another line's call ignored;
+- the time-up with its hang-up backstop;
+- outgoing calls: placed, streamed and charged; ended with their stream; the refusals;
+- the CLI.
 
 ## On Cloudflare Workers (Free plan)
 

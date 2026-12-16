@@ -39,11 +39,14 @@ import {
   MINUTE_MS,
   OUT_MAX_DAY,
   OUT_MAX_LIVE,
+  OUT_MAX_SECONDS,
   OUT_PENDING_MS,
+  OUT_RING_SECONDS,
   OUT_TIME_UP,
   outgoingKind,
   outgoingTwiml,
   PENDING_MS,
+  PROVIDER_NAMES,
   parseBalanceView,
   parseDeskMessage,
   parseDial,
@@ -71,6 +74,15 @@ import {
   swRedirectRequest,
   validCallId,
 } from "./signalwire";
+import {
+  decodeState,
+  fromTelnyxMedia,
+  TelnyxCalls,
+  type TelnyxEvent,
+  telnyxCallId,
+  telnyxReady,
+  toTelnyxMedia,
+} from "./telnyx";
 import type {
   CfWebSocket,
   DurableObjectState,
@@ -88,6 +100,8 @@ export const PONG = '{"type":"pong"}';
 type DeskAttachment = { kind: "desk" };
 type TwilioAttachment = {
   kind: "twilio";
+  /** The media socket is Telnyx's (#109): its frames are turned into Twilio's and back. */
+  telnyx?: boolean;
   callId?: string;
   streamSid?: string;
   startedAt?: number;
@@ -121,6 +135,8 @@ export class LineObject {
   private retryMs: number;
   /** Live calls' media sockets by call id; rebuilt from attachments after hibernation. */
   private calls = new Map<string, CfWebSocket>();
+  /** The line's Telnyx calls (#109): their ids, and the steps that wait on Telnyx's webhooks. */
+  private telnyx: TelnyxCalls;
 
   constructor(
     private state: DurableObjectState,
@@ -156,6 +172,7 @@ export class LineObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS sw_next (key TEXT PRIMARY KEY, call TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)",
     );
+    this.telnyx = new TelnyxCalls(this.sql, env, platform);
     state.setWebSocketAutoResponse(platform.autoResponse(PING, PONG));
   }
 
@@ -267,6 +284,11 @@ export class LineObject {
   /** Moves a live call to new TwiML through its provider's API: hand-over or hang-up. */
   private async redirect(callId: string, body: string): Promise<boolean> {
     const line = this.line();
+    // A Telnyx call is changed by Telnyx's commands, from the same TwiML (#109).
+    if (this.telnyx.has(callId))
+      return line
+        ? this.telnyx.apply(callId, body, line, "redirect", this.byeMs())
+        : false;
     const request =
       line?.provider === "signalwire"
         ? swRedirectRequest(
@@ -618,6 +640,8 @@ export class LineObject {
       this.setMeta("refreshAt", String(refreshAt));
       times.push(refreshAt);
     } else this.setMeta("refreshAt", null);
+    const bye = this.telnyx.nextBye();
+    if (bye !== null) times.push(bye);
     if (times.length === 0) await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(Math.min(...times));
   }
@@ -646,6 +670,7 @@ export class LineObject {
         if (view) this.tellDesk(view);
       }
     }
+    await this.telnyx.hangUpDue(now);
     await this.reschedule();
   }
 
@@ -664,6 +689,8 @@ export class LineObject {
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
           kind: "twilio",
+          telnyx:
+            new URL(request.url).searchParams.get("provider") === "telnyx",
         } satisfies TwilioAttachment);
         return this.platform.upgraded(client);
       }
@@ -680,13 +707,90 @@ export class LineObject {
     if (!line) return new Response("Not found.", { status: 404 });
     const form = (await request.json()) as Record<string, string>;
     let answer: Response;
-    if (path === "/voice") answer = await this.voice(form, line);
+    if (path === "/telnyx")
+      answer = await this.onTelnyx(form as unknown as TelnyxEvent, line);
+    else if (path === "/voice") answer = await this.voice(form, line);
     else if (path === "/status") answer = await this.status(form);
     else if (path === "/dialed") answer = await this.dialed(form, line);
     else if (path === "/next") answer = await this.next(form, line);
     else answer = new Response("Not found.", { status: 404 });
     await this.reschedule();
     return answer;
+  }
+
+  /** How long a last sentence may run before its call is hung up regardless (Telnyx, #109). */
+  private byeMs(): number {
+    return Math.round(this.marginMs * 0.75);
+  }
+
+  /**
+   * A Telnyx webhook the Worker verified (#109), as the Twilio requests this object already takes:
+   * a new call is `/voice`, its end `/status`, a forwarded leg's end `/dialed`. The TwiML they
+   * answer is carried out by Telnyx's commands. A repeated webhook is dropped.
+   */
+  private async onTelnyx(event: TelnyxEvent, line: Line): Promise<Response> {
+    const done = new Response(null, { status: 200 });
+    const payload = event.payload ?? {};
+    const ccid = String(payload.call_control_id ?? "");
+    if (!ccid || !this.telnyx.firstTime(String(event.id))) return done;
+    const state = decodeState(payload.client_state);
+    if (event.type === "call.initiated" && payload.direction === "incoming") {
+      const callId = await telnyxCallId(ccid);
+      this.telnyx.remember(callId, ccid);
+      const answer = await this.voice(
+        { CallSid: callId, From: payload.from ?? "", To: payload.to ?? "" },
+        line,
+      );
+      await this.telnyx.apply(
+        callId,
+        await answer.text(),
+        line,
+        "initial",
+        this.byeMs(),
+      );
+      return done;
+    }
+    // A leg the relay put a call through to: only for a call of this line.
+    if (state.fwd) {
+      if (!this.telnyx.has(state.fwd)) return done;
+      if (event.type === "call.answered")
+        this.telnyx.legAnswered(ccid, state.fwd, event.at);
+      if (event.type === "call.hangup") {
+        const seconds = this.telnyx.legEnded(ccid, event.at);
+        if (seconds > 0)
+          await this.dialed(
+            { CallSid: state.fwd, DialCallDuration: String(seconds) },
+            line,
+          );
+        // As Twilio's <Dial>: when the forwarded leg ends, so does the call.
+        await this.redirect(state.fwd, "<Hangup/>");
+      }
+      return done;
+    }
+    const callId = await telnyxCallId(ccid);
+    if (!this.telnyx.has(callId)) return done;
+    if (event.type === "call.answered") {
+      const next = this.telnyx.answered(callId, event.at);
+      if (next)
+        await this.telnyx.apply(callId, next, line, "answered", this.byeMs());
+    } else if (event.type === "call.hangup") {
+      const ended = this.telnyx.ended(callId, event.at, payload.hangup_cause);
+      if (ended)
+        await this.status({
+          CallSid: callId,
+          CallStatus: ended.status,
+          CallDuration: String(ended.duration),
+        });
+    } else if (
+      event.type === "streaming.stopped" ||
+      event.type === "streaming.failed"
+    ) {
+      // What TwiML would do after <Connect>: hang up, or the fallback for a line nobody pays for.
+      const after = this.telnyx.takeAfter(callId);
+      if (after)
+        await this.telnyx.apply(callId, after, line, "redirect", this.byeMs());
+    }
+    return done;
   }
 
   private acceptDesk(): Response {
@@ -838,13 +942,16 @@ export class LineObject {
     }
     const attachment = twilio.deserializeAttachment() as TwilioAttachment;
     const frame = deskToTwilio(message, attachment.streamSid);
-    if (frame) twilio.send(frame);
+    const sent = frame && attachment.telnyx ? toTelnyxMedia(frame) : frame;
+    if (sent) twilio.send(sent);
   }
 
   private async onTwilioMessage(socket: CfWebSocket, raw: string) {
-    const event = parseTwilioEvent(raw);
-    if (!event) return;
     const attachment = socket.deserializeAttachment() as TwilioAttachment;
+    const event = attachment?.telnyx
+      ? await fromTelnyxMedia(raw)
+      : parseTwilioEvent(raw);
+    if (!event) return;
     if (event.event === "start") {
       const key = event.start?.customParameters?.key ?? "";
       const hash = key ? await sha256HexWeb(key) : "";
@@ -868,6 +975,7 @@ export class LineObject {
       }
       socket.serializeAttachment({
         kind: "twilio",
+        telnyx: attachment?.telnyx,
         callId: entry.call,
         streamSid: event.start.streamSid,
         startedAt: Date.now(),
@@ -932,12 +1040,8 @@ export class LineObject {
     if (!kind) return reply({ ok: false, reason: "number" });
     if (!line || !this.customer())
       return reply({ ok: false, reason: "not-billed" });
-    const viaSignalwire = line.provider === "signalwire";
-    if (
-      viaSignalwire
-        ? !signalwireReady(this.env)
-        : !ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? "")
-    )
+    const provider = line.provider ?? "twilio";
+    if (!this.providerReady(provider))
       return reply({ ok: false, reason: "unavailable" });
     const now = Date.now();
     this.sql.exec("DELETE FROM outgoing WHERE at < ?", now - DAY_MS);
@@ -988,43 +1092,26 @@ export class LineObject {
       rate,
     );
     const key = randomKey();
-    const base = this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
-    const host = new URL(base).host;
-    const answered = outgoingTwiml(
-      `wss://${host}${routePrefix(line)}/media/${line.name}`,
-      key,
-    );
-    const request = viaSignalwire
-      ? swDialRequest(this.env, {
-          from: line.number,
-          to: message.to,
-          url: await this.nextUrl(line, hold, answered),
-          statusCallback: `${base}/signalwire/status`,
-        })
-      : dialRequest(this.env.TWILIO_ACCOUNT_SID, this.env.TWILIO_AUTH_TOKEN, {
-          from: line.number,
-          to: message.to,
-          twiml: answered,
-          statusCallback: `${base}/twilio/status`,
-        });
-    const response = await this.platform
-      .fetch(request.url, request.init)
-      .catch(() => null);
-    const sid = response?.ok
-      ? String(
-          (
-            (await response.json().catch(() => null)) as {
-              sid?: unknown;
-            } | null
-          )?.sid ?? "",
-        )
-      : "";
+    const host = new URL(this.env.PUBLIC_BASE_URL).host;
+    const sid =
+      provider === "telnyx"
+        ? await this.telnyx.dial({
+            line: line.name,
+            from: line.number,
+            to: message.to,
+            streamUrl: `wss://${host}/telnyx/media/${line.name}`,
+            key,
+            requestId: message.requestId,
+            ringSeconds: OUT_RING_SECONDS,
+            maxSeconds: OUT_MAX_SECONDS,
+          })
+        : await this.twilioDial(line, message.to, key, hold);
     if (!validCallId(line, sid)) {
       this.sql.exec("DELETE FROM meters WHERE call = ?", hold);
       this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
       this.sql.exec("DELETE FROM sw_next WHERE call = ?", hold);
       this.log(
-        `line=${name}: outgoing call NOT PLACED (${viaSignalwire ? "SignalWire" : "Twilio"} refused)`,
+        `line=${name}: outgoing call NOT PLACED (${PROVIDER_NAMES[provider]} refused)`,
       );
       return reply({ ok: false, reason: "failed" });
     }
@@ -1040,6 +1127,58 @@ export class LineObject {
     );
     this.log(`call ${sid} line=${name}: outgoing call placed (${kind})`);
     return reply({ ok: true, callId: sid });
+  }
+
+  /** Whether the provider's settings are there for the relay to place a call through it. */
+  private providerReady(provider: NonNullable<Line["provider"]>): boolean {
+    switch (provider) {
+      case "signalwire":
+        return signalwireReady(this.env);
+      case "telnyx":
+        return telnyxReady(this.env);
+      default:
+        return ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? "");
+    }
+  }
+
+  /**
+   * Twilio's REST call that places an outgoing call, or SignalWire's (the same API; its cXML is
+   * fetched from this relay under a one-time key, kept on the `hold` id until the call has its own):
+   * the call's id, or "".
+   */
+  private async twilioDial(line: Line, to: string, key: string, hold: string) {
+    const base = this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+    const host = new URL(base).host;
+    const answered = outgoingTwiml(
+      `wss://${host}${routePrefix(line)}/media/${line.name}`,
+      key,
+    );
+    const request =
+      line.provider === "signalwire"
+        ? swDialRequest(this.env, {
+            from: line.number,
+            to,
+            url: await this.nextUrl(line, hold, answered),
+            statusCallback: `${base}/signalwire/status`,
+          })
+        : dialRequest(this.env.TWILIO_ACCOUNT_SID, this.env.TWILIO_AUTH_TOKEN, {
+            from: line.number,
+            to,
+            twiml: answered,
+            statusCallback: `${base}/twilio/status`,
+          });
+    const response = await this.platform
+      .fetch(request.url, request.init)
+      .catch(() => null);
+    return response?.ok
+      ? String(
+          (
+            (await response.json().catch(() => null)) as {
+              sid?: unknown;
+            } | null
+          )?.sid ?? "",
+        )
+      : "";
   }
 
   /** Tells the install once that a call's stream ended (the mark survives hibernation). */
