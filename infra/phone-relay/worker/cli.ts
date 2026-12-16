@@ -7,6 +7,7 @@
  *   read -rs PHONE_ADMIN_TOKEN && export PHONE_ADMIN_TOKEN     # the ADMIN_TOKEN Worker secret
  *   bun cli.ts add-line <name> <+twilio-number> [<+fallback>]  prints the line token ONCE
  *   bun cli.ts bill-line <name> <customer-id|none>             pays the line from that prepaid balance
+ *   bun cli.ts sip-line <name> <sip-domain|none>               binds an unguessable SIP address to it
  *   bun cli.ts remove-line <name>                               its install is let go and refused
  *   bun cli.ts lines
  *   bun cli.ts alerts                                           BlackArk's recent internal alerts
@@ -31,7 +32,7 @@ export type CliOptions = {
 };
 
 const USE =
-  "Use: add-line <name> <+number> [<+fallback>] | bill-line <name> <customer-id|none> | remove-line <name> | lines | alerts";
+  "Use: add-line <name> <+number> [<+fallback>] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | remove-line <name> | lines | alerts";
 
 export async function runCli(
   args: string[],
@@ -134,6 +135,26 @@ export async function runCli(
       );
       return 0;
     }
+    case "sip-line": {
+      // An unguessable user part: the SIP address is what lets a call in, so it must not be the
+      // public number (Security Engineer, PR 250).
+      const domain = (third ?? "").toLowerCase();
+      if (domain !== "none" && !/^[a-z0-9.-]{3,253}$/.test(domain))
+        return fail(
+          "Give the Twilio SIP Domain, e.g. blackark.sip.twilio.com, or none.",
+        );
+      const user = `l${[...crypto.getRandomValues(new Uint8Array(12))]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("")}`;
+      const sip = domain === "none" ? null : `${user}@${domain}`;
+      if (!(await admin("sip", { name, sip }))) return 1;
+      io.out(
+        sip
+          ? `Line ${name} takes SIP calls on sip:${sip}. Forward the number to that address at the provider.`
+          : `Line ${name} no longer takes SIP calls.`,
+      );
+      return 0;
+    }
     case "remove-line":
       if (!(await admin("remove", { name }))) return 1;
       io.out(`Line ${name} removed. Its install can no longer connect.`);
@@ -143,7 +164,7 @@ export async function runCli(
       if (!answer) return 1;
       for (const line of answer.lines as Line[])
         io.out(
-          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}`,
+          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}`,
         );
       return 0;
     }

@@ -32,7 +32,9 @@ import {
   forwardKind,
   GIVE_UP_MS,
   handOver,
+  isSipAddress,
   type Line,
+  lineNumberFromAddress,
   MARGIN_MS,
   MAX_CALL_MS,
   MINUTE_MS,
@@ -133,6 +135,10 @@ export class LineObject {
     );
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS pending (key TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL)",
+    );
+    // Calls that came in through a SIP Domain: their hand-over shows the line's own number (#109).
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS via_sip (call TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     );
     // Outgoing calls of the last 24 hours, for the limits; never the number dialled.
     this.sql.exec(
@@ -311,13 +317,22 @@ export class LineObject {
 
   // ---- the prepaid balance ---------------------------------------------------------------------
 
-  private forwardTwiml(): string {
+  private forwardTwiml(callId?: string): string {
     const line = this.line() ?? undefined;
+    const viaSip =
+      callId !== undefined &&
+      this.sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM via_sip WHERE call = ?",
+          callId,
+        )
+        .toArray()[0]?.n === 1;
     return handOver(
       line,
       this.customer()
         ? `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/twilio/dialed`
         : undefined,
+      viaSip,
     );
   }
 
@@ -427,7 +442,7 @@ export class LineObject {
         callId,
       );
     }
-    const ok = await this.redirect(callId, this.forwardTwiml());
+    const ok = await this.redirect(callId, this.forwardTwiml(callId));
     this.log(
       `call ${callId} line=${line.name}: ${why}, hand-over ${ok ? "sent" : "failed"}`,
     );
@@ -624,6 +639,16 @@ export class LineObject {
     if (!CALL_SID.test(callId)) return twiml(SORRY);
     const now = Date.now();
     this.sql.exec("DELETE FROM pending WHERE at < ?", now - PENDING_MS);
+    this.sql.exec("DELETE FROM via_sip WHERE at < ?", now - DAY_MS);
+    if (isSipAddress(form.From)) {
+      this.sql.exec(
+        "INSERT OR REPLACE INTO via_sip (call, at) VALUES (?, ?)",
+        callId,
+        now,
+      );
+    } else {
+      this.sql.exec("DELETE FROM via_sip WHERE call = ?", callId);
+    }
     const connected = Boolean(this.desk());
     if (this.customer()) {
       const refused = await this.admit(callId, !connected);
@@ -633,7 +658,7 @@ export class LineObject {
       this.log(
         `call ${callId} line=${line.name}: install not connected, handed over`,
       );
-      return twiml(this.forwardTwiml());
+      return twiml(this.forwardTwiml(callId));
     }
     const key = randomKey();
     this.sql.exec(
@@ -643,10 +668,12 @@ export class LineObject {
       now,
     );
     const host = new URL(this.env.PUBLIC_BASE_URL).host;
-    const from = E164.test(form.From ?? "") ? (form.From as string) : "";
+    // A SIP caller's number is the one in its address.
+    const caller = lineNumberFromAddress(form.From ?? "");
+    const from = E164.test(caller) ? caller : "";
     return twiml(
       // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
-      `<Connect><Stream url="wss://${xml(host)}/twilio/media/${xml(line.name)}"><Parameter name="key" value="${xml(key)}"/><Parameter name="from" value="${xml(from)}"/></Stream></Connect>${this.customer() ? "<Hangup/>" : this.forwardTwiml()}`,
+      `<Connect><Stream url="wss://${xml(host)}/twilio/media/${xml(line.name)}"><Parameter name="key" value="${xml(key)}"/><Parameter name="from" value="${xml(from)}"/></Stream></Connect>${this.customer() ? "<Hangup/>" : this.forwardTwiml(callId)}`,
     );
   }
 

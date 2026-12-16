@@ -57,7 +57,9 @@ import {
   forwardKind,
   GIVE_UP_MS,
   handOver,
+  isSipAddress,
   type Line,
+  lineNumberFromAddress,
   lineNumberOf,
   MARGIN_MS,
   MAX_CALL_MS,
@@ -79,9 +81,11 @@ import {
   REFRESH_MS,
   RETRY_MS,
   redirectRequest,
+  SIP_LINE_ADDRESS,
   SORRY,
   sameText,
   signatureBase,
+  sipAddressOf,
   TIME_UP,
   twilioToDesk,
   twiml,
@@ -169,7 +173,9 @@ export function linesFromFile(path: string): () => Line[] {
           (typeof line.fallback === "string" && E164.test(line.fallback))) &&
         (line.customerId === undefined ||
           (typeof line.customerId === "string" &&
-            CUSTOMER_ID.test(line.customerId))),
+            CUSTOMER_ID.test(line.customerId))) &&
+        (line.sip === undefined ||
+          (typeof line.sip === "string" && SIP_LINE_ADDRESS.test(line.sip))),
     );
     seen = mtime;
     return cached;
@@ -204,8 +210,16 @@ export function createRelay(config: RelayConfig) {
     { twilio: ServerWebSocket<SocketData>; line: Line; startedAt: number }
   >();
 
-  function lineFor(number: string): Line | undefined {
-    return config.lines().find((line) => line.number === number);
+  /**
+   * The line a call is for: by its number, or, for a call through a SIP Domain, by the SIP address
+   * bound to it. Never by a number written in a SIP address (Security Engineer, PR 250).
+   */
+  function lineFor(address: string): Line | undefined {
+    if (isSipAddress(address)) {
+      const sip = sipAddressOf(address);
+      return sip ? config.lines().find((line) => line.sip === sip) : undefined;
+    }
+    return config.lines().find((line) => line.number === address);
   }
 
   // ---- the prepaid balance ---------------------------------------------------------------------
@@ -275,11 +289,19 @@ export function createRelay(config: RelayConfig) {
     return Boolean(config.billing && line?.customerId);
   }
 
+  /**
+   * Calls that came in through a SIP Domain, with when: their hand-over shows the line's own number.
+   * Pruned after a day, as the Workers relay does, since a call handed straight over or refused never
+   * reaches `endCall` (Security Engineer, PR 250).
+   */
+  const viaSip = new Map<string, number>();
+
   /** The fallback dial, reporting its minutes back here when the line is billed. */
-  function forward(line: Line | undefined): string {
+  function forward(line: Line | undefined, callId?: string): string {
     return handOver(
       line,
       billed(line) ? `${config.publicBaseUrl}/twilio/dialed` : undefined,
+      callId !== undefined && viaSip.has(callId),
     );
   }
 
@@ -467,7 +489,7 @@ export function createRelay(config: RelayConfig) {
       meter.reservedForward += rate;
       meter.forward = kind;
     }
-    void redirect(callId, forward(line)).then((ok) =>
+    void redirect(callId, forward(line, callId)).then((ok) =>
       log(
         `call ${callId} line=${line.name}: ${why}, hand-over ${ok ? "sent" : "failed"}`,
       ),
@@ -601,6 +623,7 @@ export function createRelay(config: RelayConfig) {
     const call = calls.get(callId);
     if (!call) return;
     calls.delete(callId);
+    viaSip.delete(callId);
     toDesk(call.line, { type: "call.end", callId });
     log(
       `call ${callId} line=${call.line.name} ended (${reason}) after ${Math.round((Date.now() - call.startedAt) / 1000)}s`,
@@ -661,6 +684,10 @@ export function createRelay(config: RelayConfig) {
       const callId = form.CallSid ?? "";
       const line = lineFor(form.To ?? "");
       if (!line || !CALL_SID.test(callId)) return twiml(SORRY);
+      const now = Date.now();
+      for (const [id, at] of viaSip) if (now - at > DAY_MS) viaSip.delete(id);
+      if (isSipAddress(form.From)) viaSip.set(callId, now);
+      else viaSip.delete(callId);
       if (billed(line)) {
         const refused = await admit(line, callId, !desks.has(line.name));
         if (refused) return twiml(refused);
@@ -669,14 +696,20 @@ export function createRelay(config: RelayConfig) {
         log(
           `call ${callId} line=${line.name}: install not connected, handed over`,
         );
-        return twiml(forward(line));
+        return twiml(forward(line, callId));
       }
       const key = randomBytes(24).toString("base64url");
-      pending.set(key, { callId, line, from: form.From ?? "", at: Date.now() });
+      // A SIP caller's number is the one in its address.
+      pending.set(key, {
+        callId,
+        line,
+        from: lineNumberFromAddress(form.From ?? ""),
+        at: Date.now(),
+      });
       const host = new URL(config.publicBaseUrl).host;
       return twiml(
         // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
-        `<Connect><Stream url="wss://${xml(host)}/twilio/media"><Parameter name="key" value="${xml(key)}"/></Stream></Connect>${billed(line) ? "<Hangup/>" : forward(line)}`,
+        `<Connect><Stream url="wss://${xml(host)}/twilio/media"><Parameter name="key" value="${xml(key)}"/></Stream></Connect>${billed(line) ? "<Hangup/>" : forward(line, callId)}`,
       );
     }
 

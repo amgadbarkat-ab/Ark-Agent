@@ -78,6 +78,26 @@ describe("the line CLI", () => {
     expect((await run("remove-line", "nobody")).code).toBe(1);
   });
 
+  test("sip-line binds an unguessable SIP address to a line, prints it, and none removes it (PR 250)", async () => {
+    const t = setup();
+    made.push(t);
+    const run = cli(t);
+    await run("add-line", "demo-shop", "+302101234567");
+    const bound = await run("sip-line", "demo-shop", "blackark.sip.twilio.com");
+    expect(bound.code).toBe(0);
+    const address = /sip:(l[0-9a-f]{24}@blackark\.sip\.twilio\.com)/.exec(
+      bound.out.join("\n"),
+    )?.[1];
+    expect(address).toBeDefined();
+    // Listed by its domain only: the address lets a call in, so it is shown once, like a token.
+    const listed = (await run("lines")).out.join("\n");
+    expect(listed).toContain("SIP on blackark.sip.twilio.com");
+    expect(listed).not.toContain(address as string);
+    expect((await run("sip-line", "demo-shop", "none")).code).toBe(0);
+    expect((await run("lines")).out.join("\n")).not.toContain("SIP on");
+    expect((await run("sip-line", "demo-shop", "not a domain")).code).toBe(1);
+  });
+
   test("a wrong admin token is refused, with no token printed", async () => {
     const t = setup({ billing: false });
     made.push(t);

@@ -14,6 +14,7 @@ import {
   LINE_NAME,
   type Line,
   outageAlert,
+  SIP_LINE_ADDRESS,
 } from "../core";
 import { type SmtpConfig, sendMailOver } from "../smtp";
 import type { DurableObjectState, Env, Platform, SqlStorage } from "./types";
@@ -24,6 +25,7 @@ type LineRow = {
   token_sha256: string;
   fallback: string | null;
   customer: string | null;
+  sip?: string | null;
 };
 
 function toLine(row: LineRow): Line {
@@ -33,6 +35,7 @@ function toLine(row: LineRow): Line {
     tokenSha256: row.token_sha256,
     ...(row.fallback ? { fallback: row.fallback } : {}),
     ...(row.customer ? { customerId: row.customer } : {}),
+    ...(row.sip ? { sip: row.sip } : {}),
   };
 }
 
@@ -99,6 +102,16 @@ export class DirectoryObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS lines (name TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, token_sha256 TEXT NOT NULL UNIQUE, fallback TEXT, customer TEXT)",
     );
+    // The SIP address bound to a line (PR 250), added to a directory made before it.
+    const columns = this.sql
+      .exec<{ name: string }>("PRAGMA table_info(lines)")
+      .toArray()
+      .map((row) => row.name);
+    if (!columns.includes("sip"))
+      this.sql.exec("ALTER TABLE lines ADD COLUMN sip TEXT");
+    this.sql.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS lines_sip ON lines (sip) WHERE sip IS NOT NULL",
+    );
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
     );
@@ -140,6 +153,44 @@ export class DirectoryObject {
         return Response.json({
           line: this.lines("WHERE number = ?", String(body.number))[0] ?? null,
         });
+      case "/by-sip":
+        return Response.json({
+          line: this.lines("WHERE sip = ?", String(body.sip))[0] ?? null,
+        });
+      case "/sip": {
+        const [line] = this.lines("WHERE name = ?", String(body.name));
+        if (!line)
+          return Response.json(
+            { error: `There is no line called ${String(body.name)}.` },
+            { status: 404 },
+          );
+        const sip = body.sip === null ? null : String(body.sip).toLowerCase();
+        if (sip !== null && !SIP_LINE_ADDRESS.test(sip))
+          return Response.json(
+            {
+              error:
+                "A SIP address is user@domain, the user part 16 or more letters and digits.",
+            },
+            { status: 400 },
+          );
+        if (
+          sip !== null &&
+          this.lines("WHERE sip = ? AND name != ?", sip, line.name).length > 0
+        )
+          return Response.json(
+            { error: "That SIP address is another line's." },
+            { status: 409 },
+          );
+        this.sql.exec(
+          "UPDATE lines SET sip = ? WHERE name = ?",
+          sip,
+          line.name,
+        );
+        return Response.json({
+          ok: true,
+          line: this.lines("WHERE name = ?", line.name)[0],
+        });
+      }
       case "/by-token":
         return Response.json({
           line:

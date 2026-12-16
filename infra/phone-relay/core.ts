@@ -18,7 +18,35 @@ export type Line = {
   fallback?: string;
   /** The ArkAgent customer whose prepaid phone balance pays for this line. None: not billed. */
   customerId?: string;
+  /**
+   * The SIP address this line takes calls on through a Twilio SIP Domain, `user@domain`, lower case,
+   * with an unguessable user part (`cli.ts sip-line`). None: the line refuses SIP calls. Never found by
+   * the number in a SIP address: anybody able to send into the domain could then call, and charge, any
+   * line (Security Engineer, PR 250).
+   */
+  sip?: string;
 };
+
+/** A SIP address as a line holds it: `user@domain`, lower case. */
+export const SIP_LINE_ADDRESS =
+  /^[a-z0-9][a-z0-9._-]{15,63}@[a-z0-9.-]{3,253}$/;
+
+/**
+ * The `user@domain` of a SIP address, lower case, without scheme, angle brackets or parameters, for
+ * finding the line bound to it. Empty for anything that is not a SIP address.
+ */
+export function sipAddressOf(address: string): string {
+  const trimmed = address.trim().replace(/^<|>$/g, "");
+  if (!/^sips?:/i.test(trimmed)) return "";
+  const bare =
+    (trimmed.replace(/^sips?:/i, "").split(";")[0] ?? "")
+      .split("?")[0]
+      ?.toLowerCase() ?? "";
+  // A port after the domain (`…sip.twilio.com:5060`) is not part of the address a line holds.
+  const [user, host = ""] = bare.split("@");
+  const bound = `${user}@${host.replace(/:\d{1,5}$/, "")}`;
+  return SIP_LINE_ADDRESS.test(bound) ? bound : "";
+}
 
 export type Rates = { incoming: number; landline: number; mobile: number };
 
@@ -152,7 +180,39 @@ export function parseDial(raw: string): DialMessage | null {
   return message as DialMessage;
 }
 
-/** The line a status report is about: an outgoing call's `From` is the line, an incoming one's `To`. */
+/**
+ * The line number a call is addressed to, from a phone number or a SIP address (#109, 16 Dec 2026).
+ *
+ * A Greek number at a SIP provider (Zadarma, Yuboto, didlogic, DIDWW, a telco's SIP trunk, a
+ * customer's own phone system) sends its calls to a Twilio SIP Domain, and Twilio then puts the SIP
+ * address in `To`: `sip:+30…@….sip.twilio.com`, rather than a number. The number is the part before
+ * the `@`, written by the provider as `+30…`, `30…`, `0030…` or the Greek national ten digits. A SIP
+ * address with no number in it names no line, and the caller hears the Greek sorry, as for a number
+ * that is not a line here.
+ */
+export function lineNumberFromAddress(address: string): string {
+  const trimmed = address.trim().replace(/^<|>$/g, "");
+  if (!/^sips?:/i.test(trimmed)) return trimmed;
+  let user = trimmed.replace(/^sips?:/i, "").split("@")[0] ?? "";
+  user = user.split(";")[0] ?? "";
+  try {
+    user = decodeURIComponent(user);
+  } catch {
+    return "";
+  }
+  user = user.replace(/[\s().-]/g, "");
+  if (/^\+[1-9]\d{7,14}$/.test(user)) return user;
+  if (/^00[1-9]\d{7,14}$/.test(user)) return `+${user.slice(2)}`;
+  // Greek national numbers: landlines start with 2, mobiles with 69, ten digits in all.
+  if (/^(2\d{9}|69\d{8})$/.test(user)) return `+30${user}`;
+  if (/^[1-9]\d{10,14}$/.test(user)) return `+${user}`;
+  return "";
+}
+
+/**
+ * The address a status report names its line by: an outgoing call's `From` is the line, an incoming
+ * one's `To`. A phone number, or a SIP address to be matched against a line's bound address.
+ */
 export function lineNumberOf(form: Record<string, string>): string {
   return (form.Direction ?? "").startsWith("outbound")
     ? (form.From ?? "")
@@ -227,12 +287,29 @@ export const BUSY = '<Reject reason="busy"/>';
 export const TIME_UP =
   '<Say language="el-GR">Ο διαθέσιμος χρόνος της γραμμής τελείωσε. Παρακαλούμε καλέστε ξανά αργότερα.</Say><Hangup/>';
 
-/** Dials the line's fallback. `action`, when billed, is where Twilio reports the forwarded minutes. */
-export function handOver(line: Line | undefined, action?: string): string {
+/**
+ * Dials the line's fallback. `action`, when billed, is where Twilio reports the forwarded minutes.
+ *
+ * `viaSip`: the call came in through a Twilio SIP Domain, so its caller is a SIP address, which
+ * Twilio refuses as the caller ID of an ordinary call. The line's own number is shown instead; Twilio
+ * accepts it once it is a Verified Caller ID on the account (#109, 16 Dec 2026).
+ */
+export function handOver(
+  line: Line | undefined,
+  action?: string,
+  viaSip = false,
+): string {
   if (!line?.fallback || !E164.test(line.fallback)) return SORRY;
+  const callerId =
+    viaSip && E164.test(line.number) ? ` callerId="${xml(line.number)}"` : "";
   return action
-    ? `<Dial action="${xml(action)}">${xml(line.fallback)}</Dial>`
-    : `<Dial>${xml(line.fallback)}</Dial>`;
+    ? `<Dial${callerId} action="${xml(action)}">${xml(line.fallback)}</Dial>`
+    : `<Dial${callerId}>${xml(line.fallback)}</Dial>`;
+}
+
+/** Whether a caller arrived as a SIP address rather than a phone number. */
+export function isSipAddress(address: string | undefined): boolean {
+  return /^<?sips?:/i.test((address ?? "").trim());
 }
 
 /** Greek landlines start +302; anything else is charged at the mobile rate, the higher one. */
