@@ -1,6 +1,8 @@
 # BlackArk phone relay (#109)
 
-Carries phone calls between Twilio and the ArkAgent install that answers the line.
+Carries phone calls between a phone provider and the ArkAgent install that answers the line.
+
+- **Providers:** the Workers relay (`worker/`) supports Twilio, SignalWire, Telnyx, Plivo and Vonage, one provider per line (`cli.ts add-line … --provider <name>`; none is Twilio). See [SignalWire](#signalwire-16-dec-2026), [Telnyx](#telnyx-16-dec-2026), [Plivo](#plivo-16-dec-2026-workers-relay-only) and [Vonage](#vonage-16-dec-2026). The Bun relay (`relay.ts`) supports Twilio only.
 
 - **Why it is needed:** the install sits behind the customer's router, so the phone network cannot call into it.
 - **How it connects:** the install keeps one outgoing WebSocket open to this relay.
@@ -34,6 +36,9 @@ install ◀──▶ speech service (customer's own key; the relay never sees it
 |---|---|
 | Twilio webhooks | `X-Twilio-Signature` (HMAC-SHA1 with the auth token), and the Account SID must match |
 | SignalWire webhooks (Workers relay) | `X-SignalWire-Signature` (HMAC-SHA1 with the project's Signing Key), and the Project ID must match. See [SignalWire](#signalwire-16-dec-2026) |
+| Telnyx webhooks (Workers relay) | `telnyx-signature-ed25519` with `TELNYX_PUBLIC_KEY`, within 5 minutes, for BlackArk's Call Control app. See [Telnyx](#telnyx-16-dec-2026) |
+| Plivo webhooks (Workers relay) | `X-Plivo-Signature-V3` with its nonce (HMAC-SHA256 with the auth token). See [Plivo](#plivo-16-dec-2026-workers-relay-only) |
+| Vonage webhooks (Workers relay, [Vonage](#vonage-16-dec-2026)) | a JWT HS256 with the account's signature secret, over the body's SHA-256, for our API key and application, issued within 5 minutes |
 | Twilio's media socket | the one-time key the signed webhook handed out for that call (30 s, single use) |
 | An install | its line token (SHA-256 compared to `lines.json`); it can only act on calls on its own line |
 | The hand-over number | `lines.json` only; the install cannot choose a number |
@@ -409,6 +414,118 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - an approved outgoing call to a Greek landline: it rings, it is carried, the ledger has a landline row;
 - `$W tail` during them: no `plivo media: signature refused` line. If there is one, Plivo signs the stream differently from its documentation: calls are refused (fail closed), and the relay needs a fix before Plivo lines go live.
 
+## Vonage (16 Dec 2026)
+
+Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
+
+> **NOT tried on a real call.** Built from Vonage's public documentation and tested only against stand-ins
+> (`worker/vonage.test.ts`). Nobody has called a Vonage number through it yet. The test calls below are
+> the first proof.
+
+**Where:** the **Workers relay only** (`worker/`). The Bun relay (`relay.ts`) stays Twilio's and is not
+changed. A line is on Twilio unless it is set to Vonage, and **takes webhooks only from its own
+provider**: a Twilio webhook for a Vonage line, or the other way round, hears the Greek sorry.
+
+```
+caller ── Vonage number (linked to BlackArk's Vonage application)
+Vonage ── POST /vonage/answer (signed JWT) ──▶ relay ── NCCO: connect websocket
+Vonage ◀── wss /vonage/media/<line> (16-bit PCM 8 kHz) ──▶ relay ◀── wss /line (μ-law, as for Twilio) ──▶ install
+Vonage ── POST /vonage/event, /vonage/dialed (signed JWT) ──▶ relay ── charges to blackark.uk
+relay ── PUT/POST api.nexmo.com/v1/calls (JWT RS256, the application's private key) ──▶ Vonage
+```
+
+**The same as Twilio:**
+- **The install sees no difference.** Same `/line` protocol, same messages (`call.start`, `media` as
+  base64 μ-law 8 kHz, `mark`, `dtmf`, `call.status`, `call.end`), same `transfer`/`hangup`/`dial`.
+  The relay converts Vonage's 16-bit linear PCM to and from μ-law, in 20 ms frames, in pure TypeScript
+  (`worker/vonage-audio.ts`, no dependency).
+- **Who may call:** a webhook is taken only with Vonage's signature: a JWT in `Authorization`, HS256 with
+  the account's **signature secret**, `iss` Vonage, our `api_key` and `application_id`, issued within 5
+  minutes, and `payload_hash` equal to the SHA-256 of the exact body. Anything unsigned or different is
+  refused (403).
+- **The media socket:** the same one-time key (30 s, single use, stored only as SHA-256), carried in the
+  websocket's headers, which Vonage sends back in the socket's first message.
+- **Balance and limits:** the same `admit`, per-minute set-asides, Greek time-up sentence, hand-over,
+  forwarded-leg charge, end-of-call charge, outgoing checks (Greek numbers only, 2 at once, 50 a day,
+  first minute set aside, one call per request id). No blackark.uk change.
+- **Call ids:** blackark.uk and the install take `CA` + 32 hex. A Vonage call is known by `CA` + the
+  first 32 hex of SHA-256("vonage:" + its uuid): stable, never the uuid's own hex. The line's object
+  keeps the uuid beside it for a day, to change the call at Vonage.
+
+**What differs from Twilio** (the closest safe behaviour, fail closed):
+
+| Twilio | Vonage on this relay | Why |
+|---|---|---|
+| `<Reject reason="busy"/>`: not answered, Twilio does not bill it | an **empty NCCO**: the call ends at once, nothing is connected | Vonage has no reject action. Vonage may bill BlackArk a few seconds of it; the **customer is never charged**. Check on the first test |
+| a forwarded call shows the **caller's** number | it shows the **line's own** number | Vonage connects only from one of its own numbers |
+| the status callback reports only the end | Vonage reports every state; only the end (completed, busy, failed, no-answer, canceled) is used | the same charges |
+| the forwarded leg reports to `<Dial action>` | it reports to the connect's `eventUrl` (`/vonage/dialed`); the relay matches it to its call by Vonage's conversation and the line's fallback | Vonage legs have their own uuids |
+| `<Hangup/>` after the stream | the NCCO ends, so the call ends | same effect |
+| the install's audio goes to Twilio as it comes | it goes in whole 20 ms frames; a partial frame waits for the next audio, and a `mark` sends it padded with silence, then Vonage's `notify` | Vonage plays 20 ms PCM frames |
+| SIP addresses (PR 250) | **not** on Vonage lines | Vonage's own numbers only |
+| the Bun relay | **not** on the Bun relay | Workers only |
+
+**Assumptions to check on the first test calls** (documentation, not yet seen live):
+1. The answer webhook is **POST** with a JSON body (set "HTTP POST" for the Answer URL), and it is signed
+   like the event webhook. If the answer is refused (403 in `wrangler tail`), check that "Use signed
+   webhooks" is on and the signature secret is right.
+2. `payload_hash` is the SHA-256 (hex) of the body exactly as sent.
+3. The websocket's headers come back as top-level fields of the first message (`websocket:connected`),
+   as in Vonage's example.
+4. An empty NCCO ends a call without connecting it.
+
+### Set-up (COO, after Amgad's yes)
+
+Nothing is bought here. Buying a Vonage number or account is Amgad's decision.
+
+**1. Vonage dashboard** (dashboard.nexmo.com):
+- **API settings:** note the **API key** (not a secret) and the **signature secret** (a secret).
+- **Applications → Create a new application**, name `BlackArk phone`:
+  - **Generate public and private key.** The browser downloads `private.key`: keep it in BlackArk's
+    password manager, never in a chat, a commit or a shared folder.
+  - **Voice** on:
+    - **Answer URL:** `https://blackark-phone.blackark.workers.dev/vonage/answer`, **HTTP POST**.
+    - **Event URL:** `https://blackark-phone.blackark.workers.dev/vonage/event`, **HTTP POST**.
+    - **Use signed webhooks:** on.
+  - Save, and note the **Application ID** (not a secret).
+- **Numbers:** link the Greek number to that application.
+- **For outgoing calls:** allow calls to Greece in the account's voice settings, if asked.
+
+**2. The relay's settings** (`worker/wrangler.toml`, not secrets): `VONAGE_API_KEY`,
+`VONAGE_APPLICATION_ID`. Until all four Vonage settings are set, `/vonage/…` answers 503 and Twilio lines
+work as before.
+
+**3. The secrets**, from `infra/phone-relay/worker`:
+
+```bash
+$W deploy
+$W secret put VONAGE_SIGNATURE_SECRET          # typed at the hidden prompt
+$W secret put VONAGE_PRIVATE_KEY < private.key # read from the file; it never appears on screen
+```
+
+**4. The line:**
+
+```bash
+bun cli.ts add-line <name> +30XXXXXXXXXX +30YYYYYYYYYY --provider vonage   # a new line
+bun cli.ts provider-line <name> vonage                                    # or move an existing one
+bun cli.ts bill-line <name> <customer-id>
+bun cli.ts lines                                                          # shows "on Vonage" on it
+```
+
+`provider-line <name> twilio` moves it back. The install needs nothing new.
+
+**Test calls, in this order:**
+1. **Install closed:** call the number. The fallback rings and shows the **line's** number. Then the
+   board's ledger has a forwarded (landline or mobile) row and an incoming row.
+2. **Install open:** call it. ArkAgent answers in Greek, both sides hear each other clearly, and the app's
+   call log shows the caller's number. The ledger has an incoming row.
+3. **Pass to a person** during a call: the fallback rings. The ledger has the forwarded leg's row.
+4. **Outgoing:** from the app, call a Greek landline. It rings from the line's number. The ledger has a
+   landline row.
+5. **Balance:** with a customer at under a minute's balance, a call is ended without being connected,
+   and the customer's balance does not move. Look at Vonage's call log for what it billed BlackArk.
+6. During all of it, `$W tail` shows no `refused` line and no 403.
+
 ## On Cloudflare Workers (Free plan)
 
 Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.
@@ -486,7 +603,7 @@ Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.
 
 ### What is different, or only in the Bun relay
 
-- **Plivo lines are on Workers only.** The Bun relay takes Twilio only; see [Plivo](#plivo-16-dec-2026-workers-relay-only).
+- **SignalWire, Telnyx, Plivo and Vonage lines are on Workers only.** The Bun relay takes Twilio only; see each provider's section above.
 - **One billed line per customer on Workers.**
   - **The rule:** `cli.ts bill-line` refuses a second line for a customer who already pays for one.
   - **Why:** each line object holds its own set-asides, so two objects could together spend a balance twice, below zero. The Bun relay shares one balance across a customer's lines.
@@ -557,7 +674,7 @@ bun cli.ts lines | bun cli.ts remove-line <name> | bun cli.ts alerts
 bun test infra/phone-relay        # the Bun relay, the shared core, the Workers relay and its CLI
 ```
 
-**What the Workers tests cover,** over stand-ins for the runtime (`worker/stand-ins.ts`), blackark.uk, Twilio's API and a mail server (`worker/harness.ts`):
+**What the Workers tests cover,** over stand-ins for the runtime (`worker/stand-ins.ts`), blackark.uk, Twilio's API and a mail server (`worker/harness.ts`), and each other provider's API and signed webhooks (`worker/signalwire.test.ts`, `worker/telnyx-harness.ts`, `worker/plivo-harness.ts`, `worker/vonage-harness.ts` and their tests):
 - **Webhooks:** a signed and an unsigned webhook, and one for another account.
 - **No install:** the call goes to the fallback.
 - **Tokens:** an unknown line token.
@@ -583,4 +700,5 @@ bun test infra/phone-relay        # the Bun relay, the shared core, the Workers 
 - **Plivo** (`worker/plivo.test.ts`, stand-in Plivo API and signed webhooks): unsigned, badly signed, nonce-less and doubled-field webhooks refused; the stream's signature; the call id; a call carried both ways with the one-time key; the hand-over; fallback with no install; busy; charged at the end, once; the forwarded leg; the time-up; one call while blackark.uk is down; outgoing calls and their refusals; the CLI and the directory's new column.
 - **The CLI:** the token printed once, on stderr only.
 - **A SignalWire line** (`worker/signalwire.test.ts`): unsigned, badly signed, other-keyed and other-project webhooks refused; each provider's line only on its own routes; carried both ways; hand-over and time-up through SignalWire's API and the single-use cXML address; fallback with no install; busy; charged per part under its Twilio-form id; outgoing dial to the space with the project's credentials and the same checks; the 15-minute cap; the CLI's `--provider` and `provider-line`.
+- **Vonage:** μ-law and resampling, the signed-webhook check (unsigned, another secret, `alg` none, another account, old, another body), the call id, the provider from `cli.ts`, each provider's webhooks reaching only its lines, a call carried both ways with the audio converted, the fallback, busy, the time-up sentence, charges at the end and for the forwarded leg, and outgoing calls with their refusals.
 - **Logs:** after every test, no log line holds a caller's number.

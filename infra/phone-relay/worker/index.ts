@@ -9,9 +9,17 @@
  *   install ── wss /line (Bearer line token) ──▶ Worker ──▶ that Line object (install socket)
  *   cli.ts ── POST /admin/* (Bearer ADMIN_TOKEN) ──▶ Worker ──▶ Directory (+ the line's object)
  *
+ *   Other providers (#109), each on its own routes, into the same line objects:
+ *   SignalWire ── POST /signalwire/voice|status|dialed|next/<line> (signed), wss /signalwire/media/<line>
+ *   Telnyx ── POST /telnyx/webhook (Ed25519), wss /telnyx/media/<line>
+ *   Plivo ── POST /plivo/answer|hangup|next/…/<line>|dialed/<line> (signed), wss /plivo/media/<line>
+ *   Vonage ── POST /vonage/answer|event|dialed (signed JWT), wss /vonage/media/<line> (16-bit PCM)
+ *
  * The Worker checks Twilio's signature (HMAC-SHA1 by WebCrypto over the exact public URL and the
- * sorted fields) and the Account SID, finds the line by the called number or the token's SHA-256,
- * and hands the request to that line's object with the line in a header only this code sets.
+ * sorted fields) and the Account SID, or the other provider's own (`signalwire.ts`, `telnyx.ts`,
+ * `plivo.ts`, `vonage.ts`), finds the line by the called number or the token's SHA-256, and hands the
+ * request to that line's object with the line in a header only this code sets. A line takes webhooks
+ * only from its own provider; a line with none is Twilio's.
  */
 import {
   ACCOUNT_SID,
@@ -51,6 +59,14 @@ import {
   verifyTelnyx,
 } from "./telnyx";
 import type { Env, Platform } from "./types";
+import {
+  e164OfVonage,
+  nccoResponse,
+  sayOf,
+  talk,
+  verifyVonageWebhook,
+  vonageConfig,
+} from "./vonage";
 
 const MAX_FORM = 16 * 1024;
 
@@ -380,6 +396,52 @@ export function createWorker(platform: Platform) {
     return answer;
   }
 
+  /**
+   * Vonage's webhooks (#109): signed by the account's signature secret over this exact body, or
+   * refused. The line is found by the called number (an outgoing leg's: by its own number, From), and
+   * must be a Vonage line.
+   */
+  async function vonage(
+    request: Request,
+    env: Env,
+    path: string,
+  ): Promise<Response> {
+    const config = vonageConfig(env);
+    const text = await request.text();
+    if (
+      !config ||
+      !(await verifyVonageWebhook(
+        request.headers.get("authorization"),
+        text,
+        config,
+      ))
+    )
+      return new Response("Forbidden", { status: 403 });
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    if (!body || typeof body !== "object")
+      return new Response("Bad request", { status: 400 });
+    const outbound = path === "/vonage/dialed" || body.direction === "outbound";
+    const number = e164OfVonage(outbound ? body.from : body.to);
+    const found = number ? await byNumber(env, number) : null;
+    const line = found?.provider === "vonage" ? found : null;
+    if (path === "/vonage/answer") {
+      if (!line) return nccoResponse([talk(sayOf(SORRY))]);
+      return toLine(env, line, "/vonage-answer", body);
+    }
+    if (!line) return new Response(null, { status: 204 });
+    return toLine(
+      env,
+      line,
+      path === "/vonage/event" ? "/vonage-event" : "/vonage-dialed",
+      body,
+    );
+  }
+
   return {
     async fetch(request: Request, env: Env): Promise<Response> {
       const url = new URL(request.url);
@@ -395,6 +457,8 @@ export function createWorker(platform: Platform) {
         !ACCOUNT_SID.test(env.TWILIO_ACCOUNT_SID ?? "")
       )
         return new Response("TWILIO_ACCOUNT_SID is not set.", { status: 503 });
+      if (path.startsWith("/vonage/") && !vonageConfig(env))
+        return new Response("Vonage is not set up.", { status: 503 });
       if (path === "/line") return desk(request, env);
       // Telnyx (#109): its routes wait for its three settings, as Twilio's wait for its SID.
       if (path.startsWith("/telnyx/")) {
@@ -408,6 +472,21 @@ export function createWorker(platform: Platform) {
       }
       // Plivo (#109): its routes wait for its auth id and token.
       if (path.startsWith("/plivo/")) return plivo(request, env, path);
+      // Vonage (#109): its media socket; its webhooks are below, with Twilio's.
+      if (path.startsWith("/vonage/media/")) {
+        const name = path.slice("/vonage/media/".length);
+        if (
+          !LINE_NAME.test(name) ||
+          request.headers.get("upgrade")?.toLowerCase() !== "websocket"
+        )
+          return new Response("Expected a WebSocket.", { status: 426 });
+        // The object checks the one-time key in the socket's first message.
+        return lineObject(env, name).fetch(
+          new Request("https://line/media-vonage", {
+            headers: { upgrade: "websocket" },
+          }),
+        );
+      }
       if (path.startsWith("/twilio/media/")) {
         const name = path.slice("/twilio/media/".length);
         if (
@@ -436,15 +515,13 @@ export function createWorker(platform: Platform) {
         const form = await signedForm(request, env, path);
         if (!form) return new Response("Forbidden", { status: 403 });
         // An outgoing call's report names the line as From (v0.1.72).
-        const line = await byNumber(
+        const found = await byNumber(
           env,
           path === "/twilio/status" ? lineNumberOf(form) : (form.To ?? ""),
         );
         // Only a Twilio line: another provider's line takes its calls on that provider's routes.
-        const known =
-          line &&
-          (line.provider ?? "twilio") === "twilio" &&
-          CALL_SID.test(form.CallSid ?? "");
+        const line = (found?.provider ?? "twilio") === "twilio" ? found : null;
+        const known = line && CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {
           if (!known) return twiml(SORRY);
           return toLine(env, line, "/voice", form);
@@ -456,6 +533,12 @@ export function createWorker(platform: Platform) {
         if (!known) return twiml("<Hangup/>");
         return toLine(env, line, "/dialed", form);
       }
+      if (
+        path === "/vonage/answer" ||
+        path === "/vonage/event" ||
+        path === "/vonage/dialed"
+      )
+        return vonage(request, env, path);
       platform.log(`refused ${request.method} ${path.slice(0, 40)}`);
       return new Response("Not found", { status: 404 });
     },

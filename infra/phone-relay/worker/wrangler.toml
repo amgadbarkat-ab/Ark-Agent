@@ -5,8 +5,9 @@
 # directory:  npx --yes wrangler@4.20.0 deploy
 # Secrets are never written here: `wrangler secret put NAME` (hidden prompt) for TWILIO_AUTH_TOKEN,
 # RELAY_SECRET, ADMIN_TOKEN, for the alert email ALERT_SMTP_PASSWORD, for SignalWire
-# SIGNALWIRE_API_TOKEN and SIGNALWIRE_SIGNING_KEY, for Telnyx TELNYX_API_KEY, and for Plivo
-# PLIVO_AUTH_TOKEN (each only with that provider's lines).
+# SIGNALWIRE_API_TOKEN and SIGNALWIRE_SIGNING_KEY, for Telnyx TELNYX_API_KEY, for Plivo
+# PLIVO_AUTH_TOKEN, and for Vonage VONAGE_SIGNATURE_SECRET and VONAGE_PRIVATE_KEY (each only with
+# that provider's lines; ../README.md has a section for each).
 #
 # Free plan: SQLite-backed Durable Objects only (`new_sqlite_classes`). No D1, KV, R2, Access or
 # Zero Trust: nothing here needs payment details on the account.
@@ -22,6 +23,10 @@ workers_dev = true
 PUBLIC_BASE_URL = "https://blackark-phone.blackark.workers.dev"
 # Not a secret. COO fills it in before the first deploy (Twilio console → Account info).
 TWILIO_ACCOUNT_SID = "AC________________________________"
+# Vonage (#109), not secrets; empty: the /vonage/ routes answer 503 and no line takes Vonage calls.
+# COO fills them in from the Vonage dashboard (API settings; the Voice application).
+VONAGE_API_KEY = ""
+VONAGE_APPLICATION_ID = ""
 BILLING_URL = "https://blackark.uk/checkin/phone/"
 # BlackArk's internal alert when blackark.uk stops answering (SMTP, TLS from the first byte).
 ALERT_SMTP_HOST = "send.one.com"

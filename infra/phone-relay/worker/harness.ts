@@ -86,7 +86,10 @@ export function setup(
     twilio?: boolean;
     /** True: a SignalWire space is set up as well (#109, 16 Dec 2026). */
     signalwire?: boolean;
-    /** Another provider's API stand-in (#109): answers its own URLs, nothing for the rest. */
+    /**
+     * Another provider's API stand-in (#109, Telnyx's and Vonage's): answers its own URLs, nothing
+     * for the rest.
+     */
     api?: (
       url: string,
       init: RequestInit,
@@ -95,6 +98,8 @@ export function setup(
     plivo?: boolean;
     /** Plivo's address for the Greek recordings (PLIVO_AUDIO_URL). */
     plivoAudio?: string;
+    /** More settings, e.g. another provider's. */
+    env?: Record<string, string>;
   } = {},
 ) {
   const logs: string[] = [];
@@ -215,6 +220,7 @@ export function setup(
           ALERT_SMTP_PASSWORD: "mailbox-password",
         }
       : {}),
+    ...(options.env ?? {}),
   } as Env & { LINE: FakeNamespace; DIRECTORY: FakeNamespace };
   env.LINE = new FakeNamespace(
     (state) => new LineObject(state, env, platform),
