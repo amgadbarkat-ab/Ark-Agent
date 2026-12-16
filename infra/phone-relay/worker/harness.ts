@@ -85,7 +85,7 @@ export function setup(
 ) {
   const logs: string[] = [];
   const asked: Record<string, unknown>[] = [];
-  const twilio: { url: string; body: string }[] = [];
+  const twilio: { url: string; body: string; authorization?: string }[] = [];
   const bank = {
     balance: options.balance ?? 10_000,
     reachable: options.reachable ?? true,
@@ -108,7 +108,12 @@ export function setup(
   let nextSid = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
     if (url !== billingUrl) {
-      twilio.push({ url, body: String(init.body) });
+      twilio.push({
+        url,
+        body: String(init.body),
+        authorization: (init.headers as Record<string, string> | undefined)
+          ?.authorization,
+      });
       if (url.endsWith("/Calls.json"))
         return Response.json(
           {

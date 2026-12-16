@@ -243,13 +243,11 @@ export async function signalwireRoute(
     )
       return new Response("Expected a WebSocket.", { status: 426 });
     // The line's object checks the one-time key in the stream's first message, as for Twilio.
-    return deps
-      .lineObject(env, name)
-      .fetch(
-        new Request("https://line/media", {
-          headers: { upgrade: "websocket" },
-        }),
-      );
+    return deps.lineObject(env, name).fetch(
+      new Request("https://line/media", {
+        headers: { upgrade: "websocket" },
+      }),
+    );
   }
   if (request.method !== "POST")
     return new Response("Not found", { status: 404 });
