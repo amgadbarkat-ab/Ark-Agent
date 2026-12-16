@@ -5,6 +5,11 @@ import type { AuditStore } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
+
+/** A read of the whole install's record, asked for by somebody who is not an administrator. */
+const ONLY_ADMIN =
+  "Only an administrator can see this report: it reads the whole install's record.";
+
 import { DATA_FUNCTIONS, dataFunction } from "./functions";
 import { ComponentNotFoundError, type ComponentStore } from "./store";
 
@@ -234,8 +239,19 @@ export function createComponentRoutes(
      * needs gets one verdict covering what it will do, rather than one covering only its name.
      */
     for (const functionName of functions) {
+      if (
+        dataFunction(functionName)?.adminOnly &&
+        context.var.actor.role !== "admin"
+      ) {
+        await audit(context, "component.function_refused", name, {
+          bot: agentId,
+          function: functionName,
+          reason: ONLY_ADMIN,
+        });
+        return context.json({ allowed: false, reason: ONLY_ADMIN });
+      }
       if (await store.mayCall(name, functionName)) continue;
-      const reason = `${name} has not been granted the function ${functionName}. An administrator grants each function to each component.`;
+      const reason = `${name} has not been granted the function ${functionName}. An administrator allows it in Admin, then UI Components, then ${name}, then May read.`;
       await audit(context, "component.function_refused", name, {
         bot: agentId,
         function: functionName,
@@ -326,9 +342,13 @@ export function createComponentRoutes(
       );
     }
 
+    if (fn.adminOnly && context.var.actor.role !== "admin") {
+      return refuse(ONLY_ADMIN);
+    }
+
     if (!(await store.mayCall(name, functionName))) {
       return refuse(
-        `${name} has not been granted the function ${functionName}. An administrator grants each function to each component.`,
+        `${name} has not been granted the function ${functionName}. An administrator allows it in Admin, then UI Components, then ${name}, then May read.`,
       );
     }
 
