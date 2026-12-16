@@ -100,6 +100,7 @@ if (!$valid) {
 $installId = strtolower($installId);
 
 $verified = 0;
+$signedProfileText = null;
 if (array_key_exists('proof', $body)) {
     $proof = $body['proof'];
     // Before v0.1.72 the proof is the bare signed profile, with no kind.
@@ -110,6 +111,10 @@ if (array_key_exists('proof', $body)) {
         ark_refuse(403, 'The proof is not BlackArk\'s for this customer.');
     }
     $verified = $ok === true ? 1 : 0;
+    // The trial profile whose signature was checked, and only that one: a licence key or trial code
+    // proves the install, but says nothing about a balance.
+    $isProfile = !(is_array($proof) && array_key_exists('kind', $proof)) || $proof['kind'] === 'profile';
+    $signedProfileText = $verified === 1 && $isProfile ? (string) $proof['profile'] : null;
 } elseif (ark_config('require_proof', true)) {
     ark_refuse(403, 'A signed trial profile is required.');
 }
@@ -156,8 +161,8 @@ try {
 // invoice): credited once per customer, at the first check-in that proves the file, under one ledger
 // reference that can be taken only once. With it, the address and country for the low-balance email,
 // unless the account already has them.
-if ($verified === 1) {
-    $signedProfile = json_decode((string) ark_base64url_decode((string) $body['proof']['profile']), true);
+if ($signedProfileText !== null) {
+    $signedProfile = json_decode((string) ark_base64url_decode($signedProfileText), true);
     $prepaid = is_array($signedProfile) ? ($signedProfile['phonePrepaid'] ?? null) : null;
     $mils = is_array($prepaid) ? ($prepaid['mils'] ?? null) : null;
     if (is_int($mils) && $mils > 0 && $mils <= 10000000) {
