@@ -16,6 +16,10 @@ CF_ACCESS_TEAM_DOMAIN = ""
 CF_ACCESS_AUD = ""
 CHECKIN_EXPORT_URL = "https://blackark.uk/checkin/export/"
 RELAY_HEALTH_URL = ""
+# The relay's read-only list of lines (README, "The settings"), e.g.
+# https://blackark-phone.blackark.workers.dev/board/lines. Needs the secret RELAY_BOARD_TOKEN (the
+# relay's BOARD_TOKEN). Empty: the Phone numbers page says the lines are not connected.
+RELAY_LINES_URL = ""
 GITHUB_REPO = "amgadbarkat-ab/Ark-Agent"
 SUPPORT_ADDRESS = "support@blackark.uk"
 # The mailbox the board reads through Microsoft Graph (support@ is an alias of it). The app's

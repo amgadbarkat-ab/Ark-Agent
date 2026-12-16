@@ -817,3 +817,123 @@ describe("outgoing calls on the Workers relay (v0.1.72)", () => {
     expect(body).toContain("<Hangup/>");
   });
 });
+
+describe("changing a line's provider (Security Engineer, #109)", () => {
+  test("is refused while the line has a call, and allowed once the call has ended", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const twiml = await t.voice(billedLine, 70);
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 70);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+
+    const refused = await t.admin("provider", {
+      name: "billed-shop",
+      provider: "plivo",
+    });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      "has a call in progress",
+    );
+
+    // The call ends as usual: charged, on Twilio's routes.
+    t.asked.length = 0;
+    twilio.close(1000, "stop");
+    expect((await t.status(billedLine, 70, "completed", 30)).status).toBe(204);
+    expect(t.asked.some((a) => a.action === "charge")).toBe(true);
+
+    const allowed = await t.admin("provider", {
+      name: "billed-shop",
+      provider: "plivo",
+    });
+    expect(allowed.status).toBe(200);
+  });
+
+  test("a socket nobody has started a call on does not make the line busy (re-check, L-a)", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    const twiml = await t.voice(billedLine, 74);
+    // The call ends unanswered, so nothing is pending; a stranger's socket stays open.
+    expect((await t.status(billedLine, 74, "no-answer", 0)).status).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const stranger = await t.media(twiml);
+    expect(stranger.readyState).toBe(1);
+    const allowed = await t.admin("provider", {
+      name: "billed-shop",
+      provider: "plivo",
+    });
+    expect(allowed.status).toBe(200);
+  });
+
+  test("removing or replacing a line is refused while it has a call, too (re-check, L-d)", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const twiml = await t.voice(billedLine, 75);
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 75);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    expect((await t.admin("remove", { name: "billed-shop" })).status).toBe(409);
+    expect((await t.admin("add", { line: billedLine })).status).toBe(409);
+  });
+
+  test("is refused while a call has been answered but its audio has not connected yet", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    await t.voice(billedLine, 71);
+    const refused = await t.admin("provider", {
+      name: "billed-shop",
+      provider: "vonage",
+    });
+    expect(refused.status).toBe(409);
+  });
+});
+
+describe("audio sockets that never start a call (Security Engineer, #109)", () => {
+  test("are closed after a short while, and a started call's socket is kept", async () => {
+    const t = fresh({ billing: false, timing: { idleMediaMs: 150 } });
+    await t.admin("add", { line: demoLine });
+    const desk = await t.connectedDesk();
+    const twiml = await t.voice(demoLine, 72);
+    const idle = await t.media(twiml);
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 72);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    await until(() => idle.readyState === 3, 3000);
+    expect(idle.closed?.code).toBe(1008);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(twilio.readyState).toBe(1);
+  });
+
+  test("a stranger opening many sockets on a line never closes a call's own (Security Engineer re-check, L-b)", async () => {
+    const t = fresh({ billing: false });
+    await t.admin("add", { line: demoLine });
+    const desk = await t.connectedDesk();
+    const twiml = await t.voice(demoLine, 73);
+    const twilio = await t.media(twiml);
+    const strangers: FakeSocket[] = [];
+    for (let i = 0; i < 12; i++) strangers.push(await t.media(twiml));
+    expect(twilio.readyState).toBe(1);
+    t.start(twilio, twiml, 73);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+  });
+});
+
+describe("webhook bodies (Security Engineer, #109)", () => {
+  test("a body declared larger than any provider sends is refused before it is read", async () => {
+    const t = fresh({ billing: false });
+    for (const path of [
+      "/twilio/voice",
+      "/telnyx/webhook",
+      "/plivo/answer",
+      "/vonage/event",
+      "/signalwire/voice",
+    ]) {
+      const answer = await t.relay(path, {
+        method: "POST",
+        headers: { "content-length": String(1024 * 1024) },
+        body: "x",
+      });
+      expect(answer.status).toBe(413);
+    }
+  });
+});

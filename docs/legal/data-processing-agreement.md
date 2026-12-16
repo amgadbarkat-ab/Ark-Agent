@@ -139,6 +139,11 @@ These describe what is in place at the date of this agreement. Detail: docs/ark/
 | Microsoft Ireland Operations Ltd (Azure) [confirm the contracting entity on the Azure agreement] | Hosting, storage, backups, logs | Western Europe; backups also in the paired European region |
 | Composio | Connecting the Controller's staff to the apps they link | [location; to confirm] |
 | [Any managed model access Value Data IKE provides: provider, purpose, location] | [Only if Value Data IKE supplies model access in the plan] | [location] |
+| Cloudflare, Inc. | Runs BlackArk's phone service (the relay between the phone network and the Controller's ArkAgent): call audio passes through it while a call lasts, and it keeps each line's name, number and fallback number, and each call's reference and minutes. It does not keep the audio or a caller's number. | Cloudflare's network, nearest the call; Cloudflare is a US company |
+| **The carrier of the Controller's phone line, one of:** Twilio Inc., SignalWire Inc., Telnyx LLC, Plivo Inc., Vonage | Carries the line's calls to and from the phone network: the caller's and the called number, the call audio while the call lasts, and its own call records for billing and as the law requires | Its own network; each is a US company. Only the carrier the line is on processes that line's calls. |
+
+A phone line is moved to another carrier in the table above only after the notice in clause 4.2 to
+that Controller, and once the carrier's real-call tests have passed.
 
 Not sub-processors: **Paddle** (the seller of the plan, an independent controller of payment data), and
 the **model providers and apps that the Controller's staff connect** themselves.

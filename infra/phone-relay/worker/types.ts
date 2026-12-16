@@ -80,6 +80,8 @@ export type Platform = {
     marginMs?: number;
     refreshMs?: number;
     retryMs?: number;
+    /** How long a call's audio socket may stay open without starting a call. */
+    idleMediaMs?: number;
   };
 };
 
@@ -91,12 +93,26 @@ export type Env = {
   TWILIO_ACCOUNT_SID: string;
   /** Secret. */
   TWILIO_AUTH_TOKEN: string;
+  /** Vonage (#109): the account's API key (not a secret), from the dashboard. Unset: no Vonage. */
+  VONAGE_API_KEY?: string;
+  /** The Vonage application's id (not a secret). */
+  VONAGE_APPLICATION_ID?: string;
+  /** Secret: the account's signature secret, which signs Vonage's webhooks (HS256). */
+  VONAGE_SIGNATURE_SECRET?: string;
+  /** Secret: the Vonage application's private key (PKCS#8 PEM), which signs the relay's API calls. */
+  VONAGE_PRIVATE_KEY?: string;
   /** `https://blackark.uk/checkin/phone/`. Empty: no line is billed. */
   BILLING_URL?: string;
   /** Secret: the same as `relay_secret` in blackark.uk's `config.php`. Unset: no line is billed. */
   RELAY_SECRET?: string;
   /** Secret: what `cli.ts` presents for `/admin/*`. Unset: no admin. */
   ADMIN_TOKEN?: string;
+  /**
+   * Secret: what the Control Board presents for the read-only `GET /board/lines` (`board.ts`), and
+   * nothing else: it opens no `/admin/*`, and ADMIN_TOKEN does not open the board's door. Set to the
+   * admin token, it is refused. Unset: `/board/lines` answers 404.
+   */
+  BOARD_TOKEN?: string;
   ALERT_SMTP_HOST?: string;
   ALERT_SMTP_PORT?: string;
   ALERT_SMTP_USER?: string;
@@ -105,6 +121,33 @@ export type Env = {
   ALERT_TO?: string;
   /** Secret: the alert mailbox's password. Unset: the alert is only recorded and logged. */
   ALERT_SMTP_PASSWORD?: string;
+  /** SignalWire (#109, 16 Dec 2026): the space's address, e.g. `blackark.signalwire.com`. */
+  SIGNALWIRE_SPACE?: string;
+  /** SignalWire's Project ID (a UUID). Not a secret. */
+  SIGNALWIRE_PROJECT_ID?: string;
+  /** Secret: a SignalWire API token with the Voice scope, for hand-overs, hang-ups and dialling. */
+  SIGNALWIRE_API_TOKEN?: string;
+  /** Secret: the project's Signing Key, which signs SignalWire's webhooks. */
+  SIGNALWIRE_SIGNING_KEY?: string;
+  /** SignalWire's voice for the Greek sentences, e.g. a Greek voice from its TTS list. Optional. */
+  SIGNALWIRE_SAY_VOICE?: string;
+  /** Telnyx (#109): the account's webhook public key, base64, from Mission Control. Not secret. */
+  TELNYX_PUBLIC_KEY?: string;
+  /** Telnyx: BlackArk's Call Control app (connection) id. Not secret. */
+  TELNYX_CONNECTION_ID?: string;
+  /** Secret: a Telnyx API key, for the relay's commands on its own calls. */
+  TELNYX_API_KEY?: string;
+  /**
+   * Telnyx (T2): "true" refuses a media socket upgrade without a valid Telnyx signature. "false" (the
+   * default until COO's first real call shows Telnyx sends it): a signature that is there must hold.
+   */
+  TELNYX_REQUIRE_MEDIA_SIGNATURE?: string;
+  /** Plivo's auth id (MA…), not a secret. Unset: Plivo's routes answer 503 (#109, 16 Dec 2026). */
+  PLIVO_AUTH_ID?: string;
+  /** Secret: Plivo's auth token; it signs Plivo's webhooks and the relay's calls to Plivo's API. */
+  PLIVO_AUTH_TOKEN?: string;
+  /** Where BlackArk hosts the Greek recordings Plivo plays (`sorry.mp3`, `time-up.mp3`, `out-time-up.mp3`). */
+  PLIVO_AUDIO_URL?: string;
 };
 
 /** The real runtime's globals, reached only when running on Workers. */

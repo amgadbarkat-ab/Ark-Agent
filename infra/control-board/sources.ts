@@ -4,7 +4,8 @@
  * memory for a minute, and shows it.
  *
  *  - check-ins, licences and phone balances: blackark.uk/checkin/export/ (signed both ways);
- *  - the phone relay: its public GET /health;
+ *  - the phone relay: its public GET /health, and its lines (GET /board/lines, with its read-only
+ *    board token, once one is given);
  *  - GitHub issues and PRs: the REST API, only once a read-only token is given;
  *  - Stripe: an interface only, until a restricted read-only key is given.
  */
@@ -134,6 +135,40 @@ export interface IssueSource {
   list(): Promise<WorkItem[] | null>;
 }
 
+/**
+ * A line on the phone relay, as its GET /board/lines answers (#109): never its token, its fallback
+ * number, or the user part of its SIP address (what lets a call in).
+ */
+export type RelayLine = {
+  name: string;
+  number: string;
+  /** The carrier: twilio, signalwire, telnyx, plivo or vonage (CARRIERS). */
+  provider: string;
+  /** Only the host part of the line's SIP address; null: the line takes no SIP calls. */
+  sipDomain: string | null;
+  /** The customer whose prepaid phone balance pays for the line; null: not billed. */
+  billed: string | null;
+  /** Whether a fallback number is set (not the number). */
+  fallback: boolean;
+};
+
+export interface RelayLinesSource {
+  /** Null: not connected (no address or token yet). Throws on any answer it cannot read. */
+  list(): Promise<RelayLine[] | null>;
+}
+
+/**
+ * How the board names each carrier, as the relay does (`infra/phone-relay/core.ts`, PROVIDER_NAMES;
+ * `coverage.test.ts` checks the two agree).
+ */
+export const CARRIERS: Record<string, string> = {
+  twilio: "Twilio",
+  signalwire: "SignalWire",
+  telnyx: "Telnyx",
+  plivo: "Plivo",
+  vonage: "Vonage",
+};
+
 /** Stripe, read-only: stripe.ts. */
 export type { BillingSource } from "./stripe";
 
@@ -141,6 +176,8 @@ export type Sources = {
   checkins: CheckinSource;
   /** The check-in service's own health is whether the export answers. */
   relay: HealthSource;
+  /** Every line on the phone relay, with its carrier. */
+  relayLines: RelayLinesSource;
   issues: IssueSource;
   billing: BillingSource;
 };
@@ -236,6 +273,79 @@ export function relayHealth(options: {
           detail: error instanceof Error ? error.name : "unreachable",
         };
       }
+    },
+  };
+}
+
+// ---- The phone relay's lines: GET /board/lines -------------------------------------------------
+
+const shortText = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 200;
+const orNull = (value: unknown): value is string | null =>
+  value === null || shortText(value);
+
+/** One line of the relay's answer, keeping only what the board shows; null if it is not a line. */
+function relayLineOf(value: unknown): RelayLine | null {
+  if (!value || typeof value !== "object") return null;
+  const line = value as Record<string, unknown>;
+  if (
+    !shortText(line.name) ||
+    !shortText(line.number) ||
+    !shortText(line.provider) ||
+    !orNull(line.sipDomain) ||
+    !orNull(line.billed) ||
+    typeof line.fallback !== "boolean"
+  )
+    return null;
+  // Only ever the domain: were the relay to send a whole address, its user part is not kept.
+  const domain = line.sipDomain?.split("@").pop() || null;
+  return {
+    name: line.name,
+    number: line.number,
+    provider: line.provider,
+    sipDomain: domain,
+    billed: line.billed,
+    fallback: line.fallback,
+  };
+}
+
+/**
+ * The relay's lines, read with its board token (BOARD_TOKEN on the relay, RELAY_BOARD_TOKEN here),
+ * which opens only this read-only list. Without the address or the token it is "not connected" and
+ * sends nothing.
+ */
+export function relayLines(options: {
+  url?: string;
+  token?: string;
+  fetch?: typeof fetch;
+}): RelayLinesSource {
+  const send = options.fetch ?? fetch;
+  return {
+    async list() {
+      if (!options.url || !options.token) return null;
+      // The token goes only to the relay over https, and never on to wherever a redirect points.
+      if (!options.url.startsWith("https://"))
+        throw new Error("RELAY_LINES_URL must be an https address.");
+      const response = await send(options.url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${options.token}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok)
+        throw new Error(`The relay's lines answered ${response.status}.`);
+      let data: { v?: unknown; lines?: unknown };
+      try {
+        data = (await response.json()) as typeof data;
+      } catch {
+        throw new Error("The relay's lines are not JSON.");
+      }
+      if (data?.v !== 1 || !Array.isArray(data.lines))
+        throw new Error("The relay's lines are not version 1.");
+      const lines = data.lines.map(relayLineOf);
+      if (lines.some((line) => line === null))
+        throw new Error("The relay's lines hold a line the board cannot read.");
+      return lines as RelayLine[];
     },
   };
 }

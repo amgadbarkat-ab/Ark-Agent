@@ -25,6 +25,38 @@ export type Line = {
    * line (Security Engineer, PR 250).
    */
   sip?: string;
+  /**
+   * The phone provider whose number this is (#109, Amgad 16 Dec 2026: not only Twilio). None: Twilio.
+   * A line takes webhooks only on its own provider's routes, checked with that provider's key. Only
+   * the Workers relay takes other providers' calls; the Bun relay is Twilio only.
+   */
+  provider?: "twilio" | "signalwire" | "telnyx" | "plivo" | "vonage";
+};
+
+/**
+ * The providers a line may be on (#109): the one list the directory and the CLI both check against.
+ */
+export const PROVIDERS: readonly NonNullable<Line["provider"]>[] = [
+  "twilio",
+  "signalwire",
+  "telnyx",
+  "plivo",
+  "vonage",
+];
+
+export function isProvider(
+  value: unknown,
+): value is NonNullable<Line["provider"]> {
+  return PROVIDERS.includes(value as NonNullable<Line["provider"]>);
+}
+
+/** How the relay names each provider to people (the CLI's `lines`, its logs). */
+export const PROVIDER_NAMES: Record<NonNullable<Line["provider"]>, string> = {
+  twilio: "Twilio",
+  signalwire: "SignalWire",
+  telnyx: "Telnyx",
+  plivo: "Plivo",
+  vonage: "Vonage",
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */
@@ -113,6 +145,11 @@ export const MAX_FRAME = 64 * 1024;
 export const MAX_AUDIO_B64 = 16 * 1024;
 /** The one-time media key lives this long. */
 export const PENDING_MS = 30_000;
+/**
+ * How long a call's audio socket may stay open on the Workers relay without starting a call
+ * (Security Engineer, #109).
+ */
+export const IDLE_MEDIA_MS = 10_000;
 const STATES = new Set(["ok", "low", "empty"]);
 /** Unsent charges are tried again this often, for a day. */
 export const RETRY_MS = 60_000;

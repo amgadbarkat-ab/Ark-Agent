@@ -8,6 +8,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
+
+Only BlackArk's phone service changes; the app does not, and needs no update.
+
+- **A line can be on a SIP provider** (Zadarma, Yuboto, didlogic, DIDWW, a Greek operator's trunk or a PBX), through a Twilio SIP Domain, on its own unguessable SIP address (PR 250).
+- **A line can be at SignalWire, Telnyx, Plivo or Vonage** instead of Twilio. Calls in and out, the prepaid balance, the Greek sentences, the hand-over to a person and the per-minute charges work as on Twilio. Each carrier's messages are checked against its own signature and refused otherwise. None has been tried on a real call yet: each needs COO's account set-up and the test calls in the phone service's README before a customer's line moves to it, and the customer gets 30 days' notice first.
+- **A line's carrier is not changed while it has a call.** Idle audio connections are closed, and oversized messages refused.
+- **The Control Board shows every line on the phone service,** with its carrier and SIP connection, on the Phone numbers page and the customer's page. Needs `BOARD_TOKEN` on the phone service and `RELAY_LINES_URL` and `RELAY_BOARD_TOKEN` on the board.
+- **The data processing agreement names the phone service's host and the carriers** as sub-processors.
+
 ## 0.1.73
 
 ### From Amgad's test of the Chief of Staff (16 Dec 2026)

@@ -7,7 +7,14 @@ import type { AuditRow } from "./audit";
 import { type Html, html } from "./html";
 import { type Lang, money, t, when } from "./i18n";
 import { can } from "./roles";
-import type { Health, Install, WorkItem } from "./sources";
+import type { Snapshot } from "./snapshots";
+import {
+  CARRIERS,
+  type Health,
+  type Install,
+  type RelayLine,
+  type WorkItem,
+} from "./sources";
 import type { Role } from "./store";
 import type { BillingSnapshot, StripeSubscription } from "./stripe";
 import type { CustomerRow, Overview, TimelineEvent } from "./summary";
@@ -492,6 +499,49 @@ ${canOpenCase ? html`<p><a class="button" href="/cases/new?customer=${encodeURIC
           )
     }</ol>`,
   );
+}
+
+// ---- The phone relay's lines (#109) -----------------------------------------------------------
+
+/**
+ * The lines on the phone relay, with each one's carrier (GET /board/lines, the "relay-lines"
+ * snapshot), for the Phone numbers page (`billedTo`: every line, with who pays for it) and a
+ * customer's page (only their lines). A customer the board has is linked to their page. Read-only:
+ * a carrier is changed with the relay's CLI, which refuses it during a live call.
+ */
+export function relayLinesSection(
+  l: Lang,
+  snap: Snapshot<RelayLine[] | null>,
+  options: { known: ReadonlySet<string>; billedTo: boolean },
+): Html {
+  const lines = snap.value;
+  const banner = snap.error
+    ? snap.fetchedAt
+      ? html`<p class="error" role="alert">${t(l, "Could not refresh. Showing data from {time}.", { time: when(l, new Date(snap.fetchedAt).toISOString()) })}</p>`
+      : html`<p class="error" role="alert">${t(l, "The phone relay's lines could not be read.")}</p>`
+    : html``;
+  const customer = (id: string | null) =>
+    id === null
+      ? t(l, "Not billed")
+      : options.known.has(id)
+        ? html`<a href="/customers/${encodeURIComponent(id)}">${id}</a>`
+        : id;
+  const body = lines
+    ? html`<div class="wrap"><table><thead><tr><th>${t(l, "Line")}</th><th>${t(l, "Number")}</th><th>${t(l, "Carrier")}</th><th>${t(l, "SIP")}</th>${options.billedTo ? html`<th>${t(l, "Billed to")}</th>` : ""}<th>${t(l, "Fallback")}</th></tr></thead><tbody>
+${lines.length === 0 ? html`<tr><td colspan="${options.billedTo ? 6 : 5}" class="muted">${t(l, "None")}</td></tr>` : ""}
+${lines.map(
+  (line) =>
+    html`<tr><td>${line.name}</td><td>${line.number}</td><td>${CARRIERS[line.provider] ?? line.provider}</td><td>${line.sipDomain ? t(l, "SIP on {domain}", { domain: line.sipDomain }) : "–"}</td>${options.billedTo ? html`<td>${customer(line.billed)}</td>` : ""}<td>${t(l, line.fallback ? "yes" : "no")}</td></tr>`,
+)}
+</tbody></table></div>
+<p class="muted">${t(l, "Read-only. A line's carrier is changed on the relay with its CLI (cli.ts provider-line), which refuses the change during a live call.")}</p>`
+    : snap.error
+      ? html``
+      : snap.checkedAt === null
+        ? html`<p class="muted">${t(l, "The phone relay's lines have not been read yet.")}</p>`
+        : html`<p class="muted">${t(l, "The phone relay's lines are not connected: set RELAY_LINES_URL and RELAY_BOARD_TOKEN.")}</p>`;
+  return html`<h2>${t(l, "Lines on the phone relay")}</h2>
+${banner}${body}`;
 }
 
 // ---- Services ----------------------------------------------------------------------------------
