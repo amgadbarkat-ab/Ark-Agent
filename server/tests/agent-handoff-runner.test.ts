@@ -112,7 +112,9 @@ describe("delivering a hop", () => {
     const report = await sweep.sweep();
 
     expect(report.delivered).toEqual(["researcher"]);
-    expect(calls).toEqual([
+    // Finished as its owner, and nothing else done to the hop itself (what goes home is offered
+    // under keys of its own, tested below).
+    expect(calls.filter((call) => call.verb !== "offer")).toEqual([
       { verb: "finish", key: "run-1:abc", owner: "replica-a" },
     ]);
     expect(delivered).toHaveLength(1);
@@ -151,6 +153,33 @@ describe("delivering a hop", () => {
     const message = delivered[0]?.message ?? "";
     expect(message).toStartWith(
       "Chief of Operations has asked you to help with this",
+    );
+  });
+
+  test("the colleague is told who it is, and to answer for itself without handing the work on (Amgad's test, 16 Dec 2026)", async () => {
+    const { runner: sweep, delivered } = runner({
+      claimed: [
+        {
+          kind: "bot.message",
+          key: "run-1:named",
+          payload: {
+            ...WORK,
+            fromName: "Chief of Staff",
+            toName: "Vitrina Property Video",
+          },
+          attempts: 1,
+        } as WorkItem,
+      ],
+    });
+
+    await sweep.sweep();
+
+    const message = delivered[0]?.message ?? "";
+    expect(message).toContain(
+      "You are Vitrina Property Video, not Chief of Staff.",
+    );
+    expect(message).toContain(
+      "Do not ask other colleagues for it or hand it on.",
     );
   });
 
@@ -586,12 +615,15 @@ describe("relaying the answer home", () => {
     expect(offered).toEqual([]);
   });
 
-  test("a turn that said nothing sends nothing home", async () => {
+  test("a turn that ended without an answer tells the Bot that asked, instead of leaving it waiting (Amgad's test, 16 Dec 2026)", async () => {
     const { runner: sweeper, offered } = runner({ answer: null });
 
     await sweeper.sweep();
 
-    expect(offered).toEqual([]);
+    // One notice home, and no relay: there is nothing to pass on as an answer.
+    expect(offered).toHaveLength(1);
+    expect(offered[0]?.task).toContain("without an answer");
+    expect(offered[0]?.relayed).toBeUndefined();
   });
 
   /*

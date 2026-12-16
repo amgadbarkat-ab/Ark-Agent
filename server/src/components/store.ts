@@ -103,7 +103,24 @@ export type ComponentStore = {
 const iso = (value: Date | string | null): string | null =>
   value === null ? null : value instanceof Date ? value.toISOString() : value;
 
-export function createComponentStore(database: Database): ComponentStore {
+/**
+ * The data a built-in component reads, allowed when the build first adds it (Amgad, 16 Dec 2026).
+ *
+ * The Activity report counts this deployment's own actions and refusals and nothing else. Shipped
+ * with nothing allowed, every new install refused the one report a lead is built to give, and the
+ * switch that allowed it was three screens deep. Allowed once, on arrival: an administrator who
+ * switches it off later is never overruled, because a build that announces itself again adds
+ * nothing to a component it already knows.
+ */
+export const BUILT_IN_FUNCTION_GRANTS: Record<string, string[]> = {
+  showActivityReport: ["botActivity", "recentRefusals"],
+};
+
+export function createComponentStore(
+  database: Database,
+  options: { builtInFunctions?: Record<string, string[]> } = {},
+): ComponentStore {
+  const builtInFunctions = options.builtInFunctions ?? BUILT_IN_FUNCTION_GRANTS;
   async function requireComponent(name: string) {
     const [row] = await database
       .select()
@@ -149,6 +166,23 @@ export function createComponentStore(database: Database): ComponentStore {
         // audit row per name, so a first start with two tabs open recorded all thirteen components
         // twice. The insert was already protected; the trail was not.
         .returning({ name: components.name });
+
+      // Only for what this call added: a component already known keeps whatever was decided for it.
+      const defaults = inserted.flatMap((row) =>
+        (builtInFunctions[row.name] ?? [])
+          .filter((functionName) => dataFunction(functionName))
+          .map((functionName) => ({
+            componentName: row.name,
+            functionName,
+            grantedBy: "ArkAgent (built in)",
+          })),
+      );
+      if (defaults.length > 0) {
+        await database
+          .insert(componentFunctions)
+          .values(defaults)
+          .onConflictDoNothing();
+      }
 
       return { added: inserted.map((row) => row.name) };
     },

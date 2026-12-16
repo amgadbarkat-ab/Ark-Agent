@@ -447,6 +447,20 @@ export function createHandoffRunner(options: {
              * ever. Only for a forward hop with words to carry — a relay of a relay is the loop the
              * `answerIn` check exists to stop, and a wordless turn has nothing to say.
              */
+            // A forward hop that ended without an answer (it stopped after a tool, or said nothing):
+            // the Bot that asked told the person an answer is coming, so it is told it is not.
+            if (!work.answerIn && !answer) {
+              await tell(
+                work,
+                item.key,
+                `it finished without an answer (${work.toName ?? work.toBotId} stopped before replying)`,
+              ).catch((failure) => {
+                console.warn(
+                  "Could not queue the notice for a hop that ended without an answer.",
+                  failure,
+                );
+              });
+            }
             if (!work.answerIn && answer) {
               await relay(work, item.key, answer).catch((failure) => {
                 // The turn happened and is on record; a relay that cannot be queued must not undo
@@ -614,6 +628,12 @@ function attribute(work: HandoffWork): string {
     lines.push(`What a good answer looks like: ${work.expecting}`);
   lines.push(
     "",
+    /*
+     * Who it is, and whose the work is (Amgad's test, 16 Dec 2026): asked by the Chief of Staff for a
+     * status update, Vitrina answered as the Chief of Staff, and Personal Secretary went off to ask
+     * its colleagues for the team report itself.
+     */
+    `${work.toName ? `You are ${work.toName}, not ${work.fromName ?? work.fromBotId}. ` : ""}Answer for yourself, from your own work and what you can do. Do not ask other colleagues for it or hand it on.`,
     /*
      * The answer itself, and no introduction. "Answer as yourself" was read by a small local model as
      * "say who you are": on Gemma 4 E2B with Customer Support's role, all eight of eight answers

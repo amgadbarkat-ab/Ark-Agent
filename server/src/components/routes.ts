@@ -235,7 +235,7 @@ export function createComponentRoutes(
      */
     for (const functionName of functions) {
       if (await store.mayCall(name, functionName)) continue;
-      const reason = `${name} has not been granted the function ${functionName}. An administrator grants each function to each component.`;
+      const reason = `${name} has not been granted the function ${functionName}. An administrator allows it in Admin, then UI Components, then ${name}, then May read.`;
       await audit(context, "component.function_refused", name, {
         bot: agentId,
         function: functionName,
@@ -328,7 +328,7 @@ export function createComponentRoutes(
 
     if (!(await store.mayCall(name, functionName))) {
       return refuse(
-        `${name} has not been granted the function ${functionName}. An administrator grants each function to each component.`,
+        `${name} has not been granted the function ${functionName}. An administrator allows it in Admin, then UI Components, then ${name}, then May read.`,
       );
     }
 

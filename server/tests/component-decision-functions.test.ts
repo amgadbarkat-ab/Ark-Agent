@@ -70,6 +70,8 @@ describe("deciding a component with functions", () => {
     expect(result.status).toBe(200);
     expect(result.json).toMatchObject({ allowed: false });
     expect(JSON.stringify(result.json)).toContain(WITHHELD);
+    // Says where the switch is, so neither the person nor the employee has to guess (Amgad, 16 Dec).
+    expect(JSON.stringify(result.json)).toContain("Admin, then UI Components");
   });
 
   test("an absent functions list still asks about the component alone", async () => {
