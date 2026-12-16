@@ -12,6 +12,7 @@ import {
   sameText,
   sha256HexWeb,
   signatureBase,
+  sipAddressOf,
   twilioBasicAuth,
 } from "./core";
 
@@ -111,5 +112,21 @@ describe("the line a call is for, from a phone number or a SIP address", () => {
     ]) {
       expect(lineNumberFromAddress(address)).toBe("");
     }
+  });
+});
+
+describe("the SIP address a line is bound to (PR 250)", () => {
+  test("read without scheme, brackets, parameters or port, in lower case", () => {
+    for (const address of [
+      "sip:l0123456789abcdef01234567@blackark.sip.twilio.com",
+      "<sips:L0123456789ABCDEF01234567@Blackark.sip.twilio.com:5061;transport=tls>",
+      "sip:l0123456789abcdef01234567@blackark.sip.twilio.com:5060",
+    ]) {
+      expect(sipAddressOf(address)).toBe(
+        "l0123456789abcdef01234567@blackark.sip.twilio.com",
+      );
+    }
+    expect(sipAddressOf("+302101234567")).toBe("");
+    expect(sipAddressOf("sip:+302101234567@blackark.sip.twilio.com")).toBe("");
   });
 });

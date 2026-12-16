@@ -164,7 +164,7 @@ export async function runCli(
       if (!answer) return 1;
       for (const line of answer.lines as Line[])
         io.out(
-          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP sip:${line.sip}` : ""}`,
+          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}`,
         );
       return 0;
     }

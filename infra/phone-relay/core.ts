@@ -42,7 +42,10 @@ export function sipAddressOf(address: string): string {
     (trimmed.replace(/^sips?:/i, "").split(";")[0] ?? "")
       .split("?")[0]
       ?.toLowerCase() ?? "";
-  return SIP_LINE_ADDRESS.test(bare) ? bare : "";
+  // A port after the domain (`…sip.twilio.com:5060`) is not part of the address a line holds.
+  const [user, host = ""] = bare.split("@");
+  const bound = `${user}@${host.replace(/:\d{1,5}$/, "")}`;
+  return SIP_LINE_ADDRESS.test(bound) ? bound : "";
 }
 
 export type Rates = { incoming: number; landline: number; mobile: number };

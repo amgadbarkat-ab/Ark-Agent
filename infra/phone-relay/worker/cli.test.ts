@@ -89,11 +89,12 @@ describe("the line CLI", () => {
       bound.out.join("\n"),
     )?.[1];
     expect(address).toBeDefined();
-    expect((await run("lines")).out.join("\n")).toContain(address as string);
+    // Listed by its domain only: the address lets a call in, so it is shown once, like a token.
+    const listed = (await run("lines")).out.join("\n");
+    expect(listed).toContain("SIP on blackark.sip.twilio.com");
+    expect(listed).not.toContain(address as string);
     expect((await run("sip-line", "demo-shop", "none")).code).toBe(0);
-    expect((await run("lines")).out.join("\n")).not.toContain(
-      address as string,
-    );
+    expect((await run("lines")).out.join("\n")).not.toContain("SIP on");
     expect((await run("sip-line", "demo-shop", "not a domain")).code).toBe(1);
   });
 
