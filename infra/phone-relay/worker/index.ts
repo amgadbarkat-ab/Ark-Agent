@@ -16,6 +16,7 @@
 import {
   ACCOUNT_SID,
   CALL_SID,
+  E164,
   hmacSha1Base64,
   isSipAddress,
   LINE_NAME,
@@ -30,6 +31,17 @@ import {
 } from "../core";
 import { call } from "./directory-object";
 import { LINE_HEADER } from "./line-object";
+import {
+  decodeState,
+  encodeState,
+  parseTelnyxEvent,
+  readTwiml,
+  sorryState,
+  TELNYX_VOICE,
+  telnyxCommand,
+  telnyxReady,
+  verifyTelnyx,
+} from "./telnyx";
 import type { Env, Platform } from "./types";
 
 const MAX_FORM = 16 * 1024;
@@ -99,6 +111,99 @@ export function createWorker(platform: Platform) {
     return params;
   }
 
+  /**
+   * A Telnyx Call Control webhook (#109): taken only signed by Telnyx's key, within 5 minutes, and for
+   * BlackArk's Call Control app. A new incoming call is found by the number called, and only on a line
+   * marked Telnyx; every later webhook by the line named in the client_state the relay itself set.
+   */
+  async function telnyxWebhook(request: Request, env: Env): Promise<Response> {
+    const text = await request.text();
+    if (
+      text.length > MAX_FORM * 4 ||
+      !(await verifyTelnyx(
+        env.TELNYX_PUBLIC_KEY,
+        request.headers.get("telnyx-signature-ed25519"),
+        request.headers.get("telnyx-timestamp"),
+        text,
+      ))
+    )
+      return new Response("Forbidden", { status: 403 });
+    const event = parseTelnyxEvent(text);
+    if (!event) return new Response("Bad request", { status: 400 });
+    const payload = event.payload;
+    if (payload.connection_id !== env.TELNYX_CONNECTION_ID?.trim())
+      return new Response("Forbidden", { status: 403 });
+    const ccid = payload.call_control_id as string;
+    const state = decodeState(payload.client_state);
+    const done = () => new Response(null, { status: 200 });
+    // The end of a last sentence (the sorry, the time-up): the call ends.
+    if (event.type === "call.speak.ended" && state.bye) {
+      await telnyxCommand(platform, env, ccid, "hangup");
+      return done();
+    }
+    // A number that is no Telnyx line here, now answered: the Greek sorry, then the end.
+    if (event.type === "call.answered" && state.s) {
+      const sorry = readTwiml(SORRY);
+      await telnyxCommand(platform, env, ccid, "speak", {
+        payload: sorry.kind === "say" ? sorry.text : "",
+        voice: TELNYX_VOICE,
+        client_state: encodeState({ bye: 1 }),
+      });
+      return done();
+    }
+    let line: Line | null = null;
+    if (event.type === "call.initiated" && payload.direction === "incoming") {
+      const to = payload.to ?? "";
+      line = E164.test(to) ? await byNumber(env, to) : null;
+      if (line?.provider !== "telnyx") {
+        platform.log("telnyx: a call to a number that is no Telnyx line here");
+        await telnyxCommand(platform, env, ccid, "answer", {
+          client_state: sorryState(),
+        });
+        return done();
+      }
+    } else {
+      if (!state.l || !LINE_NAME.test(state.l)) return done();
+      line = (
+        await call<{ line: Line | null }>(directory(env), "/by-name", {
+          name: state.l,
+        })
+      ).line;
+      if (line?.provider !== "telnyx") return done();
+    }
+    return toLine(env, line, "/telnyx", event);
+  }
+
+  /** Telnyx's media socket: the one-time key is checked by the line object, as for Twilio. */
+  async function telnyxMedia(request: Request, env: Env, path: string) {
+    const name = path.slice("/telnyx/media/".length);
+    if (
+      !LINE_NAME.test(name) ||
+      request.headers.get("upgrade")?.toLowerCase() !== "websocket"
+    )
+      return new Response("Expected a WebSocket.", { status: 426 });
+    // Telnyx signs the upgrade over the stream URL it was given; a signature that is there must hold.
+    const signature = request.headers.get("telnyx-signature-ed25519");
+    if (signature) {
+      const host = new URL(env.PUBLIC_BASE_URL).host;
+      const url = new URL(request.url);
+      if (
+        !(await verifyTelnyx(
+          env.TELNYX_PUBLIC_KEY,
+          signature,
+          request.headers.get("telnyx-timestamp"),
+          `wss://${host}${url.pathname}${url.search}`,
+        ))
+      )
+        return new Response("Forbidden", { status: 403 });
+    }
+    return lineObject(env, name).fetch(
+      new Request("https://line/media?provider=telnyx", {
+        headers: { upgrade: "websocket" },
+      }),
+    );
+  }
+
   async function desk(request: Request, env: Env): Promise<Response> {
     const header = request.headers.get("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -154,7 +259,11 @@ export function createWorker(platform: Platform) {
       await lineObject(env, result.line.name).fetch(
         new Request("https://line/forget", { method: "POST" }),
       );
-    if (answer.ok && (command === "bill" || command === "sip") && result.line)
+    if (
+      answer.ok &&
+      (command === "bill" || command === "sip" || command === "provider") &&
+      result.line
+    )
       await toLine(env, result.line, "/update");
     return answer;
   }
@@ -172,6 +281,16 @@ export function createWorker(platform: Platform) {
       )
         return new Response("TWILIO_ACCOUNT_SID is not set.", { status: 503 });
       if (path === "/line") return desk(request, env);
+      // Telnyx (#109): its routes wait for its three settings, as Twilio's wait for its SID.
+      if (path.startsWith("/telnyx/")) {
+        if (!telnyxReady(env))
+          return new Response("Telnyx is not set up.", { status: 503 });
+        if (path.startsWith("/telnyx/media/"))
+          return telnyxMedia(request, env, path);
+        if (path === "/telnyx/webhook" && request.method === "POST")
+          return telnyxWebhook(request, env);
+        return new Response("Not found", { status: 404 });
+      }
       if (path.startsWith("/twilio/media/")) {
         const name = path.slice("/twilio/media/".length);
         if (
@@ -188,9 +307,8 @@ export function createWorker(platform: Platform) {
       }
       if (request.method !== "POST")
         return new Response("Not found", { status: 404 });
-      const command = /^\/admin\/(add|bill|sip|remove|lines|alerts)$/.exec(
-        path,
-      );
+      const command =
+        /^\/admin\/(add|bill|sip|provider|remove|lines|alerts)$/.exec(path);
       if (command) return admin(request, env, command[1] as string);
 
       if (

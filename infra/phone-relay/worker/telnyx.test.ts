@@ -113,7 +113,7 @@ describe("Telnyx's webhooks", () => {
     ).toBe(403);
     expect(t.api).toEqual([]);
     expect((await t.webhook("call.initiated", payload)).status).toBe(200);
-    expect(t.commands(ccid(1))).toEqual(["answer", "transfer"]);
+    expect(t.commands(ccid(1))).toEqual(["answer"]);
   });
 
   test("until Telnyx is set up, only its routes wait (503); a Twilio line is unaffected", async () => {
@@ -143,6 +143,10 @@ describe("Telnyx's webhooks", () => {
       line: { ...telnyxLine, provider: undefined },
     });
     await t.incoming(2, telnyxLine.number);
+    // Telnyx speaks only on an answered call: the sentence waits for call.answered.
+    await t.sent(ccid(2), "answer");
+    expect(t.commands(ccid(2))).toEqual(["answer"]);
+    await t.pickUp(ccid(2));
     const speak = await t.sent(ccid(2), "speak");
     expect(t.commands(ccid(2))).toEqual(["answer", "speak"]);
     expect(String(speak.body.payload)).toContain(
@@ -165,6 +169,7 @@ describe("Telnyx's webhooks", () => {
     const t = await fresh({ billing: false });
     await t.admin("add", { line: telnyxLine });
     await t.incoming(3, telnyxLine.number);
+    await t.pickUp(ccid(3));
     const transfer = await t.sent(ccid(3), "transfer");
     expect(t.commands(ccid(3))).toEqual(["answer", "transfer"]);
     expect(transfer.body).toMatchObject({
@@ -203,15 +208,17 @@ describe("a Telnyx call carried to the install", () => {
     t.start(
       stranger,
       ccid(10),
-      Buffer.from(JSON.stringify({ l: telnyxLine.name, k: "made-up" })).toString(
-        "base64",
-      ),
+      Buffer.from(
+        JSON.stringify({ l: telnyxLine.name, k: "made-up" }),
+      ).toString("base64"),
     );
     await until(() => stranger.readyState === 3);
     const forged = await t.media(String(answer.body.stream_url), "AAAA");
     expect((forged as Response).status).toBe(403);
 
-    const socket = (await t.media(String(answer.body.stream_url))) as FakeSocket;
+    const socket = (await t.media(
+      String(answer.body.stream_url),
+    )) as FakeSocket;
     t.start(socket, ccid(10), answer.body.client_state);
     await until(() => desk.messages().some((m) => m.type === "call.start"));
     expect(desk.messages().find((m) => m.type === "call.start")).toEqual({
@@ -231,7 +238,12 @@ describe("a Telnyx call carried to the install", () => {
         event: "media",
         sequence_number: "4",
         stream_id: "stream-1",
-        media: { track: "inbound", chunk: "2", timestamp: "5", payload: "AAAA" },
+        media: {
+          track: "inbound",
+          chunk: "2",
+          timestamp: "5",
+          payload: "AAAA",
+        },
       }),
     );
     await until(() => desk.messages().some((m) => m.type === "media"));
@@ -293,7 +305,9 @@ describe("a Telnyx call carried to the install", () => {
     const desk = await lineWithInstall(t);
     await t.incoming(11, telnyxLine.number);
     const answer = await t.sent(ccid(11), "answer");
-    const socket = (await t.media(String(answer.body.stream_url))) as FakeSocket;
+    const socket = (await t.media(
+      String(answer.body.stream_url),
+    )) as FakeSocket;
     t.start(socket, ccid(11), answer.body.client_state, "OPUS");
     await until(() => socket.readyState === 3);
     await t.webhook("streaming.stopped", {
@@ -363,11 +377,32 @@ describe("a billed Telnyx line", () => {
     ]);
     expect(t.bank.balance).toBe(10_000 - 2 * 129);
     expect(
-      desk.messages().some((m) => m.type === "call.status" && m.duration === 75),
+      desk
+        .messages()
+        .some((m) => m.type === "call.status" && m.duration === 75),
     ).toBe(true);
     // Telnyx sends it again (a retry): nothing more is charged.
     await t.webhook("call.hangup", hangup, { at: at + 75_000, id: "h-21" });
     expect(t.asked.length).toBe(1);
+  });
+
+  test("if Telnyx's call.answered is lost, the call is charged from the relay's own answer", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    const { answer } = await answered(t, desk, 25);
+    t.asked.length = 0;
+    await t.webhook(
+      "call.hangup",
+      {
+        call_control_id: ccid(25),
+        client_state: answer.body.client_state,
+        hangup_cause: "normal_clearing",
+      },
+      { at: Date.now() + 30_000 },
+    );
+    expect(t.asked).toMatchObject([
+      { callId: idOf(ccid(25)), parts: [{ kind: "incoming", seconds: 30 }] },
+    ]);
   });
 
   test("an unanswered call is not charged", async () => {
@@ -519,7 +554,9 @@ describe("outgoing calls on a Telnyx line", () => {
     });
     const call = placed?.call ?? "";
     expect(answer).toMatchObject({ ok: true, callId: idOf(call) });
-    const socket = (await t.media(String(placed?.body.stream_url))) as FakeSocket;
+    const socket = (await t.media(
+      String(placed?.body.stream_url),
+    )) as FakeSocket;
     t.start(socket, call, placed?.body.client_state);
     await until(() => desk.messages().some((m) => m.type === "call.start"));
     expect(desk.messages().find((m) => m.type === "call.start")).toMatchObject({
@@ -551,6 +588,19 @@ describe("outgoing calls on a Telnyx line", () => {
         parts: [{ kind: "landline", seconds: 61 }],
       },
     ]);
+  });
+
+  test("an outgoing call ends with its stream, as Twilio's <Hangup/> after <Connect>", async () => {
+    const t = await fresh({ balance: 10_000 });
+    const desk = await lineWithInstall(t, true);
+    dial(desk, "request-0009", "+306912345678");
+    await result(desk, "request-0009");
+    const placed = t.api.find((entry) => entry.action === "dial");
+    await t.webhook("streaming.stopped", {
+      call_control_id: placed?.call,
+      client_state: placed?.body.client_state,
+    });
+    await t.sent(placed?.call ?? "", "hangup");
   });
 
   test("refused before Telnyx is asked: premium number, balance, blackark.uk down, Telnyx not set up; one call per request id", async () => {
@@ -639,6 +689,7 @@ describe("the CLI and a Telnyx line", () => {
     ).toBe(1);
     // A Telnyx call now reaches the line.
     await t.incoming(40, "+302102222222");
+    await t.pickUp(ccid(40));
     expect(t.commands(ccid(40))).toEqual(["answer", "transfer"]);
   });
 });

@@ -25,6 +25,11 @@ export type Line = {
    * line (Security Engineer, PR 250).
    */
   sip?: string;
+  /**
+   * The carrier the line's number is at (#109, Amgad 16 Dec 2026). None: Twilio. Only the Workers
+   * relay takes other carriers' calls; the Bun relay is Twilio only.
+   */
+  provider?: "twilio" | "telnyx";
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */

@@ -26,6 +26,7 @@ type LineRow = {
   fallback: string | null;
   customer: string | null;
   sip?: string | null;
+  provider?: string | null;
 };
 
 function toLine(row: LineRow): Line {
@@ -36,8 +37,12 @@ function toLine(row: LineRow): Line {
     ...(row.fallback ? { fallback: row.fallback } : {}),
     ...(row.customer ? { customerId: row.customer } : {}),
     ...(row.sip ? { sip: row.sip } : {}),
+    ...(row.provider ? { provider: row.provider as Line["provider"] } : {}),
   };
 }
+
+/** The carriers a line can be at (#109). */
+export const PROVIDERS: string[] = ["twilio", "telnyx"];
 
 export function validLine(value: unknown): value is Line {
   const line = value as Line;
@@ -50,7 +55,8 @@ export function validLine(value: unknown): value is Line {
       typeof line.tokenSha256 === "string" &&
       /^[0-9a-f]{64}$/.test(line.tokenSha256) &&
       (line.fallback === undefined ||
-        (typeof line.fallback === "string" && E164.test(line.fallback))),
+        (typeof line.fallback === "string" && E164.test(line.fallback))) &&
+      (line.provider === undefined || PROVIDERS.includes(line.provider)),
   );
 }
 
@@ -109,6 +115,9 @@ export class DirectoryObject {
       .map((row) => row.name);
     if (!columns.includes("sip"))
       this.sql.exec("ALTER TABLE lines ADD COLUMN sip TEXT");
+    // The carrier (#109), added to a directory made before it. NULL: Twilio.
+    if (!columns.includes("provider"))
+      this.sql.exec("ALTER TABLE lines ADD COLUMN provider TEXT");
     this.sql.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS lines_sip ON lines (sip) WHERE sip IS NOT NULL",
     );
@@ -191,6 +200,33 @@ export class DirectoryObject {
           line: this.lines("WHERE name = ?", line.name)[0],
         });
       }
+      case "/by-name":
+        return Response.json({
+          line: this.lines("WHERE name = ?", String(body.name))[0] ?? null,
+        });
+      case "/provider": {
+        const [line] = this.lines("WHERE name = ?", String(body.name));
+        if (!line)
+          return Response.json(
+            { error: `There is no line called ${String(body.name)}.` },
+            { status: 404 },
+          );
+        const provider = String(body.provider);
+        if (!PROVIDERS.includes(provider))
+          return Response.json(
+            { error: `The carrier is one of: ${PROVIDERS.join(", ")}.` },
+            { status: 400 },
+          );
+        this.sql.exec(
+          "UPDATE lines SET provider = ? WHERE name = ?",
+          provider === "twilio" ? null : provider,
+          line.name,
+        );
+        return Response.json({
+          ok: true,
+          line: this.lines("WHERE name = ?", line.name)[0],
+        });
+      }
       case "/by-token":
         return Response.json({
           line:
@@ -258,11 +294,12 @@ export class DirectoryObject {
       value.tokenSha256,
     );
     this.sql.exec(
-      "INSERT INTO lines (name, number, token_sha256, fallback, customer) VALUES (?, ?, ?, ?, NULL)",
+      "INSERT INTO lines (name, number, token_sha256, fallback, customer, provider) VALUES (?, ?, ?, ?, NULL, ?)",
       value.name,
       value.number,
       value.tokenSha256,
       value.fallback ?? null,
+      value.provider && value.provider !== "twilio" ? value.provider : null,
     );
     return Response.json({ ok: true, replaced });
   }

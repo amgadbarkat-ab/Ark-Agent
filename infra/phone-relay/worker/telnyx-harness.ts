@@ -191,9 +191,20 @@ export async function telnyxSetup(options: Parameters<typeof setup>[0] = {}) {
     ) as (typeof api)[number];
   }
 
+  /** Telnyx reports the call answered, with the client_state of the relay's answer command. */
+  async function pickUp(call: string, at = Date.now()) {
+    const answer = await sent(call, "answer");
+    return webhook(
+      "call.answered",
+      { call_control_id: call, client_state: answer.body.client_state },
+      { at },
+    );
+  }
+
   return {
     ...t,
     api,
+    pickUp,
     publicKey,
     sign,
     webhook,

@@ -5,9 +5,10 @@
  * line or in a file):
  *
  *   read -rs PHONE_ADMIN_TOKEN && export PHONE_ADMIN_TOKEN     # the ADMIN_TOKEN Worker secret
- *   bun cli.ts add-line <name> <+twilio-number> [<+fallback>]  prints the line token ONCE
+ *   bun cli.ts add-line <name> <+number> [<+fallback>] [--provider telnyx]  prints the line token ONCE
  *   bun cli.ts bill-line <name> <customer-id|none>             pays the line from that prepaid balance
  *   bun cli.ts sip-line <name> <sip-domain|none>               binds an unguessable SIP address to it
+ *   bun cli.ts provider-line <name> <twilio|telnyx>            the carrier the line's number is at (#109)
  *   bun cli.ts remove-line <name>                               its install is let go and refused
  *   bun cli.ts lines
  *   bun cli.ts alerts                                           BlackArk's recent internal alerts
@@ -32,7 +33,23 @@ export type CliOptions = {
 };
 
 const USE =
-  "Use: add-line <name> <+number> [<+fallback>] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | remove-line <name> | lines | alerts";
+  "Use: add-line <name> <+number> [<+fallback>] [--provider twilio|telnyx] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | provider-line <name> <twilio|telnyx> | remove-line <name> | lines | alerts";
+
+/** The carriers a line can be at (#109), and how `lines` names them. Absent: Twilio. */
+const PROVIDER_NAMES: Record<string, string> = {
+  twilio: "Twilio",
+  telnyx: "Telnyx",
+};
+
+/** `--provider <name>` taken out of the arguments: the rest, and the carrier asked for. */
+function takeProvider(args: string[]): { rest: string[]; provider?: string } {
+  const at = args.indexOf("--provider");
+  if (at < 0) return { rest: args };
+  return {
+    rest: [...args.slice(0, at), ...args.slice(at + 2)],
+    provider: args[at + 1] ?? "",
+  };
+}
 
 export async function runCli(
   args: string[],
@@ -40,7 +57,8 @@ export async function runCli(
   options: CliOptions,
 ): Promise<number> {
   const send = options.fetch ?? ((input, init) => fetch(input, init));
-  const [command, name = "", third, fourth] = args;
+  const { rest, provider } = takeProvider(args);
+  const [command, name = "", third, fourth] = rest;
   const fail = (text: string) => {
     io.err(text);
     return 1;
@@ -106,12 +124,19 @@ export async function runCli(
         );
       if (fallback && !E164.test(fallback))
         return fail("The fallback is a number in +E.164 form.");
+      if (provider !== undefined && !PROVIDER_NAMES[provider])
+        return fail(
+          `The carrier is one of: ${Object.keys(PROVIDER_NAMES).join(", ")}.`,
+        );
       const token = randomKey(32);
       const line: Line = {
         name,
         number,
         tokenSha256: await sha256HexWeb(token),
         ...(fallback ? { fallback } : {}),
+        ...(provider && provider !== "twilio"
+          ? { provider: provider as Line["provider"] }
+          : {}),
       };
       if (!(await admin("add", { line }))) return 1;
       io.out(`Line ${name} on ${number} saved.`);
@@ -155,6 +180,18 @@ export async function runCli(
       );
       return 0;
     }
+    case "provider-line": {
+      const carrier = third ?? "";
+      if (!PROVIDER_NAMES[carrier])
+        return fail(
+          `Give the carrier: ${Object.keys(PROVIDER_NAMES).join(" or ")}.`,
+        );
+      if (!(await admin("provider", { name, provider: carrier }))) return 1;
+      io.out(
+        `Line ${name} takes its calls through ${PROVIDER_NAMES[carrier]}.`,
+      );
+      return 0;
+    }
     case "remove-line":
       if (!(await admin("remove", { name }))) return 1;
       io.out(`Line ${name} removed. Its install can no longer connect.`);
@@ -164,7 +201,7 @@ export async function runCli(
       if (!answer) return 1;
       for (const line of answer.lines as Line[])
         io.out(
-          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}`,
+          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}${line.provider && line.provider !== "twilio" ? `\ton ${PROVIDER_NAMES[line.provider] ?? line.provider}` : ""}`,
         );
       return 0;
     }
