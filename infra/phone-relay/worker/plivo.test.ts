@@ -7,14 +7,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Line } from "../core";
 import { runCli } from "./cli";
 import {
+  accountSid,
   adminToken,
+  authToken,
   base,
   caller,
   callId,
   demoLine,
   hmacSha1,
-  accountSid,
-  authToken,
   plivoAuthId,
   plivoUuid,
   until,
@@ -109,9 +109,7 @@ describe("Plivo's signature (X-Plivo-Signature-V3)", () => {
       To: "302102222222",
       Direction: "inbound",
     };
-    expect((await t.plivoPost("/plivo/answer", params, null)).status).toBe(
-      403,
-    );
+    expect((await t.plivoPost("/plivo/answer", params, null)).status).toBe(403);
     expect((await t.plivoPost("/plivo/answer", params, "bad")).status).toBe(
       403,
     );
@@ -494,9 +492,7 @@ describe("the prepaid balance on a Plivo line", () => {
       status: "completed",
       duration: 75,
     });
-    expect((await t.hangup(billedPlivo, 23, "completed", 75)).status).toBe(
-      200,
-    );
+    expect((await t.hangup(billedPlivo, 23, "completed", 75)).status).toBe(200);
     expect(t.asked.length).toBe(1);
     expect(t.bank.balance).toBe(10_000 - 2 * 129);
   });
@@ -587,8 +583,10 @@ describe("the prepaid balance on a Plivo line", () => {
       desk
         .messages()
         .some(
-          (m) => m.type === "call.ending" && m.callId === desk.messages()
-            .find((x) => x.type === "call.start")?.callId,
+          (m) =>
+            m.type === "call.ending" &&
+            m.callId ===
+              desk.messages().find((x) => x.type === "call.start")?.callId,
         ),
     ).toBe(true);
     const next = await (
@@ -669,7 +667,7 @@ describe("outgoing calls on a Plivo line (v0.1.72)", () => {
         Event: "StartApp",
       })
     ).text();
-    expect(xml).toContain("<Stream bidirectional=\"true\"");
+    expect(xml).toContain('<Stream bidirectional="true"');
     expect(xml).toContain("</Stream><Hangup/>");
     const plivo = (await t.plivoMedia(xml)) as FakeSocket;
     t.plivoStart(plivo, xml, plivoUuid(901));
@@ -712,6 +710,37 @@ describe("outgoing calls on a Plivo line (v0.1.72)", () => {
       },
     ]);
     expect(t.bank.balance).toBe(10_000 - 2 * 140);
+  });
+
+  test("an outgoing call's hang-up without its request id is still found by its call id, freeing its place", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0010", "+302107654321");
+    await dialResult(desk, "request-0010");
+    await t.plivoPost("/plivo/answer", {
+      CallUUID: plivoUuid(901),
+      RequestUUID: plivoUuid(900),
+      From: "302103333333",
+      To: "302107654321",
+      Direction: "outbound",
+    });
+    t.asked.length = 0;
+    await t.plivoPost("/plivo/hangup", {
+      CallUUID: plivoUuid(901),
+      From: "302103333333",
+      To: "302107654321",
+      Direction: "outbound",
+      CallStatus: "completed",
+      Duration: "20",
+    });
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: await plivoCallId(plivoUuid(900)),
+        parts: [{ kind: "landline", seconds: 20 }],
+      },
+    ]);
   });
 
   test("an outgoing call not answered is not charged, and the install hears it as no-answer", async () => {
@@ -783,7 +812,9 @@ describe("outgoing calls on a Plivo line (v0.1.72)", () => {
     expect(
       desk
         .messages()
-        .filter((m) => m.type === "dial.result" && m.requestId === "request-0003")[1],
+        .filter(
+          (m) => m.type === "dial.result" && m.requestId === "request-0003",
+        )[1],
     ).toMatchObject({ ok: false, reason: "failed" });
     expect(created(t)).toHaveLength(1);
 
@@ -901,16 +932,39 @@ describe("the CLI and the directory", () => {
     const wrong = await run("provider-line", "plivo-shop", "carrier-pigeon");
     expect(wrong.code).toBe(1);
     expect(
-      (
-        await run(
-          "add-line",
-          "x-shop",
-          "+302104444444",
-          "--provider",
-          "pigeon",
-        )
-      ).code,
+      (await run("add-line", "x-shop", "+302104444444", "--provider", "pigeon"))
+        .code,
     ).toBe(1);
+  });
+
+  test("a directory made before providers gains the column, and its lines stay Twilio's", async () => {
+    const t = fresh({ billing: false });
+    const old = t.env.DIRECTORY.state("directory").storage.sql;
+    old.exec(
+      "CREATE TABLE lines (name TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, token_sha256 TEXT NOT NULL UNIQUE, fallback TEXT, customer TEXT)",
+    );
+    old.exec(
+      "INSERT INTO lines VALUES (?, ?, ?, NULL, NULL)",
+      demoLine.name,
+      demoLine.number,
+      demoLine.tokenSha256,
+    );
+    const { lines } = (await (await t.admin("lines", {})).json()) as {
+      lines: Line[];
+    };
+    expect(lines).toEqual([
+      {
+        name: demoLine.name,
+        number: demoLine.number,
+        tokenSha256: demoLine.tokenSha256,
+      },
+    ]);
+    expect(
+      (await t.admin("provider", { name: demoLine.name, provider: "plivo" }))
+        .status,
+    ).toBe(200);
+    await t.connectedDesk();
+    expect(await t.answer(demoLine, 43)).toContain("<Stream");
   });
 
   test("a line without a provider stays Twilio's", async () => {

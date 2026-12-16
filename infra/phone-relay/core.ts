@@ -25,6 +25,11 @@ export type Line = {
    * line (Security Engineer, PR 250).
    */
   sip?: string;
+  /**
+   * Which phone company carries the line's calls (#109, 16 Dec 2026). None: Twilio. A line answers only
+   * its own company's webhooks. Plivo is on the Workers relay only (`worker/plivo.ts`).
+   */
+  provider?: "twilio" | "plivo";
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */

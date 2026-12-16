@@ -197,7 +197,70 @@ Ordered by Amgad on 16 Dec 2026 (#109), so ArkAgent Phone is not tied to a Twili
 - one call to the number: answered in Greek, it shows in the app's call log with the caller's number, and the board's ledger has an incoming row;
 - one call with the install closed: it rings the fallback, which shows the line's number.
 
-## On Cloudflare Workers (Free plan)
+## Plivo (16 Dec 2026, Workers relay only)
+
+Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio. A line can be **Plivo's** instead: its number is at Plivo, Plivo's webhooks ring it, and Plivo carries its audio and its outgoing calls.
+
+**NOT YET TRIED ON A REAL CALL.** Built from Plivo's public documentation and tested only against stand-ins (`worker/plivo.test.ts`). The first test calls below are the first time it meets Plivo.
+
+**Only on the Workers relay** (`worker/`). The Bun relay (`relay.ts`) is unchanged and takes Twilio only.
+
+**What is the same as a Twilio line:**
+- the install's side: the same `/line` socket, the same messages (`call.start`, `media` as base64 μ-law 8 kHz, `dtmf`, `mark`, `call.end`, `call.status`, `dial.result`, `phone.balance`); the install cannot tell the two apart;
+- the prepaid balance: the same admission, a first minute set aside, each next minute before it starts, the time-up, ONE call while blackark.uk is down, the charges per part, unsent charges retried;
+- the hand-over: only to the line's own fallback, its minute set aside first;
+- outgoing calls (v0.1.72): the same checks (Greek numbers only, a billed line, blackark.uk answering, the first minute paid, 2 at once and 50 a day, one call per request id), 30 s ringing, 15 minutes at most.
+
+**What it trusts:**
+
+| From | Checked by |
+|---|---|
+| Plivo's webhooks (answer, hang-up, next XML, the forwarded leg's report) | `X-Plivo-Signature-V3` with `X-Plivo-Signature-V3-Nonce`: Base64 HMAC-SHA256, keyed by the auth token, of the exact URL, `?`, the fields sorted by name as name+value, `.`, the nonce. Unsigned, badly signed, nonce-less, or a field given twice: **403**, nothing reaches a line |
+| Plivo's stream WebSocket | the same signature of the stream URL, then the one-time key (hex, 30 s, single use, SHA-256 only in storage) |
+| A line | only a Plivo line answers Plivo's webhooks, and only a Twilio line answers Twilio's |
+
+**What differs from Twilio, and why:**
+- **The call id** the install and blackark.uk see is `CA` + the first 32 hex of SHA-256("plivo:" + Plivo's call UUID), the form blackark.uk's charge takes; the same for a call every time. An outgoing call's is made from Plivo's request UUID, which is all Plivo returns when it queues the call.
+- **The Greek sentences:** Plivo's `<Speak>` has no Greek. The relay plays recordings from `PLIVO_AUDIO_URL` (`sorry.mp3`, `time-up.mp3`, `out-time-up.mp3`). Until they are set:
+  - a call to a number that is no line here, or with no fallback, is **rejected unanswered** (not billed) instead of hearing the sorry;
+  - a call whose time is up **ends without the sentence**, still before the unpaid minute.
+- **Busy:** `<Hangup reason="busy"/>` instead of `<Reject>`; Plivo does not bill it.
+- **Hand-over and time-up:** Plivo's Transfer API tells Plivo to fetch the next XML from `/plivo/next/<forward|time-up|out-time-up>/<line>` (signed like any webhook), instead of TwiML sent inline.
+- **The forwarded leg's seconds** come from the `<Dial>`'s `callbackUrl` (`/plivo/dialed/<line>`, its `hangup` event).
+- **Repeated callbacks:** Plivo may send a hang-up or a Dial report twice; each is acted on once (kept a day).
+- **Not supported:** calls through a Plivo SIP endpoint, and Plivo subaccounts (`X-Plivo-Signature-Ma-V3` is not read). Use the main account.
+- **The caller's number** reaches the install through the stream's `extraHeaders` (digits only, as Plivo allows), and is not kept, as on Twilio.
+
+**Endpoints (Plivo → relay):**
+
+| Endpoint | What |
+|---|---|
+| `POST /plivo/answer` | the application's Answer URL; also the Answer URL of the relay's outgoing calls |
+| `POST /plivo/hangup` | the application's Hangup URL; also for outgoing calls |
+| `POST /plivo/next/<kind>/<line>` | set by the relay itself in a transfer; nothing to configure |
+| `POST /plivo/dialed/<line>` | set by the relay itself in the `<Dial>`; nothing to configure |
+| `wss /plivo/media/<line>` | the bidirectional `<Stream>`, `audio/x-mulaw;rate=8000`; set by the relay's XML |
+
+### Set-up (COO)
+
+1. **Plivo console** (main account, no subaccount):
+   - **Voice → Applications → New:** Answer URL `https://blackark-phone.blackark.workers.dev/plivo/answer`, **POST**; Hangup URL `https://blackark-phone.blackark.workers.dev/plivo/hangup`, **POST**. Exactly these addresses, no trailing `/`: Plivo signs the address it calls.
+   - **Phone Numbers:** attach the Greek number to that application. For outgoing calls, the account's voice geo permissions must allow Greece.
+   - **Spend cap:** prepaid credit with auto-recharge off, as for Twilio.
+2. **The relay** (`worker/`, the same terminal as in "Deploy"):
+   - in `wrangler.toml`, `PLIVO_AUTH_ID` = the account's Auth ID (`MA…`; not a secret);
+   - `$W secret put PLIVO_AUTH_TOKEN` (the Auth Token, at the hidden prompt; never in a file or a chat);
+   - optional: `PLIVO_AUDIO_URL` = an `https://` folder holding `sorry.mp3`, `time-up.mp3` and `out-time-up.mp3`, the three Greek sentences of the Twilio relay, recorded;
+   - `$W deploy`.
+3. **The line:** `bun cli.ts add-line <name> +30XXXXXXXXXX +30YYYYYYYYYY --provider plivo` (prints the token once), then `bun cli.ts bill-line <name> <customer-id>` as for Twilio. `bun cli.ts provider-line <name> <twilio|plivo>` moves an existing line; `bun cli.ts lines` shows "on Plivo".
+
+**The test calls, after set-up:**
+- a call with the install open: answered, both hear each other, the app's call log has it, the board's ledger an incoming row;
+- the same call put through to a person: the fallback rings; the ledger has the forwarded part;
+- a call with the install closed: the fallback rings;
+- an approved outgoing call to a Greek landline: it rings, it is carried, the ledger has a landline row;
+- `$W tail` during them: no `plivo media: signature refused` line. If there is one, Plivo signs the stream differently from its documentation: calls are refused (fail closed), and the relay needs a fix before Plivo lines go live.
+
 
 Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.
 
@@ -274,6 +337,7 @@ Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.
 
 ### What is different, or only in the Bun relay
 
+- **Plivo lines are on Workers only.** The Bun relay takes Twilio only; see [Plivo](#plivo-16-dec-2026-workers-relay-only).
 - **One billed line per customer on Workers.**
   - **The rule:** `cli.ts bill-line` refuses a second line for a customer who already pays for one.
   - **Why:** each line object holds its own set-asides, so two objects could together spend a balance twice, below zero. The Bun relay shares one balance across a customer's lines.
@@ -367,5 +431,6 @@ bun test infra/phone-relay        # the Bun relay, the shared core, the Workers 
   - an unsent charge held and retried;
   - the second billed line refused.
 - **Admin:** the admin door, and a removed line's install let go.
+- **Plivo** (`worker/plivo.test.ts`, stand-in Plivo API and signed webhooks): unsigned, badly signed, nonce-less and doubled-field webhooks refused; the stream's signature; the call id; a call carried both ways with the one-time key; the hand-over; fallback with no install; busy; charged at the end, once; the forwarded leg; the time-up; one call while blackark.uk is down; outgoing calls and their refusals; the CLI and the directory's new column.
 - **The CLI:** the token printed once, on stderr only.
 - **Logs:** after every test, no log line holds a caller's number.

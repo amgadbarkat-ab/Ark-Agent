@@ -69,12 +69,7 @@ export function plivoSetup(options: Parameters<typeof setup>[0] = {}) {
     }).then((response) => response.text());
 
   /** Plivo's hangup webhook for an incoming call. */
-  const hangup = (
-    line: Line,
-    n: number,
-    callStatus: string,
-    seconds: number,
-  ) =>
+  const hangup = (line: Line, n: number, callStatus: string, seconds: number) =>
     plivoPost("/plivo/hangup", {
       CallUUID: plivoUuid(n),
       From: "306912345678",

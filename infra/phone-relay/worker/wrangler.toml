@@ -4,7 +4,8 @@
 # Written by hand: wrangler is not a dependency of this repository. COO runs it pinned, from this
 # directory:  npx --yes wrangler@4.20.0 deploy
 # Secrets are never written here: `wrangler secret put NAME` (hidden prompt) for TWILIO_AUTH_TOKEN,
-# RELAY_SECRET, ADMIN_TOKEN and, for the alert email, ALERT_SMTP_PASSWORD.
+# RELAY_SECRET, ADMIN_TOKEN, PLIVO_AUTH_TOKEN (only with Plivo lines) and, for the alert email,
+# ALERT_SMTP_PASSWORD.
 #
 # Free plan: SQLite-backed Durable Objects only (`new_sqlite_classes`). No D1, KV, R2, Access or
 # Zero Trust: nothing here needs payment details on the account.
@@ -28,6 +29,12 @@ ALERT_SMTP_PORT = "465"
 ALERT_SMTP_USER = ""
 ALERT_FROM = ""
 ALERT_TO = ""
+# Plivo (#109, 16 Dec 2026; see ../README.md, "Plivo"). Not a secret: the auth id (MA…) from Plivo's
+# console. Empty: Plivo's routes (/plivo/…) answer 503 and Plivo lines dial nothing.
+PLIVO_AUTH_ID = ""
+# Where BlackArk hosts the Greek recordings Plivo plays (sorry.mp3, time-up.mp3, out-time-up.mp3),
+# https only. Empty: those calls end without a sentence (Plivo's <Speak> has no Greek).
+PLIVO_AUDIO_URL = ""
 
 [[durable_objects.bindings]]
 name = "LINE"

@@ -8,6 +8,8 @@
  *   bun cli.ts add-line <name> <+twilio-number> [<+fallback>]  prints the line token ONCE
  *   bun cli.ts bill-line <name> <customer-id|none>             pays the line from that prepaid balance
  *   bun cli.ts sip-line <name> <sip-domain|none>               binds an unguessable SIP address to it
+ *   bun cli.ts add-line … --provider plivo                      a line whose number is at Plivo (#109)
+ *   bun cli.ts provider-line <name> <twilio|plivo>              moves a line to that company's webhooks
  *   bun cli.ts remove-line <name>                               its install is let go and refused
  *   bun cli.ts lines
  *   bun cli.ts alerts                                           BlackArk's recent internal alerts
@@ -32,7 +34,10 @@ export type CliOptions = {
 };
 
 const USE =
-  "Use: add-line <name> <+number> [<+fallback>] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | remove-line <name> | lines | alerts";
+  "Use: add-line <name> <+number> [<+fallback>] [--provider twilio|plivo] | bill-line <name> <customer-id|none> | sip-line <name> <sip-domain|none> | provider-line <name> <twilio|plivo> | remove-line <name> | lines | alerts";
+
+/** The phone companies a line can be with (#109, 16 Dec 2026); none given is Twilio. */
+const PROVIDERS = ["twilio", "plivo"];
 
 export async function runCli(
   args: string[],
@@ -40,7 +45,12 @@ export async function runCli(
   options: CliOptions,
 ): Promise<number> {
   const send = options.fetch ?? ((input, init) => fetch(input, init));
-  const [command, name = "", third, fourth] = args;
+  // `--provider <name>` may come anywhere after the command.
+  const at = args.indexOf("--provider");
+  const provider = at >= 0 ? (args[at + 1] ?? "") : undefined;
+  const positional =
+    at >= 0 ? args.filter((_, i) => i !== at && i !== at + 1) : args;
+  const [command, name = "", third, fourth] = positional;
   const fail = (text: string) => {
     io.err(text);
     return 1;
@@ -106,15 +116,20 @@ export async function runCli(
         );
       if (fallback && !E164.test(fallback))
         return fail("The fallback is a number in +E.164 form.");
+      if (provider !== undefined && !PROVIDERS.includes(provider))
+        return fail(`The provider is one of: ${PROVIDERS.join(", ")}.`);
       const token = randomKey(32);
       const line: Line = {
         name,
         number,
         tokenSha256: await sha256HexWeb(token),
         ...(fallback ? { fallback } : {}),
+        ...(provider === "plivo" ? { provider: "plivo" as const } : {}),
       };
       if (!(await admin("add", { line }))) return 1;
-      io.out(`Line ${name} on ${number} saved.`);
+      io.out(
+        `Line ${name} on ${number} saved${provider === "plivo" ? ", on Plivo" : ""}.`,
+      );
       io.err(
         "Line token (shown once; type it into the install's masked field, never into a chat):",
       );
@@ -155,6 +170,16 @@ export async function runCli(
       );
       return 0;
     }
+    case "provider-line": {
+      const company = third ?? "";
+      if (!PROVIDERS.includes(company))
+        return fail(`The provider is one of: ${PROVIDERS.join(", ")}.`);
+      if (!(await admin("provider", { name, provider: company }))) return 1;
+      io.out(
+        `Line ${name} now takes ${company === "plivo" ? "Plivo" : "Twilio"}'s calls.`,
+      );
+      return 0;
+    }
     case "remove-line":
       if (!(await admin("remove", { name }))) return 1;
       io.out(`Line ${name} removed. Its install can no longer connect.`);
@@ -164,7 +189,7 @@ export async function runCli(
       if (!answer) return 1;
       for (const line of answer.lines as Line[])
         io.out(
-          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}`,
+          `${line.name}\t${line.number}\tfallback ${line.fallback ?? "(none)"}\t${line.customerId ? `billed to ${line.customerId}` : "not billed"}${line.sip ? `\tSIP on ${line.sip.split("@")[1] ?? ""}` : ""}${line.provider === "plivo" ? "\ton Plivo" : ""}`,
         );
       return 0;
     }
