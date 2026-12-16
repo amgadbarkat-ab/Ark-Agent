@@ -437,8 +437,8 @@ provider**: a Twilio webhook for a Vonage line, or the other way round, hears th
 caller ── Vonage number (linked to BlackArk's Vonage application)
 Vonage ── POST /vonage/answer (signed JWT) ──▶ relay ── NCCO: connect websocket
 Vonage ◀── wss /vonage/media/<line> (16-bit PCM 8 kHz) ──▶ relay ◀── wss /line (μ-law, as for Twilio) ──▶ install
-Vonage ── POST /vonage/event, /vonage/dialed (signed JWT) ──▶ relay ── charges to blackark.uk
-relay ── PUT/POST api.nexmo.com/v1/calls (JWT RS256, the application's private key) ──▶ Vonage
+Vonage ── POST /vonage/event, /vonage/dialed/<key> (signed JWT) ──▶ relay ── charges to blackark.uk
+relay ── PUT/POST api.nexmo.com (or the call's api-<region>.vonage.com) /v1/calls (JWT RS256) ──▶ Vonage
 ```
 
 **The same as Twilio:**
@@ -448,10 +448,19 @@ relay ── PUT/POST api.nexmo.com/v1/calls (JWT RS256, the application's priva
   (`worker/vonage-audio.ts`, no dependency).
 - **Who may call:** a webhook is taken only with Vonage's signature: a JWT in `Authorization`, HS256 with
   the account's **signature secret**, `iss` Vonage, our `api_key` and `application_id`, issued within 5
-  minutes, and `payload_hash` equal to the SHA-256 of the exact body. Anything unsigned or different is
-  refused (403).
+  minutes, `payload_hash` equal to the SHA-256 of the exact body, and a token id (`jti`) the line has
+  not seen in the last 10 minutes. A request with no `Authorization` header at all gets 503, so Vonage
+  tries again; one signed wrongly, or a token used twice, gets 403.
+- **The relay's own calls to Vonage:** signed RS256 by the application's private key, 5 minutes, with an
+  `acl` that reaches only `/v1/calls/**`. They go to `api.nexmo.com`, or to the region the call's answer
+  webhook named in `region_url`, and only if that is exactly `https://api-<region>.vonage.com`;
+  anything else is ignored and `api.nexmo.com` is used. Redirects are never followed: a 3xx is a failure.
 - **The media socket:** the same one-time key (30 s, single use, stored only as SHA-256), carried in the
-  websocket's headers, which Vonage sends back in the socket's first message.
+  websocket's headers, which Vonage sends back in the socket's first message. The NCCO's `connect` has a
+  `limit` (Vonage ends the socket after it): 7200 s, Vonage's maximum and under the relay's longest call
+  (4 h); an outgoing call's is its own 15 minutes. Once Vonage accepts a hand-over, a time-up or a
+  hang-up, the relay closes the call's media socket itself and the install hears `call.end`, as after
+  Twilio's "stop".
 - **Balance and limits:** the same `admit`, per-minute set-asides, Greek time-up sentence, hand-over,
   forwarded-leg charge, end-of-call charge, outgoing checks (Greek numbers only, 2 at once, 50 a day,
   first minute set aside, one call per request id). No blackark.uk change.
@@ -463,10 +472,12 @@ relay ── PUT/POST api.nexmo.com/v1/calls (JWT RS256, the application's priva
 
 | Twilio | Vonage on this relay | Why |
 |---|---|---|
-| `<Reject reason="busy"/>`: not answered, Twilio does not bill it | an **empty NCCO**: the call ends at once, nothing is connected | Vonage has no reject action. Vonage may bill BlackArk a few seconds of it; the **customer is never charged**. Check on the first test |
+| `<Reject reason="busy"/>`: not answered, Twilio does not bill it | an **empty NCCO**: the call ends at once, nothing is connected | Vonage has no reject action. Vonage may bill BlackArk a few seconds of it. The relay does not keep a refused call, so whatever Vonage reports about it later (even "completed" with a duration) charges the customer **nothing**. Check BlackArk's own cost on the first test |
 | a forwarded call shows the **caller's** number | it shows the **line's own** number | Vonage connects only from one of its own numbers |
 | the status callback reports only the end | Vonage reports every state; only the end (completed, busy, failed, no-answer, canceled) is used | the same charges |
-| the forwarded leg reports to `<Dial action>` | it reports to the connect's `eventUrl` (`/vonage/dialed`); the relay matches it to its call by Vonage's conversation and the line's fallback | Vonage legs have their own uuids |
+| the forwarded leg reports to `<Dial action>` | it reports to the connect's `eventUrl`, `/vonage/dialed/<key>`, a one-time key made for that call's hand-over (only its SHA-256 is kept). The relay ties the leg to its call by that key and the line's fallback, and charges its end **once** | Vonage legs have their own uuids, and a hand-over mid-call moves the caller's leg into a **new conversation** (Vonage's `transfer` event), so the conversation cannot be used. The `transfer` event names no number, so it reaches no line and is not needed |
+| `<Dial timeLimit>` ends the forwarded leg with the call | at time-up or a hang-up, the relay also hangs up the forwarded leg (its uuid is recorded from its first event; a leg that reports after its call ended is hung up then) | a transferred leg would otherwise stay up on its own |
+| an outgoing call's failure reported before Twilio's answer is read | kept for a minute and applied once the relay has stored the call, so its place and first minute are given back | Vonage can report it before its API answer is read |
 | `<Hangup/>` after the stream | the NCCO ends, so the call ends | same effect |
 | the install's audio goes to Twilio as it comes | it goes in whole 20 ms frames; a partial frame waits for the next audio, and a `mark` sends it padded with silence, then Vonage's `notify` | Vonage plays 20 ms PCM frames |
 | SIP addresses (PR 250) | **not** on Vonage lines | Vonage's own numbers only |
@@ -480,13 +491,19 @@ relay ── PUT/POST api.nexmo.com/v1/calls (JWT RS256, the application's priva
 3. The websocket's headers come back as top-level fields of the first message (`websocket:connected`),
    as in Vonage's example.
 4. An empty NCCO ends a call without connecting it.
+5. A hand-over mid-call (`transfer`) moves the caller's leg into a new conversation, and the forwarded
+   leg reports to the `eventUrl` the relay gave its `connect` (test call 3 checks it in the ledger).
+6. The answer webhook carries `region_url` as `https://api-<region>.vonage.com`; if `wrangler tail`
+   shows calls changed at `api.nexmo.com` only, Vonage sent none or another form (still safe).
 
 ### Set-up (COO, after Amgad's yes)
 
 Nothing is bought here. Buying a Vonage number or account is Amgad's decision.
 
 **1. Vonage dashboard** (dashboard.nexmo.com):
-- **API settings:** note the **API key** (not a secret) and the **signature secret** (a secret).
+- **API settings:** note the **API key** (not a secret). Under **Signed webhooks**, **replace the
+  signature secret** with a long random one: at least 32 characters, made by the password manager's
+  generator, kept only there. Anyone who has it can sign webhooks the relay believes come from Vonage.
 - **Applications → Create a new application**, name `BlackArk phone`:
   - **Generate public and private key.** The browser downloads `private.key`: keep it in BlackArk's
     password manager, never in a chat, a commit or a shared folder.
@@ -526,12 +543,19 @@ bun cli.ts lines                                                          # show
    board's ledger has a forwarded (landline or mobile) row and an incoming row.
 2. **Install open:** call it. ArkAgent answers in Greek, both sides hear each other clearly, and the app's
    call log shows the caller's number. The ledger has an incoming row.
-3. **Pass to a person** during a call: the fallback rings. The ledger has the forwarded leg's row.
-4. **Outgoing:** from the app, call a Greek landline. It rings from the line's number. The ledger has a
+3. **Hand-over mid-call:** during a call, pass it to a person; the fallback rings and answers. Talk a
+   little over a minute, then hang up. The board's ledger has **one** forwarded (mobile or landline) row
+   for that call, with the forwarded leg's seconds, and one incoming row. No row twice.
+4. **Time-up on a forwarded call:** with a customer at about two minutes' balance, call, pass it to a
+   person and keep talking. When the balance cannot pay the next minute, the caller hears the Greek
+   sentence **and the fallback's phone is hung up too** (it does not stay connected to nobody). The
+   ledger has the forwarded and incoming rows, and the balance does not go below zero.
+5. **Outgoing:** from the app, call a Greek landline. It rings from the line's number. The ledger has a
    landline row.
-5. **Balance:** with a customer at under a minute's balance, a call is ended without being connected,
-   and the customer's balance does not move. Look at Vonage's call log for what it billed BlackArk.
-6. During all of it, `$W tail` shows no `refused` line and no 403.
+6. **Low-balance refusal:** with a customer at under a minute's balance, a call is ended without being
+   connected. The ledger has **no** row for it and the customer's balance does not move, even if Vonage's
+   call log shows a few seconds (what Vonage billed BlackArk).
+7. During all of it, `$W tail` shows no `refused` line and no 403.
 
 ## On Cloudflare Workers (Free plan)
 

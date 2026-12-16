@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { CALL_SID, type Line } from "../core";
+import { CALL_SID, type Line, MAX_CALL_MS, OUT_MAX_SECONDS } from "../core";
 import { runCli } from "./cli";
 import { DirectoryObject } from "./directory-object";
 import { adminToken, base, demoLine, until } from "./harness";
@@ -30,6 +30,7 @@ import {
   checkAppJwt,
   conversation,
   keys,
+  REGION,
   signature,
   uuid,
   vonage,
@@ -61,6 +62,9 @@ const billedLine: Line = {
   fallback: "+306911111111",
   provider: "vonage",
 };
+
+/** A forwarded leg's own event route: `/vonage/dialed/<one-time key>`. */
+const DIALED_URL = new RegExp(`^${base}/vonage/dialed/[A-Za-z0-9_-]{32}$`);
 
 const b64 = (bytes: number[] | Uint8Array) =>
   btoa(String.fromCharCode(...bytes));
@@ -353,7 +357,8 @@ describe("Vonage's webhooks on the Workers relay", () => {
       uuid: uuid(3),
       conversation_uuid: conversation(3),
     };
-    expect((await t.post("/vonage/answer", body, null)).status).toBe(403);
+    // No Authorization at all: 503, so Vonage tries again (L2).
+    expect((await t.post("/vonage/answer", body, null)).status).toBe(503);
     expect(
       (
         await t.post(
@@ -373,7 +378,7 @@ describe("Vonage's webhooks on the Workers relay", () => {
       ).status,
     ).toBe(403);
     for (const path of ["/vonage/event", "/vonage/dialed"])
-      expect((await t.post(path, body, null)).status).toBe(403);
+      expect((await t.post(path, body, signature("{}"))).status).toBe(403);
     const answered = await t.post("/vonage/answer", body);
     expect(answered.status).toBe(200);
     expect(answered.headers.get("content-type")).toContain("application/json");
@@ -510,9 +515,11 @@ describe("a Vonage call on the Workers relay", () => {
       }),
     );
     await until(() => t.modified().length > 0);
+    // At the region the answer webhook named (M3), never following a redirect.
     expect(t.modified()[0]).toEqual({
       method: "PUT",
-      url: `https://api.nexmo.com/v1/calls/${uuid(10)}`,
+      redirect: "manual",
+      url: `${REGION}/v1/calls/${uuid(10)}`,
       body: {
         action: "transfer",
         destination: {
@@ -552,7 +559,7 @@ describe("a Vonage call on the Workers relay", () => {
     desk.send(JSON.stringify({ type: "hangup", callId: vonageCallId(11) }));
     await until(() => t.modified().length > 0);
     expect(t.modified()[0]).toMatchObject({
-      url: `https://api.nexmo.com/v1/calls/${uuid(11)}`,
+      url: `${REGION}/v1/calls/${uuid(11)}`,
       body: { action: "hangup" },
     });
   });
@@ -598,7 +605,8 @@ describe("the prepaid balance on a Vonage line", () => {
       {
         action: "connect",
         from: "302101111111",
-        eventUrl: [`${base}/vonage/dialed`],
+        // The leg reports to its own route, under a key made for this call (H1).
+        eventUrl: [expect.stringMatching(DIALED_URL)],
         endpoint: [{ type: "phone", number: "306911111111" }],
       },
     ]);
@@ -664,7 +672,7 @@ describe("the prepaid balance on a Vonage line", () => {
           {
             action: "connect",
             from: "302101111111",
-            eventUrl: [`${base}/vonage/dialed`],
+            eventUrl: [expect.stringMatching(DIALED_URL)],
             endpoint: [{ type: "phone", number: "306911111111" }],
           },
         ],
@@ -738,7 +746,8 @@ describe("the prepaid balance on a Vonage line", () => {
     await until(() => t.modified().length > 0);
     expect(t.modified()[0]).toEqual({
       method: "PUT",
-      url: `https://api.nexmo.com/v1/calls/${uuid(27)}`,
+      redirect: "manual",
+      url: `${REGION}/v1/calls/${uuid(27)}`,
       body: {
         action: "transfer",
         destination: {
@@ -928,5 +937,360 @@ describe("outgoing calls through Vonage (v0.1.72)", () => {
         ],
       },
     });
+  });
+});
+
+// ---- the Security Engineer's findings on Vonage (#109) -------------------------------------------
+
+/** A billed call n the install has answered: its desk and Vonage's media socket. */
+async function liveCall(t: ReturnType<typeof vonageSetup>, n: number) {
+  const desk = await deskWithBalance(t);
+  const ncco = await t.answer(billedLine, n);
+  const socket = await t.vmedia(ncco);
+  t.connected(socket, ncco);
+  await until(() =>
+    desk
+      .messages()
+      .some((m) => m.type === "call.start" && m.callId === vonageCallId(n)),
+  );
+  return { desk, ncco, socket };
+}
+const charges = (t: ReturnType<typeof vonageSetup>) =>
+  t.asked.filter((asked) => asked.action === "charge");
+
+describe("H1: a leg forwarded mid-call is charged, whatever conversation Vonage moves it to", () => {
+  for (const order of ["now", "held"] as const)
+    test(`the forwarded leg reports a new conversation and is charged exactly once (transfer event ${order === "now" ? "first" : "after the leg's events"})`, async () => {
+      const t = await billed({ balance: 10_000, transferEvents: order });
+      const { desk } = await liveCall(t, 40);
+      desk.send(JSON.stringify({ type: "transfer", callId: vonageCallId(40) }));
+      await until(() => t.modified().length > 0);
+      await Bun.sleep(20);
+      // As Vonage documents: the transferred leg is now in another conversation.
+      const moved = t.conversations.get(uuid(40));
+      expect(moved).toBeDefined();
+      expect(moved).not.toBe(conversation(40));
+      t.asked.length = 0;
+      expect((await t.dialed(billedLine, 40, 640, "started")).status).toBe(204);
+      expect((await t.dialed(billedLine, 40, 640, "answered")).status).toBe(
+        204,
+      );
+      expect(
+        (await t.dialed(billedLine, 40, 640, "completed", 61)).status,
+      ).toBe(204);
+      // Vonage may report the end again: it is charged once.
+      await t.dialed(billedLine, 40, 640, "completed", 61);
+      await t.sendTransfers();
+      expect((await t.event(billedLine, 40, "completed", 75)).status).toBe(204);
+      expect(charges(t)).toEqual([
+        {
+          action: "charge",
+          customerId: "demo-phone",
+          callId: vonageCallId(40),
+          parts: [{ kind: "mobile", seconds: 61 }],
+        },
+        {
+          action: "charge",
+          customerId: "demo-phone",
+          callId: vonageCallId(40),
+          parts: [{ kind: "incoming", seconds: 75 }],
+        },
+      ]);
+    });
+});
+
+describe("M1: a call admit refused is never charged", () => {
+  test("'completed' with a duration of 1 after a refusal charges nothing", async () => {
+    const t = await billed({ balance: 128 });
+    await deskWithBalance(t);
+    expect(await t.answer(billedLine, 41)).toEqual([]);
+    t.asked.length = 0;
+    expect((await t.event(billedLine, 41, "answered")).status).toBe(204);
+    expect((await t.event(billedLine, 41, "completed", 1)).status).toBe(204);
+    expect(charges(t)).toEqual([]);
+    expect(t.bank.balance).toBe(128);
+  });
+});
+
+describe("M2: a call Vonage has taken away from the install, and every leg at the end", () => {
+  test("after Vonage accepts a transfer or a hang-up, the relay closes the media socket and the install hears call.end once", async () => {
+    const t = await billed({ balance: 10_000 });
+    const { desk, socket } = await liveCall(t, 42);
+    desk.send(JSON.stringify({ type: "transfer", callId: vonageCallId(42) }));
+    await until(() => socket.readyState === 3);
+    await until(() => desk.messages().some((m) => m.type === "call.end"));
+    await Bun.sleep(20);
+    expect(
+      desk
+        .messages()
+        .filter((m) => m.type === "call.end" && m.callId === vonageCallId(42)),
+    ).toHaveLength(1);
+
+    const { desk: desk2, socket: socket2 } = await liveCall(t, 43);
+    desk2.send(JSON.stringify({ type: "hangup", callId: vonageCallId(43) }));
+    await until(() => socket2.readyState === 3);
+    await until(() =>
+      desk2
+        .messages()
+        .some((m) => m.type === "call.end" && m.callId === vonageCallId(43)),
+    );
+  });
+
+  test("time-up on a forwarded call ends the caller's leg and hangs up the forwarded leg too", async () => {
+    // 500 pays the first minute (129) and the forwarded leg's (193), not a second minute of both.
+    const t = await billed({ balance: 500 });
+    const { desk } = await liveCall(t, 44);
+    desk.send(JSON.stringify({ type: "transfer", callId: vonageCallId(44) }));
+    await until(() => t.modified().length > 0);
+    await t.dialed(billedLine, 44, 644, "started");
+    await t.dialed(billedLine, 44, 644, "answered");
+    await until(() => t.modified().length >= 3, 2000);
+    const changes = t.modified().map((r) => ({ url: r.url, body: r.body }));
+    expect(changes).toContainEqual({
+      url: `${REGION}/v1/calls/${uuid(44)}`,
+      body: {
+        action: "transfer",
+        destination: {
+          type: "ncco",
+          ncco: [
+            {
+              action: "talk",
+              text: "Ο διαθέσιμος χρόνος της γραμμής τελείωσε. Παρακαλούμε καλέστε ξανά αργότερα.",
+              language: "el-GR",
+            },
+          ],
+        },
+      },
+    });
+    expect(changes).toContainEqual({
+      url: `${REGION}/v1/calls/${uuid(644)}`,
+      body: { action: "hangup" },
+    });
+  });
+});
+
+describe("M3: Vonage's region, and the longest a media socket may run", () => {
+  test("a call is changed at the region its answer webhook named, only if that is Vonage's; never anywhere else", async () => {
+    const t = await billed({ balance: 10_000 });
+    const { desk } = await liveCall(t, 45);
+    desk.send(JSON.stringify({ type: "hangup", callId: vonageCallId(45) }));
+    await until(() => t.modified().length > 0);
+    expect(t.modified()[0]?.url).toBe(`${REGION}/v1/calls/${uuid(45)}`);
+
+    let n = 46;
+    for (const region of [
+      "https://evil.example.com",
+      "https://api-eu-1.vonage.com.evil.example",
+      "http://api-eu-1.vonage.com",
+      "https://api-eu-1.vonage.com/v1",
+      "https://user@api-eu-1.vonage.com",
+    ]) {
+      const desk2 = await deskWithBalance(t);
+      const ncco = await t.answer(billedLine, n, "306912345678", {
+        region_url: region,
+      });
+      const socket = await t.vmedia(ncco);
+      t.connected(socket, ncco);
+      await until(() =>
+        desk2
+          .messages()
+          .some((m) => m.type === "call.start" && m.callId === vonageCallId(n)),
+      );
+      const before = t.modified().length;
+      desk2.send(JSON.stringify({ type: "hangup", callId: vonageCallId(n) }));
+      await until(() => t.modified().length > before);
+      expect(t.modified().at(-1)?.url).toBe(
+        `https://api.nexmo.com/v1/calls/${uuid(n)}`,
+      );
+      n++;
+    }
+    expect(t.elsewhere).toEqual([]);
+  });
+
+  test("the websocket connect has a limit no longer than the relay's longest call (an outgoing one's: its own)", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const incoming = (await t.answer(billedLine, 52)).find(
+      (a) => a.action === "connect",
+    );
+    expect(incoming?.limit).toBe(Math.min(7200, MAX_CALL_MS / 1000));
+    dial(desk, "request-0050", "+302107654321");
+    await dialResult(desk, "request-0050");
+    const placed = (t.created()[0]?.body.ncco ?? []) as Record<
+      string,
+      unknown
+    >[];
+    const outgoing = placed.find((a) => a.action === "connect");
+    expect(outgoing?.limit).toBe(OUT_MAX_SECONDS);
+  });
+});
+
+describe("L1, L2: Vonage's webhook tokens", () => {
+  test("a token seen before is refused", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    const answer = {
+      to: "302101111111",
+      from: "306912345678",
+      uuid: uuid(53),
+      conversation_uuid: conversation(53),
+    };
+    const auth = signature(JSON.stringify(answer));
+    expect((await t.post("/vonage/answer", answer, auth)).status).toBe(200);
+    expect((await t.post("/vonage/answer", answer, auth)).status).toBe(403);
+    const event = {
+      status: "completed",
+      uuid: uuid(53),
+      conversation_uuid: conversation(53),
+      direction: "inbound",
+      from: "306912345678",
+      to: "302101111111",
+      duration: "5",
+    };
+    const eventAuth = signature(JSON.stringify(event));
+    t.asked.length = 0;
+    expect((await t.post("/vonage/event", event, eventAuth)).status).toBe(204);
+    expect((await t.post("/vonage/event", event, eventAuth)).status).toBe(403);
+    expect(charges(t)).toHaveLength(1);
+  });
+
+  test("a webhook whose handling fails lets Vonage's retry of the same token through, and charges once", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const answer = {
+      to: "302101111111",
+      from: "306912345678",
+      uuid: uuid(54),
+      conversation_uuid: conversation(54),
+    };
+    expect(
+      (
+        await t.post(
+          "/vonage/answer",
+          answer,
+          signature(JSON.stringify(answer)),
+        )
+      ).status,
+    ).toBe(200);
+    // The install's socket fails once, as the relay tells it the call ended.
+    const server = desk.peer;
+    const send = server.send.bind(server);
+    let failures = 1;
+    server.send = (data) => {
+      if (failures-- > 0) throw new Error("socket gone");
+      send(data);
+    };
+    const event = {
+      status: "completed",
+      uuid: uuid(54),
+      conversation_uuid: conversation(54),
+      direction: "inbound",
+      from: "306912345678",
+      to: "302101111111",
+      duration: "5",
+    };
+    const auth = signature(JSON.stringify(event));
+    t.asked.length = 0;
+    const failed = await t
+      .post("/vonage/event", event, auth)
+      .then((r) => r.status)
+      .catch(() => 500);
+    expect(failed).not.toBe(204);
+    expect((await t.post("/vonage/event", event, auth)).status).toBe(204);
+    expect(charges(t)).toHaveLength(1);
+  });
+
+  test("no Authorization header: 503, so Vonage tries again; one that is present but wrong: 403", async () => {
+    const t = await billed({ balance: 10_000 });
+    const body = {
+      to: "302101111111",
+      from: "306912345678",
+      uuid: uuid(54),
+      conversation_uuid: conversation(54),
+    };
+    for (const path of ["/vonage/answer", "/vonage/event", "/vonage/dialed"]) {
+      expect((await t.post(path, body, null)).status).toBe(503);
+      expect((await t.post(path, body, "Bearer x.y.z")).status).toBe(403);
+      expect((await t.post(path, body, signature("{}"))).status).toBe(403);
+    }
+  });
+});
+
+describe("L5: an outgoing call that ends before the relay has stored it", () => {
+  test("its early end frees its place and its first minute once the call is stored", async () => {
+    // 300 pays two landline minutes (140 each): the failed call must hold neither a minute nor a place.
+    let t: ReturnType<typeof vonageSetup> | null = null;
+    let failNext = true;
+    t = await billed({
+      balance: 300,
+      onCreate: async (callUuid) => {
+        if (!failNext || !t) return;
+        failNext = false;
+        await t.post("/vonage/event", {
+          status: "failed",
+          uuid: callUuid,
+          conversation_uuid: conversation(900),
+          direction: "outbound",
+          from: "302101111111",
+          to: "302107654321",
+        });
+      },
+    });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0060", "+302107654321");
+    expect(await dialResult(desk, "request-0060")).toMatchObject({ ok: true });
+    await until(() =>
+      desk
+        .messages()
+        .some(
+          (m) =>
+            m.type === "call.status" &&
+            m.callId === vonageCallId(900) &&
+            m.status === "failed",
+        ),
+    );
+    dial(desk, "request-0061", "+302107654321");
+    expect(await dialResult(desk, "request-0061")).toMatchObject({ ok: true });
+    dial(desk, "request-0062", "+302107654321");
+    expect(await dialResult(desk, "request-0062")).toMatchObject({ ok: true });
+  });
+});
+
+describe("L6 and hardening: the relay's own calls to Vonage", () => {
+  test("the application JWT may reach only /v1/calls/**", async () => {
+    const jwt = await vonageAppJwt(vonage.applicationId, keys.privateKey);
+    expect(checkAppJwt(`Bearer ${jwt}`)?.acl).toEqual({
+      paths: { "/v1/calls/**": {} },
+    });
+  });
+
+  test("every call to Vonage's API is sent with redirect manual, and a redirect is a failure", async () => {
+    const t = await billed({ balance: 10_000 });
+    const { desk, socket } = await liveCall(t, 55);
+    t.answers.push(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://elsewhere.example/v1/calls" },
+      }),
+    );
+    desk.send(JSON.stringify({ type: "hangup", callId: vonageCallId(55) }));
+    await until(() => t.modified().length > 0);
+    await Bun.sleep(20);
+    // Not taken: the call is still the install's.
+    expect(socket.readyState).toBe(1);
+    t.answers.push(
+      new Response("{}", {
+        status: 307,
+        headers: { location: "https://elsewhere.example/v1/calls" },
+      }),
+    );
+    dial(desk, "request-0070", "+302107654321");
+    expect(await dialResult(desk, "request-0070")).toMatchObject({
+      ok: false,
+      reason: "failed",
+    });
+    expect(t.api.length).toBeGreaterThan(1);
+    for (const request of t.api) expect(request.redirect).toBe("manual");
+    expect(t.elsewhere).toEqual([]);
   });
 });
