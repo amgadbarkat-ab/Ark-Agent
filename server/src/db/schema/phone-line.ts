@@ -78,7 +78,10 @@ export const phoneCalls = pgTable(
     agentId: text("agent_id").references(() => agents.id, {
       onDelete: "set null",
     }),
+    /** The other end: the caller's number, or for an outgoing call the number dialled. */
     fromNumber: text("from_number").notNull(),
+    /** incoming | outgoing (v0.1.72: a digital employee's call, approved by the person). */
+    direction: text("direction").notNull().default("incoming"),
     startedAt: timestamp("started_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -94,6 +97,23 @@ export const phoneCalls = pgTable(
   },
   (table) => [index("phone_calls_started_idx").on(table.startedAt)],
 );
+
+/**
+ * The administrator's switches for the phone add-on (v0.1.72), one row ("phone"): whether digital
+ * employees may make outgoing calls (each one still approved by the person), and whether a waiting
+ * approval may ring its owner's phone through the line. Both off until an administrator turns them on.
+ */
+export const phoneFeatures = pgTable("phone_features", {
+  id: text("id").primaryKey(),
+  outgoingCalls: boolean("outgoing_calls").notNull().default(false),
+  approvalCalls: boolean("approval_calls").notNull().default(false),
+  updatedBy: text("updated_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 /**
  * The business's own price list (#109): the uploaded CSV or XLSX, as its header row and its rows,

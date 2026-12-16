@@ -15,6 +15,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { formatEur } from "@/lib/account/queries";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { openInBrowser } from "@/lib/external-links";
@@ -23,6 +24,7 @@ import {
   callbackDoneMutationOptions,
   removePhoneLineMutationOptions,
   savePhoneLineMutationOptions,
+  setPhoneFeaturesMutationOptions,
   setUpPhoneNumberMutationOptions,
 } from "@/lib/phone-line/mutations";
 import {
@@ -112,6 +114,7 @@ const OUTCOMES: Record<string, string> = {
   after_hours: "After hours",
   failed: "Failed",
   in_progress: "In progress",
+  no_answer: "Not answered",
 };
 
 /**
@@ -122,6 +125,37 @@ export function PhoneLineSection() {
   const line = useQuery(phoneLineQueryOptions());
   if (!line.data) return null;
   return line.data.allowed ? <PhoneLineSettings /> : <PhoneEstimator />;
+}
+
+/** "Allow outgoing calls" (v0.1.72): off by default; each call is still approved by a person. */
+function OutgoingCallsSwitch() {
+  const t = useT();
+  const line = useQuery(phoneLineQueryOptions());
+  const change = useMutation(setPhoneFeaturesMutationOptions(queryClient));
+  const on = line.data?.features?.outgoingCalls ?? false;
+  return (
+    <div className="mt-4 flex items-start justify-between gap-4 rounded-md bg-muted p-3">
+      <div className="min-w-0">
+        <p className="font-medium text-sm">{t("Allow outgoing calls")}</p>
+        <p className="mt-1 text-muted-foreground text-xs">
+          {t(
+            "Digital employees may phone Greek landlines and mobiles for the business. Each call is placed only after the person it is for approves it, and is paid from the phone balance.",
+          )}
+        </p>
+        {change.error ? (
+          <p className="mt-1 text-destructive text-xs" role="alert">
+            {t("Outgoing calls could not be switched.")}
+          </p>
+        ) : null}
+      </div>
+      <Switch
+        aria-label={t("Allow outgoing calls")}
+        checked={on}
+        disabled={change.isPending}
+        onCheckedChange={(next) => change.mutate({ outgoingCalls: next })}
+      />
+    </div>
+  );
 }
 
 function PhoneLineSettings() {
@@ -154,11 +188,12 @@ function PhoneLineSettings() {
             {balance ? <PhoneBalanceNotice balance={balance} /> : null}
             <p className="mt-1 text-muted-foreground text-xs">
               {t(
-                "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They make no calls, and nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.",
+                "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They call out only when you allow it below, and each call only once a person approves it. Nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.",
               )}
             </p>
           </div>
         </div>
+        {lines.length > 0 ? <OutgoingCallsSwitch /> : null}
 
         {lines.map((one, index) => (
           <LineCard
@@ -292,6 +327,9 @@ function PhoneLineSettings() {
                         {call.fromNumber || t("Unknown number")}
                       </span>
                       <span className="text-muted-foreground text-xs">
+                        {call.direction === "outgoing"
+                          ? `${t("Outgoing call")} · `
+                          : ""}
                         {new Date(call.startedAt).toLocaleString()} ·{" "}
                         {t(OUTCOMES[call.outcome] ?? call.outcome)}
                         {call.durationSeconds

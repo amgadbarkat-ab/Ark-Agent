@@ -81,8 +81,8 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η φόρτωση του αρχείου κλήσεων",
   // A call centre on the phone lines (Amgad, 4 Dec 2026).
   "Answered by {names}": "Απαντούν: {names}",
-  "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They make no calls, and nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.":
-    "Ψηφιακοί υπάλληλοι απαντούν στους αριθμούς της επιχείρησης: χαιρετούν όποιον καλεί, απαντούν μέσα στις οδηγίες τους, κρατούν αιτήματα επανάκλησης και μεταφέρουν την κλήση σε άνθρωπο. Δεν κάνουν κλήσεις και τίποτα δεν ηχογραφείται. Όταν απαντούν περισσότεροι σε έναν αριθμό, κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις.",
+  "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They call out only when you allow it below, and each call only once a person approves it. Nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.":
+    "Ψηφιακοί υπάλληλοι απαντούν στους αριθμούς της επιχείρησης: χαιρετούν όποιον καλεί, απαντούν μέσα στις οδηγίες τους, κρατούν αιτήματα επανάκλησης και μεταφέρουν την κλήση σε άνθρωπο. Καλούν μόνο όταν το επιτρέψετε παρακάτω, και κάθε κλήση μόνο αφού την εγκρίνει ένας άνθρωπος. Τίποτα δεν ηχογραφείται. Όταν απαντούν περισσότεροι σε έναν αριθμό, κάθε νέα κλήση πηγαίνει σε αυτόν με τις λιγότερες κλήσεις.",
   "Name of this number": "Όνομα αυτού του αριθμού",
   "New number": "Νέος αριθμός",
   "Number {n}": "Αριθμός {n}",
@@ -122,4 +122,12 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Στον αριθμό {number} απαντά άλλος υπολογιστής της επιχείρησής σας.",
   "This number is answered by another computer of your business. Set it up there.":
     "Σε αυτόν τον αριθμό απαντά άλλος υπολογιστής της επιχείρησής σας. Ρυθμίστε τον εκεί.",
+  // Outgoing calls (v0.1.72).
+  "Allow outgoing calls": "Να επιτρέπονται εξερχόμενες κλήσεις",
+  "Digital employees may phone Greek landlines and mobiles for the business. Each call is placed only after the person it is for approves it, and is paid from the phone balance.":
+    "Οι ψηφιακοί υπάλληλοι μπορούν να καλούν ελληνικά σταθερά και κινητά για λογαριασμό της επιχείρησης. Κάθε κλήση γίνεται μόνο αφού την εγκρίνει ο άνθρωπος για τον οποίο γίνεται, και πληρώνεται από το υπόλοιπο τηλεφώνου.",
+  "Outgoing calls could not be switched.":
+    "Δεν ήταν δυνατή η αλλαγή για τις εξερχόμενες κλήσεις.",
+  "Not answered": "Δεν απάντησε",
+  "Outgoing call": "Εξερχόμενη κλήση",
 };

@@ -503,8 +503,9 @@ export function createApp(
    */
   teamFanoutDesk?: HandoffDesk,
   /**
-   * Approving by phone (P2 idea 10). Built in `index.ts` only when `PHONE_APPROVAL_ENABLED` is on,
-   * so absent here means `/api/phone-approval` is not mounted.
+   * Approving by phone (P2 idea 10). Absent means `/api/phone-approval` is not mounted. Since
+   * v0.1.72 `index.ts` always builds it: it rings through the phone line once an administrator
+   * switches it on, or in the app where `PHONE_APPROVAL_ENABLED` is on.
    */
   phoneApprovals?: PhoneApprovals,
   /**
@@ -2089,7 +2090,25 @@ export function createApp(
   if (phoneApprovals) {
     app.route(
       "/api/phone-approval",
-      createPhoneRoutes({ phone: phoneApprovals, requireUser }),
+      createPhoneRoutes({
+        phone: phoneApprovals,
+        requireUser,
+        simulated: phoneApprovals.simulatedMount,
+        ...(phoneLine
+          ? {
+              approvalCalls: {
+                ready: () => phoneLine.lineReady(),
+                on: () => phoneLine.approvalCallsOn(),
+                set: async (actorUserId: string, on: boolean) =>
+                  (
+                    await phoneLine.setFeatures(actorUserId, {
+                      approvalCalls: on,
+                    })
+                  ).approvalCalls,
+              },
+            }
+          : {}),
+      }),
     );
   }
 

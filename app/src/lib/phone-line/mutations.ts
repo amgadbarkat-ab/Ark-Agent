@@ -115,3 +115,19 @@ export function buyPhoneAddonMutationOptions() {
       ).json(),
   });
 }
+
+/** "Allow outgoing calls" (v0.1.72), for administrators. */
+export function setPhoneFeaturesMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (input: { outgoingCalls: boolean }) =>
+      (
+        await client("/api/phone-line/features", {
+          method: "PUT",
+          body: input,
+          fallback: "Outgoing calls could not be switched.",
+        })
+      ).json(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: phoneLineKeys.all }),
+  });
+}

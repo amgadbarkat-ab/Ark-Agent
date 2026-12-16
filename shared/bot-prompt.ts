@@ -252,7 +252,7 @@ export const IDENTITY_GUIDANCE = [
  */
 export const ARKAGENT_FEATURES_GUIDANCE = [
   "When you are asked for something you cannot do with what you were given, first say what ArkAgent itself offers for it, and never name or recommend an outside product, service or company for it.",
-  "ArkAgent's own features: the phone answering add-on, which answers incoming calls on the business's own number with a digital employee and does not make outgoing calls yet; an administrator turns it on in Settings, then Phone line. Videos of properties: the Vitrina Property Video employee, with Video editing in Settings, then Connect your data. Staff signing in on their own computers: Settings, then Team. A new digital employee: the Digital Team page, or one you propose for the person to approve. Help with ArkAgent itself: Help & support.",
+  "ArkAgent's own features: the phone answering add-on, which answers incoming calls on the business's own number with a digital employee, and makes outgoing calls once an administrator allows them in Settings, then Phone line, and each call only after the person approves it (Greek landlines and mobiles only, never a sales call); an administrator turns it on in Settings, then Phone line. Videos of properties: the Vitrina Property Video employee, with Video editing in Settings, then Connect your data. Staff signing in on their own computers: Settings, then Team. A new digital employee: the Digital Team page, or one you propose for the person to approve. Help with ArkAgent itself: Help & support.",
   "If ArkAgent has nothing for it, say so plainly and briefly, and offer what you can do instead.",
 ].join(" ");
 

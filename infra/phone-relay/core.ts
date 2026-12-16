@@ -37,6 +37,23 @@ export type CallPart = {
   seconds: number;
 };
 
+/**
+ * The install asks the relay to dial (v0.1.72, Amgad 15 Dec 2026). Only after the person approved that
+ * one call in the app; the relay still decides: the number, the balance and the limits are its own.
+ */
+export type DialMessage = { type: "dial"; requestId: string; to: string };
+
+/** Why the relay did not dial. The install turns each into a sentence. */
+export type DialRefusal =
+  | "number"
+  | "not-billed"
+  | "unavailable"
+  | "unreachable"
+  | "balance"
+  | "limit-live"
+  | "limit-day"
+  | "failed";
+
 /** Desk → relay messages. Anything else is dropped. */
 export type DeskMessage =
   | { type: "media"; callId: string; payload: string }
@@ -90,6 +107,93 @@ export const DEFAULT_RATES: Rates = {
   landline: 140,
   mobile: 193,
 };
+
+// ---- outgoing calls (v0.1.72) --------------------------------------------------------------------
+
+/** At most this many outgoing calls of one customer at once, and this many in any 24 hours. */
+export const OUT_MAX_LIVE = 2;
+export const OUT_MAX_DAY = 50;
+export const DAY_MS = 24 * 3600_000;
+/** How long an outgoing call may ring, and the longest it may last (Twilio ends it then). */
+export const OUT_RING_SECONDS = 30;
+export const OUT_MAX_SECONDS = 15 * 60;
+/** An outgoing call's media key lives as long as the call may ring, and a little more. */
+export const OUT_PENDING_MS = (OUT_RING_SECONDS + 30) * 1000;
+export const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * The rate an outgoing call is charged at, or null when it may not be dialled. Only Greek numbers:
+ * a landline (+30 2…, ten digits) at the landline rate, a mobile (+30 69…) at the mobile rate.
+ * Premium-rate (90x), shared-cost (80x), personal (70x) and short codes, numbers abroad and anything
+ * that is not E.164 are refused: what a customer pays must cover what the call costs.
+ */
+export function outgoingKind(number: string): "landline" | "mobile" | null {
+  if (/^\+302\d{9}$/.test(number)) return "landline";
+  if (/^\+3069\d{8}$/.test(number)) return "mobile";
+  return null;
+}
+
+/** A `dial` message from the install, or null. */
+export function parseDial(raw: string): DialMessage | null {
+  let message: Partial<DialMessage>;
+  try {
+    message = JSON.parse(raw) as Partial<DialMessage>;
+  } catch {
+    return null;
+  }
+  if (
+    message?.type !== "dial" ||
+    typeof message.requestId !== "string" ||
+    !REQUEST_ID.test(message.requestId) ||
+    typeof message.to !== "string" ||
+    message.to.length > 20
+  )
+    return null;
+  return message as DialMessage;
+}
+
+/** The line a status report is about: an outgoing call's `From` is the line, an incoming one's `To`. */
+export function lineNumberOf(form: Record<string, string>): string {
+  return (form.Direction ?? "").startsWith("outbound")
+    ? (form.From ?? "")
+    : (form.To ?? "");
+}
+
+/** What an outgoing call's callee hears as it is ended for want of balance. */
+export const OUT_TIME_UP =
+  '<Say language="el-GR">Η κλήση τελειώνει τώρα. Ευχαριστούμε.</Say><Hangup/>';
+
+/** The TwiML an answered outgoing call runs: its audio to the install, then it ends. */
+export function outgoingTwiml(streamUrl: string, key: string): string {
+  return `<Connect><Stream url="${xml(streamUrl)}"><Parameter name="key" value="${xml(key)}"/><Parameter name="direction" value="outgoing"/></Stream></Connect><Hangup/>`;
+}
+
+/** Twilio's REST call that places an outgoing call from the line's own number. */
+export function dialRequest(
+  accountSid: string,
+  authToken: string,
+  call: { from: string; to: string; twiml: string; statusCallback: string },
+): { url: string; init: RequestInit } {
+  return {
+    url: `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Calls.json`,
+    init: {
+      method: "POST",
+      headers: {
+        authorization: twilioBasicAuth(accountSid, authToken),
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        To: call.to,
+        From: call.from,
+        Twiml: twimlText(call.twiml),
+        StatusCallback: call.statusCallback,
+        StatusCallbackMethod: "POST",
+        Timeout: String(OUT_RING_SECONDS),
+        TimeLimit: String(OUT_MAX_SECONDS),
+      }).toString(),
+    },
+  };
+}
 
 // ---- TwiML ---------------------------------------------------------------------------------------
 

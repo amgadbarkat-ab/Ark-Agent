@@ -5,9 +5,15 @@ import {
 } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 
-/** Approving by phone (P2 idea 10). The routes exist only when an administrator turned it on. */
+/**
+ * Approving by phone (P2 idea 10). Offered where the phone line is set up (v0.1.72) or the
+ * simulated phone is mounted; elsewhere the settings answer 404.
+ */
 export type PhoneSettings = {
-  provider: string;
+  /** How calls ring now: through the phone line, inside the app, or not yet (an admin's switch). */
+  provider: "phone-line" | "simulated" | "off" | string;
+  /** The administrator's switch, where it can be offered; null for anyone else. */
+  approvalCalls?: { on: boolean } | null;
   phone: string | null;
   hasPin: boolean;
   agentIds: string[];
@@ -53,6 +59,21 @@ export function savePhoneSettingsMutationOptions(queryClient: QueryClient) {
         method: "PUT",
         body: input,
         fallback: "Phone approval could not be saved.",
+      });
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: phoneKeys.settings }),
+  });
+}
+
+/** The administrator's switch: approval calls ring through the business's phone line. */
+export function setApprovalCallsMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (on: boolean) => {
+      await client("/api/phone-approval/switch", {
+        method: "PUT",
+        body: { on },
+        fallback: "Phone approval could not be switched.",
       });
     },
     onSuccess: () =>
