@@ -289,19 +289,24 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 | Telnyx webhooks (`POST /telnyx/webhook`) | `telnyx-signature-ed25519` over `{telnyx-timestamp}\|{body}`, with `TELNYX_PUBLIC_KEY`; the timestamp within 5 minutes of now; `connection_id` must be `TELNYX_CONNECTION_ID`. Anything unsigned is refused (403) |
 | A new incoming call | found by the number called (E.164), and only on a line marked Telnyx. Any other number hears the Greek sorry |
 | Later webhooks of a call | the line named in the `client_state` the relay itself set, and only for a call that line object knows. A forwarded leg must name a call of that line |
-| Telnyx's media socket (`wss /telnyx/media/<line>`) | the one-time key from the signed `answer`, as for Twilio (SHA-256 only, 30 s, single use). Telnyx's signature on the upgrade is checked whenever it is sent |
-| A repeated webhook (Telnyx retries) | dropped by its event id, so nothing is charged twice |
+| Telnyx's media socket (`wss /telnyx/media/<line>`) | the one-time key from the signed `answer`, as for Twilio (SHA-256 only, 30 s, single use). Telnyx's signature on the upgrade is checked whenever it is sent. With `TELNYX_REQUIRE_MEDIA_SIGNATURE = "true"`, an upgrade without a valid signature is refused (403) |
+| A repeated webhook (Telnyx retries) | dropped by its event id, so nothing is charged twice. An event id counts as handled only once its handling has finished, so a webhook whose handling stopped half-way is taken again |
+| Telnyx's API | the relay's requests carry `TELNYX_API_KEY` and never follow a redirect: a 3xx answer counts as a failure |
 
 **Call ids:** a Telnyx call is `CA` plus the first 32 hex characters of SHA-256 of `telnyx:` + its `call_control_id`.
 - The same call always gets the same id, so blackark.uk takes its charge once.
-- No Telnyx id can be, or replay, a Twilio CallSid.
+- A Telnyx id practically never equals a Twilio CallSid (that would take a 128-bit SHA-256 collision), so it cannot replay one.
 - **No blackark.uk change is needed.**
 
 **What differs from Twilio (the closest safe behaviour):**
 - **Speaking waits for the answer.** Telnyx speaks, and puts a call through, only once the call is answered. So for the sorry and the fallback, the relay answers first, then acts when Telnyx's signed `call.answered` comes. The caller may hear a moment of silence first.
 - **The fallback shows the line's own number,** never the caller's. Telnyx takes a number on the account, and the Workers relay keeps no caller's number to show.
-- **Time-up:** the call is hung up 9 s after the Greek sentence starts, even if Telnyx never reports that the sentence ended. That is before the unpaid minute. The sorry for a number that is no line has no such backstop: it ends when Telnyx reports the sentence ended. No customer pays for that call.
-- **Seconds charged:** from Telnyx's `call.answered` time to its `call.hangup` time. If `call.answered` is lost, an incoming call counts from the relay's own answer. An outgoing call whose `call.answered` is lost is not charged: that cost is BlackArk's.
+- **Time-up:** the call is hung up 9 s after the Greek sentence starts, even if Telnyx never reports that the sentence ended. That is before the unpaid minute. The hang-up is then sent again every 5 s until Telnyx's `call.hangup` arrives (at most 10 minutes). The sorry for a number that is no line has the same backstop.
+- **Seconds charged:** from Telnyx's `call.answered` time to its `call.hangup` time.
+  - If `call.answered` is lost, an incoming call counts from the relay's own answer, and an outgoing call from the moment its stream starts with its one-time key (Telnyx's documentation starts an outgoing call's stream once it is answered; COO's first outgoing test call confirms that the ledger seconds match the call).
+  - If `call.answered` arrives after `call.hangup` (late or out of order), the call is charged when it arrives. If either arrives while the relay is still waiting for Telnyx to take an outgoing call, it is kept and applied as soon as the call is stored.
+  - blackark.uk books each call's charge once, so a late charge is never a second one.
+- **The forwarded leg** (the caller put through to the fallback) is charged at its number's rate from its answer to its end. Its answer is the leg's own `call.answered`, or Telnyx's `call.bridged` on the leg or on the caller's call, whichever is earliest. If the leg's end comes first, it is charged when an answer of it arrives. A leg for which none of the three arrives is not charged: that cost is BlackArk's. When the leg ends, the caller's call is hung up, as Twilio's `<Dial>` does.
 - **The Greek voice:** Telnyx's `speak` with Azure's Greek voice (`Azure.el-GR-AthinaNeural`), not Twilio's `<Say language="el-GR">`.
 - **A stream that is not μ-law 8 kHz** is closed. The call then goes on as after any stream: hung up on a billed line, put through to the fallback otherwise.
 - **SIP addresses** (the Twilio SIP Domain route above) are Twilio only. A Telnyx call must come in on a number.
@@ -311,10 +316,14 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
    - Create a **Call Control** application (Voice API).
    - Set its webhook URL to `https://blackark-phone.blackark.workers.dev/telnyx/webhook`, API v2, HTTP POST.
    - Assign the line's number to it.
-   - Allow outgoing calls to Greece in its Outbound Voice Profile, for outgoing calls.
+   - **Outbound Voice Profile** (for outgoing calls and for the fallback):
+     - allow calls to **Greece only**. The fallback is always a Greek number; a line whose fallback is abroad has its forwarded calls refused by Telnyx;
+     - set a **daily spend limit**;
+     - set a **maximum rate per minute** that covers Greek landlines and mobiles and nothing dearer.
 2. **The two plain settings in `worker/wrangler.toml`** (not secrets):
    - `TELNYX_PUBLIC_KEY`: the account's public key, base64, from the portal's API Keys → Public Key page.
    - `TELNYX_CONNECTION_ID`: the Call Control app's id.
+   - `TELNYX_REQUIRE_MEDIA_SIGNATURE`: leave it `"false"` until the first test call (below).
 3. **The secret,** at wrangler's hidden prompt, never in a file or a chat: `$W secret put TELNYX_API_KEY`, a Telnyx API key (portal → API Keys).
    - Until all three are set, only `/telnyx/…` answers 503. Twilio lines are unaffected.
 4. **Redeploy:** `$W deploy` from `worker/`.
@@ -329,6 +338,7 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - one call to a billed line at zero balance: busy, not answered, nothing charged;
 - one approved outgoing call to a Greek landline: it rings from the line's number; the ledger has a landline row;
 - in `$W tail`: no refused webhooks (403) during the calls. If the webhooks are refused, check `TELNYX_PUBLIC_KEY` and `TELNYX_CONNECTION_ID`.
+- **After the first test call, turn on the media signature:** if that call's audio reached the app and `$W tail` shows no 403 on `/telnyx/media/…`, set `TELNYX_REQUIRE_MEDIA_SIGNATURE = "true"` in `worker/wrangler.toml`, `$W deploy`, and make one more call. If that call has no audio (403 on `/telnyx/media/…`), Telnyx does not sign the upgrade: set it back to `"false"`, deploy, and tell the PE.
 
 **Tests:** `bun test infra/phone-relay/worker/telnyx.test.ts`:
 - unsigned, badly signed, stale, future-dated and other-app webhooks refused;
@@ -342,7 +352,10 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - the hand-over and the hang-up;
 - busy;
 - charged at the end, and not again for a repeated webhook;
-- the lost `call.answered`;
+- the lost `call.answered` (incoming, outgoing, forwarded leg), a hang-up before the answer, and an answer or hang-up arriving while the call is being placed: each charged exactly once;
+- `TELNYX_REQUIRE_MEDIA_SIGNATURE` off and on;
+- the hang-up sent again until `call.hangup`, after the time-up and after the sorry;
+- no redirect followed on Telnyx's API;
 - an unanswered call not charged;
 - the forwarded leg charged, then the call ended;
 - a leg naming another line's call ignored;

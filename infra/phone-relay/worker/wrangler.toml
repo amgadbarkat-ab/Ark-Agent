@@ -46,6 +46,9 @@ SIGNALWIRE_SAY_VOICE = ""    # optional: a Greek voice from SignalWire's TTS lis
 TELNYX_PUBLIC_KEY = ""
 # BlackArk's Call Control app id (shown on the app in the portal; Telnyx calls it connection_id).
 TELNYX_CONNECTION_ID = ""
+# "true" once COO's first real Telnyx call shows the media upgrade is signed (README "Telnyx"): an
+# unsigned media socket is then refused. Until then "false": a signature that is sent must hold.
+TELNYX_REQUIRE_MEDIA_SIGNATURE = "false"
 # Plivo (#109, 16 Dec 2026; see ../README.md, "Plivo"). Not a secret: the auth id (MA…) from Plivo's
 # console. Empty: Plivo's routes (/plivo/…) answer 503 and Plivo lines dial nothing.
 PLIVO_AUTH_ID = ""

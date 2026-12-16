@@ -78,7 +78,7 @@ export async function telnyxSetup(
   let next = 900;
   const t = setup({
     ...options,
-    api: async (url, init) => {
+    api: (url, init) => {
       if (!url.startsWith("https://api.telnyx.com/")) return undefined;
       const redirect = init.redirect;
       const body = JSON.parse(String(init.body ?? "{}"));
@@ -94,10 +94,12 @@ export async function telnyxSetup(
         api.push({ url, action: "dial", call: id, body, auth, redirect });
         const own = hooks.reply?.({ action: "dial", call: id, body });
         if (own) return own;
-        await hooks.onDial?.(id, body);
-        return Response.json({
-          data: { record_type: "call", call_control_id: id, is_alive: false },
-        });
+        return (async () => {
+          await hooks.onDial?.(id, body);
+          return Response.json({
+            data: { record_type: "call", call_control_id: id, is_alive: false },
+          });
+        })();
       }
       api.push({ url, action: action ?? "?", call, body, auth, redirect });
       return (

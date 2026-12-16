@@ -18,13 +18,22 @@
  * TRUST. A webhook counts only with a valid `telnyx-signature-ed25519` over `{timestamp}|{body}`,
  * made with the account's key (`TELNYX_PUBLIC_KEY`), a timestamp within 5 minutes, and BlackArk's
  * Call Control app (`TELNYX_CONNECTION_ID`). The media socket needs the one-time key the signed
- * `answer` handed out (and a valid signature on the upgrade, when Telnyx sends one).
+ * `answer` handed out, and a valid signature on the upgrade when Telnyx sends one; with
+ * TELNYX_REQUIRE_MEDIA_SIGNATURE "true", always (T2). Requests to Telnyx's API never follow a redirect.
  *
  * IDS. A Telnyx call is known to the install and to blackark.uk as `CA` + the first 32 hex of
  * SHA-256("telnyx:" + call_control_id): the same call always has the same id, so blackark.uk takes
- * its charge once, and it can never be a Twilio CallSid.
+ * its charge once, and it practically never equals a Twilio CallSid (a 128-bit hash collision).
+ *
+ * CHARGES (Security Engineer, T1, 16 Dec 2026). Telnyx's webhooks can be lost, late or out of order,
+ * and can arrive while the relay still waits for Telnyx to take an outgoing call. So: an outgoing
+ * call counts as answered from its verified stream start if call.answered is lost; a forwarded leg
+ * from call.bridged (its own or its caller's); an answer that comes after the hang-up charges then;
+ * events for a call not yet stored are kept and applied when it is; and a webhook counts as handled
+ * only once its handling has finished. blackark.uk books each `call:<id>:<kind>` once, so a late
+ * charge can never be a second one.
  */
-import { E164, sha256HexWeb, type TwilioEvent } from "../core";
+import { E164, SORRY, sha256HexWeb, type TwilioEvent } from "../core";
 import type { Env, Platform, SqlStorage } from "./types";
 
 export const TELNYX_API = "https://api.telnyx.com/v2";
@@ -35,6 +44,14 @@ export const TELNYX_TOLERANCE_S = 300;
 /** How long the forwarded leg may ring, as Twilio's <Dial> default. */
 const FORWARD_RING_SECONDS = 30;
 const DAY_MS = 24 * 3600_000;
+/** How long events for a call not yet stored (dial() still waiting for Telnyx) are kept. */
+const EARLY_MS = 10 * 60_000;
+/** The hang-up after a last sentence is sent this often until Telnyx's call.hangup (T3). */
+export const TELNYX_BYE_RETRY_MS = 5_000;
+/** ...and at most this many times (10 minutes at 5 s), then it is left to Telnyx's own limits. */
+const BYE_TRIES = 120;
+/** The line object that keeps the sorry calls (no line's): not a valid line name, so no line's. */
+export const TELNYX_SORRY_OBJECT = "~telnyx-sorry";
 
 const encoder = new TextEncoder();
 
@@ -194,6 +211,29 @@ export function streamParams(streamUrl: string) {
   };
 }
 
+/**
+ * A request to Telnyx's API with the key. It never follows a redirect (the key would go with it),
+ * and a 3xx is not `ok`, so it counts as a failure.
+ */
+function telnyxFetch(
+  platform: Platform,
+  env: Env,
+  url: string,
+  body: Record<string, unknown>,
+): Promise<Response | null> {
+  return platform
+    .fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.TELNYX_API_KEY?.trim() ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      redirect: "manual",
+    })
+    .catch(() => null);
+}
+
 /** One Call Control command on a call. True when Telnyx took it. */
 export async function telnyxCommand(
   platform: Platform,
@@ -202,19 +242,12 @@ export async function telnyxCommand(
   action: string,
   body: Record<string, unknown> = {},
 ): Promise<boolean> {
-  const response = await platform
-    .fetch(
-      `${TELNYX_API}/calls/${encodeURIComponent(callControlId)}/actions/${action}`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${env.TELNYX_API_KEY?.trim() ?? ""}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-      },
-    )
-    .catch(() => null);
+  const response = await telnyxFetch(
+    platform,
+    env,
+    `${TELNYX_API}/calls/${encodeURIComponent(callControlId)}/actions/${action}`,
+    body,
+  );
   return Boolean(response?.ok);
 }
 
@@ -367,7 +400,34 @@ type CallRow = {
   ended: number;
   bye_at: number | null;
   at: number;
+  /** When Telnyx says it ended, and why. */
+  ended_at: number | null;
+  cause: string | null;
+  /** 1 once its own seconds were reported for charging (or found to be none). */
+  charged: number;
+  /** 1 once it was put through to the fallback; its forwarded leg's answer, end, and charge. */
+  forwarded: number;
+  leg_answered_at: number | null;
+  leg_ended_at: number | null;
+  leg_charged: number;
+  /** How many times the hang-up after a last sentence was sent. */
+  bye_tries: number;
 };
+
+/** Columns added after the table was first made (T1, T3), for an object made before them. */
+const ADDED_COLUMNS: [string, string][] = [
+  ["ended_at", "INTEGER"],
+  ["cause", "TEXT"],
+  ["charged", "INTEGER NOT NULL DEFAULT 0"],
+  ["forwarded", "INTEGER NOT NULL DEFAULT 0"],
+  ["leg_answered_at", "INTEGER"],
+  ["leg_ended_at", "INTEGER"],
+  ["leg_charged", "INTEGER NOT NULL DEFAULT 0"],
+  ["bye_tries", "INTEGER NOT NULL DEFAULT 0"],
+];
+
+/** What a webhook's handling reports to the line object: a call's end, for Twilio's `/status`. */
+export type Ended = { status: string; duration: number };
 
 /** Twilio's CallStatus for a Telnyx call that ended. */
 export function endedStatus(answered: boolean, cause: string | undefined) {
@@ -387,6 +447,9 @@ export function endedStatus(answered: boolean, cause: string | undefined) {
 }
 
 export class TelnyxCalls {
+  /** Webhooks being handled now: a copy that arrives meanwhile is dropped (T1 d). */
+  private busy = new Set<string>();
+
   constructor(
     private sql: SqlStorage,
     private env: Env,
@@ -397,13 +460,21 @@ export class TelnyxCalls {
     sql.exec(
       "CREATE TABLE IF NOT EXISTS telnyx_calls (call TEXT PRIMARY KEY, ccid TEXT NOT NULL UNIQUE, answered_at INTEGER, after TEXT, next TEXT, ended INTEGER NOT NULL DEFAULT 0, bye_at INTEGER, at INTEGER NOT NULL)",
     );
-    // A forwarded leg: the call it came from, and when it was answered.
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS telnyx_legs (ccid TEXT PRIMARY KEY, parent TEXT NOT NULL, answered_at INTEGER, at INTEGER NOT NULL)",
-    );
+    // Its end, its charge, and its forwarded leg (one per call, as Twilio's <Dial>): see CallRow.
+    const columns = sql
+      .exec<{ name: string }>("PRAGMA table_info(telnyx_calls)")
+      .toArray()
+      .map((row) => row.name);
+    for (const [name, type] of ADDED_COLUMNS)
+      if (!columns.includes(name))
+        sql.exec(`ALTER TABLE telnyx_calls ADD COLUMN ${name} ${type}`);
     // Webhooks already taken: Telnyx sends one again when it is not sure it arrived.
     sql.exec(
       "CREATE TABLE IF NOT EXISTS telnyx_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    );
+    // An outgoing call's answer and end that came before dial() stored the call (T1 c).
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS telnyx_early (ccid TEXT PRIMARY KEY, answered_at INTEGER, ended_at INTEGER, cause TEXT, at INTEGER NOT NULL)",
     );
   }
 
@@ -417,28 +488,41 @@ export class TelnyxCalls {
     return Boolean(this.row(callId));
   }
 
-  /** True the first time a webhook is seen; a repeat is dropped. */
+  /**
+   * True the first time a webhook is seen, and marks it as being handled; a repeat, or a copy that
+   * arrives while the first is still being handled, is dropped. It counts as handled for good only
+   * through `handled`, once its handling has finished (T1 d); `release` lets a retry in otherwise.
+   */
   firstTime(eventId: string): boolean {
     const now = Date.now();
     this.sql.exec("DELETE FROM telnyx_events WHERE at < ?", now - DAY_MS);
     if (
+      this.busy.has(eventId) ||
       this.sql
         .exec("SELECT id FROM telnyx_events WHERE id = ?", eventId)
         .toArray().length > 0
     )
       return false;
-    this.sql.exec(
-      "INSERT INTO telnyx_events (id, at) VALUES (?, ?)",
-      eventId,
-      now,
-    );
+    this.busy.add(eventId);
     return true;
+  }
+
+  /** The webhook's handling has finished: a repeat of it is dropped from now on. */
+  handled(eventId: string) {
+    this.sql.exec(
+      "INSERT OR IGNORE INTO telnyx_events (id, at) VALUES (?, ?)",
+      eventId,
+      Date.now(),
+    );
+  }
+
+  release(eventId: string) {
+    this.busy.delete(eventId);
   }
 
   remember(callId: string, ccid: string) {
     const now = Date.now();
     this.sql.exec("DELETE FROM telnyx_calls WHERE at < ?", now - DAY_MS);
-    this.sql.exec("DELETE FROM telnyx_legs WHERE at < ?", now - DAY_MS);
     this.sql.exec(
       "INSERT OR IGNORE INTO telnyx_calls (call, ccid, at) VALUES (?, ?, ?)",
       callId,
@@ -448,48 +532,107 @@ export class TelnyxCalls {
   }
 
   /**
-   * The relay answered an incoming call: it counts from now until Telnyx's call.answered gives the
-   * exact time, so a lost webhook never leaves answered minutes unpaid.
+   * The relay answered an incoming call, or an outgoing call's stream started with its verified
+   * one-time key (T1 a): it counts from now until Telnyx's call.answered gives the exact time, so a
+   * lost webhook never leaves answered minutes unpaid.
    */
-  private answering(callId: string) {
+  answering(callId: string) {
     this.sql.exec(
-      "UPDATE telnyx_calls SET answered_at = COALESCE(answered_at, ?) WHERE call = ?",
+      "UPDATE telnyx_calls SET answered_at = COALESCE(answered_at, ?) WHERE call = ? AND ended = 0",
       Date.now(),
       callId,
     );
   }
 
-  /** Telnyx says the call was answered; what was waiting for that runs now. */
-  answered(callId: string, at: number): string | null {
+  /**
+   * Telnyx says the call was answered. On a live call, what was waiting for that runs now (`next`).
+   * On a call that already ended unanswered, it is charged now (`late`, T1 b): once.
+   */
+  answered(
+    callId: string,
+    at: number,
+  ): { next: string | null; late: Ended | null } {
     const row = this.row(callId);
-    if (!row) return null;
+    if (!row) return { next: null, late: null };
+    if (row.ended) {
+      if (row.charged || row.ended_at === null)
+        return { next: null, late: null };
+      this.sql.exec(
+        "UPDATE telnyx_calls SET answered_at = ?, charged = 1 WHERE call = ?",
+        at,
+        callId,
+      );
+      const duration = Math.max(0, Math.round((row.ended_at - at) / 1000));
+      return {
+        next: null,
+        late: duration > 0 ? { status: "completed", duration } : null,
+      };
+    }
     this.sql.exec(
       "UPDATE telnyx_calls SET answered_at = ?, next = NULL WHERE call = ?",
       at,
       callId,
     );
-    return row.next;
+    return { next: row.next, late: null };
   }
 
   /** The call ended: Twilio's status and duration for it. Null when unknown or already ended. */
-  ended(
-    callId: string,
-    at: number,
-    cause: string | undefined,
-  ): { status: string; duration: number } | null {
+  ended(callId: string, at: number, cause: string | undefined): Ended | null {
     const row = this.row(callId);
     if (!row || row.ended) return null;
+    const answered = row.answered_at !== null;
     this.sql.exec(
-      "UPDATE telnyx_calls SET ended = 1, after = NULL, next = NULL, bye_at = NULL WHERE call = ?",
+      "UPDATE telnyx_calls SET ended = 1, ended_at = ?, cause = ?, charged = ?, after = NULL, next = NULL, bye_at = NULL WHERE call = ?",
+      at,
+      cause ?? null,
+      answered ? 1 : 0,
       callId,
     );
-    const answered = row.answered_at !== null;
     return {
       status: endedStatus(answered, cause),
       duration: answered
         ? Math.max(0, Math.round((at - (row.answered_at ?? at)) / 1000))
         : 0,
     };
+  }
+
+  /**
+   * A webhook for a call this line does not have yet: an outgoing call's answer or end that came
+   * while dial() still waited for Telnyx (T1 c). Kept by call_control_id for dial() to apply.
+   */
+  early(ccid: string, type: string, at: number, cause: string | undefined) {
+    const now = Date.now();
+    this.sql.exec("DELETE FROM telnyx_early WHERE at < ?", now - EARLY_MS);
+    if (type === "call.answered")
+      this.sql.exec(
+        "INSERT INTO telnyx_early (ccid, answered_at, at) VALUES (?, ?, ?) ON CONFLICT (ccid) DO UPDATE SET answered_at = COALESCE(answered_at, excluded.answered_at)",
+        ccid,
+        at,
+        now,
+      );
+    else if (type === "call.hangup")
+      this.sql.exec(
+        "INSERT INTO telnyx_early (ccid, ended_at, cause, at) VALUES (?, ?, ?, ?) ON CONFLICT (ccid) DO UPDATE SET ended_at = COALESCE(ended_at, excluded.ended_at), cause = COALESCE(cause, excluded.cause)",
+        ccid,
+        at,
+        cause ?? null,
+        now,
+      );
+  }
+
+  /** An end that came before the call was stored, now applied to it (once): as `ended`. */
+  endedEarly(callId: string): Ended | null {
+    const row = this.row(callId);
+    if (!row) return null;
+    const [early] = this.sql
+      .exec<{ ended_at: number | null; cause: string | null }>(
+        "SELECT ended_at, cause FROM telnyx_early WHERE ccid = ?",
+        row.ccid,
+      )
+      .toArray();
+    this.sql.exec("DELETE FROM telnyx_early WHERE ccid = ?", row.ccid);
+    if (early?.ended_at == null) return null;
+    return this.ended(callId, early.ended_at, early.cause ?? undefined);
   }
 
   /** What follows the stream, once (a hang-up, or the fallback for a line nobody pays for). */
@@ -503,27 +646,50 @@ export class TelnyxCalls {
     return row.after;
   }
 
-  legAnswered(ccid: string, parent: string, at: number) {
-    this.sql.exec(
-      "INSERT OR REPLACE INTO telnyx_legs (ccid, parent, answered_at, at) VALUES (?, ?, ?, ?)",
-      ccid,
-      parent,
-      at,
-      Date.now(),
-    );
+  /** Whether the call was put through to the fallback (so its call.bridged is the leg's answer). */
+  forwarded(callId: string): boolean {
+    return Boolean(this.row(callId)?.forwarded);
   }
 
-  /** A forwarded leg ended: its answered seconds (0 if it never was). */
-  legEnded(ccid: string, at: number): number {
-    const [leg] = this.sql
-      .exec<{ answered_at: number | null }>(
-        "SELECT answered_at FROM telnyx_legs WHERE ccid = ?",
-        ccid,
-      )
-      .toArray();
-    this.sql.exec("DELETE FROM telnyx_legs WHERE ccid = ?", ccid);
-    return leg?.answered_at != null
-      ? Math.max(0, Math.round((at - leg.answered_at) / 1000))
+  /**
+   * The forwarded leg of `parent` was answered at `at`: its call.answered, or call.bridged on either
+   * leg (T1 a); the earliest counts. If the leg already ended uncharged, its seconds to charge now
+   * (T1 b); otherwise 0.
+   */
+  legAnswered(parent: string, at: number): number {
+    const row = this.row(parent);
+    if (!row || row.leg_charged) return 0;
+    const answeredAt =
+      row.leg_answered_at === null ? at : Math.min(row.leg_answered_at, at);
+    this.sql.exec(
+      "UPDATE telnyx_calls SET leg_answered_at = ? WHERE call = ?",
+      answeredAt,
+      parent,
+    );
+    if (row.leg_ended_at === null) return 0;
+    this.sql.exec(
+      "UPDATE telnyx_calls SET leg_charged = 1 WHERE call = ?",
+      parent,
+    );
+    return Math.max(0, Math.round((row.leg_ended_at - answeredAt) / 1000));
+  }
+
+  /**
+   * The forwarded leg of `parent` ended: its answered seconds to charge (0 if no answer of it has
+   * come yet, or it was charged), or null when its end was already taken.
+   */
+  legEnded(parent: string, at: number): number | null {
+    const row = this.row(parent);
+    if (!row || row.leg_ended_at !== null) return null;
+    const answered = row.leg_answered_at !== null && !row.leg_charged;
+    this.sql.exec(
+      "UPDATE telnyx_calls SET leg_ended_at = ?, leg_charged = ? WHERE call = ?",
+      at,
+      answered ? 1 : row.leg_charged,
+      parent,
+    );
+    return answered
+      ? Math.max(0, Math.round((at - (row.leg_answered_at ?? at)) / 1000))
       : 0;
   }
 
@@ -537,8 +703,12 @@ export class TelnyxCalls {
     return row?.at ?? null;
   }
 
-  /** Hangs up every call whose last sentence has had its time, whether or not Telnyx said it ended. */
-  async hangUpDue(now: number) {
+  /**
+   * Hangs up every call whose last sentence has had its time, whether or not Telnyx said it ended,
+   * and again every `retryMs` until Telnyx's call.hangup comes (T3): a hang-up Telnyx took may still
+   * not have ended the call, and one it did not take is not lost.
+   */
+  async hangUpDue(now: number, retryMs: number) {
     const due = this.sql
       .exec<CallRow>(
         "SELECT * FROM telnyx_calls WHERE bye_at IS NOT NULL AND bye_at <= ? AND ended = 0",
@@ -546,12 +716,51 @@ export class TelnyxCalls {
       )
       .toArray();
     for (const row of due) {
+      const last = row.bye_tries + 1 >= BYE_TRIES;
       this.sql.exec(
-        "UPDATE telnyx_calls SET bye_at = NULL WHERE call = ?",
+        "UPDATE telnyx_calls SET bye_at = ?, bye_tries = bye_tries + 1 WHERE call = ?",
+        last ? null : now + retryMs,
         row.call,
       );
-      await telnyxCommand(this.platform, this.env, row.ccid, "hangup");
+      const ok = await telnyxCommand(
+        this.platform,
+        this.env,
+        row.ccid,
+        "hangup",
+      );
+      if (last)
+        this.platform.log(
+          `call ${row.call}: Telnyx never reported the end after ${BYE_TRIES} hang-ups (last ${ok ? "taken" : "REFUSED"})`,
+        );
     }
+  }
+
+  /**
+   * A call to a number that is no line here, kept by the sorry object (T3): once answered, the Greek
+   * sorry, and the same hang-up backstop as the time-up sentence, until Telnyx says it ended.
+   */
+  async sorry(event: TelnyxEvent, byeMs: number) {
+    const ccid = String(event.payload?.call_control_id ?? "");
+    if (!ccid) return;
+    const callId = await telnyxCallId(ccid);
+    if (event.type === "call.hangup") {
+      this.ended(callId, event.at, event.payload.hangup_cause);
+      return;
+    }
+    if (event.type !== "call.answered" || this.has(callId)) return;
+    this.remember(callId, ccid);
+    this.sql.exec(
+      "UPDATE telnyx_calls SET answered_at = ?, bye_at = ? WHERE call = ?",
+      event.at,
+      Date.now() + byeMs,
+      callId,
+    );
+    const sorry = readTwiml(SORRY);
+    await telnyxCommand(this.platform, this.env, ccid, "speak", {
+      payload: sorry.kind === "say" ? sorry.text : "",
+      voice: TELNYX_VOICE,
+      client_state: encodeState({ s: 1, bye: 1 }),
+    });
   }
 
   /**
@@ -627,6 +836,10 @@ export class TelnyxCalls {
     }
     // Put through to the line's own fallback, showing the line's own number (Telnyx takes a number
     // on the account; the relay keeps no caller's number to show instead).
+    this.sql.exec(
+      "UPDATE telnyx_calls SET forwarded = 1 WHERE call = ?",
+      callId,
+    );
     return run("transfer", {
       to: step.to,
       from: line.number,
@@ -650,25 +863,21 @@ export class TelnyxCalls {
     ringSeconds: number;
     maxSeconds: number;
   }): Promise<string> {
-    const response = await this.platform
-      .fetch(`${TELNYX_API}/calls`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.env.TELNYX_API_KEY?.trim() ?? ""}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          connection_id: this.env.TELNYX_CONNECTION_ID?.trim(),
-          to: call.to,
-          from: call.from,
-          timeout_secs: call.ringSeconds,
-          time_limit_secs: call.maxSeconds,
-          ...streamParams(call.streamUrl),
-          client_state: encodeState({ l: call.line, k: call.key }),
-          command_id: call.requestId,
-        }),
-      })
-      .catch(() => null);
+    const response = await telnyxFetch(
+      this.platform,
+      this.env,
+      `${TELNYX_API}/calls`,
+      {
+        connection_id: this.env.TELNYX_CONNECTION_ID?.trim(),
+        to: call.to,
+        from: call.from,
+        timeout_secs: call.ringSeconds,
+        time_limit_secs: call.maxSeconds,
+        ...streamParams(call.streamUrl),
+        client_state: encodeState({ l: call.line, k: call.key }),
+        command_id: call.requestId,
+      },
+    );
     const ccid = response?.ok
       ? (
           (await response.json().catch(() => null)) as {
@@ -684,6 +893,20 @@ export class TelnyxCalls {
       "UPDATE telnyx_calls SET after = '<Hangup/>' WHERE call = ?",
       callId,
     );
+    // Telnyx's answer may have come while this waited (T1 c): it is the call's answer time. An end
+    // that came too is applied by the line object (`endedEarly`), once the call is its own.
+    const [early] = this.sql
+      .exec<{ answered_at: number | null }>(
+        "SELECT answered_at FROM telnyx_early WHERE ccid = ?",
+        ccid,
+      )
+      .toArray();
+    if (early?.answered_at != null)
+      this.sql.exec(
+        "UPDATE telnyx_calls SET answered_at = ? WHERE call = ?",
+        early.answered_at,
+        callId,
+      );
     return callId;
   }
 }
