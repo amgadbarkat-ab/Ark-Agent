@@ -262,6 +262,26 @@ export const PLANS: Record<string, Covered> = {
   },
 };
 
+/**
+ * The carriers the phone relay can put a line on (infra/phone-relay/core.ts, PROVIDERS; #109). Each
+ * line and its carrier are read from the relay's GET /board/lines and shown on the Phone numbers page,
+ * and on the customer's page when the line is billed to them. A carrier is changed only with the
+ * relay's CLI (`cli.ts provider-line`), which the relay refuses during a live call, so the board
+ * only shows it.
+ */
+const PHONE_LINE: Covered = {
+  page: "numbers",
+  manage: [],
+  note: "Every line on this carrier, its number, SIP domain, billed customer and whether a fallback is set; read-only, changed with the relay's CLI.",
+};
+export const PHONE_PROVIDERS: Record<string, Covered> = {
+  twilio: PHONE_LINE,
+  signalwire: PHONE_LINE,
+  telnyx: PHONE_LINE,
+  plivo: PHONE_LINE,
+  vonage: PHONE_LINE,
+};
+
 /** Add-ons a licence or trial can carry (shared/trial.ts, TRIAL_ADDONS). */
 export const ADDONS: Record<string, Covered> = {
   phone: {

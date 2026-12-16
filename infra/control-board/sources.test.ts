@@ -3,6 +3,7 @@ import {
   checkinExport,
   githubIssues,
   relayHealth,
+  relayLines,
   remembered,
   signExport,
 } from "./sources";
@@ -150,6 +151,129 @@ describe("the relay's health", () => {
     });
     server.stop(true);
     expect((await health.check()).up).toBe(false);
+  });
+});
+
+describe("the relay's lines (GET /board/lines)", () => {
+  const LINES_URL = "https://relay.example/board/lines";
+  const TOKEN = "board-token-for-tests-0123456789";
+  const answering = (answer: () => Response) => {
+    const seen: Array<{ url: string; method: string; authorization: string }> =
+      [];
+    const fetch = (async (url: string, init: RequestInit = {}) => {
+      seen.push({
+        url,
+        method: init.method ?? "GET",
+        authorization:
+          (init.headers as Record<string, string>).authorization ?? "",
+      });
+      return answer();
+    }) as unknown as typeof globalThis.fetch;
+    return { seen, fetch };
+  };
+
+  test("without its address or its token sends nothing and is not connected", async () => {
+    const relay = answering(() => Response.json({ v: 1, lines: [] }));
+    expect(
+      await relayLines({ url: "", token: TOKEN, fetch: relay.fetch }).list(),
+    ).toBe(null);
+    expect(
+      await relayLines({
+        url: LINES_URL,
+        token: "",
+        fetch: relay.fetch,
+      }).list(),
+    ).toBe(null);
+    expect(
+      await relayLines({ url: LINES_URL, fetch: relay.fetch }).list(),
+    ).toBe(null);
+    expect(relay.seen).toEqual([]);
+  });
+
+  test("connected: asks with the board's token and keeps only what the board shows", async () => {
+    const relay = answering(() =>
+      Response.json({
+        v: 1,
+        lines: [
+          {
+            name: "demo-shop",
+            number: "+302101234567",
+            provider: "twilio",
+            sipDomain: null,
+            billed: "demo-shop",
+            fallback: true,
+          },
+          {
+            name: "sip-line",
+            number: "+302107654321",
+            provider: "telnyx",
+            // A relay that sent more than it should: the board keeps only the domain, and drops
+            // any field it does not show.
+            sipDomain: "a1b2c3d4e5f6a7b8c9d0@blackark.sip.twilio.com",
+            billed: null,
+            fallback: false,
+            tokenSha256: "f".repeat(64),
+          },
+        ],
+      }),
+    );
+    const lines = await relayLines({
+      url: LINES_URL,
+      token: TOKEN,
+      fetch: relay.fetch,
+    }).list();
+    expect(relay.seen).toEqual([
+      { url: LINES_URL, method: "GET", authorization: `Bearer ${TOKEN}` },
+    ]);
+    expect(lines).toEqual([
+      {
+        name: "demo-shop",
+        number: "+302101234567",
+        provider: "twilio",
+        sipDomain: null,
+        billed: "demo-shop",
+        fallback: true,
+      },
+      {
+        name: "sip-line",
+        number: "+302107654321",
+        provider: "telnyx",
+        sipDomain: "blackark.sip.twilio.com",
+        billed: null,
+        fallback: false,
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("a1b2c3d4e5f6a7b8c9d0");
+  });
+
+  test("a bad answer is an error, never an empty list", async () => {
+    const bad = [
+      () => new Response("Not found.", { status: 404 }),
+      () => new Response("not json"),
+      () => Response.json({ v: 2, lines: [] }),
+      () => Response.json({ v: 1 }),
+      () => Response.json({ v: 1, lines: [{ name: "x" }] }),
+      () =>
+        Response.json({
+          v: 1,
+          lines: [
+            {
+              name: "x",
+              number: "+30210",
+              provider: "twilio",
+              sipDomain: null,
+              billed: null,
+              fallback: "yes",
+            },
+          ],
+        }),
+    ];
+    for (const answer of bad) {
+      const relay = answering(answer);
+      await expect(
+        relayLines({ url: LINES_URL, token: TOKEN, fetch: relay.fetch }).list(),
+      ).rejects.toThrow();
+    }
   });
 });
 

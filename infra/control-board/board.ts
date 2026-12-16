@@ -58,7 +58,7 @@ import { type Lang, t } from "./i18n";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
 import { readSnapshot, type Snapshot } from "./snapshots";
-import type { CheckinExport, Health, WorkItem } from "./sources";
+import type { CheckinExport, Health, RelayLine, WorkItem } from "./sources";
 import type { Sql } from "./sql";
 import { ROLES } from "./store";
 import type { BillingSnapshot } from "./stripe";
@@ -244,9 +244,10 @@ export function createBoard(options: BoardOptions) {
     );
 
   async function services(): Promise<pages.ServiceRow[]> {
-    const [checkin, relay, issues, billing] = await Promise.all([
+    const [checkin, relay, relayLines, issues, billing] = await Promise.all([
       readSnapshot<CheckinExport>(sql, "checkins"),
       readSnapshot<Health>(sql, "relay"),
+      readSnapshot<RelayLine[] | null>(sql, "relay-lines"),
       readSnapshot<WorkItem[] | null>(sql, "issues"),
       readSnapshot<BillingSnapshot | null>(sql, "billing"),
     ]);
@@ -272,6 +273,11 @@ export function createBoard(options: BoardOptions) {
         name: "Phone relay",
         health: relay.value ?? health(relay, true),
         updatedAt: relay.fetchedAt,
+      },
+      {
+        name: "Phone relay lines",
+        health: health(relayLines, relayLines.value !== null),
+        updatedAt: relayLines.value === null ? null : relayLines.fetchedAt,
       },
       {
         name: "GitHub",
@@ -783,6 +789,17 @@ export function createBoard(options: BoardOptions) {
           ),
         )
       ).filter((one): one is Html => one !== null);
+      // The customer's lines on the phone relay, with their carrier (#109).
+      const lines = await context.snapshot<RelayLine[] | null>("relay-lines");
+      const theirs = lines.value?.filter((line) => line.billed === id) ?? [];
+      if (theirs.length > 0)
+        sections.unshift(
+          pages.relayLinesSection(
+            lang,
+            { ...lines, value: theirs },
+            { known: new Set([id]), billedTo: false },
+          ),
+        );
       return respond(
         pages.customerPage(
           frame,

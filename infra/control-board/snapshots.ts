@@ -3,7 +3,8 @@
  * and never fetches anything itself (a page must stay inside the Worker's 10 ms of CPU).
  *
  * - `checkins`: blackark.uk's export, parsed and checked in the cron, stored as compact JSON;
- * - `relay`: the relay's health; `issues`: GitHub; `billing`: Stripe (null: not connected);
+ * - `relay`: the relay's health; `relay-lines`: its lines (GET /board/lines); `issues`: GitHub;
+ *   `billing`: Stripe (null: not connected, for `relay-lines`, `issues` and `billing`);
  * - `audit-chain`: the nightly check of the audit log's chain.
  *
  * A source that fails keeps its last good answer, with the error and when it was last asked.

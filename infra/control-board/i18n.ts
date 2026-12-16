@@ -8,6 +8,24 @@ export type Lang = "en" | "el";
 export const EL: Record<string, string> = {
   // Managing customers (Amgad, 4 Dec 2026).
   "Phone numbers": "Τηλεφωνικοί αριθμοί",
+  // The phone relay's lines, with each one's carrier (#109).
+  "Lines on the phone relay": "Γραμμές στον αναμεταδότη τηλεφωνίας",
+  "Phone relay lines": "Γραμμές αναμεταδότη τηλεφωνίας",
+  Line: "Γραμμή",
+  Carrier: "Πάροχος",
+  SIP: "SIP",
+  "SIP on {domain}": "SIP στο {domain}",
+  "Billed to": "Χρεώνεται σε",
+  "Not billed": "Χωρίς χρέωση",
+  Fallback: "Εναλλακτικός αριθμός",
+  "Read-only. A line's carrier is changed on the relay with its CLI (cli.ts provider-line), which refuses the change during a live call.":
+    "Μόνο για ανάγνωση. Ο πάροχος μιας γραμμής αλλάζει στον αναμεταδότη με το CLI του (cli.ts provider-line), που αρνείται την αλλαγή όσο μια κλήση είναι σε εξέλιξη.",
+  "The phone relay's lines are not connected: set RELAY_LINES_URL and RELAY_BOARD_TOKEN.":
+    "Οι γραμμές του αναμεταδότη τηλεφωνίας δεν έχουν συνδεθεί: ορίστε τα RELAY_LINES_URL και RELAY_BOARD_TOKEN.",
+  "The phone relay's lines have not been read yet.":
+    "Οι γραμμές του αναμεταδότη τηλεφωνίας δεν έχουν διαβαστεί ακόμη.",
+  "The phone relay's lines could not be read.":
+    "Δεν ήταν δυνατή η ανάγνωση των γραμμών του αναμεταδότη τηλεφωνίας.",
   "Private servers": "Ιδιωτικοί διακομιστές",
   Manage: "Διαχείριση",
   "Open the customer's whole record and actions":

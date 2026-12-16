@@ -7,6 +7,8 @@ import type {
   CheckinSource,
   HealthSource,
   IssueSource,
+  RelayLine,
+  RelayLinesSource,
   Sources,
   WorkItem,
 } from "./sources";
@@ -257,10 +259,42 @@ export function demoBilling(now: number): BillingSnapshot {
   };
 }
 
+/**
+ * The relay's lines (GET /board/lines): one on each carrier; demo-newcomer is billed but not (yet) a
+ * customer the board has heard of.
+ */
+export function demoLines(): RelayLine[] {
+  const line = (
+    name: string,
+    number: string,
+    provider: string,
+    billed: string | null,
+    fallback: boolean,
+    sipDomain: string | null = null,
+  ): RelayLine => ({ name, number, provider, sipDomain, billed, fallback });
+  return [
+    line("demo-shop", "+302101234567", "twilio", "demo-shop", true),
+    line(
+      "demo-taverna",
+      "+302107654321",
+      "telnyx",
+      "demo-taverna",
+      false,
+      "blackark.sip.twilio.com",
+    ),
+    line("demo-newcomer", "+302109990001", "vonage", "demo-newcomer", true),
+    line("spare-signalwire", "+302109990002", "signalwire", null, false),
+    line("spare-plivo", "+302109990003", "plivo", null, false),
+  ];
+}
+
 export type StandIns = Sources & {
   /** Switches for the tests: make a source fail, or answer again. */
   checkinsDown: boolean;
   relayDown: boolean;
+  /** The relay's lines: off as on a board with no RELAY_BOARD_TOKEN, or failing. */
+  relayLinesConnected: boolean;
+  relayLinesDown: boolean;
   githubConnected: boolean;
   /** Off by default, as on a board with no Stripe key yet. */
   stripeConnected: boolean;
@@ -273,6 +307,8 @@ export function standIns(now: () => number): StandIns {
   const state = {
     checkinsDown: false,
     relayDown: false,
+    relayLinesConnected: true,
+    relayLinesDown: false,
     githubConnected: true,
     stripeConnected: false,
     checkinCalls: 0,
@@ -299,6 +335,13 @@ export function standIns(now: () => number): StandIns {
         : { up: true, detail: "ok", ms: 12 };
     },
   };
+  const relayLines: RelayLinesSource = {
+    async list() {
+      if (state.relayLinesDown)
+        throw new Error("The relay's lines answered 502.");
+      return state.relayLinesConnected ? demoLines() : null;
+    },
+  };
   const issues: IssueSource = {
     async list() {
       return state.githubConnected ? demoIssues(now()) : null;
@@ -314,5 +357,11 @@ export function standIns(now: () => number): StandIns {
         : { up: null, detail: "not connected" };
     },
   };
-  return Object.assign(state, { checkins, relay, issues, billing });
+  return Object.assign(state, {
+    checkins,
+    relay,
+    relayLines,
+    issues,
+    billing,
+  });
 }

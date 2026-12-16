@@ -27,6 +27,7 @@ import {
   githubIssues,
   type HealthSource,
   relayHealth,
+  relayLines,
   type Sources,
 } from "./sources";
 import { d1Sql } from "./sql";
@@ -55,6 +56,8 @@ export type Env = {
    */
   STRIPE_PRICES?: string;
   RELAY_HEALTH_URL?: string;
+  /** The relay's read-only list of lines, e.g. `https://blackark-phone.blackark.workers.dev/board/lines`. */
+  RELAY_LINES_URL?: string;
   GITHUB_REPO?: string;
   SUPPORT_ADDRESS?: string;
   /** The mailbox read through Microsoft Graph: General@blackark.uk. */
@@ -77,6 +80,8 @@ export type Env = {
   MS_CLIENT_ID?: string;
   MS_CLIENT_SECRET?: string;
   AUDIT_COPY_SECRET?: string;
+  /** The relay's BOARD_TOKEN: opens only its read-only GET /board/lines, never an admin action. */
+  RELAY_BOARD_TOKEN?: string;
   /** Shared with blackark.uk's `board_secret`: its own, not the export's. */
   BOARD_SECRET?: string;
   /** A restricted Stripe key with Subscriptions, Invoices and Refunds (write). */
@@ -133,6 +138,10 @@ export function sourcesFrom(env: Env): Sources {
     relay: env.RELAY_HEALTH_URL
       ? relayHealth({ url: env.RELAY_HEALTH_URL })
       : notConnected,
+    relayLines: relayLines({
+      url: env.RELAY_LINES_URL || undefined,
+      token: env.RELAY_BOARD_TOKEN || undefined,
+    }),
     issues: githubIssues({
       repo: env.GITHUB_REPO ?? "amgadbarkat-ab/Ark-Agent",
       token: env.GITHUB_TOKEN || undefined,
