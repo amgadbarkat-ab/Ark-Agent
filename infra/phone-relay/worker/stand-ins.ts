@@ -25,6 +25,8 @@ export class FakeSocket implements CfWebSocket {
   peer!: FakeSocket;
   readyState = 1;
   received: string[] = [];
+  /** Binary messages received (a provider that streams raw audio, e.g. Vonage). */
+  binary: Uint8Array[] = [];
   closed: { code: number; reason: string } | null = null;
   /** Set on a server end once an object accepted it. */
   owner: FakeState | null = null;
@@ -32,9 +34,13 @@ export class FakeSocket implements CfWebSocket {
 
   send(data: string | ArrayBuffer | Uint8Array) {
     if (this.readyState !== 1) return;
-    const text =
-      typeof data === "string" ? data : new TextDecoder().decode(data);
-    queueMicrotask(() => this.peer.deliver(text));
+    // Binary stays binary, as on the runtime: an ArrayBuffer of its own.
+    const message =
+      typeof data === "string"
+        ? data
+        : (data instanceof Uint8Array ? data : new Uint8Array(data)).slice()
+            .buffer;
+    queueMicrotask(() => this.peer.deliver(message));
   }
 
   /** The messages received so far, parsed. */
@@ -42,8 +48,15 @@ export class FakeSocket implements CfWebSocket {
     return this.received.map((text) => JSON.parse(text));
   }
 
-  private deliver(data: string) {
+  private deliver(data: string | ArrayBuffer) {
     if (this.readyState !== 1) return;
+    if (typeof data !== "string") {
+      if (this.owner) {
+        this.owner.messages++;
+        void this.owner.handlers().webSocketMessage?.(this, data);
+      } else this.binary.push(new Uint8Array(data));
+      return;
+    }
     if (this.owner) {
       // Auto-response: answered by the runtime, the object is not woken.
       if (this.owner.autoResponse?.request === data) {

@@ -68,6 +68,10 @@ export function setup(
     alerts?: boolean;
     /** False: deployed before Twilio exists (no Account SID or Auth Token yet). */
     twilio?: boolean;
+    /** Another provider's stand-in API: answers its own URLs, null for the rest. */
+    outside?: (url: string, init: RequestInit) => Promise<Response> | null;
+    /** More settings, e.g. another provider's. */
+    env?: Record<string, string>;
   } = {},
 ) {
   const logs: string[] = [];
@@ -95,6 +99,8 @@ export function setup(
   let nextSid = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
     if (url !== billingUrl) {
+      const own = options.outside?.(url, init);
+      if (own) return own;
       twilio.push({ url, body: String(init.body) });
       if (url.endsWith("/Calls.json"))
         return Response.json({ sid: callId(nextSid++) }, { status: 201 });
@@ -142,6 +148,7 @@ export function setup(
           ALERT_SMTP_PASSWORD: "mailbox-password",
         }
       : {}),
+    ...(options.env ?? {}),
   } as Env & { LINE: FakeNamespace; DIRECTORY: FakeNamespace };
   env.LINE = new FakeNamespace(
     (state) => new LineObject(state, env, platform),
