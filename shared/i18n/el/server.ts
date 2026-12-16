@@ -83,8 +83,8 @@ export const EL_SERVER: Record<string, string> = {
     "Οι παράμετροι της λειτουργίας πρέπει να είναι αντικείμενο.",
   "There is no data function called {functionName} in this deployment.":
     "Δεν υπάρχει λειτουργία δεδομένων με το όνομα {functionName} σε αυτή την εγκατάσταση.",
-  "{name} has not been granted the function {functionName}. An administrator grants each function to each component.":
-    "Στο {name} δεν έχει δοθεί η λειτουργία {functionName}. Ο διαχειριστής δίνει κάθε λειτουργία σε κάθε στοιχείο.",
+  "{name} has not been granted the function {functionName}. An administrator allows it in Admin, then UI Components, then {name}, then May read.":
+    "Στο {name} δεν έχει δοθεί η λειτουργία {functionName}. Ο διαχειριστής την επιτρέπει στη Διαχείριση, μετά Στοιχεία διεπαφής, μετά {name}, μετά Μπορεί να διαβάζει.",
   "That data could not be read.":
     "Δεν ήταν δυνατή η ανάγνωση αυτών των δεδομένων.",
   "The agent did not answer in time. It may be starting up, or the address may be unreachable from this server.":

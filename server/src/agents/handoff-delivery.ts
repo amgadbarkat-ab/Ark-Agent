@@ -218,6 +218,9 @@ export function createHandoffDelivery(options: {
                 seen.count += 1;
                 const type = String(emitted?.event?.type ?? "");
                 seen.last = type;
+                // What it said before using a tool was it working, not its answer (Amgad's test,
+                // 16 Dec 2026: "Let me ask each colleague directly now" was passed on as one).
+                if (type === "TOOL_CALL_START") said.length = 0;
                 if (type === "TEXT_MESSAGE_START") saying = "";
                 if (type === "TEXT_MESSAGE_CONTENT")
                   saying += String(emitted?.event?.delta ?? "");
@@ -319,7 +322,9 @@ export function createHandoffDelivery(options: {
            */
           ...(work.answerIn && !work.resume
             ? prior.slice(-RELAY_CONTEXT_MESSAGES)
-            : prior),
+            : work.answerIn
+              ? prior
+              : asSomebodyElses(prior, work.fromName ?? work.fromBotId)),
           { id: `handoff-${runId}`, role: "user", content: message },
         ];
         agent.threadId = where.threadId;
@@ -457,6 +462,47 @@ export function createHandoffDelivery(options: {
  * carry arguments it was never meant to read, and say nothing about what the person wants. What
  * carries across a hop is what was said.
  */
+/**
+ * The asking conversation, for a colleague who did not take part in it.
+ *
+ * Every reply in it was the ASKING Bot's. Given to the colleague with their own role they read as the
+ * colleague's own past replies, and it became the asker (Amgad's test, 16 Dec 2026): Vitrina,
+ * asked by the Chief of Staff for a status update, answered "I'm the Chief of Staff", and Personal
+ * Secretary set about compiling the team report itself. So each message is passed as a quotation,
+ * labelled with who said it, and nothing in it is the colleague's own.
+ */
+function asSomebodyElses(
+  messages: readonly unknown[],
+  asker: string,
+): readonly unknown[] {
+  // A name is the asker's display name: no brackets or line breaks, so it cannot close the label
+  // early or start a second one.
+  const name =
+    asker
+      .replace(/[[\]\r\n]+/g, " ")
+      .trim()
+      .slice(0, 80) || "Your colleague";
+  return messages.map((message) => {
+    const { id, role, content } = message as {
+      id?: unknown;
+      role?: unknown;
+      content?: unknown;
+    };
+    const who =
+      role === "assistant"
+        ? `${name} (your colleague, not you) said`
+        : "The person said";
+    // Text inside the quotation that imitates a label (copied from a web page, an email, a file) is
+    // defused, so it cannot pass itself off as the person (Security Engineer, v0.1.73, finding 3).
+    const quoted = textOf(content).replace(/\[(\s*Earlier in)/gi, "($1");
+    return {
+      id,
+      role: "user",
+      content: `[Earlier in ${name}'s conversation with the person. ${who}:]\n${quoted}`,
+    };
+  });
+}
+
 function conversationOnly(messages: readonly unknown[]): readonly unknown[] {
   return messages.filter((message) => {
     if (typeof message !== "object" || message === null) return false;

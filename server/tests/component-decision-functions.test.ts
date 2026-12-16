@@ -29,7 +29,13 @@ function harness() {
     context,
     next,
   ) => {
-    context.set("actor", { id: "u1", email: "someone@openbot.test" });
+    // An administrator: these two functions read the whole install's trail, which only an
+    // administrator may (component-admin-only-reads.test.ts). This file is about the grants.
+    context.set("actor", {
+      id: "u1",
+      email: "someone@openbot.test",
+      role: "admin",
+    });
     return next();
   };
 
@@ -70,6 +76,8 @@ describe("deciding a component with functions", () => {
     expect(result.status).toBe(200);
     expect(result.json).toMatchObject({ allowed: false });
     expect(JSON.stringify(result.json)).toContain(WITHHELD);
+    // Says where the switch is, so neither the person nor the employee has to guess (Amgad, 16 Dec).
+    expect(JSON.stringify(result.json)).toContain("Admin, then UI Components");
   });
 
   test("an absent functions list still asks about the component alone", async () => {
