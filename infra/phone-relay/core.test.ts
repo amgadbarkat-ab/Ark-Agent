@@ -7,6 +7,7 @@ import { createHash, createHmac } from "node:crypto";
 import {
   billingHeaders,
   hmacSha1Base64,
+  lineNumberFromAddress,
   parseBalanceView,
   sameText,
   sha256HexWeb,
@@ -67,5 +68,48 @@ describe("the shared relay core", () => {
       parseBalanceView({ ...good, rates: { ...good.rates, mobile: 0 } }),
     ).toBeNull();
     expect(parseBalanceView(null)).toBeNull();
+  });
+});
+
+/**
+ * A Greek number at a SIP provider (Zadarma, Yuboto, didlogic, DIDWW, a telco's SIP trunk, a
+ * customer's own phone system) sends its calls to a Twilio SIP Domain, and Twilio puts the SIP
+ * address in `To` rather than a phone number (COO for Amgad, 16 Dec 2026, #109).
+ */
+describe("the line a call is for, from a phone number or a SIP address", () => {
+  test("a phone number is taken as it is", () => {
+    expect(lineNumberFromAddress("+302101234567")).toBe("+302101234567");
+  });
+
+  test("a SIP address gives the number in it", () => {
+    for (const address of [
+      "sip:+302101234567@blackark.sip.twilio.com",
+      "sips:+302101234567@blackark.sip.twilio.com;transport=tls",
+      "sip:%2B302101234567@blackark.sip.twilio.com",
+      "<sip:+302101234567@blackark.sip.twilio.com>",
+      "sip:302101234567@blackark.sip.twilio.com",
+      "sip:00302101234567@blackark.sip.twilio.com",
+      "sip:2101234567@blackark.sip.twilio.com",
+      "sip:6912345678@blackark.sip.twilio.com".replace(
+        "6912345678",
+        "2101234567",
+      ),
+    ]) {
+      expect(lineNumberFromAddress(address)).toBe("+302101234567");
+    }
+    expect(lineNumberFromAddress("sip:6912345678@x.sip.twilio.com")).toBe(
+      "+306912345678",
+    );
+  });
+
+  test("a SIP address with no number in it names no line", () => {
+    for (const address of [
+      "sip:reception@blackark.sip.twilio.com",
+      "sip:@blackark.sip.twilio.com",
+      "sip:123@blackark.sip.twilio.com",
+      "",
+    ]) {
+      expect(lineNumberFromAddress(address)).toBe("");
+    }
   });
 });

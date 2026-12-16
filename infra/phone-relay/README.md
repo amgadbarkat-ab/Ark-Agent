@@ -164,6 +164,33 @@ Approved by Amgad on 15 Dec 2026. Both relays (Bun and Workers) do the same.
 
 **Deploy (COO):** redeploy the relay (Workers: `wrangler deploy` from `worker/`; Bun: `./deploy.sh update`). No new secret or setting. The Twilio account must allow outgoing calls to Greece (Voice geographic permissions: Greece on, nothing else needed).
 
+## A number at a SIP provider, through a Twilio SIP Domain (16 Dec 2026)
+
+Ordered by Amgad on 16 Dec 2026 (#109), so ArkAgent Phone is not tied to a Twilio phone number. Both relays do the same.
+
+**The route:** a Greek number at a SIP provider sends its calls to a Twilio SIP Domain, and the SIP Domain calls this relay like any Twilio call. No Twilio phone number is needed. The same route works for:
+- Zadarma, Yuboto, didlogic and DIDWW numbers;
+- a Cosmote, Vodafone or Nova SIP trunk;
+- a customer's own phone system that can send a call to a SIP address.
+
+**What the relay does with it:**
+- **Finding the line:** Twilio puts the SIP address in `To` (`sip:+30…@….sip.twilio.com`). The relay finds the line by the number in it, written as `+30…`, `30…`, `0030…` or the ten national digits (`lineNumberFromAddress` in `core.ts`). A SIP address with no number in it is no line, and the caller hears the Greek sorry.
+- **The caller's number:** the install is given the number from the caller's SIP address.
+- **Passing to a person:** Twilio refuses a SIP address as the caller ID of an ordinary call. So a call that came in over SIP is put through with the line's own number as caller ID. Ordinary calls keep the caller's own number, as before.
+
+**Set-up (COO):**
+1. **Twilio console:** Voice → SIP Domains → create one (for example `blackark.sip.twilio.com`).
+   - **A call comes in:** Webhook, `https://blackark-phone.blackark.workers.dev/twilio/voice`, **HTTP POST**.
+   - **Call status changes:** `…/twilio/status`, **HTTP POST**.
+   - Allow the provider's addresses under the domain's **IP Access Control List** (from the provider's documentation), or set **credentials** that the provider uses.
+2. **At the provider:** point the number's incoming calls (SIP URI forwarding) at `sip:+30XXXXXXXXXX@blackark.sip.twilio.com`, with the line's own number before the `@`.
+3. **The line:** `cli.ts add-line <name> +30XXXXXXXXXX <fallback>`, with the provider's number as the line's number, exactly as today.
+4. **For passing calls to a person, and for outgoing calls:** Phone Numbers → Verified Caller IDs → verify the provider's number. Until it is verified, answering works, but Twilio refuses those two.
+
+**Test after set-up:**
+- one call to the number: answered in Greek, and it shows in the app's call log with the caller's number;
+- one call with the install closed: it rings the fallback, which shows the line's number.
+
 ## On Cloudflare Workers (Free plan)
 
 Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.

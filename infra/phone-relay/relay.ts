@@ -57,7 +57,9 @@ import {
   forwardKind,
   GIVE_UP_MS,
   handOver,
+  isSipAddress,
   type Line,
+  lineNumberFromAddress,
   lineNumberOf,
   MARGIN_MS,
   MAX_CALL_MS,
@@ -275,11 +277,15 @@ export function createRelay(config: RelayConfig) {
     return Boolean(config.billing && line?.customerId);
   }
 
+  /** Calls that came in through a SIP Domain: their hand-over shows the line's own number. */
+  const viaSip = new Set<string>();
+
   /** The fallback dial, reporting its minutes back here when the line is billed. */
-  function forward(line: Line | undefined): string {
+  function forward(line: Line | undefined, callId?: string): string {
     return handOver(
       line,
       billed(line) ? `${config.publicBaseUrl}/twilio/dialed` : undefined,
+      callId !== undefined && viaSip.has(callId),
     );
   }
 
@@ -467,7 +473,7 @@ export function createRelay(config: RelayConfig) {
       meter.reservedForward += rate;
       meter.forward = kind;
     }
-    void redirect(callId, forward(line)).then((ok) =>
+    void redirect(callId, forward(line, callId)).then((ok) =>
       log(
         `call ${callId} line=${line.name}: ${why}, hand-over ${ok ? "sent" : "failed"}`,
       ),
@@ -601,6 +607,7 @@ export function createRelay(config: RelayConfig) {
     const call = calls.get(callId);
     if (!call) return;
     calls.delete(callId);
+    viaSip.delete(callId);
     toDesk(call.line, { type: "call.end", callId });
     log(
       `call ${callId} line=${call.line.name} ended (${reason}) after ${Math.round((Date.now() - call.startedAt) / 1000)}s`,
@@ -659,8 +666,10 @@ export function createRelay(config: RelayConfig) {
       const form = await signedForm(request, "/twilio/voice");
       if (!form) return new Response("Forbidden", { status: 403 });
       const callId = form.CallSid ?? "";
-      const line = lineFor(form.To ?? "");
+      const line = lineFor(lineNumberFromAddress(form.To ?? ""));
       if (!line || !CALL_SID.test(callId)) return twiml(SORRY);
+      if (isSipAddress(form.From)) viaSip.add(callId);
+      else viaSip.delete(callId);
       if (billed(line)) {
         const refused = await admit(line, callId, !desks.has(line.name));
         if (refused) return twiml(refused);
@@ -669,14 +678,20 @@ export function createRelay(config: RelayConfig) {
         log(
           `call ${callId} line=${line.name}: install not connected, handed over`,
         );
-        return twiml(forward(line));
+        return twiml(forward(line, callId));
       }
       const key = randomBytes(24).toString("base64url");
-      pending.set(key, { callId, line, from: form.From ?? "", at: Date.now() });
+      // A SIP caller's number is the one in its address.
+      pending.set(key, {
+        callId,
+        line,
+        from: lineNumberFromAddress(form.From ?? ""),
+        at: Date.now(),
+      });
       const host = new URL(config.publicBaseUrl).host;
       return twiml(
         // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
-        `<Connect><Stream url="wss://${xml(host)}/twilio/media"><Parameter name="key" value="${xml(key)}"/></Stream></Connect>${billed(line) ? "<Hangup/>" : forward(line)}`,
+        `<Connect><Stream url="wss://${xml(host)}/twilio/media"><Parameter name="key" value="${xml(key)}"/></Stream></Connect>${billed(line) ? "<Hangup/>" : forward(line, callId)}`,
       );
     }
 
@@ -738,7 +753,7 @@ export function createRelay(config: RelayConfig) {
       // Twilio reports here when a forwarded leg ends (only billed lines dial with this action).
       const form = await signedForm(request, "/twilio/dialed");
       if (!form) return new Response("Forbidden", { status: 403 });
-      const line = lineFor(form.To ?? "");
+      const line = lineFor(lineNumberFromAddress(form.To ?? ""));
       const seconds = Math.trunc(Number(form.DialCallDuration ?? 0)) || 0;
       const callId = form.CallSid ?? "";
       if (line?.fallback && CALL_SID.test(callId) && seconds > 0) {

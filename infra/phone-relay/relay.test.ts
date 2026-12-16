@@ -106,6 +106,27 @@ describe("the phone relay (#109)", () => {
     expect(body).not.toContain("<Stream");
   });
 
+  test("a call through a Twilio SIP Domain goes to the same line's fallback (#109, 16 Dec)", async () => {
+    const response = await signedPost("/twilio/voice", {
+      ...voiceParams,
+      To: `sip:${line.number}@blackark.sip.twilio.com`,
+    });
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain("<Dial>+306900000000</Dial>");
+  });
+
+  test("a SIP caller passed to a person shows the line's own number (#109, 16 Dec)", async () => {
+    const response = await signedPost("/twilio/voice", {
+      ...voiceParams,
+      From: "sip:+306912345678@zadarma.example",
+      To: `sip:${line.number}@blackark.sip.twilio.com`,
+    });
+    expect(await response.text()).toContain(
+      `<Dial callerId="${line.number}">+306900000000</Dial>`,
+    );
+  });
+
   test("refuses an install with an unknown line token", async () => {
     const response = await fetch(`${base}/line`, {
       headers: {

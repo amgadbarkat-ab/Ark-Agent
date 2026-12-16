@@ -65,6 +65,40 @@ describe("Twilio's webhooks on the Workers relay", () => {
     expect(twiml).not.toContain("<Stream");
   });
 
+  test("a call through a Twilio SIP Domain finds its line by the number in the SIP address (#109, 16 Dec)", async () => {
+    const t = fresh({ billing: false });
+    await t.admin("add", { line: demoLine });
+    const desk = await t.connectedDesk();
+    const answered = await t
+      .post("/twilio/voice", {
+        AccountSid: accountSid,
+        CallSid: callId(4),
+        From: "sip:+306912345678@zadarma.example",
+        To: `sip:${demoLine.number}@blackark.sip.twilio.com`,
+      })
+      .then((response) => response.text());
+    expect(answered).toContain("<Connect><Stream");
+    expect(desk.messages().length).toBeGreaterThan(0);
+  });
+
+  test("a SIP call passed to a person shows the line's own number, which Twilio accepts as caller ID (#109, 16 Dec)", async () => {
+    const t = fresh({ billing: false });
+    await t.admin("add", { line: demoLine });
+    const twiml = await t
+      .post("/twilio/voice", {
+        AccountSid: accountSid,
+        CallSid: callId(5),
+        From: "sip:+306912345678@zadarma.example",
+        To: `sip:${demoLine.number}@blackark.sip.twilio.com`,
+      })
+      .then((response) => response.text());
+    expect(twiml).toContain(
+      `<Dial callerId="${demoLine.number}">+306900000000</Dial>`,
+    );
+    // An ordinary call keeps the caller's own number on the forwarded leg, as before.
+    expect(await t.voice(demoLine, 6)).toContain("<Dial>+306900000000</Dial>");
+  });
+
   test("a number that is no line here hears the Greek sorry", async () => {
     const t = fresh({ billing: false });
     expect(

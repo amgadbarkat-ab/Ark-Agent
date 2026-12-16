@@ -19,6 +19,7 @@ import {
   hmacSha1Base64,
   LINE_NAME,
   type Line,
+  lineNumberFromAddress,
   lineNumberOf,
   SORRY,
   sameText,
@@ -188,7 +189,9 @@ export function createWorker(platform: Platform) {
         // An outgoing call's report names the line as From (v0.1.72).
         const line = await byNumber(
           env,
-          path === "/twilio/status" ? lineNumberOf(form) : (form.To ?? ""),
+          path === "/twilio/status"
+            ? lineNumberOf(form)
+            : lineNumberFromAddress(form.To ?? ""),
         );
         const known = line && CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {
