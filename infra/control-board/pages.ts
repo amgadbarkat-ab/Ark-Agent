@@ -431,6 +431,10 @@ function eventText(lang: Lang, event: TimelineEvent): Html {
         licence.status === "active" ? t(lang, "active") : t(lang, "cancelled");
       return html`${t(lang, "Licence")}: ${licence.plan ?? "–"}${licence.seats ? html`, ${t(lang, "{n} seats", { n: licence.seats })}` : ""}${licence.addons.length ? html` + ${licence.addons.join(", ")}` : ""}, ${status}${licence.periodEnd ? html`, ${t(lang, "period ends {date}", { date: when(lang, licence.periodEnd) })}` : ""}`;
     }
+    case "licence-seen": {
+      const seen = event.seen;
+      return html`${t(lang, seen.kind === "license" ? "Licence key seen at check-in" : "Trial activation code seen at check-in")}: ${seen.plan ?? "–"}${seen.maxAgents ? html`, ${t(lang, "{n} digital employees", { n: seen.maxAgents })}` : ""}${seen.addons.length ? html` + ${seen.addons.join(", ")}` : ""}${seen.validUntil ? html`, ${t(lang, "valid until {date}", { date: when(lang, seen.validUntil) })}` : ""}`;
+    }
     case "phone": {
       const entry = event.entry;
       if (entry.kind === "block")

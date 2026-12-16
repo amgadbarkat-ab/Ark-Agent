@@ -1277,6 +1277,51 @@ function ark_phone_addons_table(PDO $db): void
 }
 
 /** Whether this customer's phone add-on, bought in the app, is on (paid, or Stripe still retrying). */
+/**
+ * The licence keys and activation codes that proved a check-in (Control Board, 16 Dec 2026): what each
+ * grants and until when, so a key BlackArk signed outside Stripe (a trial, one signed by hand) shows on
+ * the board as well. Only the latest of each kind per customer. Never the key itself.
+ */
+function ark_licences_seen_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS licences_seen (
+        customer_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        plan TEXT,
+        seats INTEGER,
+        max_agents INTEGER,
+        addons TEXT,
+        valid_until TEXT,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        PRIMARY KEY (customer_id, kind)
+    )');
+}
+
+/** Records what a verified licence key or activation code grants. `$payload` is the signed text. */
+function ark_licence_seen(PDO $db, string $customerId, string $payload): void
+{
+    $json = ark_base64url_decode($payload);
+    $code = $json === false ? null : json_decode($json, true);
+    $kind = is_array($code) ? ($code['action'] ?? '') : '';
+    if (!in_array($kind, ['license', 'trial'], true) || ($code['customer'] ?? null) !== $customerId) {
+        return;
+    }
+    $text = fn ($value, int $max) => is_string($value) && strlen($value) <= $max ? $value : null;
+    $count = fn ($value) => is_int($value) && $value >= 0 && $value <= 100000 ? $value : null;
+    $addons = array_values(array_filter((array) ($code['addons'] ?? []), fn ($a) => is_string($a) && preg_match('/^[a-z0-9_-]{1,32}$/', $a) === 1));
+    $until = $text($code['validUntil'] ?? ($code['until'] ?? null), 40);
+    $now = ark_now();
+    ark_licences_seen_table($db);
+    $db->prepare('INSERT INTO licences_seen (customer_id, kind, plan, seats, max_agents, addons, valid_until, first_seen, last_seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (customer_id, kind) DO UPDATE SET plan = excluded.plan, seats = excluded.seats,
+            max_agents = excluded.max_agents, addons = excluded.addons, valid_until = excluded.valid_until,
+            last_seen = excluded.last_seen')
+        ->execute([$customerId, $kind, $text($code['plan'] ?? null, 32), $count($code['seats'] ?? null),
+            $count($code['maxAgents'] ?? null), implode(',', array_slice($addons, 0, 20)), $until, $now, $now]);
+}
+
 /** How long a phone add-on whose payment failed stays on while Stripe retries. */
 const ARK_ADDON_PAST_DUE_DAYS = 14;
 

@@ -198,6 +198,11 @@ export const EL: Record<string, string> = {
   paid: "πληρωμένο",
   ended: "έληξε",
   "First check-in from install {id}": "Πρώτο check-in από την εγκατάσταση {id}",
+  "Licence key seen at check-in": "Κλειδί άδειας που φάνηκε σε check-in",
+  "Trial activation code seen at check-in":
+    "Κωδικός ενεργοποίησης δοκιμής που φάνηκε σε check-in",
+  "{n} digital employees": "{n} ψηφιακοί υπάλληλοι",
+  "valid until {date}": "ισχύει έως {date}",
   "Last check-in from install {id}":
     "Τελευταίο check-in από την εγκατάσταση {id}",
   "{n} days left": "απομένουν {n} ημέρες",

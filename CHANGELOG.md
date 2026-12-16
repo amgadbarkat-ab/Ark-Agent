@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Control Board: licences signed outside Stripe show up (Amgad, 16 Dec 2026)
+
+- **Licences seen at check-in:** blackark.uk now keeps what each licence key or trial activation code grants, from the check-ins it proved: plan, digital employees, add-ons and until when. The key itself is never kept. The Control Board shows it, so a customer whose key BlackArk signed outside Stripe (a trial like Eurodiagnosi's, or one signed by hand) shows as paid with its plan, and the key appears on their timeline. Needs the upload of `checkin/` (`index.php`, `lib.php`, `export/index.php`) and a board redeploy.
+
 ### Control Board: a new case from the app is emailed to General@ (Amgad, 15 Dec 2026)
 
 - **New case email:** when a customer opens a case in the app, the board emails General@blackark.uk with the case number, the customer, the subject and the message. A case is never lost if the email fails, and a resent request emails nothing new.

@@ -45,6 +45,20 @@ export type Licence = {
   updatedAt: string;
 };
 
+/** A licence key or activation code seen at check-in (16 Dec 2026): what it grants, never the key. */
+export type LicenceSeen = {
+  customerId: string;
+  /** "license": a licence key, often signed outside Stripe; "trial": a trial activation code. */
+  kind: string;
+  plan: string | null;
+  seats: number | null;
+  maxAgents: number | null;
+  addons: string[];
+  validUntil: string | null;
+  firstSeen: string;
+  lastSeen: string;
+};
+
 export type PhoneAccount = {
   customerId: string;
   balanceMils: number;
@@ -67,6 +81,8 @@ export type CheckinExport = {
   generatedAt: string;
   installs: Install[];
   licences: Licence[];
+  /** Licence keys and activation codes that proved a check-in. Absent from older exports. */
+  licencesSeen?: LicenceSeen[];
   phone: PhoneAccount[];
   ledger: LedgerEntry[];
   /** More phone numbers (4 Dec 2026): each order, never its token. Absent from older exports. */
