@@ -37,6 +37,7 @@ import {
   sipAddressOf,
   twiml,
 } from "../core";
+import { boardLines } from "./board";
 import { call } from "./directory-object";
 import { LINE_HEADER } from "./line-object";
 import {
@@ -471,6 +472,16 @@ export function createWorker(platform: Platform) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (path === "/health") return new Response("ok");
+      // The Control Board's read-only list of lines (BOARD_TOKEN; `board.ts`).
+      if (path === "/board/lines")
+        return boardLines(request, env, async () => {
+          const { lines } = await call<{ lines: Line[] }>(
+            directory(env),
+            "/lines",
+            {},
+          );
+          return lines;
+        });
       // No provider's webhook comes near this: a body declared larger is refused before it is read
       // (Security Engineer, #109). Each route still checks the length of what it reads.
       if (

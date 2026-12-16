@@ -8,6 +8,8 @@
 # SIGNALWIRE_API_TOKEN and SIGNALWIRE_SIGNING_KEY, for Telnyx TELNYX_API_KEY, for Plivo
 # PLIVO_AUTH_TOKEN, and for Vonage VONAGE_SIGNATURE_SECRET and VONAGE_PRIVATE_KEY (each only with
 # that provider's lines; ../README.md has a section for each).
+# BOARD_TOKEN (optional, also `wrangler secret put`) lets BlackArk's Control Board read the lines
+# (`GET /board/lines`, read-only; never the same as ADMIN_TOKEN). Unset: the board shows "not connected".
 #
 # Free plan: SQLite-backed Durable Objects only (`new_sqlite_classes`). No D1, KV, R2, Access or
 # Zero Trust: nothing here needs payment details on the account.

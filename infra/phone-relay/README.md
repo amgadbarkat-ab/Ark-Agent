@@ -645,8 +645,16 @@ $W secret put TWILIO_AUTH_TOKEN      # Twilio console → Account info → Auth 
 $W secret put RELAY_SECRET           # the same as relay_secret in blackark.uk's checkin/config.php
 $W secret put ADMIN_TOKEN            # 32+ random characters (openssl rand -hex 32); keep it in BlackArk's password manager
 $W secret put ALERT_SMTP_PASSWORD    # the alert mailbox's password; optional
+$W secret put BOARD_TOKEN            # optional: the Control Board's read-only token (openssl rand -hex 32); never the ADMIN_TOKEN
 curl -fsS https://blackark-phone.blackark.workers.dev/health   # ok
 ```
+
+**The Control Board's view of the lines (`GET /board/lines`).**
+- **What it is:** a read-only list for BlackArk's Control Board (`infra/control-board`, the Phone numbers page): each line's name, number, carrier (`provider`, Twilio when unset), the domain of its SIP address, the customer it is billed to, and whether a fallback is set.
+- **What it never tells:** the SIP address's user part (it is what lets a call in), the fallback number, or any token.
+- **The token:** `BOARD_TOKEN`, a Worker secret of its own, sent as `Authorization: Bearer …`. It opens nothing else: every `/admin/*` refuses it, `/board/lines` refuses ADMIN_TOKEN, and a BOARD_TOKEN set to the admin token is refused. Unset, wrong or missing: 404.
+- **On the board:** the same value goes into the board's `RELAY_BOARD_TOKEN` secret, and `RELAY_LINES_URL` is `https://blackark-phone.blackark.workers.dev/board/lines` (see the board's README).
+- **Changing a line** (its carrier, its customer, its SIP address) stays `cli.ts` with ADMIN_TOKEN: the relay refuses a carrier change during a live call.
 
 **4. The lines.** Run from COO's terminal in `infra/phone-relay/worker`.
 
