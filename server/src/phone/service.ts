@@ -58,6 +58,17 @@ export function phoneMayDecide(record: ApprovalRecord): PhoneRefusal | null {
   return null;
 }
 
+/**
+ * What the call says about the request, written by the server from its kind alone. Text an employee
+ * wrote (the summary, a card's title) is never read out: the voice that reads it takes instructions,
+ * and a page or email the employee read could put some there. The details are in Requests.
+ */
+export function phoneSummary(record: ApprovalRecord): string {
+  return record.kind === "tool.call"
+    ? "A digital employee asks to use a tool that changes something. The details are in Requests in the app."
+    : "A digital employee asks you to approve something it proposed. The details are in Requests in the app.";
+}
+
 export function hashPin(pin: string): string {
   const salt = randomBytes(16);
   return `scrypt$${salt.toString("hex")}$${scryptSync(pin, salt, 32).toString("hex")}`;
@@ -231,7 +242,7 @@ export function createPhoneApprovals(options: {
         id: `call_${crypto.randomUUID()}`,
         userId: ownerUserId,
         approvalId,
-        summary: record.summary,
+        summary: phoneSummary(record),
         state: { step: "ringing" },
         said: "",
         startedAt: now(),
@@ -318,14 +329,16 @@ export function createPhoneApprovals(options: {
       await this.hangUp(call.userId, callId);
     },
 
-    async hangUp(userId: string, callId: string): Promise<void> {
+    /** False when there is no such call of this person's: somebody else's is not touched. */
+    async hangUp(userId: string, callId: string): Promise<boolean> {
       const call = calls.get(callId);
-      if (!call || call.userId !== userId) return;
+      if (!call || call.userId !== userId) return false;
       // A call hung up before it was answered was not answered: either way, nothing is decided.
       await finish(
         call,
         call.state.step === "ringing" ? "no-answer" : "hung-up",
       );
+      return true;
     },
 
     /**

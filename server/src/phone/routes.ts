@@ -189,8 +189,12 @@ export function createPhoneRoutes(options: {
   });
 
   routes.post("/calls/:callId/hang-up", requireUser, async (context) => {
-    await phone.hangUp(context.var.actor.id, context.req.param("callId"));
-    return context.body(null, 204);
+    return (await phone.hangUp(
+      context.var.actor.id,
+      context.req.param("callId"),
+    ))
+      ? context.body(null, 204)
+      : context.json({ error: "No such call." }, 404);
   });
 
   return routes;

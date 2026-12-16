@@ -127,9 +127,11 @@ describe("approving by phone, end to end on the simulated provider (P2 idea 10)"
     expect((await phone.press(userId, id, "1111#"))?.said).toContain(
       "not right",
     );
-    expect((await phone.press(userId, id, "2468#"))?.said).toContain(
-      "send_message on Gmail",
-    );
+    // After the PIN the call reads the server's own sentence about the request, never text an
+    // employee wrote (the summary or a card's title), which could tell the voice what to say.
+    const choosing = (await phone.press(userId, id, "2468#"))?.said ?? "";
+    expect(choosing).toContain("a tool that changes something");
+    expect(choosing).not.toContain("send_message on Gmail");
     const done = await phone.press(userId, id, "1");
     expect(done?.state).toEqual({ step: "ended", outcome: "approved" });
     expect(decided).toEqual([[ask.id, "approve"]]);
@@ -183,7 +185,7 @@ describe("approving by phone, end to end on the simulated provider (P2 idea 10)"
       expect(await phone.digitByPhone(id, digit)).toBeNull();
     expect(await phone.digitByPhone(id, "8")).toBeNull();
     const choices = await phone.digitByPhone(id, "#");
-    expect(choices?.say).toContain("send_message on Gmail");
+    expect(choices?.say).toContain("a tool that changes something");
     expect(choices?.ended).toBe(false);
     const done = await phone.digitByPhone(id, "2");
     expect(done).toMatchObject({ ended: true });
