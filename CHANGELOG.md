@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.73
+
 ### From Amgad's test of the Chief of Staff (16 Dec 2026)
 
 - **The Activity report works out of the box, for administrators.** The built-in Activity report may now read this install's own record of what each digital employee did and what was refused. Before, it was refused on every new install until an administrator found the switch. Because that record is the administrator's, the report answers only an administrator; staff are told so. An administrator can still switch it off: Admin, then UI Components, then Activity report, then May read. Installs that already have it get the same once, unless an administrator had already switched it off.
