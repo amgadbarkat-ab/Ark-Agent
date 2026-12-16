@@ -19,6 +19,14 @@
  * - **No inline cXML** is documented for creating or updating a call (Twilio's `Twiml`), nor a
  *   `TimeLimit`. So the relay hands SignalWire a `Url` to fetch the cXML from (`/signalwire/next/…`,
  *   single use, signed like any webhook), and ends an outgoing call at 15 minutes itself.
+ * - **Ending a call** (Security Engineer, S1): with no TimeLimit, the relay's cut is the only limit on
+ *   an outgoing call. So a hang-up, and a last sentence once it has had its time (at once if its
+ *   redirect failed), end the call with REST "Update a Call" `Status=completed`, which needs no cXML
+ *   fetch; one that fails is sent again at the next alarm until the status callback says it ended.
+ * - **Call ids in upper case** (S2) are taken as the same call: every id is lower-cased where it
+ *   comes in, and blackark.uk's name for a call is made from the lower-case form.
+ * - **Credentials** never follow a redirect: every REST request is `redirect: "manual"`, and a 3xx
+ *   is not `ok`, so it counts as a failure.
  *
  * Not yet tried on a real call.
  */
@@ -45,6 +53,10 @@ export const SW_UUID =
 export const SW_SPACE = /^[a-z0-9][a-z0-9-]{0,62}\.signalwire\.com$/;
 /** The longest an outgoing SignalWire call may last, in minutes (Twilio's TimeLimit, kept here). */
 export const SW_OUT_MAX_MINUTES = OUT_MAX_SECONDS / 60;
+/** A Status=completed that failed is sent again this often (S1)... */
+export const SW_END_RETRY_MS = 5_000;
+/** ...at most this many times (10 minutes at 5 s); then it is logged and left. */
+export const SW_END_TRIES = 120;
 
 const MAX_FORM = 16 * 1024;
 const encoder = new TextEncoder();
@@ -57,6 +69,16 @@ export function signalwireReady(env: Env): boolean {
       env.SIGNALWIRE_API_TOKEN?.trim() &&
       env.SIGNALWIRE_SIGNING_KEY?.trim(),
   );
+}
+
+/** A SignalWire call id as the relay keeps it: lower case (SignalWire may write it in upper, S2). */
+export function swCallIdOf(id: string): string {
+  return id.toLowerCase();
+}
+
+/** A last sentence the relay writes (the time-up, the sorry): the call ends once it has played. */
+export function lastSentence(body: string): boolean {
+  return /^<Say[^>]*>[^<]*<\/Say><Hangup\/>$/.test(body);
 }
 
 /** A call id as the line's provider writes it. */
@@ -74,7 +96,7 @@ export async function billingCallId(
   id: string,
 ): Promise<string> {
   if (line?.provider !== "signalwire") return id;
-  return `CA${(await sha256HexWeb(`signalwire:${id}`)).slice(0, 32)}`;
+  return `CA${(await sha256HexWeb(`signalwire:${swCallIdOf(id)}`)).slice(0, 32)}`;
 }
 
 /** The routes a line's provider calls the relay on. */
@@ -106,12 +128,14 @@ function withPort(url: string): string {
 
 /**
  * The form of a webhook SignalWire signed with this project's Signing Key, for this project, or null.
- * `url` is exactly the address SignalWire was given, query included.
+ * `url` is exactly the address SignalWire was given, query included. `signedAs` hears which of the
+ * two signature forms matched, so that after the first live call only that one is kept (S3).
  */
 export async function signalwireSignedForm(
   request: Request,
   env: Env,
   url: string,
+  signedAs?: (form: "fields" | "raw-body") => void,
 ): Promise<Record<string, string> | null> {
   const signature =
     request.headers.get("x-signalwire-signature") ??
@@ -122,18 +146,17 @@ export async function signalwireSignedForm(
   if (!signature || !key || text.length > MAX_FORM) return null;
   const params: Record<string, string> = {};
   for (const [name, value] of new URLSearchParams(text)) params[name] = value;
-  let signed = false;
+  let signed: "fields" | "raw-body" | null = null;
   for (const address of [url, withPort(url)]) {
-    const expected = [
-      await hmacSha1Base64(key, signatureBase(address, params)),
-      await hmacSha1Hex(key, address + text),
-    ];
+    const fields = await hmacSha1Base64(key, signatureBase(address, params));
+    const rawBody = await hmacSha1Hex(key, address + text);
     // Every candidate is compared, so the time taken does not say which came close.
-    for (const candidate of expected)
-      if (sameText(signature, candidate)) signed = true;
+    if (sameText(signature, fields)) signed = "fields";
+    if (sameText(signature, rawBody)) signed = "raw-body";
   }
   if (!signed) return null;
   if (params.AccountSid !== env.SIGNALWIRE_PROJECT_ID) return null;
+  signedAs?.(signed);
   return params;
 }
 
@@ -164,6 +187,30 @@ export function swRedirectRequest(
         "content-type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({ Url: url, Method: "POST" }).toString(),
+      redirect: "manual",
+    },
+  };
+}
+
+/**
+ * SignalWire's REST "Update a Call" with `Status=completed`: ends a live call at once, without a cXML
+ * fetch (S1).
+ */
+export function swEndRequest(
+  env: Env,
+  callId: string,
+): { url: string; init: RequestInit } | null {
+  if (!signalwireReady(env) || !SW_UUID.test(callId)) return null;
+  return {
+    url: callsUrl(env, callId),
+    init: {
+      method: "POST",
+      headers: {
+        authorization: swAuth(env),
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ Status: "completed" }).toString(),
+      redirect: "manual",
     },
   };
 }
@@ -190,6 +237,7 @@ export function swDialRequest(
         StatusCallbackMethod: "POST",
         Timeout: String(OUT_RING_SECONDS),
       }).toString(),
+      redirect: "manual",
     },
   };
 }
@@ -217,6 +265,8 @@ async function withVoice(response: Response, env: Env): Promise<Response> {
 
 /** What the Worker gives this module: finding lines and reaching their objects. */
 export type SignalwireDeps = {
+  /** The relay's log (S3: which signature form SignalWire's webhooks use). */
+  log?(line: string): void;
   byNumber(env: Env, address: string): Promise<Line | null>;
   toLine(env: Env, line: Line, path: string, body?: unknown): Promise<Response>;
   lineObject(
@@ -252,10 +302,13 @@ export async function signalwireRoute(
   if (request.method !== "POST")
     return new Response("Not found", { status: 404 });
   const publicUrl = `${env.PUBLIC_BASE_URL.replace(/\/+$/, "")}${path}${url.search}`;
+  const signedAs = (form: string) =>
+    deps.log?.(`signalwire: ${path} signed in the ${form} form`);
   const next = /^\/signalwire\/next\/([a-z0-9-]{2,40})$/.exec(path);
   if (next) {
-    const form = await signalwireSignedForm(request, env, publicUrl);
+    const form = await signalwireSignedForm(request, env, publicUrl, signedAs);
     if (!form) return new Response("Forbidden", { status: 403 });
+    if (form.CallSid) form.CallSid = swCallIdOf(form.CallSid);
     const key = url.searchParams.get("k") ?? "";
     return withVoice(
       await deps.lineObject(env, next[1] as string).fetch(
@@ -273,8 +326,10 @@ export async function signalwireRoute(
     path !== "/signalwire/dialed"
   )
     return new Response("Not found", { status: 404 });
-  const form = await signalwireSignedForm(request, env, publicUrl);
+  const form = await signalwireSignedForm(request, env, publicUrl, signedAs);
   if (!form) return new Response("Forbidden", { status: 403 });
+  // Checked as signed; from here on the call is known by its lower-case id (S2).
+  if (form.CallSid) form.CallSid = swCallIdOf(form.CallSid);
   const found = await deps.byNumber(
     env,
     path === "/signalwire/status" ? lineNumberOf(form) : (form.To ?? ""),

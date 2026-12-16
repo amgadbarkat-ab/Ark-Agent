@@ -223,10 +223,11 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 | Routes | `/twilio/voice`, `/status`, `/dialed`, `/media/<line>` | `/signalwire/voice`, `/status`, `/dialed`, `/media/<line>`, and `/signalwire/next/<line>` |
 | Webhook signature | `X-Twilio-Signature`, HMAC-SHA1 with the auth token | `X-SignalWire-Signature` (or its `X-Twilio-Signature` alias), HMAC-SHA1 with the project's **Signing Key**: Twilio's base64 over the URL and sorted fields, or hex over the URL and raw body, with or without `:443`. Unsigned or other-keyed: 403 |
 | Account check | `AccountSid` is the Account SID | `AccountSid` is the **Project ID** (a UUID) |
-| Call ids | `CA` + 32 hex | UUIDs. blackark.uk is sent `CA` + the first 32 hex of SHA-256(`signalwire:` + the id): the same every time, so a resent charge is booked once |
-| REST | `api.twilio.com`, Account SID + auth token | `https://<space>.signalwire.com/api/laml/2010-04-01/Accounts/<project>/…`, Project ID + API token |
+| Call ids | `CA` + 32 hex | UUIDs, taken in upper or lower case and kept in lower case. blackark.uk is sent `CA` + the first 32 hex of SHA-256(`signalwire:` + the lower-case id): the same every time, so a resent charge is booked once |
+| REST | `api.twilio.com`, Account SID + auth token | `https://<space>.signalwire.com/api/laml/2010-04-01/Accounts/<project>/…`, Project ID + API token. Never follows a redirect: a 3xx counts as a failure |
 | New cXML for a live call, and an outgoing call's cXML | sent inline (`Twiml`) | SignalWire documents no inline cXML, so the relay sends a `Url`: `/signalwire/next/<line>?k=…`, single use, for that call only, signed like any webhook, 60 s. Anything else gets `<Hangup/>` |
-| An outgoing call's 15 minutes | Twilio's `TimeLimit` | not documented at SignalWire: **the relay ends the call itself**, at the 15th minute's set-aside (about 12 s before 15:00), with the Greek sentence |
+| An outgoing call's 15 minutes | Twilio's `TimeLimit` | not documented at SignalWire: **the relay ends the call itself**, at the 15th minute's set-aside (about 12 s before 15:00), with the Greek sentence. The relay's cut is the only limit on an outgoing call and on a forwarded leg |
+| Ending a call (the app's hang-up; the time-up or 15-minute cut once its sentence has had 9 s) | new TwiML with `<Hangup/>` | REST "Update a Call" with `Status=completed`, which needs no cXML fetch. If the sentence's redirect fails, `Status=completed` is sent at once. One that fails is sent again at the next alarm (every 5 s, at most 10 minutes) until SignalWire's status callback says the call ended |
 
 **Which routes a line answers:** a line answers only its own provider's routes, each checked with that provider's key before anything else is read.
 - **Why separate routes:** the key that checks a webhook is known from the address before the line is looked up. A webhook signed by one provider can never reach the other's line, and Twilio's routes are byte-for-byte as before.
@@ -256,12 +257,19 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
    - Nothing else: `/signalwire/dialed` and `/signalwire/next/…` are given to SignalWire by the relay itself.
 6. **Outgoing calls:** the SignalWire project must be allowed to call Greece.
 
-**Test after set-up:**
+**Test after set-up** (real calls; COO, with `$W tail` open):
 - one call to the number: answered in Greek, shown in the app's call log with the caller's number, and the board's ledger has an incoming row;
 - one call with the install closed: it rings the fallback;
+- **a forwarded call:** one call with the install closed, answered at the fallback and kept for over a minute. The ledger has a row for the forwarded leg (mobile or landline rate) with about the seconds the fallback was on the call, and an incoming row for the whole call;
 - one outgoing call from the app: it rings, and the ledger has a landline or mobile row;
+- **a hang-up from the app:** one outgoing call, hung up from the app after about 30 s. The call ends at once on both phones, and `$W tail` shows no `HANG-UP FAILED` or `REFUSED`;
+- **the 15-minute cut:** one outgoing call left running. At about 14:48 the Greek sentence plays and the call ends within about 10 s. The ledger has a row of no more than 900 seconds. If it is still going after 15:00, end it by hand and tell the PE: SignalWire took neither the cXML nor `Status=completed`;
+- **does `CallDuration` include ringing?** On the outgoing call above, time the ringing (say 10 s) and the talk (say 60 s) with a stopwatch, and compare with the ledger row's seconds (`CallDuration` from SignalWire's status callback):
+  - about 60: `CallDuration` counts from the answer, as Twilio's. Nothing to change;
+  - about 70: it includes ringing, and customers are charged for ringing. Tell the PE: the relay must then charge from its own answer time (the stream's start), not from `CallDuration`, before SignalWire is offered to customers;
 - `$W tail`: no `403` on `/signalwire/…`.
   - **A 403 means** the signature did not match: check `PUBLIC_BASE_URL` is exactly the address given to SignalWire, and that the Signing Key, not the API token, is the secret.
+- **Which signature form to keep:** the relay takes both forms SignalWire documents (Twilio's base64 over the URL and sorted fields, and hex over the URL and raw body). Each webhook's form is logged: `$W tail` shows `signalwire: /signalwire/… signed in the fields form` (Twilio's) or `… in the raw-body form`. After the first live calls, COO sends the PE those lines; the PE keeps the form SignalWire used and removes the other in a reviewed PR, so only one form is accepted.
 
 ## Telnyx (16 Dec 2026)
 

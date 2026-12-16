@@ -94,10 +94,15 @@ import {
 } from "./plivo";
 import {
   billingCallId,
+  lastSentence,
   routePrefix,
+  SW_END_RETRY_MS,
+  SW_END_TRIES,
   SW_OUT_MAX_MINUTES,
   signalwireReady,
+  swCallIdOf,
   swDialRequest,
+  swEndRequest,
   swRedirectRequest,
   validCallId,
 } from "./signalwire";
@@ -237,6 +242,11 @@ export class LineObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS sw_next (key TEXT PRIMARY KEY, call TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)",
     );
+    // SignalWire (S1): calls to end with REST Status=completed, when, and how often it failed; kept
+    // until it is taken or the status callback says the call ended.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS sw_ends (call TEXT PRIMARY KEY, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
+    );
     this.telnyx = new TelnyxCalls(this.sql, env, platform);
     // A Plivo line's calls (#109, 16 Dec 2026): the id the install sees, Plivo's call UUID (an
     // outgoing call's once answered) and its request UUID; and callbacks already acted on, as
@@ -371,19 +381,15 @@ export class LineObject {
     if (this.isPlivo()) return this.plivoRedirect(callId, body);
     // A Vonage call: a hang-up, or a transfer to a new NCCO, through Vonage's API (#109).
     if (line?.provider === "vonage") return this.vonageRedirect(callId, body);
-    const request =
-      line?.provider === "signalwire"
-        ? swRedirectRequest(
-            this.env,
-            callId,
-            await this.nextUrl(line, callId, body),
-          )
-        : redirectRequest(
-            this.env.TWILIO_ACCOUNT_SID,
-            this.env.TWILIO_AUTH_TOKEN,
-            callId,
-            body,
-          );
+    // A SignalWire call: a hang-up through REST Status=completed, new cXML through a Url (S1).
+    if (line?.provider === "signalwire")
+      return this.swRedirect(line, callId, body);
+    const request = redirectRequest(
+      this.env.TWILIO_ACCOUNT_SID,
+      this.env.TWILIO_AUTH_TOKEN,
+      callId,
+      body,
+    );
     if (!request) return false;
     const response = await this.platform
       .fetch(request.url, request.init)
@@ -411,6 +417,100 @@ export class LineObject {
       now,
     );
     return `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/signalwire/next/${line.name}?k=${key}`;
+  }
+
+  /**
+   * A live SignalWire call moved to new TwiML (S1). SignalWire takes no TimeLimit, so the relay's
+   * hang-up must not depend on SignalWire fetching cXML: a hang-up is REST Status=completed; a last
+   * sentence plays through cXML, then the call is ended the same way once it has had its time, or at
+   * once if the cXML redirect failed.
+   */
+  private async swRedirect(
+    line: Line,
+    callId: string,
+    body: string,
+  ): Promise<boolean> {
+    if (body === "<Hangup/>") return this.swEnd(callId, Date.now());
+    const request = swRedirectRequest(
+      this.env,
+      callId,
+      await this.nextUrl(line, callId, body),
+    );
+    const response = request
+      ? await this.platform.fetch(request.url, request.init).catch(() => null)
+      : null;
+    const ok = Boolean(response?.ok);
+    if (lastSentence(body)) {
+      if (!ok) return this.swEnd(callId, Date.now());
+      await this.swEnd(callId, Date.now() + this.byeMs());
+    }
+    return ok;
+  }
+
+  /**
+   * Ends a SignalWire call with REST Status=completed at `due` (now, or after a last sentence). It is
+   * kept until SignalWire takes it or the status callback says the call ended; one that fails is sent
+   * again at the next alarm. True when it was taken now.
+   */
+  private async swEnd(callId: string, due: number): Promise<boolean> {
+    const now = Date.now();
+    this.sql.exec(
+      "INSERT INTO sw_ends (call, due, tries, at) VALUES (?, ?, 0, ?) ON CONFLICT (call) DO UPDATE SET due = MIN(due, excluded.due)",
+      callId,
+      due,
+      now,
+    );
+    if (due > now) return false;
+    return this.swEndNow(callId);
+  }
+
+  private async swEndNow(callId: string): Promise<boolean> {
+    const request = swEndRequest(this.env, callId);
+    const response = request
+      ? await this.platform.fetch(request.url, request.init).catch(() => null)
+      : null;
+    if (response?.ok) {
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
+      return true;
+    }
+    const [row] = this.sql
+      .exec<{ tries: number }>(
+        "SELECT tries FROM sw_ends WHERE call = ?",
+        callId,
+      )
+      .toArray();
+    if (!row) return false;
+    if (row.tries + 1 >= SW_END_TRIES) {
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
+      this.log(
+        `call ${callId} line=${this.line()?.name}: SignalWire REFUSED ${SW_END_TRIES} hang-ups; left`,
+      );
+      return false;
+    }
+    this.sql.exec(
+      "UPDATE sw_ends SET tries = tries + 1, due = ? WHERE call = ?",
+      Date.now() + Math.min(SW_END_RETRY_MS, this.byeMs()),
+      callId,
+    );
+    return false;
+  }
+
+  /** The alarm: every SignalWire hang-up that is due, or due again after a failure. */
+  private async swEndsDue(now: number) {
+    for (const row of this.sql
+      .exec<{ call: string }>(
+        "SELECT call FROM sw_ends WHERE due <= ? LIMIT 40",
+        now,
+      )
+      .toArray())
+      await this.swEndNow(row.call);
+  }
+
+  private nextSwEnd(): number | null {
+    const [row] = this.sql
+      .exec<{ at: number | null }>("SELECT MIN(due) AS at FROM sw_ends")
+      .toArray();
+    return row?.at ?? null;
   }
 
   /** SignalWire fetches the cXML kept for its call: once, for that call only, else it hangs up. */
@@ -724,6 +824,8 @@ export class LineObject {
     } else this.setMeta("refreshAt", null);
     const bye = this.telnyx.nextBye();
     if (bye !== null) times.push(bye);
+    const swEnd = this.nextSwEnd();
+    if (swEnd !== null) times.push(swEnd);
     if (times.length === 0) await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(Math.min(...times));
   }
@@ -756,6 +858,7 @@ export class LineObject {
       now,
       Math.min(TELNYX_BYE_RETRY_MS, this.byeMs()),
     );
+    await this.swEndsDue(now);
     await this.reschedule();
   }
 
@@ -1017,6 +1120,9 @@ export class LineObject {
       return new Response(null, { status: 204 });
     const status = form.CallStatus ?? "";
     const duration = seconds(form.CallDuration);
+    // The call ended: a SignalWire hang-up still to be sent is not needed (S1).
+    if (ENDED.includes(status))
+      this.sql.exec("DELETE FROM sw_ends WHERE call = ?", callId);
     this.toDesk({ type: "call.status", callId, status, duration });
     const release = () =>
       this.sql.exec("DELETE FROM meters WHERE call = ?", callId);
@@ -1730,6 +1836,9 @@ export class LineObject {
     if (attachment?.plivo && event.start)
       // Plivo names the call by its UUID; the line knows it by the id the install sees.
       event.start.callSid = this.plivoCallOf(event.start.callSid ?? "") ?? "";
+    // SignalWire may write a call id in upper case: the line knows it in lower case (S2).
+    if (event.start?.callSid && this.line()?.provider === "signalwire")
+      event.start.callSid = swCallIdOf(event.start.callSid);
     if (event.event === "start") {
       const key = event.start?.customParameters?.key ?? "";
       const hash = key ? await sha256HexWeb(key) : "";
@@ -1975,7 +2084,7 @@ export class LineObject {
     const response = await this.platform
       .fetch(request.url, request.init)
       .catch(() => null);
-    return response?.ok
+    const sid = response?.ok
       ? String(
           (
             (await response.json().catch(() => null)) as {
@@ -1984,6 +2093,8 @@ export class LineObject {
           )?.sid ?? "",
         )
       : "";
+    // SignalWire may write the id in upper case: the line knows it in lower case (S2).
+    return line.provider === "signalwire" ? swCallIdOf(sid) : sid;
   }
 
   /** Tells the install once that a call's stream ended (the mark survives hibernation). */

@@ -452,7 +452,12 @@ export function createWorker(platform: Platform) {
       if (path === "/health") return new Response("ok");
       // A line at SignalWire (#109, 16 Dec 2026): its own routes, checked with its own key.
       if (path.startsWith("/signalwire/"))
-        return signalwireRoute(request, env, { byNumber, toLine, lineObject });
+        return signalwireRoute(request, env, {
+          byNumber,
+          toLine,
+          lineObject,
+          log: (line) => platform.log(line),
+        });
       // Twilio can come after the deploy (19 Nov): lines and installs work without it; only
       // Twilio's own routes wait for its Account SID.
       if (

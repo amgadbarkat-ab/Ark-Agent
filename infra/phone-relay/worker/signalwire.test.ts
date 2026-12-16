@@ -965,6 +965,27 @@ describe("S2: SignalWire call ids in upper case", () => {
     ]);
     expect(await billingCallId(billedSw, upper)).toBe(named);
   });
+});
+
+describe("S3: which signature form to keep after the first live call", () => {
+  test("the log says which of SignalWire's two signature forms each webhook used, for COO's first live call", async () => {
+    const t = fresh({ billing: false });
+    await t.admin("add", { line: swLine });
+    await swPost(t, "/signalwire/voice", voiceForm(37));
+    expect(
+      t.logs.filter((line) => line.includes("signed in the fields form")),
+    ).toHaveLength(1);
+    const form = voiceForm(38);
+    const body = new URLSearchParams(form).toString();
+    await swPost(t, "/signalwire/voice", form, {
+      "x-signalwire-signature": createHmac("sha1", signalwire.signingKey)
+        .update(`${base}/signalwire/voice${body}`)
+        .digest("hex"),
+    });
+    expect(
+      t.logs.filter((line) => line.includes("signed in the raw-body form")),
+    ).toHaveLength(1);
+  });
 
   test("an outgoing call whose id SignalWire writes in upper case is placed and known by its lower-case form", async () => {
     const t = await billed({
