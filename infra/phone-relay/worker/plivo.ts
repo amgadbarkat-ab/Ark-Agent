@@ -42,6 +42,17 @@ export async function plivoCallId(uuid: string): Promise<string> {
     .join("")}`;
 }
 
+/**
+ * The request UUID of an outgoing call, in whichever field Plivo sends it: `RequestUUID` (its Call
+ * API's callbacks) or `ALegRequestUUID` (its XML reference). Security Engineer, P4.
+ */
+export function plivoRequestOf(form: Record<string, string>): string {
+  return form.RequestUUID || form.ALegRequestUUID || "";
+}
+
+/** The header that carries Plivo's signature nonce from the Worker to the line's object (P2). */
+export const PLIVO_NONCE_HEADER = "x-plivo-nonce";
+
 /** Plivo writes numbers with or without `+`; the relay holds them as E.164. Empty otherwise. */
 export function plivoNumber(value: string | undefined): string {
   const digits = (value ?? "").trim().replace(/^\+/, "");
@@ -141,6 +152,23 @@ export function plivoSay(
   if (/^https:\/\/[^\s"<>]+$/.test(base))
     return `<Play>${xml(`${base}/${sentence}.mp3`)}</Play><Hangup/>`;
   return sentence === "sorry" ? '<Hangup reason="rejected"/>' : "<Hangup/>";
+}
+
+/**
+ * The time-up, which must never outlast the paid minute (Security Engineer, P1): Plivo's
+ * `<Hangup schedule="N"/>` ends the call N seconds on while the `<Play>` after it runs, whatever the
+ * recording's length. N is a whole second short of the minute's end; with no whole second to spare,
+ * or no recording, the call just ends.
+ */
+export function plivoTimeUp(
+  sentence: "time-up" | "out-time-up",
+  audioUrl: string | undefined,
+  msLeft: number,
+): string {
+  const seconds = Math.floor(msLeft / 1000) - 1;
+  const said = plivoSay(sentence, audioUrl);
+  if (seconds < 1 || !said.startsWith("<Play>")) return "<Hangup/>";
+  return `<Hangup schedule="${seconds}"/>${said}`;
 }
 
 /**
@@ -310,6 +338,11 @@ function account(authId: string) {
   return `${PLIVO_API}/${encodeURIComponent(authId)}`;
 }
 
+/*
+ * Every request below carries the auth token, so none follows a redirect (Security Engineer, P5):
+ * `redirect: "manual"` hands back the 3xx itself, which is not `ok`, so the relay counts it a failure.
+ */
+
 /** Tells Plivo to fetch the call's next XML from `nextUrl` (a hand-over or the time-up). */
 export function plivoTransferRequest(
   authId: string,
@@ -322,6 +355,7 @@ export function plivoTransferRequest(
     url: `${account(authId)}/Call/${callUuid}/`,
     init: {
       method: "POST",
+      redirect: "manual",
       headers: {
         authorization: auth(authId, authToken),
         "content-type": "application/json",
@@ -347,6 +381,7 @@ export function plivoHangupRequest(
     url: `${account(authId)}/${request ? "Request" : "Call"}/${uuid}/`,
     init: {
       method: "DELETE",
+      redirect: "manual",
       headers: { authorization: auth(authId, authToken) },
     },
   };
@@ -369,6 +404,7 @@ export function plivoDialRequest(
     url: `${account(authId)}/Call/`,
     init: {
       method: "POST",
+      redirect: "manual",
       headers: {
         authorization: auth(authId, authToken),
         "content-type": "application/json",

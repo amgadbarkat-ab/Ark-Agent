@@ -368,8 +368,8 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 
 | From | Checked by |
 |---|---|
-| Plivo's webhooks (answer, hang-up, next XML, the forwarded leg's report) | `X-Plivo-Signature-V3` with `X-Plivo-Signature-V3-Nonce`: Base64 HMAC-SHA256, keyed by the auth token, of the exact URL, `?`, the fields sorted by name as name+value, `.`, the nonce. Unsigned, badly signed, nonce-less, or a field given twice: **403**, nothing reaches a line |
-| Plivo's stream WebSocket | the same signature of the stream URL, then the one-time key (hex, 30 s, single use, SHA-256 only in storage) |
+| Plivo's webhooks (answer, hang-up, next XML, the forwarded leg's report) | `X-Plivo-Signature-V3` with `X-Plivo-Signature-V3-Nonce`: Base64 HMAC-SHA256, keyed by the auth token, of the exact URL, `?`, the fields sorted by name as name+value, `.`, the nonce. Unsigned, badly signed, nonce-less, or a field given twice: **403**, nothing reaches a line. Each nonce is taken **once**: the line keeps every nonce it took for two days and refuses a repeat with **403** (a request whose handling fails gives its nonce back, for Plivo's retry) |
+| Plivo's stream WebSocket | the same signature of the stream URL and the same once-only nonce, only for a Plivo line (any other: **404**), then the one-time key (hex, 30 s, single use, SHA-256 only in storage) |
 | A line | only a Plivo line answers Plivo's webhooks, and only a Twilio line answers Twilio's |
 
 **What differs from Twilio, and why:**
@@ -377,10 +377,13 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - **The Greek sentences:** Plivo's `<Speak>` has no Greek. The relay plays recordings from `PLIVO_AUDIO_URL` (`sorry.mp3`, `time-up.mp3`, `out-time-up.mp3`). Until they are set:
   - a call to a number that is no line here, or with no fallback, is **rejected unanswered** (not billed) instead of hearing the sorry;
   - a call whose time is up **ends without the sentence**, still before the unpaid minute.
+- **The time-up never outlasts the paid minute,** whatever the recording's length: the relay answers `<Hangup schedule="N"/><Play>…time-up.mp3</Play><Hangup/>`, and Plivo ends the call N seconds on while the sentence plays (its XML reference: `schedule` "schedules a hangup while continuing to execute subsequent elements"). N is what is left of the paid minute less one second; with no whole second left, the call just ends. Once a call's time is up, a hand-over Plivo fetches late (`/plivo/next/forward`) gets a hang-up, never the fallback.
 - **Busy:** `<Hangup reason="busy"/>` instead of `<Reject>`; Plivo does not bill it.
 - **Hand-over and time-up:** Plivo's Transfer API tells Plivo to fetch the next XML from `/plivo/next/<forward|time-up|out-time-up>/<line>` (signed like any webhook), instead of TwiML sent inline.
 - **The forwarded leg's seconds** come from the `<Dial>`'s `callbackUrl` (`/plivo/dialed/<line>`, its `hangup` event).
-- **Repeated callbacks:** Plivo may send a hang-up or a Dial report twice; each is acted on once (kept a day).
+- **Repeated callbacks:** Plivo may send a hang-up or a Dial report twice; each is acted on once (kept a day): a hang-up per call, a Dial report per forwarded leg (`DialBLegUUID`). It is marked done only after its charge is taken or queued, so a failure before then lets Plivo's retry through. A second answer for a call the line has already answered is hung up, and neither resets nor re-admits it.
+- **An outgoing call's request id** is read from `RequestUUID` (the Call API's callbacks) or `ALegRequestUUID` (Plivo's XML reference), whichever comes. An answer the relay refuses gives back the call's place and its first minute at once.
+- **Plivo's API** (transfer, hang-up, new call) is called with `redirect: "manual"`, as the auth token goes with it: a 3xx is a failure, never followed.
 - **Not supported:** calls through a Plivo SIP endpoint, and Plivo subaccounts (`X-Plivo-Signature-Ma-V3` is not read). Use the main account.
 - **The caller's number** reaches the install through the stream's `extraHeaders` (digits only, as Plivo allows), and is not kept, as on Twilio.
 
@@ -412,7 +415,11 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
 - the same call put through to a person: the fallback rings; the ledger has the forwarded part;
 - a call with the install closed: the fallback rings;
 - an approved outgoing call to a Greek landline: it rings, it is carried, the ledger has a landline row;
-- `$W tail` during them: no `plivo media: signature refused` line. If there is one, Plivo signs the stream differently from its documentation: calls are refused (fail closed), and the relay needs a fix before Plivo lines go live.
+- **the outgoing call's id field:** during that call, `$W tail` shows the call placed and then carried (`call.start` reaches the app). If Plivo's answer is hung up at once with "outgoing answer refused" or the call never reaches the app, Plivo names the request in a field the relay does not read (it reads `RequestUUID` and `ALegRequestUUID`): stop, outgoing calls need a fix;
+- **the stream's extra headers:** on the first call the app shows the caller's number. If it shows none, or the stream is closed as "unknown call", Plivo hands `extraHeaders` back in another form than `key=…;from=…` (with or without `X-PH-`): stop, the relay needs a fix;
+- **time-up:** a test customer with a balance for one minute (`blackark.uk` board, a top-up of one minute's rate) calls in and stays on: about 12 s before the minute ends the caller hears the time-up sentence (or nothing, without `PLIVO_AUDIO_URL`), and the call ends **before** 60 s: Plivo's call log shows a duration under 60 s, the ledger one minute. Then the same with a recording longer than 15 s: it is cut off, the call still ends before 60 s;
+- **balance running out:** a balance for two minutes, the call put through to the fallback in the first: the forwarded minute is set aside, and the call ends before a minute nobody can pay; the ledger has an incoming and a forwarded row, and the balance is never below zero. While it ends, the app's "transfer" gets no fallback ringing;
+- `$W tail` during them: no `plivo media: signature refused` line, and no `Plivo request refused, its nonce was used` line (Plivo sending the same nonce twice for its own retries would show here: stop, the relay needs a fix). If there is one, Plivo signs the stream differently from its documentation: calls are refused (fail closed), and the relay needs a fix before Plivo lines go live.
 
 ## Vonage (16 Dec 2026)
 
@@ -705,7 +712,7 @@ bun test infra/phone-relay        # the Bun relay, the shared core, the Workers 
   - an unsent charge held and retried;
   - the second billed line refused.
 - **Admin:** the admin door, and a removed line's install let go.
-- **Plivo** (`worker/plivo.test.ts`, stand-in Plivo API and signed webhooks): unsigned, badly signed, nonce-less and doubled-field webhooks refused; the stream's signature; the call id; a call carried both ways with the one-time key; the hand-over; fallback with no install; busy; charged at the end, once; the forwarded leg; the time-up; one call while blackark.uk is down; outgoing calls and their refusals; the CLI and the directory's new column.
+- **Plivo** (`worker/plivo.test.ts`, stand-in Plivo API and signed webhooks): unsigned, badly signed, nonce-less and doubled-field webhooks refused; the stream's signature; the call id; a call carried both ways with the one-time key; the hand-over; fallback with no install; busy; charged at the end, once; the forwarded leg; the time-up; one call while blackark.uk is down; outgoing calls and their refusals; the CLI and the directory's new column. The Security Engineer's findings: the time-up's scheduled hang-up inside the paid minute, and no hand-over after it; a replayed nonce refused on a webhook and on the stream; no second answer for a call; the stream only for a Plivo line; a retry after a failed hang-up charged once; Dial reports per B leg; both request-id fields; a refused answer's place and minute given back; `redirect: "manual"`.
 - **The CLI:** the token printed once, on stderr only.
 - **A SignalWire line** (`worker/signalwire.test.ts`): unsigned, badly signed, other-keyed and other-project webhooks refused; each provider's line only on its own routes; carried both ways; hand-over and time-up through SignalWire's API and the single-use cXML address; fallback with no install; busy; charged per part under its Twilio-form id; outgoing dial to the space with the project's credentials and the same checks; the 15-minute cap; the CLI's `--provider` and `provider-line`.
 - **Vonage:** μ-law and resampling, the signed-webhook check (unsigned, another secret, `alg` none, another account, old, another body), the call id, the provider from `cli.ts`, each provider's webhooks reaching only its lines, a call carried both ways with the audio converted, the fallback, busy, the time-up sentence, charges at the end and for the forwarded leg, and outgoing calls with their refusals.
