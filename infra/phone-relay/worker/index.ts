@@ -41,6 +41,7 @@ import { call } from "./directory-object";
 import { LINE_HEADER } from "./line-object";
 import {
   PLIVO_AUTH_ID,
+  PLIVO_NONCE_HEADER,
   plivoNumber,
   plivoSay,
   plivoXml,
@@ -275,6 +276,8 @@ export function createWorker(platform: Platform) {
       !env.PLIVO_AUTH_TOKEN?.trim()
     )
       return new Response("PLIVO_AUTH_ID is not set.", { status: 503 });
+    // The line's object takes each signed nonce once (Security Engineer, P2).
+    const nonce = request.headers.get("x-plivo-signature-v3-nonce") ?? "";
     const media = /^\/plivo\/media\/([a-z0-9-]{2,40})$/.exec(path);
     if (media) {
       const name = media[1] as string;
@@ -285,17 +288,17 @@ export function createWorker(platform: Platform) {
         env.PLIVO_AUTH_TOKEN,
         `wss://${host}${path}`,
         {},
-        request.headers.get("x-plivo-signature-v3-nonce") ?? "",
+        nonce,
         request.headers.get("x-plivo-signature-v3") ?? "",
       );
       if (!signed) {
         platform.log(`plivo media: signature refused for line=${name}`);
         return new Response("Forbidden", { status: 403 });
       }
-      // The object checks the one-time key in the stream's first message.
+      // The object checks the line is Plivo's, the nonce, and the one-time key in the first message.
       return lineObject(env, name).fetch(
         new Request("https://line/plivo/media", {
-          headers: { upgrade: "websocket" },
+          headers: { upgrade: "websocket", [PLIVO_NONCE_HEADER]: nonce },
         }),
       );
     }
@@ -314,6 +317,7 @@ export function createWorker(platform: Platform) {
       return lineObject(env, named[2] as string).fetch(
         new Request(`https://line/plivo/${named[1]}`, {
           method: "POST",
+          headers: { [PLIVO_NONCE_HEADER]: nonce },
           body: JSON.stringify(form),
         }),
       );
@@ -323,13 +327,20 @@ export function createWorker(platform: Platform) {
     );
     const line = number ? await byNumber(env, number) : null;
     const known = line?.provider === "plivo";
-    if (path === "/plivo/answer")
-      return known
-        ? toLine(env, line, "/plivo/answer", form)
-        : plivoXml(plivoSay("sorry", env.PLIVO_AUDIO_URL));
-    return known
-      ? toLine(env, line, "/plivo/hangup", form)
-      : new Response("", { status: 200 });
+    if (!known)
+      return path === "/plivo/answer"
+        ? plivoXml(plivoSay("sorry", env.PLIVO_AUDIO_URL))
+        : new Response("", { status: 200 });
+    return lineObject(env, line.name).fetch(
+      new Request(`https://line${path}`, {
+        method: "POST",
+        headers: {
+          [LINE_HEADER]: JSON.stringify(line),
+          [PLIVO_NONCE_HEADER]: nonce,
+        },
+        body: JSON.stringify(form),
+      }),
+    );
   }
 
   async function desk(request: Request, env: Env): Promise<Response> {

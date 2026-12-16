@@ -85,10 +85,19 @@ export function plivoSetup(options: Parameters<typeof setup>[0] = {}) {
   async function plivoMedia(
     xml: string,
     signed = true,
+    nonce = `nonce-${++nonces}`,
   ): Promise<FakeSocket | Response> {
     const url = (/<Stream[^>]*>([^<]+)<\/Stream>/.exec(xml)?.[1] ?? "").trim();
+    return plivoUpgrade(url, signed, nonce);
+  }
+
+  /** A WebSocket upgrade to a stream URL, signed by Plivo with `nonce` (or unsigned), or the refusal. */
+  async function plivoUpgrade(
+    url: string,
+    signed = true,
+    nonce = `nonce-${++nonces}`,
+  ): Promise<FakeSocket | Response> {
     const path = new URL(url.replace(/^wss:/, "https:")).pathname;
-    const nonce = `nonce-${++nonces}`;
     const response = await t.relay(path, {
       headers: {
         upgrade: "websocket",
@@ -120,7 +129,15 @@ export function plivoSetup(options: Parameters<typeof setup>[0] = {}) {
     );
   }
 
-  return { ...t, plivoPost, answer, hangup, plivoMedia, plivoStart };
+  return {
+    ...t,
+    plivoPost,
+    answer,
+    hangup,
+    plivoMedia,
+    plivoUpgrade,
+    plivoStart,
+  };
 }
 
 /** Plivo's JSON bodies, parsed. */

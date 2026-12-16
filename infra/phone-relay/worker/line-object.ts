@@ -78,6 +78,7 @@ import {
   deskToPlivo,
   PLIVO_AUTH_ID,
   PLIVO_BUSY,
+  PLIVO_NONCE_HEADER,
   PLIVO_UUID,
   plivoCallId,
   plivoDialRequest,
@@ -86,9 +87,11 @@ import {
   plivoHangupRequest,
   plivoKey,
   plivoNumber,
+  plivoRequestOf,
   plivoSay,
   plivoStatus,
   plivoStream,
+  plivoTimeUp,
   plivoTransferRequest,
   plivoXml,
 } from "./plivo";
@@ -244,6 +247,11 @@ export class LineObject {
     );
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS plivo_done (key TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    );
+    // Every X-Plivo-Signature-V3-Nonce this line has taken, for two days: a signed request is
+    // taken once (Security Engineer, P2).
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS plivo_nonces (nonce TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     );
     // Vonage calls of the last day: the relay's `CA…` id, Vonage's uuid and its conversation (#109).
     this.sql.exec(
@@ -761,6 +769,11 @@ export class LineObject {
     const header = request.headers.get(LINE_HEADER);
     if (header) this.setMeta("line", header);
     const line = this.line();
+    if (path.startsWith("/plivo/")) {
+      // Plivo's own requests: taken whole there, but for an accepted stream (#109).
+      const plivo = await this.plivoFetch(path, request, line);
+      if (plivo) return plivo;
+    }
     switch (path) {
       case "/desk":
         return this.acceptDesk();
@@ -794,11 +807,7 @@ export class LineObject {
         await this.reschedule();
         return Response.json({ ok: true });
     }
-    if (!line)
-      // Plivo's next-XML for a line this object has not seen a call on: nothing but a hang-up.
-      return path.startsWith("/plivo/next/")
-        ? plivoXml("<Hangup/>")
-        : new Response("Not found.", { status: 404 });
+    if (!line) return new Response("Not found.", { status: 404 });
     const form = (await request.json()) as Record<string, string>;
     let answer: Response;
     if (path === "/telnyx")
@@ -807,8 +816,6 @@ export class LineObject {
     else if (path === "/status") answer = await this.status(form);
     else if (path === "/dialed") answer = await this.dialed(form, line);
     else if (path === "/next") answer = await this.next(form, line);
-    else if (path.startsWith("/plivo/"))
-      answer = await this.plivoWebhook(path, form, line);
     else if (path === "/vonage-answer")
       answer = await this.vonageAnswer(form, line);
     else if (path === "/vonage-event") answer = await this.vonageEvent(form);
@@ -1040,21 +1047,81 @@ export class LineObject {
       .toArray()[0]?.call;
   }
 
-  /** True the first time a callback is acted on; Plivo may send the same one again. */
-  private plivoFirst(key: string): boolean {
+  /** Callbacks being acted on now, so that one Plivo sends twice at once is acted on once. */
+  private plivoBusy = new Set<string>();
+
+  /**
+   * Acts on a callback Plivo may send again, once: it is marked done only after `act` has run, so
+   * the charge in it is taken or queued first, and a throw before then lets Plivo's retry through
+   * (Security Engineer, P3).
+   */
+  private async plivoOnce(key: string, act: () => Promise<unknown>) {
     const [seen] = this.sql
       .exec<{ n: number }>(
         "SELECT COUNT(*) AS n FROM plivo_done WHERE key = ?",
         key,
       )
       .toArray();
-    if ((seen?.n ?? 0) > 0) return false;
+    if ((seen?.n ?? 0) > 0 || this.plivoBusy.has(key)) return;
+    this.plivoBusy.add(key);
+    try {
+      await act();
+      this.sql.exec(
+        "INSERT OR IGNORE INTO plivo_done (key, at) VALUES (?, ?)",
+        key,
+        Date.now(),
+      );
+    } finally {
+      this.plivoBusy.delete(key);
+    }
+  }
+
+  /**
+   * Plivo's requests, as the Worker passes them on once Plivo's signature holds. Each nonce is taken
+   * once (Security Engineer, P2): a request whose nonce this line has seen is refused, and one whose
+   * handling throws gives its nonce back, for Plivo's retry. A stream is only for a Plivo line; an
+   * accepted one is null, and goes on to be upgraded.
+   */
+  private async plivoFetch(
+    path: string,
+    request: Request,
+    line: Line | null,
+  ): Promise<Response | null> {
+    const nonce = request.headers.get(PLIVO_NONCE_HEADER) ?? "";
+    if (path === "/plivo/media" && line?.provider !== "plivo")
+      return new Response("Not found.", { status: 404 });
+    const now = Date.now();
+    this.sql.exec("DELETE FROM plivo_nonces WHERE at < ?", now - 2 * DAY_MS);
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM plivo_nonces WHERE nonce = ?",
+        nonce,
+      )
+      .toArray();
+    if (!nonce || (seen?.n ?? 0) > 0) {
+      this.log(`line=${line?.name}: Plivo request refused, its nonce was used`);
+      return new Response("Forbidden", { status: 403 });
+    }
     this.sql.exec(
-      "INSERT INTO plivo_done (key, at) VALUES (?, ?)",
-      key,
-      Date.now(),
+      "INSERT INTO plivo_nonces (nonce, at) VALUES (?, ?)",
+      nonce,
+      now,
     );
-    return true;
+    if (path === "/plivo/media") return null;
+    // Plivo's next XML for a line this object has not seen a call on: nothing but a hang-up.
+    if (!line)
+      return path.startsWith("/plivo/next/")
+        ? plivoXml("<Hangup/>")
+        : new Response("Not found.", { status: 404 });
+    try {
+      const form = (await request.json()) as Record<string, string>;
+      const answer = await this.plivoWebhook(path, form, line);
+      await this.reschedule();
+      return answer;
+    } catch (error) {
+      this.sql.exec("DELETE FROM plivo_nonces WHERE nonce = ?", nonce);
+      throw error;
+    }
   }
 
   /** The caller put through to the line's fallback; when billed, Plivo reports the leg's seconds. */
@@ -1164,7 +1231,7 @@ export class LineObject {
       // An outgoing call is known by its request until answered; after, by its call UUID too.
       const callId =
         (form.Direction === "outbound"
-          ? await plivoCallId(form.RequestUUID ?? "")
+          ? await plivoCallId(plivoRequestOf(form))
           : "") || this.plivoCallOf(form.CallUUID ?? "");
       const known =
         callId &&
@@ -1174,25 +1241,31 @@ export class LineObject {
             callId,
           )
           .toArray()[0]?.n === 1;
-      if (known && this.plivoFirst(`hangup:${callId}`))
-        await this.status({
-          CallSid: callId,
-          CallStatus: plivoStatus(form.CallStatus),
-          CallDuration: form.Duration ?? "0",
-        });
+      if (known)
+        await this.plivoOnce(`hangup:${callId}`, () =>
+          this.status({
+            CallSid: callId,
+            CallStatus: plivoStatus(form.CallStatus),
+            CallDuration: form.Duration ?? "0",
+          }),
+        );
       return ok();
     }
     if (path === "/plivo/dialed") {
-      // Only the forwarded leg's end carries its seconds.
+      // Only the forwarded leg's end carries its seconds; each leg is its own (P3).
       const callId = this.plivoCallOf(form.DialALegUUID ?? "");
-      if (
-        form.DialAction === "hangup" &&
-        callId &&
-        this.plivoFirst(`dialed:${callId}`)
-      )
-        await this.dialed(
-          { CallSid: callId, DialCallDuration: form.DialBLegDuration ?? "0" },
-          line,
+      const leg = (form.DialBLegUUID ?? "").toLowerCase();
+      if (form.DialAction === "hangup" && callId)
+        await this.plivoOnce(
+          `dialed:${PLIVO_UUID.test(leg) ? leg : callId}`,
+          () =>
+            this.dialed(
+              {
+                CallSid: callId,
+                DialCallDuration: form.DialBLegDuration ?? "0",
+              },
+              line,
+            ),
         );
       return ok();
     }
@@ -1200,11 +1273,19 @@ export class LineObject {
     const callId = this.plivoCallOf(form.CallUUID ?? "");
     if (!callId) return plivoXml("<Hangup/>");
     const audio = this.env.PLIVO_AUDIO_URL;
+    const meter = this.meter(callId);
+    // What is left of the minute paid for: the time-up is hung up within it (P1).
+    const left = meter
+      ? meter.started + meter.minutes * this.minuteMs - Date.now()
+      : 0;
     if (path === "/plivo/next/time-up")
-      return plivoXml(plivoSay("time-up", audio));
+      return plivoXml(plivoTimeUp("time-up", audio, left));
     if (path === "/plivo/next/out-time-up")
-      return plivoXml(plivoSay("out-time-up", audio));
-    if (path === "/plivo/next/forward" && !this.outgoing(callId))
+      return plivoXml(plivoTimeUp("out-time-up", audio, left));
+    // A hand-over fetched late never brings a call back once its time is up (P1); a billed call
+    // with no meter has none left.
+    const over = this.customer() !== null && (!meter || meter.ending === 1);
+    if (path === "/plivo/next/forward" && !this.outgoing(callId) && !over)
       return plivoXml(this.plivoForward());
     return plivoXml("<Hangup/>");
   }
@@ -1220,9 +1301,23 @@ export class LineObject {
     const streamUrl = `wss://${host}/plivo/media/${line.name}`;
     if (form.Direction === "outbound") {
       // An outgoing call this line placed, now answered: its audio to the install, then it ends.
-      const callId = await plivoCallId(form.RequestUUID ?? "");
+      const callId = await plivoCallId(plivoRequestOf(form));
       const out = callId ? this.outgoing(callId) : undefined;
-      if (!out?.live || !PLIVO_UUID.test(uuid)) return plivoXml("<Hangup/>");
+      const [row] = this.sql
+        .exec<{ uuid: string | null }>(
+          "SELECT uuid FROM plivo_calls WHERE call = ?",
+          callId,
+        )
+        .toArray();
+      // Answered once already: neither reset nor given a second stream (P2).
+      if (!out?.live || row?.uuid) return plivoXml("<Hangup/>");
+      if (!PLIVO_UUID.test(uuid)) {
+        // Refused: its place and its first minute are given back at once (P4).
+        this.sql.exec("UPDATE outgoing SET live = 0 WHERE call = ?", callId);
+        this.sql.exec("DELETE FROM meters WHERE call = ?", callId);
+        this.log(`call ${callId} line=${line.name}: outgoing answer refused`);
+        return plivoXml("<Hangup/>");
+      }
       this.sql.exec(
         "UPDATE plivo_calls SET uuid = ? WHERE call = ?",
         uuid,
@@ -1239,6 +1334,18 @@ export class LineObject {
     }
     const callId = await plivoCallId(uuid);
     if (!callId) return plivoXml(plivoSay("sorry", this.env.PLIVO_AUDIO_URL));
+    // A call this line has answered already is neither reset nor admitted again (P2).
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT (SELECT COUNT(*) FROM plivo_calls WHERE call = ?) + (SELECT COUNT(*) FROM meters WHERE call = ?) AS n",
+        callId,
+        callId,
+      )
+      .toArray();
+    if ((seen?.n ?? 0) > 0) {
+      this.log(`call ${callId} line=${line.name}: answered already, hung up`);
+      return plivoXml("<Hangup/>");
+    }
     this.sql.exec(
       "INSERT OR REPLACE INTO plivo_calls (call, uuid, request, at) VALUES (?, ?, NULL, ?)",
       callId,

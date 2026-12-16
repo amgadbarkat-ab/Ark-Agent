@@ -26,7 +26,7 @@ import {
   verifyPlivoSignature,
 } from "./plivo";
 import { plivoBody, plivoSetup, plivoSigned } from "./plivo-harness";
-import type { FakeSocket } from "./stand-ins";
+import { FakeSocket } from "./stand-ins";
 
 const made: ReturnType<typeof plivoSetup>[] = [];
 afterEach(() => {
@@ -563,7 +563,7 @@ describe("the prepaid balance on a Plivo line", () => {
     expect(t.asked).toEqual([]);
   });
 
-  test("when the next minute cannot be paid the call ends before it starts, with the Greek recording when one is set", async () => {
+  test("when the next minute cannot be paid the call ends before it starts; with under 2 s of the paid minute left, without the recording", async () => {
     // 300 pays two minutes at 129 (258), not a third.
     const t = await billed({
       balance: 300,
@@ -597,8 +597,10 @@ describe("the prepaid balance on a Plivo line", () => {
         Direction: "inbound",
       })
     ).text();
+    // A 300 ms minute leaves no whole second for the sentence: the call just ends (Security
+    // Engineer, P1: the time-up never depends on the recording's length).
     expect(next).toBe(
-      '<?xml version="1.0" encoding="UTF-8"?><Response><Play>https://blackark.example/phone-audio/time-up.mp3</Play><Hangup/></Response>',
+      '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
     );
     await Bun.sleep(400);
     expect(t.plivo.length).toBe(1);
@@ -974,5 +976,339 @@ describe("the CLI and the directory", () => {
       lines: Line[];
     };
     expect(lines[0]?.provider).toBeUndefined();
+  });
+});
+
+describe("the Security Engineer's Plivo findings (16 Dec 2026)", () => {
+  const inbound = (n: number) => ({
+    CallUUID: plivoUuid(n),
+    From: "306912345678",
+    To: "302103333333",
+    Direction: "inbound",
+  });
+  const bareHangup =
+    '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
+
+  async function onCall(t: ReturnType<typeof plivoSetup>, n: number) {
+    const desk = await deskWithBalance(t);
+    const xml = await t.answer(billedPlivo, n);
+    const plivo = (await t.plivoMedia(xml)) as FakeSocket;
+    t.plivoStart(plivo, xml, plivoUuid(n));
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    return { desk, xml };
+  }
+
+  test("P1: the time-up's hang-up is scheduled inside the paid minute, however long the recording", async () => {
+    // A 4 s minute whose next is due 3.5 s before it ends; 200 pays one minute (129), not two.
+    const t = await billed({
+      balance: 200,
+      timing: { minuteMs: 4000, marginMs: 3500 },
+      plivoAudio: "https://blackark.example/phone-audio",
+    });
+    await deskWithBalance(t);
+    const before = Date.now();
+    const xml = await t.answer(billedPlivo, 40);
+    const plivo = (await t.plivoMedia(xml)) as FakeSocket;
+    t.plivoStart(plivo, xml, plivoUuid(40));
+    await until(() => t.plivo.length > 0, 3000);
+    expect(plivoBody(t.plivo[0])).toMatchObject({
+      aleg_url: `${base}/plivo/next/time-up/plivo-billed`,
+    });
+    const next = await (
+      await t.plivoPost("/plivo/next/time-up/plivo-billed", inbound(40))
+    ).text();
+    const fetched = Date.now();
+    // Plivo's <Hangup schedule="N"/> ends the call N seconds on while <Play> runs.
+    const scheduled =
+      /^<\?xml version="1.0" encoding="UTF-8"\?><Response><Hangup schedule="(\d+)"\/><Play>https:\/\/blackark\.example\/phone-audio\/time-up\.mp3<\/Play><Hangup\/><\/Response>$/.exec(
+        next,
+      );
+    expect(scheduled).not.toBeNull();
+    const seconds = Number(scheduled?.[1]);
+    expect(seconds).toBeGreaterThanOrEqual(1);
+    // The call was answered after `before`: its paid minute ends no sooner than before + 4 s.
+    expect(fetched + seconds * 1000).toBeLessThanOrEqual(before + 4000);
+  });
+
+  test("P1: once a call's time is up, a late hand-over fetches a hang-up, not the fallback", async () => {
+    // 200 pays one 300 ms minute, not two.
+    const t = await billed({ balance: 200 });
+    await onCall(t, 41);
+    await until(() => t.plivo.length > 0);
+    expect(plivoBody(t.plivo[0])).toMatchObject({
+      aleg_url: `${base}/plivo/next/time-up/plivo-billed`,
+    });
+    const next = await (
+      await t.plivoPost("/plivo/next/forward/plivo-billed", inbound(41))
+    ).text();
+    expect(next).toBe(bareHangup);
+  });
+
+  test("P2: each nonce Plivo signs is taken once: a replayed webhook or stream upgrade is refused", async () => {
+    const t = await billed({ balance: 10_000 });
+    await deskWithBalance(t);
+    const params = {
+      ...inbound(42),
+      CallStatus: "ringing",
+      Event: "StartApp",
+    };
+    const xml = await (
+      await t.plivoPost("/plivo/answer", params, undefined, "replayed-1")
+    ).text();
+    expect(xml).toContain("<Stream");
+    t.asked.length = 0;
+    const replayed = await t.plivoPost(
+      "/plivo/answer",
+      params,
+      undefined,
+      "replayed-1",
+    );
+    expect(replayed.status).toBe(403);
+    expect(t.asked).toEqual([]);
+    expect(await t.plivoMedia(xml, true, "replayed-2")).toBeInstanceOf(
+      FakeSocket,
+    );
+    const again = await t.plivoMedia(xml, true, "replayed-2");
+    expect(again).toBeInstanceOf(Response);
+    expect((again as Response).status).toBe(403);
+    // A nonce first seen on a webhook is not taken for a stream either.
+    const crossed = await t.plivoMedia(xml, true, "replayed-1");
+    expect((crossed as Response).status).toBe(403);
+  });
+
+  test("P2: a second answer for a call that has a meter is hung up, neither resetting nor re-admitting it", async () => {
+    const t = await billed({ balance: 10_000 });
+    await onCall(t, 43);
+    t.asked.length = 0;
+    expect(await t.answer(billedPlivo, 43)).toBe(bareHangup);
+    expect(t.asked).toEqual([]);
+    await t.hangup(billedPlivo, 43, "completed", 75);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: await idOf(43),
+        parts: [{ kind: "incoming", seconds: 75 }],
+      },
+    ]);
+  });
+
+  test("P2: /plivo/media/<line> is refused for a line that is not Plivo's", async () => {
+    const t = fresh();
+    expect((await t.admin("add", { line: demoLine })).status).toBe(200);
+    // The Twilio line's object has had a call, so it knows its line.
+    await t.voice(demoLine, 1);
+    const host = new URL(base).host;
+    const refused = await t.plivoUpgrade(
+      `wss://${host}/plivo/media/${demoLine.name}`,
+    );
+    expect(refused).toBeInstanceOf(Response);
+    expect((refused as Response).status).toBe(404);
+    // Nor for a line the relay has never seen a call on.
+    const unknown = await t.plivoUpgrade(`wss://${host}/plivo/media/no-line`);
+    expect((unknown as Response).status).toBe(404);
+  });
+
+  test("P3: a hang-up whose handling throws before the charge lets Plivo's retry charge it, once", async () => {
+    const t = await billed({ balance: 10_000 });
+    const { desk } = await onCall(t, 44);
+    t.asked.length = 0;
+    // The install's socket fails once, as the relay tells it the call ended: before the charge.
+    const server = desk.peer;
+    const send = server.send.bind(server);
+    let failures = 1;
+    server.send = (data) => {
+      if (failures-- > 0) throw new Error("socket gone");
+      send(data);
+    };
+    const params = {
+      ...inbound(44),
+      CallStatus: "completed",
+      Duration: "75",
+      BillDuration: "75",
+      Event: "Hangup",
+    };
+    const first = await t
+      .plivoPost("/plivo/hangup", params, undefined, "retried-1")
+      .then(
+        (response) => response.status,
+        () => 500,
+      );
+    expect(first).toBe(500);
+    expect(t.asked).toEqual([]);
+    // Plivo retries anything but 200, with the same nonce or a new one: charged once.
+    expect(
+      (await t.plivoPost("/plivo/hangup", params, undefined, "retried-1"))
+        .status,
+    ).toBe(200);
+    expect((await t.plivoPost("/plivo/hangup", params)).status).toBe(200);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: await idOf(44),
+        parts: [{ kind: "incoming", seconds: 75 }],
+      },
+    ]);
+  });
+
+  test("P3: a forwarded leg's report is taken once per B leg (DialBLegUUID)", async () => {
+    const t = await billed({ balance: 10_000 });
+    const { desk } = await onCall(t, 45);
+    desk.send(JSON.stringify({ type: "transfer", callId: await idOf(45) }));
+    await until(() => t.plivo.length > 0);
+    t.asked.length = 0;
+    const leg = (b: number, seconds: number) => ({
+      DialAction: "hangup",
+      DialALegUUID: plivoUuid(45),
+      DialBLegUUID: plivoUuid(b),
+      DialBLegDuration: String(seconds),
+      DialBLegBillDuration: String(seconds),
+      DialBLegStatus: "completed",
+    });
+    await t.plivoPost("/plivo/dialed/plivo-billed", leg(145, 61));
+    await t.plivoPost("/plivo/dialed/plivo-billed", leg(145, 61));
+    await t.plivoPost("/plivo/dialed/plivo-billed", leg(146, 30));
+    const id = await idOf(45);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: id,
+        parts: [{ kind: "mobile", seconds: 61 }],
+      },
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: id,
+        parts: [{ kind: "mobile", seconds: 30 }],
+      },
+    ]);
+  });
+
+  test("P4: an outgoing call is known by RequestUUID or ALegRequestUUID, whichever Plivo sends", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const outbound = {
+      From: "302103333333",
+      To: "302107654321",
+      Direction: "outbound",
+    };
+    dial(desk, "request-0020", "+302107654321");
+    const answered = await plivoCallId(plivoUuid(900));
+    expect(await dialResult(desk, "request-0020")).toMatchObject({
+      ok: true,
+      callId: answered,
+    });
+    const xml = await (
+      await t.plivoPost("/plivo/answer", {
+        ...outbound,
+        CallUUID: plivoUuid(951),
+        ALegRequestUUID: plivoUuid(900),
+        CallStatus: "in-progress",
+        Event: "StartApp",
+      })
+    ).text();
+    expect(xml).toContain("<Stream");
+    t.asked.length = 0;
+    await t.plivoPost("/plivo/hangup", {
+      ...outbound,
+      CallUUID: plivoUuid(951),
+      ALegRequestUUID: plivoUuid(900),
+      CallStatus: "completed",
+      Duration: "20",
+      Event: "Hangup",
+    });
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: answered,
+        parts: [{ kind: "landline", seconds: 20 }],
+      },
+    ]);
+    // Not answered: its hang-up names it only by ALegRequestUUID.
+    dial(desk, "request-0021", "+302107654321");
+    const unanswered = await plivoCallId(plivoUuid(901));
+    expect(await dialResult(desk, "request-0021")).toMatchObject({
+      ok: true,
+      callId: unanswered,
+    });
+    await t.plivoPost("/plivo/hangup", {
+      ...outbound,
+      CallUUID: plivoUuid(952),
+      ALegRequestUUID: plivoUuid(901),
+      CallStatus: "timeout",
+      Duration: "0",
+      Event: "Hangup",
+    });
+    expect(desk.messages()).toContainEqual({
+      type: "call.status",
+      callId: unanswered,
+      status: "no-answer",
+      duration: 0,
+    });
+  });
+
+  test("P4: an outgoing call whose answer is refused gives back its live slot and its first minute", async () => {
+    // 280 pays two landline first minutes (140 each); minutes long enough that no alarm runs.
+    const t = await billed({
+      balance: 280,
+      timing: { minuteMs: 60_000, marginMs: 12_000 },
+    });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0030", "+302107654321");
+    expect(await dialResult(desk, "request-0030")).toMatchObject({ ok: true });
+    dial(desk, "request-0031", "+302107654321");
+    expect(await dialResult(desk, "request-0031")).toMatchObject({ ok: true });
+    dial(desk, "request-0032", "+302107654321");
+    expect(await dialResult(desk, "request-0032")).toMatchObject({
+      ok: false,
+      reason: "limit-live",
+    });
+    // Plivo answers the first with a call id the relay cannot use: refused.
+    const xml = await (
+      await t.plivoPost("/plivo/answer", {
+        CallUUID: "not-a-uuid",
+        RequestUUID: plivoUuid(900),
+        From: "302103333333",
+        To: "302107654321",
+        Direction: "outbound",
+      })
+    ).text();
+    expect(xml).toBe(bareHangup);
+    dial(desk, "request-0033", "+302107654321");
+    expect(await dialResult(desk, "request-0033")).toMatchObject({ ok: true });
+  });
+
+  test("P5: Plivo's API is called with redirect: manual, and a redirect counts as a failure", async () => {
+    const seen: { url: string; redirect: RequestInit["redirect"] }[] = [];
+    const t = await billed({
+      balance: 10_000,
+      api: (url, init) => {
+        if (!url.startsWith("https://api.plivo.com/")) return null;
+        seen.push({ url, redirect: init.redirect });
+        return Response.json(
+          { request_uuid: plivoUuid(900) },
+          { status: 302, headers: { location: "https://elsewhere.example/" } },
+        );
+      },
+    });
+    const { desk } = await onCall(t, 47);
+    dial(desk, "request-0040", "+302107654321");
+    expect(await dialResult(desk, "request-0040")).toMatchObject({
+      ok: false,
+      reason: "failed",
+    });
+    const id = await idOf(47);
+    desk.send(JSON.stringify({ type: "transfer", callId: id }));
+    await until(() => t.logs.some((line) => line.includes("hand-over failed")));
+    desk.send(JSON.stringify({ type: "hangup", callId: id }));
+    await until(() => seen.length === 3);
+    expect(seen.map((entry) => entry.redirect)).toEqual([
+      "manual",
+      "manual",
+      "manual",
+    ]);
   });
 });
