@@ -200,14 +200,24 @@ describe("a hop, from the tool call to the delivery", () => {
       };
     };
 
+    // Swept until the queue is empty: other hops on the shared queue (notices home from earlier
+    // tests' hops that ended without an answer) may come first in a batch.
+    const drain = async (sweeper: ReturnType<typeof sweepWith>) => {
+      for (let i = 0; i < 20; i++) {
+        const report = await sweeper.runner.sweep();
+        if (report.delivered.length === 0 && report.skipped.length === 0) break;
+      }
+    };
     const first = sweepWith(`replica-a-${suite}`);
-    await first.runner.sweep();
+    await drain(first);
     const second = sweepWith(`replica-b-${suite}`);
-    await second.runner.sweep();
+    await drain(second);
 
-    expect(first.seen).toEqual([TARGET]);
-    // The row is finished rather than deleted, so re-offering the same hop collides too.
-    expect(second.seen).toEqual([]);
+    expect(first.seen.filter((bot) => bot === TARGET)).toEqual([TARGET]);
+    // The row is finished rather than deleted, so re-offering the same hop collides too. (What the
+    // second sweep may run is the notice home that the hop ended without an answer, to the Bot that
+    // asked: never the same hop to the target again.)
+    expect(second.seen).not.toContain(TARGET);
   });
 
   test("the whole path leaves a trail somebody can follow", async () => {
