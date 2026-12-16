@@ -33,6 +33,11 @@ export type DataFunction = {
   description: string;
   /** What it reads, in a few words, for the Admin page and for the audit row. */
   reads: string;
+  /**
+   * Reads the whole install rather than anything one person owns, so only an administrator's run may
+   * call it (Security Engineer, v0.1.73, finding 1): the audit trail is the administrator's.
+   */
+  adminOnly?: true;
   run: (database: Database, args: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -55,6 +60,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
     description:
       "How many actions each digital employee has taken, counted from the audit trail.",
     reads: "the audit trail",
+    adminOnly: true,
     async run(database, args) {
       const days = bounded(args.days, { fallback: 7, min: 1, max: 90 });
       // Counted in the database rather than fetched and counted here: the trail is the one table that
@@ -77,6 +83,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
     description:
       "The most recent things this deployment refused, and the reason each was refused.",
     reads: "the audit trail",
+    adminOnly: true,
     async run(database, args) {
       const limit = bounded(args.limit, { fallback: 10, min: 1, max: 50 });
       const rows = await database.execute<{

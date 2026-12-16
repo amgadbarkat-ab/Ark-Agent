@@ -256,6 +256,53 @@ describe("learning what a build ships", () => {
     expect((await store.decide(announced.name, botA)).allowed).toBeTrue();
   });
 
+  test("a built-in component arrives with the data it reads already allowed, and an administrator's 'off' stays off", async () => {
+    const builtIn = {
+      name: `testBuiltIn_${suite}`,
+      title: "Built in",
+      kind: "card",
+      description: "Ships with its reads allowed.",
+    };
+    fixtureComponentNames.add(builtIn.name);
+    const withDefaults = createComponentStore(database, {
+      builtInFunctions: { [builtIn.name]: ["botActivity", "recentRefusals"] },
+    });
+    await withDefaults.syncCatalogue([builtIn]);
+    expect(await withDefaults.mayCall(builtIn.name, "botActivity")).toBeTrue();
+    expect(
+      await withDefaults.mayCall(builtIn.name, "recentRefusals"),
+    ).toBeTrue();
+    // Switched off by an administrator, it stays off when the build announces itself again.
+    await withDefaults.revokeFunction(builtIn.name, "botActivity");
+    await withDefaults.syncCatalogue([builtIn]);
+    expect(await withDefaults.mayCall(builtIn.name, "botActivity")).toBeFalse();
+  });
+
+  test("a name that is not a built-in's own entry is not looked up as one (Security Engineer, v0.1.73, finding 2)", async () => {
+    fixtureComponentNames.add("constructor");
+    const plain = createComponentStore(database);
+    const { added } = await plain.syncCatalogue([
+      {
+        name: "constructor",
+        title: "Not a built-in",
+        kind: "card",
+        description: "Named after an inherited property.",
+      },
+    ]);
+    expect(added.length).toBeLessThanOrEqual(1);
+    expect(await plain.mayCall("constructor", "botActivity")).toBeFalse();
+  });
+
+  test("the Activity report is the built-in that reads the trail", async () => {
+    const { BUILT_IN_FUNCTION_GRANTS } = await import(
+      "../src/components/store"
+    );
+    expect(BUILT_IN_FUNCTION_GRANTS.showActivityReport).toEqual([
+      "botActivity",
+      "recentRefusals",
+    ]);
+  });
+
   test("announcing again adds nothing", async () => {
     // Runs on every page load, so a second call must be a no-op rather than a duplicate-key crash.
     expect((await store.syncCatalogue([announced])).added).toEqual([]);
