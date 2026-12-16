@@ -129,6 +129,9 @@ import {
   sayOf,
   talk,
   twilioStatusOf,
+  VONAGE_JTI_MS,
+  vonageAccepted,
+  vonageApiBase,
   vonageAppJwt,
   vonageConfig,
   websocketConnect,
@@ -146,6 +149,8 @@ export const LINE_HEADER = "x-phone-line";
 /** An install may send this to keep its socket warm; the runtime answers without waking the object. */
 export const PING = '{"type":"ping"}';
 export const PONG = '{"type":"pong"}';
+/** How long an outgoing Vonage call's early end is kept for the call to be stored (L5). */
+const VONAGE_EARLY_MS = 60_000;
 
 type DeskAttachment = { kind: "desk" };
 type TwilioAttachment = {
@@ -167,6 +172,13 @@ type VonageAttachment = {
   rate?: 8000 | 16000;
   startedAt?: number;
   ended?: boolean;
+};
+
+/** A Vonage webhook the Worker verified: Vonage's body, the token's `jti`, a forwarded leg's key. */
+type VonageSigned = {
+  event?: Record<string, unknown>;
+  jti?: unknown;
+  leg?: unknown;
 };
 
 /** An outgoing call (v0.1.72): its rate, when it was dialled, and whether it is still going. */
@@ -247,7 +259,20 @@ export class LineObject {
     );
     // Vonage calls of the last day: the relay's `CA…` id, Vonage's uuid and its conversation (#109).
     this.sql.exec(
-      "CREATE TABLE IF NOT EXISTS vonage_calls (call TEXT PRIMARY KEY, uuid TEXT NOT NULL, conversation TEXT NOT NULL, at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS vonage_calls (call TEXT PRIMARY KEY, uuid TEXT NOT NULL, conversation TEXT NOT NULL, region TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL)",
+    );
+    // A Vonage call's forwarded legs: the SHA-256 of the key in the leg's own event route, its call,
+    // the leg's uuid once it reports, whether its end was charged, and whether its call has ended
+    // (1: hang the leg up when it reports; 2: hung up). Webhook token ids seen in the last 10
+    // minutes, refused if seen again. An outgoing call's end that came before the call was stored.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS vonage_legs (key TEXT PRIMARY KEY, call TEXT NOT NULL, leg TEXT NOT NULL, charged INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)",
+    );
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS vonage_seen (jti TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    );
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS vonage_early (uuid TEXT PRIMARY KEY, status TEXT NOT NULL, duration TEXT NOT NULL, at INTEGER NOT NULL)",
     );
     state.setWebSocketAutoResponse(platform.autoResponse(PING, PONG));
   }
@@ -809,11 +834,12 @@ export class LineObject {
     else if (path === "/next") answer = await this.next(form, line);
     else if (path.startsWith("/plivo/"))
       answer = await this.plivoWebhook(path, form, line);
-    else if (path === "/vonage-answer")
-      answer = await this.vonageAnswer(form, line);
-    else if (path === "/vonage-event") answer = await this.vonageEvent(form);
-    else if (path === "/vonage-dialed")
-      answer = await this.vonageDialed(form, line);
+    else if (
+      path === "/vonage-answer" ||
+      path === "/vonage-event" ||
+      path === "/vonage-dialed"
+    )
+      answer = await this.onVonage(path, form as unknown as VonageSigned, line);
     else answer = new Response("Not found.", { status: 404 });
     await this.reschedule();
     return answer;
@@ -1273,13 +1299,18 @@ export class LineObject {
 
   /** Vonage's uuid for a call the line answered or placed, by the relay's id. */
   private uuidOf(callId: string): string {
+    return this.vonageCall(callId)?.uuid ?? "";
+  }
+
+  /** A Vonage call of this line: its uuid, and the API base its answer webhook named (M3). */
+  private vonageCall(callId: string): { uuid: string; region: string } | null {
     return (
       this.sql
-        .exec<{ uuid: string }>(
-          "SELECT uuid FROM vonage_calls WHERE call = ?",
+        .exec<{ uuid: string; region: string }>(
+          "SELECT uuid, region FROM vonage_calls WHERE call = ?",
           callId,
         )
-        .toArray()[0]?.uuid ?? ""
+        .toArray()[0] ?? null
     );
   }
 
@@ -1287,32 +1318,78 @@ export class LineObject {
     callId: string,
     uuid: string,
     conversation: unknown,
+    regionUrl?: unknown,
   ) {
     const now = Date.now();
     this.sql.exec("DELETE FROM vonage_calls WHERE at < ?", now - DAY_MS);
     this.sql.exec(
-      "INSERT OR REPLACE INTO vonage_calls (call, uuid, conversation, at) VALUES (?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO vonage_calls (call, uuid, conversation, region, at) VALUES (?, ?, ?, ?, ?)",
       callId,
       uuid.toLowerCase(),
       typeof conversation === "string" ? conversation.slice(0, 80) : "",
+      vonageApiBase(regionUrl),
       now,
     );
   }
 
-  /** The hand-over as an NCCO: the line's fallback, its leg reported for charging when billed. */
-  private vonageForward(): Ncco {
-    const line = this.line();
-    if (!line) return [talk(sayOf(SORRY))];
-    return forwardNcco(
-      line,
-      sayOf(SORRY),
-      this.customer()
-        ? `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/vonage/dialed`
-        : undefined,
-    );
+  /**
+   * True the first time a webhook token's `jti` is seen (Security Engineer, L1): a repeat is refused.
+   * Kept for the whole window in which the token's `iat` is taken.
+   */
+  private vonageFirst(jti: unknown): boolean {
+    if (typeof jti !== "string" || !jti) return false;
+    const now = Date.now();
+    this.sql.exec("DELETE FROM vonage_seen WHERE at < ?", now - VONAGE_JTI_MS);
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM vonage_seen WHERE jti = ?",
+        jti,
+      )
+      .toArray();
+    if ((seen?.n ?? 0) > 0) return false;
+    this.sql.exec("INSERT INTO vonage_seen (jti, at) VALUES (?, ?)", jti, now);
+    return true;
   }
 
-  /** Signs and sends a request to Vonage's API; whether Vonage took it. */
+  /** A webhook the Worker verified: Vonage's body, its token's id and, for a forwarded leg, its key. */
+  private async onVonage(
+    path: string,
+    signed: VonageSigned,
+    line: Line,
+  ): Promise<Response> {
+    const body = signed.event ?? {};
+    if (!this.vonageFirst(signed.jti))
+      return new Response("Forbidden", { status: 403 });
+    if (path === "/vonage-answer") return this.vonageAnswer(body, line);
+    if (path === "/vonage-event") return this.vonageEvent(body);
+    return this.vonageDialed(body, String(signed.leg ?? ""), line);
+  }
+
+  /**
+   * The hand-over as an NCCO: the line's fallback. When billed, its leg reports to its own route,
+   * `/vonage/dialed/<key>`, under a key made for this call: Vonage may move the leg into another
+   * conversation, so it is tied to its call by the key, not by the conversation (H1).
+   */
+  private async vonageForward(callId?: string): Promise<Ncco> {
+    const line = this.line();
+    if (!line) return [talk(sayOf(SORRY))];
+    let eventUrl: string | undefined;
+    if (this.customer() && callId) {
+      const key = randomKey();
+      const now = Date.now();
+      this.sql.exec("DELETE FROM vonage_legs WHERE at < ?", now - DAY_MS);
+      this.sql.exec(
+        "INSERT INTO vonage_legs (key, call, leg, charged, ended, at) VALUES (?, ?, '', 0, 0, ?)",
+        await sha256HexWeb(key),
+        callId,
+        now,
+      );
+      eventUrl = `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/vonage/dialed/${key}`;
+    }
+    return forwardNcco(line, sayOf(SORRY), eventUrl);
+  }
+
+  /** Signs and sends a request to Vonage's API; Vonage's answer, or null. */
   private async vonageApi(
     build: (jwt: string) => { url: string; init: RequestInit } | null,
   ): Promise<Response | null> {
@@ -1333,31 +1410,87 @@ export class LineObject {
 
   /**
    * What `redirect` asks of a Twilio call, done to a Vonage call: a hang-up, or a transfer to a new
-   * NCCO (the Greek sentence, then the end; or the line's fallback). Anything else is refused.
+   * NCCO (the Greek sentence, then the end; or the line's fallback). Anything else is refused. Once
+   * Vonage takes it, the call has left the install: its media socket is closed here and the install
+   * hears `call.end`, as after Twilio's "stop" (M2). A hang-up or the end of its time also hangs up
+   * the leg it was put through to, if any (M2).
    */
   private async vonageRedirect(callId: string, body: string): Promise<boolean> {
-    const uuid = this.uuidOf(callId);
-    if (!uuid) return false;
+    const call = this.vonageCall(callId);
+    if (!call) return false;
     let change: Record<string, unknown> | null = null;
     const transfer = (ncco: Ncco) => ({
       action: "transfer",
       destination: { type: "ncco", ncco },
     });
+    const ending =
+      body === "<Hangup/>" ||
+      body === TIME_UP ||
+      body === OUT_TIME_UP ||
+      body === SORRY;
     if (body === "<Hangup/>") change = { action: "hangup" };
-    else if (body === TIME_UP || body === OUT_TIME_UP || body === SORRY)
-      change = transfer([talk(sayOf(body))]);
+    else if (ending) change = transfer([talk(sayOf(body))]);
     else if (body === this.forwardTwiml(callId))
-      change = transfer(this.vonageForward());
+      change = transfer(await this.vonageForward(callId));
     if (!change) {
       this.log(
         `call ${callId} line=${this.line()?.name}: no Vonage equivalent`,
       );
       return false;
     }
-    const response = await this.vonageApi((jwt) =>
-      modifyRequest(jwt, uuid, change),
+    const sent = change;
+    const ok = vonageAccepted(
+      await this.vonageApi((jwt) =>
+        modifyRequest(jwt, call.uuid, sent, call.region),
+      ),
     );
-    return Boolean(response?.ok);
+    if (ok) this.vonageLeft(callId);
+    if (ending) await this.vonageEndLegs(callId, call.region);
+    return ok;
+  }
+
+  /** The call's media socket, closed by the relay once Vonage has taken the call elsewhere. */
+  private vonageLeft(callId: string) {
+    const socket = this.twilioSocket(callId);
+    const attachment = socket?.deserializeAttachment() as
+      | VonageAttachment
+      | undefined;
+    if (!socket || attachment?.kind !== "vonage") return;
+    this.endCall(socket, "Vonage took the call from the install");
+    try {
+      socket.close(1000, "call moved");
+    } catch {}
+  }
+
+  /** Hangs up every leg a call was put through to; one that reports later is hung up then. */
+  private async vonageEndLegs(callId: string, region: string) {
+    this.sql.exec(
+      "UPDATE vonage_legs SET ended = 1 WHERE call = ? AND ended = 0",
+      callId,
+    );
+    const legs = this.sql
+      .exec<{ key: string; leg: string }>(
+        "SELECT key, leg FROM vonage_legs WHERE call = ? AND ended = 1 AND leg != ''",
+        callId,
+      )
+      .toArray();
+    for (const leg of legs) await this.vonageHangLeg(leg, region, callId);
+  }
+
+  private async vonageHangLeg(
+    leg: { key: string; leg: string },
+    region: string,
+    callId: string,
+  ) {
+    this.sql.exec("UPDATE vonage_legs SET ended = 2 WHERE key = ?", leg.key);
+    const ok = vonageAccepted(
+      await this.vonageApi((jwt) =>
+        modifyRequest(jwt, leg.leg, { action: "hangup" }, region),
+      ),
+    );
+    this.log(
+      `call ${callId} line=${this.line()?.name}: forwarded leg ${ok ? "hung up" : "HANG-UP FAILED"}`,
+    );
   }
 
   /** Vonage's answer webhook: the NCCO for the call, under the same rules as Twilio's `voice`. */
@@ -1370,18 +1503,27 @@ export class LineObject {
     if (!callId) return nccoResponse([talk(sayOf(SORRY))]);
     const now = Date.now();
     this.sql.exec("DELETE FROM pending WHERE at < ?", now - PENDING_MS);
-    await this.rememberVonage(callId, uuid, body.conversation_uuid);
     const connected = Boolean(this.desk());
     if (this.customer()) {
       const refused = await this.admit(callId, !connected);
-      // Vonage has no "reject": an empty NCCO ends the call at once, nothing connected.
-      if (refused) return nccoResponse([]);
+      // Vonage has no "reject": an empty NCCO ends the call at once, nothing connected. The call is
+      // not remembered, so nothing Vonage later reports about it is ever charged (M1).
+      if (refused) {
+        this.sql.exec("DELETE FROM vonage_calls WHERE call = ?", callId);
+        return nccoResponse([]);
+      }
     }
+    await this.rememberVonage(
+      callId,
+      uuid,
+      body.conversation_uuid,
+      body.region_url,
+    );
     if (!connected) {
       this.log(
         `call ${callId} line=${line.name}: install not connected, handed over`,
       );
-      return nccoResponse(this.vonageForward());
+      return nccoResponse(await this.vonageForward(callId));
     }
     const key = randomKey();
     this.sql.exec(
@@ -1397,17 +1539,39 @@ export class LineObject {
         from: e164OfVonage(body.from),
       }),
       // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
-      ...(this.customer() ? [] : this.vonageForward()),
+      ...(this.customer() ? [] : await this.vonageForward(callId)),
     ]);
   }
 
-  /** Vonage's event webhook for a call this line answered or placed; other legs are not its calls. */
+  /**
+   * Vonage's event webhook for a call this line answered or placed; other legs are not its calls.
+   * An outgoing call's end that comes before the relay has stored the call (Vonage can report a
+   * failure before its API answer is read) is kept for a minute and applied once it is (L5).
+   */
   private async vonageEvent(body: Record<string, unknown>): Promise<Response> {
-    const callId = await callIdOfUuid(String(body.uuid ?? ""));
+    const uuid = String(body.uuid ?? "").toLowerCase();
+    const callId = await callIdOfUuid(uuid);
     // Only how a call ended, as Twilio's status callback reports it; Vonage's other states are not.
     const status = twilioStatusOf(body.status);
-    if (!callId || !this.uuidOf(callId) || !ENDED.includes(status))
+    if (!callId || !ENDED.includes(status))
       return new Response(null, { status: 204 });
+    if (!this.uuidOf(callId)) {
+      if (body.direction === "outbound") {
+        const now = Date.now();
+        this.sql.exec(
+          "DELETE FROM vonage_early WHERE at < ?",
+          now - VONAGE_EARLY_MS,
+        );
+        this.sql.exec(
+          "INSERT OR REPLACE INTO vonage_early (uuid, status, duration, at) VALUES (?, ?, ?, ?)",
+          uuid,
+          status,
+          String(body.duration ?? "0").slice(0, 12),
+          now,
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
     return this.status({
       CallSid: callId,
       CallStatus: status,
@@ -1415,32 +1579,65 @@ export class LineObject {
     });
   }
 
+  /** An outgoing call's end that came before the call was stored: applied now (L5). */
+  private async vonageEarlyEnd(callId: string) {
+    const uuid = this.uuidOf(callId);
+    const [early] = this.sql
+      .exec<{ status: string; duration: string; at: number }>(
+        "SELECT status, duration, at FROM vonage_early WHERE uuid = ?",
+        uuid,
+      )
+      .toArray();
+    this.sql.exec("DELETE FROM vonage_early WHERE uuid = ?", uuid);
+    if (!early || Date.now() - early.at > VONAGE_EARLY_MS) return;
+    await this.status({
+      CallSid: callId,
+      CallStatus: early.status,
+      CallDuration: early.duration,
+    });
+  }
+
   /**
-   * The forwarded leg's events: its end is charged to the call it belongs to (same conversation,
-   * another leg, to the line's own fallback), as Twilio's `<Dial action>` report is.
+   * The forwarded leg's events, on the route its call's hand-over named (H1): its uuid is recorded
+   * against the call (so the call's end hangs it up too, M2), and its end is charged to that call
+   * once, as Twilio's `<Dial action>` report is. A leg that reports after its call has ended is
+   * hung up.
    */
   private async vonageDialed(
     body: Record<string, unknown>,
+    key: string,
     line: Line,
   ): Promise<Response> {
     const done = new Response(null, { status: 204 });
-    const conversation = String(body.conversation_uuid ?? "");
-    if (body.status !== "completed" || !conversation) return done;
-    const [call] = this.sql
-      .exec<{ call: string; uuid: string }>(
-        "SELECT call, uuid FROM vonage_calls WHERE conversation = ?",
-        conversation,
+    if (!key) return done;
+    const hash = await sha256HexWeb(key);
+    const [row] = this.sql
+      .exec<{ call: string; leg: string; charged: number; ended: number }>(
+        "SELECT call, leg, charged, ended FROM vonage_legs WHERE key = ?",
+        hash,
       )
       .toArray();
+    const leg = String(body.uuid ?? "").toLowerCase();
+    const call = row ? this.vonageCall(row.call) : null;
     if (
+      !row ||
       !call ||
-      String(body.uuid ?? "").toLowerCase() === call.uuid ||
+      !isVonageUuid(leg) ||
+      leg === call.uuid ||
+      (row.leg && row.leg !== leg) ||
       !line.fallback ||
       e164OfVonage(body.to) !== line.fallback
     )
       return done;
+    if (!row.leg)
+      this.sql.exec("UPDATE vonage_legs SET leg = ? WHERE key = ?", leg, hash);
+    const status = twilioStatusOf(body.status);
+    if (row.ended === 1 && !ENDED.includes(status))
+      await this.vonageHangLeg({ key: hash, leg }, call.region, row.call);
+    if (status !== "completed" || row.charged) return done;
+    this.sql.exec("UPDATE vonage_legs SET charged = 1 WHERE key = ?", hash);
     await this.dialed(
-      { CallSid: call.call, DialCallDuration: String(body.duration ?? "0") },
+      { CallSid: row.call, DialCallDuration: String(body.duration ?? "0") },
       line,
     );
     return done;
@@ -1459,22 +1656,24 @@ export class LineObject {
         from: line.number,
         to,
         ncco: [
-          websocketConnect(`wss://${host}/vonage/media/${line.name}`, {
-            key,
-            direction: "outgoing",
-          }),
+          websocketConnect(
+            `wss://${host}/vonage/media/${line.name}`,
+            { key, direction: "outgoing" },
+            OUT_MAX_SECONDS,
+          ),
         ],
         eventUrl: `${base}/vonage/event`,
         ringSeconds: OUT_RING_SECONDS,
         maxSeconds: OUT_MAX_SECONDS,
       }),
     );
-    const answer = response?.ok
-      ? ((await response.json().catch(() => null)) as {
-          uuid?: unknown;
-          conversation_uuid?: unknown;
-        } | null)
-      : null;
+    const answer =
+      response && vonageAccepted(response)
+        ? ((await response.json().catch(() => null)) as {
+            uuid?: unknown;
+            conversation_uuid?: unknown;
+          } | null)
+        : null;
     if (!isVonageUuid(answer?.uuid)) return "";
     const callId = await callIdOfUuid(answer.uuid);
     await this.rememberVonage(callId, answer.uuid, answer.conversation_uuid);
@@ -1866,7 +2065,9 @@ export class LineObject {
       now + OUT_PENDING_MS - PENDING_MS,
     );
     this.log(`call ${sid} line=${name}: outgoing call placed (${kind})`);
-    return reply({ ok: true, callId: sid });
+    reply({ ok: true, callId: sid });
+    // Vonage may have reported the call's end before it was stored (L5).
+    if (provider === "vonage") await this.vonageEarlyEnd(sid);
   }
 
   /** Whether the provider's settings are there for the relay to place a call through it. */

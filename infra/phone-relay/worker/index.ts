@@ -60,6 +60,7 @@ import {
 } from "./telnyx";
 import type { Env, Platform } from "./types";
 import {
+  DIALED_PATH,
   e164OfVonage,
   nccoResponse,
   sayOf,
@@ -399,7 +400,8 @@ export function createWorker(platform: Platform) {
   /**
    * Vonage's webhooks (#109): signed by the account's signature secret over this exact body, or
    * refused. The line is found by the called number (an outgoing leg's: by its own number, From), and
-   * must be a Vonage line.
+   * must be a Vonage line. The line object refuses a token (`jti`) it has seen before. With no
+   * Authorization header at all, 503: Vonage tries again (Security Engineer, L2); a wrong one, 403.
    */
   async function vonage(
     request: Request,
@@ -407,16 +409,14 @@ export function createWorker(platform: Platform) {
     path: string,
   ): Promise<Response> {
     const config = vonageConfig(env);
+    const authorization = request.headers.get("authorization");
+    if (!authorization)
+      return new Response("Not signed; try again.", { status: 503 });
     const text = await request.text();
-    if (
-      !config ||
-      !(await verifyVonageWebhook(
-        request.headers.get("authorization"),
-        text,
-        config,
-      ))
-    )
-      return new Response("Forbidden", { status: 403 });
+    const claims = config
+      ? await verifyVonageWebhook(authorization, text, config)
+      : null;
+    if (!claims) return new Response("Forbidden", { status: 403 });
     let body: Record<string, unknown>;
     try {
       body = JSON.parse(text) as Record<string, unknown>;
@@ -425,20 +425,24 @@ export function createWorker(platform: Platform) {
     }
     if (!body || typeof body !== "object")
       return new Response("Bad request", { status: 400 });
-    const outbound = path === "/vonage/dialed" || body.direction === "outbound";
+    const leg = DIALED_PATH.exec(path)?.[1];
+    const outbound = leg !== undefined || body.direction === "outbound";
     const number = e164OfVonage(outbound ? body.from : body.to);
     const found = number ? await byNumber(env, number) : null;
     const line = found?.provider === "vonage" ? found : null;
+    // The line object takes Vonage's body with the token's id (and a forwarded leg's key).
+    const signed = { event: body, jti: claims.jti, ...(leg ? { leg } : {}) };
     if (path === "/vonage/answer") {
       if (!line) return nccoResponse([talk(sayOf(SORRY))]);
-      return toLine(env, line, "/vonage-answer", body);
+      return toLine(env, line, "/vonage-answer", signed);
     }
-    if (!line) return new Response(null, { status: 204 });
+    if (!line || path === "/vonage/dialed")
+      return new Response(null, { status: 204 });
     return toLine(
       env,
       line,
       path === "/vonage/event" ? "/vonage-event" : "/vonage-dialed",
-      body,
+      signed,
     );
   }
 
@@ -536,7 +540,8 @@ export function createWorker(platform: Platform) {
       if (
         path === "/vonage/answer" ||
         path === "/vonage/event" ||
-        path === "/vonage/dialed"
+        path === "/vonage/dialed" ||
+        DIALED_PATH.test(path)
       )
         return vonage(request, env, path);
       platform.log(`refused ${request.method} ${path.slice(0, 40)}`);
