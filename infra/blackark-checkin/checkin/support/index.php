@@ -75,12 +75,16 @@ $install = (string) ($in['installId'] ?? '');
 $requestId = (string) ($in['requestId'] ?? '');
 $unverified = $customer === SUPPORT_UNVERIFIED && ($in['proof'] ?? null) === null;
 $contact = $in['contactEmail'] ?? null;
+// Once activated: the signed-in person's own address, where the answer also goes (15 Dec 2026).
+$reply = $in['replyEmail'] ?? null;
 if (
     preg_match('/^[a-z0-9][a-z0-9-]{1,63}$/', $customer) !== 1 ||
     // Only a request with no proof is unverified, and only it may carry a contact address.
     ($customer === SUPPORT_UNVERIFIED && !$unverified) ||
     ($contact !== null && (!$unverified || !is_string($contact) || strlen($contact) > 254
         || filter_var($contact, FILTER_VALIDATE_EMAIL) === false)) ||
+    ($reply !== null && ($unverified || !is_string($reply) || strlen($reply) > 254
+        || filter_var($reply, FILTER_VALIDATE_EMAIL) === false)) ||
     preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $install) !== 1 ||
     preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $requestId) !== 1 ||
     $text('appVersion', 32) === null || $text('subject', 600) === null || $text('message', 24000) === null ||
@@ -140,7 +144,7 @@ $forward = json_encode([
     'urgent' => $in['urgent'],
     'plan' => $plan,
     'diagnostics' => is_array($diagnostics) ? $diagnostics : null,
-] + ($unverified ? ['contactEmail' => is_string($contact) ? $contact : null] : []), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+] + ($unverified ? ['contactEmail' => is_string($contact) ? $contact : null] : ['replyEmail' => is_string($reply) ? $reply : null]), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
 $time = (string) time();
 $nonce = ark_base64url(random_bytes(18));

@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useT } from "@/lib/i18n";
 import {
   phoneSettingsQueryOptions,
   savePhoneSettingsMutationOptions,
+  setApprovalCallsMutationOptions,
 } from "@/lib/phone/queries";
 import { queryClient } from "@/query-client";
 
@@ -20,14 +22,16 @@ export const Route = createFileRoute("/_authed/settings/phone-approval")({
 
 /**
  * Approving by phone (P2 idea 10): the number to ring, the PIN that proves it is you, and which of
- * your digital employees may ring. Off for a deployment until an administrator turns it on, and
- * off for a person until they save this.
+ * your digital employees may ring. Off for a deployment until an administrator turns it on here
+ * (v0.1.72: calls then ring through the business's phone line), and off for a person until they
+ * save this.
  */
 function PhoneApprovalPage() {
   const t = useT();
   const settings = useQuery(phoneSettingsQueryOptions());
   const agents = useQuery(agentListQueryOptions());
   const save = useMutation(savePhoneSettingsMutationOptions(queryClient));
+  const toggle = useMutation(setApprovalCallsMutationOptions(queryClient));
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -71,13 +75,44 @@ function PhoneApprovalPage() {
             );
           }}
         >
+          {settings.data.approvalCalls ? (
+            <PageSection
+              description={t(
+                "When this is on, a digital employee waiting for an approval can ring the person's own phone through the business's phone line. Each call is paid from the phone balance.",
+              )}
+              title={t("For the whole business")}
+            >
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-sm">
+                  {t("Ring through the phone line")}
+                </span>
+                <Switch
+                  aria-label={t("Ring through the phone line")}
+                  checked={settings.data.approvalCalls.on}
+                  disabled={toggle.isPending}
+                  onCheckedChange={(on) => toggle.mutate(on)}
+                />
+              </div>
+              {toggle.error ? (
+                <p className="text-destructive text-sm" role="alert">
+                  {toggle.error.message}
+                </p>
+              ) : null}
+            </PageSection>
+          ) : null}
           <PageSection
             description={
-              settings.data.provider === "simulated"
+              settings.data.provider === "phone-line"
                 ? t(
-                    "Calls ring inside ArkAgent for now, not on your phone: a real phone line needs a separate yes.",
+                    "Calls ring your phone through the business's phone line, and are paid from the phone balance.",
                   )
-                : undefined
+                : settings.data.provider === "simulated"
+                  ? t(
+                      "Calls ring inside ArkAgent for now, not on your phone: a real phone line needs a separate yes.",
+                    )
+                  : t(
+                      "Phone approval rings nobody until it is switched on above.",
+                    )
             }
             title={t("How to reach you")}
           >

@@ -53,7 +53,7 @@ import {
 import { appendAudit, countAudit, readAudit } from "./audit";
 import { CSS } from "./board-css";
 import { BRAND_ASSETS } from "./brand-assets";
-import type { Html } from "./html";
+import { type Html, html } from "./html";
 import { type Lang, t } from "./i18n";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
@@ -63,6 +63,8 @@ import type { Sql } from "./sql";
 import { ROLES } from "./store";
 import type { BillingSnapshot } from "./stripe";
 import {
+  checkinDataStale,
+  checkinDataUpdatedAt,
   customerRows,
   overview,
   type TimelineEvent,
@@ -261,10 +263,26 @@ export function createBoard(options: BoardOptions) {
               }
             : { up: null, detail: "not connected" };
     return [
-      { name: "Check-in service (blackark.uk)", health: health(checkin, true) },
-      { name: "Phone relay", health: relay.value ?? health(relay, true) },
-      { name: "GitHub", health: health(issues, issues.value !== null) },
-      { name: "Stripe", health: health(billing, billing.value !== null) },
+      {
+        name: "Check-in service (blackark.uk)",
+        health: health(checkin, true),
+        updatedAt: checkinDataUpdatedAt(checkin.value, checkin.fetchedAt),
+      },
+      {
+        name: "Phone relay",
+        health: relay.value ?? health(relay, true),
+        updatedAt: relay.fetchedAt,
+      },
+      {
+        name: "GitHub",
+        health: health(issues, issues.value !== null),
+        updatedAt: issues.value === null ? null : issues.fetchedAt,
+      },
+      {
+        name: "Stripe",
+        health: health(billing, billing.value !== null),
+        updatedAt: billing.value === null ? null : billing.fetchedAt,
+      },
     ];
   }
 
@@ -694,8 +712,10 @@ export function createBoard(options: BoardOptions) {
     const path = url.pathname;
     const needs = (permission: Permission) => can(role, permission);
     const checkins = () => context.snapshot<CheckinExport>("checkins");
-    const banner = (snap: Snapshot<unknown>) =>
-      pages.staleBanner(lang, snap.fetchedAt, snap.error);
+    const banner = (snap: Snapshot<CheckinExport>) => {
+      const updatedAt = checkinDataUpdatedAt(snap.value, snap.fetchedAt);
+      return html`${pages.staleBanner(lang, snap.fetchedAt, snap.error)}${pages.ageWarning(lang, updatedAt, checkinDataStale(updatedAt, context.now))}`;
+    };
 
     if (path === "/logout" && method === "POST") {
       await endSession(sql, session.tokenHash);

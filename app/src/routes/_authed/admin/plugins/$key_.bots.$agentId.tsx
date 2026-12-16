@@ -8,6 +8,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { StaffSharedNote } from "@/components/plugins/staff-shared-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -319,6 +320,7 @@ function RouteComponent() {
       )}
       title={`${botName} and ${appTitle}`}
     >
+      <StaffSharedNote pluginKey={key} />
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {error}

@@ -188,7 +188,8 @@ describe("the phone line (#109)", () => {
     });
     expect(rules).toContain("Never call yourself an AI");
     expect(rules).toContain("digital employee");
-    expect(rules).toContain("no outgoing calls");
+    expect(rules).toContain("only after a person approves it in the app");
+    expect(rules).not.toContain("You make no outgoing calls");
     expect(rules).toContain("closed now");
     expect(rules).toContain("AMKA");
   });

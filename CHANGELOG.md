@@ -8,6 +8,49 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Phone: outgoing calls, real phone approval, buying it in the app (Amgad, 15 Dec 2026)
+
+- **Outgoing calls.** A digital employee can ask to phone a Greek landline or mobile and say why. Nothing is dialled until a person approves that one call in Requests. An administrator first allows outgoing calls under Settings, then Phone line (off by default).
+- **The phone service places and pays for outgoing calls itself.** It refuses premium-rate, short and foreign numbers, checks the prepaid balance before each minute, and allows at most 2 calls at once and 50 a day. A landline costs €0.140 a minute and a mobile €0.193, excluding VAT. This needs the phone service update; until then a call request says the line did not answer in time.
+- **On an outgoing call** the employee says who it is and on whose behalf, never sells, and ends the call when asked. Outgoing calls appear in the call log, and every one is in the audit log.
+- **Phone approval rings your real phone.** Once the phone line is set up, an administrator switches it on under Settings, then Phone approval. A waiting request rings the owner through the line, and they answer with their PIN and the keypad. Device control and payments are still never approved by phone. The call describes the request in ArkAgent's own fixed words; the details are in Requests.
+- **"Add phone answering"** in Settings, then Phone line, buys the phone answering add-on from inside ArkAgent. It opens BlackArk's payment page for this computer, and the Phone line settings open by themselves once it is paid. Nothing to copy and send.
+  - With a licence, the add-on joins the existing subscription (by the year on an annual plan), and the renewed licence arrives by itself.
+  - On a trial it has its own subscription, and a licence bought later carries it.
+  - The first €23.40 of talk time is paid with the add-on. If BlackArk can't be reached, ArkAgent says so plainly and opens nothing.
+  - On a trial, if the add-on's payments stop (Stripe marks it unpaid or paused, or a failed payment is not made good within 14 days), the add-on turns off; paid again, it is back.
+- **A trial can come with prepaid talk time.** BlackArk can put a phone balance in a signed trial; it is credited once, at the trial's first check-in, with the email that gets the low-balance warnings.
+- **Automatic phone top-up:** when the payment is refused (for example an older account with no address once VAT is on), nothing is charged. The top-up is tried again at the next low balance, the customer gets the low-balance email to top up by hand, and the Control Board shows the failure and its reason.
+
+### Plans
+
+- **Annual plan at 20% off:** blackark.uk's buy page offers Monthly or Annual (−20%) for Ark Agent and Ark Team, paid once a year, with the phone add-on billed yearly too. Sub-profiles on an annual plan are billed by the year (€144 each). Live once the yearly prices are set up.
+- **Annual plans are not refunded** and run to the end of the paid year: the Control Board refuses a refund on one, and cancels it only at the end of the paid year. The terms explain this, and the app's "Buy a licence" says you can pay monthly or yearly.
+- **Removing a staff sub-profile never raises what is billed,** even when a payment had failed or free sub-profiles had ended.
+
+### Settings and support
+
+- **Live voice** can be switched on by an administrator in Settings, then Models: choose the speech model (the small one by default) and use one of your model connections or enter a key. The key is stored encrypted and never shown again. Voice calls speak and understand the app's language, Greek or English.
+- **Help & support:** a case now also carries the sign-in email of the person who sent it, so BlackArk's answer reaches them. The screen shows it before sending, and the case gets an acknowledgement by email.
+- **Giving a digital employee Video editing or the business data tools** now says that staff who use that digital employee can use them too.
+
+### Reliability and security
+
+- **Linux without systemd:** ArkAgent now runs its containers' health checks itself when Podman cannot (no systemd, or the cgroupfs manager), so the services that wait for the database start instead of waiting for ever (DT Lab, 14 Dec).
+- **A lead reading a colleague's details** gets its name, job, owner, where it runs and its skills, never its standing instructions, so hidden text in a page or file cannot use it to send them out.
+- **Every activated desktop install reports once a day to BlackArk** (counts only, as the privacy notice says), not only installs with a trial profile, so licence and trial-code installs no longer look stale on the Control Board. blackark.uk accepts the install's licence key or trial activation code as proof, checked against BlackArk's own keys.
+
+### Control Board
+
+- Shows when each source was last updated, and warns when the check-in data is more than a day old.
+- Each phone add-on bought in the app opens a case and shows on the customer's page, where its subscription can be cancelled.
+- Outgoing calls appear in a customer's phone ledger as landline and mobile rows.
+
+### Privacy notice and terms
+
+- **Privacy notice** (updated 15 December 2026): a new row for buying a plan or an add-on; the phone line row covers outgoing calls (the number dialled, what for, who approved it, the minutes); Help & support includes the sender's sign-in email; the model provider may keep copies of conversations under its own terms.
+- **Terms:** a section on buying the desktop product from BlackArk (VAT on top, reverse charge for EU businesses) and on annual plans.
+
 ## 0.1.71
 
 ### From Amgad's test of v0.1.70 (15 Dec 2026)

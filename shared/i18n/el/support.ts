@@ -59,6 +59,7 @@ export const EL_SUPPORT: Record<string, string> = {
     "Ο υπολογιστής δεν έχει ενεργοποιηθεί ακόμη, οπότε η BlackArk δεν μπορεί να ξέρει σε ποιον ανήκει. Δώστε ένα email αν θέλετε η BlackArk να σας απαντήσει με email.",
   "Not known yet: not activated": "Άγνωστος ακόμη: χωρίς ενεργοποίηση",
   "Your email": "Το email σας",
+  "The answer also goes to": "Η απάντηση πηγαίνει επίσης στο",
   "None given": "Δεν δόθηκε",
   "This computer is not activated yet, so nothing proves to BlackArk whose it is. BlackArk sees this request as unverified.":
     "Ο υπολογιστής δεν έχει ενεργοποιηθεί ακόμη, οπότε τίποτα δεν αποδεικνύει στην BlackArk σε ποιον ανήκει. Η BlackArk βλέπει αυτό το αίτημα ως μη επαληθευμένο.",

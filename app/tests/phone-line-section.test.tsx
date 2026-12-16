@@ -58,6 +58,11 @@ function serve() {
         allowed: true,
         line: reception,
         lines: [reception],
+        features: { outgoingCalls: false, approvalCalls: false },
+      });
+    if (url === "/api/phone-line/features" && method === "PUT")
+      return Response.json({
+        features: { outgoingCalls: true, approvalCalls: false },
       });
     if (url === "/api/phone-line/calls") return Response.json({ calls: [] });
     if (url === "/api/phone-line/numbers")
@@ -181,3 +186,32 @@ test("a number bought in the app is set up with the employees ticked, and no tok
   expect(posted).toMatchObject({ agentIds: ["a3"], greeting: "Αποτελέσματα." });
   expect(posted).not.toHaveProperty("lineToken");
 }, 15_000);
+
+test("an administrator allows outgoing calls (v0.1.72): off by default, each call still approved", async () => {
+  const sent = serve();
+  const user = userEvent.setup({ document });
+  const screen = renderSection();
+  const toggle = await screen.findByRole(
+    "switch",
+    { name: "Allow outgoing calls" },
+    SLOW,
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(
+    screen.getByText(
+      "Digital employees may phone Greek landlines and mobiles for the business. Each call is placed only after the person it is for approves it, and is paid from the phone balance.",
+    ),
+  ).toBeTruthy();
+  await user.click(toggle);
+  await waitFor(() =>
+    expect(
+      sent.some(
+        (entry) =>
+          entry.method === "PUT" &&
+          entry.url === "/api/phone-line/features" &&
+          JSON.stringify(entry.body) ===
+            JSON.stringify({ outgoingCalls: true }),
+      ),
+    ).toBe(true),
+  );
+});

@@ -58,6 +58,14 @@ return [
         // on the buy page. Remove only when the README's conditions for retiring it are met.
         'price_1UchnkKhgJyODeuaDGI3UxBg' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5],
         // Add the phone add-on's monthly price here too: 'price_…' => ['addon' => 'phone'].
+        // The annual plan at 20% off (Amgad, 1 Dec 2026, #192): each year's price COO makes in Stripe
+        // goes here too, mapped exactly as its monthly one, so the webhook signs the same plan, valid
+        // to the end of the paid year plus the grace days. `interval` is only a reminder:
+        //   'price_…' => ['plan' => 'agent', 'seats' => 1, 'interval' => 'year'],                  // EUR 480
+        //   'price_…' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 5, 'interval' => 'year'],  // EUR 960
+        //   'price_…' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 10, 'interval' => 'year'], // EUR 1,344
+        //   'price_…' => ['plan' => 'team', 'seats' => 1, 'max_agents' => 20, 'interval' => 'year'], // EUR 1,920
+        //   'price_…' => ['addon' => 'phone', 'interval' => 'year'],                                 // EUR 192
     ],
 
     // ---- The buy page and the prepaid phone balance (v0.1.47) ----------------------------------
@@ -82,7 +90,8 @@ return [
     // Ark Team trial. Empty: the app's "Start a free 7-day trial" answers that trials are not open yet.
     'selfserve_trial_secret_key' => '',
     // A RESTRICTED Stripe key (rk_live_…). It needs: Checkout Sessions write; for automatic top-up
-    // also Invoices write and Customers read. Nothing else. Never post it.
+    // also Invoices write and Customers read; for sub-profiles and the phone add-on bought in the app,
+    // Subscriptions write (subscription items). Nothing else. Never post it.
     'stripe_api_key' => '',
     // The price ids the buy page puts in a checkout: Ark Team's tier the customer picks (monthly, per
     // seat; v0.1.49), the phone add-on (monthly), and one prepaid EUR 23.40 phone block (a one-off price
@@ -100,10 +109,28 @@ return [
         'block' => '',
         // One more phone number (Amgad, 4 Dec 2026): its monthly Stripe price. Empty: not sold.
         'number' => '',
+        // The annual plan at 20% off (Amgad, 1 Dec 2026, #192): yearly recurring prices in EUR, tax
+        // exclusive, 12 months less 20%. The buy page offers "Annual (−20%)" only once every tier
+        // below has its price (and, for a checkout with the phone, `phone_annual`). No refunds; the
+        // service runs to the end of the paid year. The prepaid block above stays one-off. Each id
+        // also goes in stripe_prices above. A sub-profile on an annual subscription is found by its
+        // lookup key, arkagent_subprofile_annual_eur (EUR 144 a year), never set here.
+        'agent_annual' => '',   // ArkAgent, 1 digital employee: EUR 480 a year
+        'tiers_annual' => [
+            5 => '',            // Ark Team 5, per person: EUR 960 a year
+            10 => '',           // Ark Team 10, per person: EUR 1,344 a year
+            20 => '',           // Ark Team 20, per person: EUR 1,920 a year
+        ],
+        'phone_annual' => '',   // the phone add-on: EUR 192 a year
     ],
     // That number's monthly price in cents, excl. VAT, exactly as the Stripe price above; the app shows
     // it before anybody pays. Null: one more number is not sold.
     'phone_number_monthly_cents' => null,
+    // The phone answering add-on bought from inside the app (15 Dec 2026) uses `phone` and `block` above.
+    // Its monthly price in cents, excl. VAT, exactly as the `phone` Stripe price: the checkout of a
+    // customer with a licence subscription says it ("added at €20.00 a month excl. VAT"). Null: the
+    // checkout says the add-on is added, without the amount.
+    'phone_addon_monthly_cents' => 2000,
     // Phone usage to Stripe's meters (v0.1.49), for the customer to see only; billing stays the
     // prepaid EUR 23.40 blocks. A SECOND RESTRICTED key (rk_live_…) with "Billing meter events: write"
     // and nothing else. Never post it. Empty: the usage waits here and is sent once it is set.

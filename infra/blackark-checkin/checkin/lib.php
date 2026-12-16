@@ -138,6 +138,13 @@ function ark_db(): PDO
         auto_topup_at TEXT,
         updated_at TEXT NOT NULL
     )');
+    // When the automatic top-up last failed and why (Security Engineer v0.1.71, F2c), for the board.
+    $phoneColumns = array_column($pdo->query('PRAGMA table_info(phone_accounts)')->fetchAll(), 'name');
+    foreach (['auto_topup_failed_at' => 'TEXT', 'auto_topup_failure' => 'TEXT'] as $column => $type) {
+        if (!in_array($column, $phoneColumns, true)) {
+            $pdo->exec("ALTER TABLE phone_accounts ADD COLUMN $column $type");
+        }
+    }
     $pdo->exec('CREATE TABLE IF NOT EXISTS phone_ledger (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         customer_id TEXT NOT NULL,
@@ -845,6 +852,11 @@ function ark_phone_view(PDO $db, string $customerId): array
  * with the subscription for one EUR 23.40 block, through a Stripe invoice so VAT is added the same way.
  * The block is credited only when Stripe says the invoice is paid (invoice.paid). At most one attempt
  * per block: a declined card leaves the app's notice and the "Add €23.40 of phone time" button.
+ *
+ * When Stripe refuses to make the invoice (an older customer with no address, once VAT is on: Security
+ * Engineer v0.1.71, F2c), nothing is charged: the pending item is taken back, the failure is kept on
+ * the account for the board, the block is not counted as tried, so the next low point tries again,
+ * and the customer gets the low-balance email (when it is on) to top up by hand.
  */
 function ark_phone_auto_topup(PDO $db, string $customerId): void
 {
@@ -877,17 +889,36 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     if (preg_match('/^in_[A-Za-z0-9_]+$/', $id) !== 1) {
-        error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created');
+        $itemId = is_array($item) ? (string) ($item['id'] ?? '') : '';
+        if (preg_match('/^ii_[A-Za-z0-9_]+$/', $itemId) === 1) {
+            // Left pending, it would be charged with the next subscription invoice, and never credited.
+            ark_stripe_api('/v1/invoiceitems/' . $itemId, [], 'DELETE');
+        }
+        $reason = ark_stripe_failure(is_array($item) && isset($item['id']) ? $invoice : $item);
+        error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created: ' . $reason);
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([ark_now(), $reason, $customerId]);
+        ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
         return;
     }
+    $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
+        ->execute([$customerId]);
     ark_stripe_api('/v1/invoices/' . $id . '/finalize', []);
     ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
 }
 
-/**
- * Calls Stripe's API with the restricted key in config.php (form-encoded, as Stripe takes it).
- * Returns the decoded answer, or null when the key is missing or Stripe could not be reached.
- */
+/** Why a Stripe call did not give what was asked, in Stripe's own code and words, for the board. */
+function ark_stripe_failure(?array $answer): string
+{
+    if ($answer === null) {
+        return 'Stripe could not be reached.';
+    }
+    $error = is_array($answer['error'] ?? null) ? $answer['error'] : [];
+    $code = (string) ($error['code'] ?? $error['type'] ?? 'unknown');
+    $message = (string) ($error['message'] ?? 'no answer');
+    return mb_substr(preg_replace('/[^\P{C}]+/u', ' ', $code . ': ' . $message) ?? $code, 0, 300);
+}
+
 /** Whether Stripe works out VAT on what BlackArk charges (on by default; Amgad, 15 Dec 2026, #240). */
 function ark_stripe_tax(): bool
 {
@@ -915,14 +946,18 @@ function ark_checkout_form(array $form): array
     return $form;
 }
 
-function ark_stripe_api(string $path, array $form): ?array
+/**
+ * Calls Stripe's API with the restricted key in config.php (form-encoded, as Stripe takes it).
+ * Returns the decoded answer, or null when the key is missing or Stripe could not be reached.
+ */
+function ark_stripe_api(string $path, array $form, string $method = 'POST'): ?array
 {
     $key = (string) ark_config('stripe_api_key', '');
     if ($key === '') {
         return null;
     }
     $context = stream_context_create(['http' => [
-        'method' => 'POST',
+        'method' => $method,
         'header' => "Authorization: Bearer $key\r\nContent-Type: application/x-www-form-urlencoded\r\n",
         'content' => http_build_query($form, '', '&'),
         'timeout' => 15,
@@ -1215,7 +1250,87 @@ function ark_has_phone_addon(PDO $db, string $customerId): bool
     $known = $db->prepare("SELECT 1 FROM phone_accounts WHERE customer_id = ?
         UNION SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND (',' || addons || ',') LIKE '%,phone,%'");
     $known->execute([$customerId, $customerId]);
-    return (bool) $known->fetchColumn();
+    return (bool) $known->fetchColumn() || ark_phone_addon_active($db, $customerId);
+}
+
+/**
+ * The phone answering add-on bought from inside the app (Amgad's test, 15 Dec 2026: no copy-paste,
+ * no step at BlackArk). One row per customer, written by the Stripe webhook once the first block is
+ * paid. `mode` is "item" when the add-on is an item on the customer's licence subscription (the key
+ * carries it), or "subscription" when it has a subscription of its own (bought on a trial; renew/
+ * then signs the app BlackArk's word that it is on, and a licence bought later carries it). Status:
+ * active, past_due, cancelled, or failed (paid for the block, but Stripe did not add the item).
+ */
+function ark_phone_addons_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS phone_addons (
+        customer_id TEXT PRIMARY KEY,
+        mode TEXT NOT NULL,
+        subscription_id TEXT,
+        item_id TEXT,
+        session_id TEXT,
+        status TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    )');
+    $db->exec('CREATE INDEX IF NOT EXISTS phone_addons_subscription ON phone_addons (subscription_id)');
+}
+
+/** Whether this customer's phone add-on, bought in the app, is on (paid, or Stripe still retrying). */
+/** How long a phone add-on whose payment failed stays on while Stripe retries. */
+const ARK_ADDON_PAST_DUE_DAYS = 14;
+
+function ark_phone_addon_active(PDO $db, string $customerId): bool
+{
+    ark_phone_addons_table($db);
+    // A failed payment leaves it on while Stripe retries, for at most ARK_ADDON_PAST_DUE_DAYS.
+    $find = $db->prepare("SELECT 1 FROM phone_addons WHERE customer_id = ?
+        AND (status = 'active' OR (status = 'past_due' AND updated_at >= ?))");
+    $find->execute([$customerId, time() - ARK_ADDON_PAST_DUE_DAYS * 86400]);
+    return (bool) $find->fetchColumn();
+}
+
+/**
+ * The phone add-on's Stripe price for a subscription billed by `interval` ('month', or 'year' on an
+ * annual licence, #192: Stripe keeps one billing period per subscription); null while not set.
+ */
+function ark_phone_addon_price(string $interval): ?string
+{
+    $prices = (array) ark_config('stripe_buy', []);
+    $price = (string) ($prices[$interval === 'year' ? 'phone_annual' : 'phone'] ?? '');
+    return preg_match('/^price_[A-Za-z0-9_]{1,80}$/', $price) === 1 ? $price : null;
+}
+
+/** The add-on's monthly price in cents excl. VAT, as the checkout states it; null while not set. */
+function ark_phone_addon_cents(): ?int
+{
+    $cents = ark_config('phone_addon_monthly_cents', null);
+    return is_int($cents) && $cents > 0 ? $cents : null;
+}
+
+/**
+ * BlackArk's signed word to one install that this customer's add-ons are on (15 Dec 2026), for an
+ * add-on with a subscription of its own, which no licence key carries: payload base64url JSON
+ * {v, action "addons", customer, installId, addons, at}, a dot, and the Ed25519 signature with the
+ * licence key, like the confirmation. The app trusts it for that install only, and only for a few
+ * days, so it lapses by itself once renew/ stops sending it. Null when this server cannot sign.
+ */
+function ark_sign_addons(string $customerId, string $installId, array $addons): ?string
+{
+    $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
+    if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
+        return null;
+    }
+    $payload = [
+        'v' => 1,
+        'action' => 'addons',
+        'customer' => $customerId,
+        'installId' => $installId,
+        'addons' => array_values($addons),
+        'at' => ark_now(),
+    ];
+    $encoded = ark_base64url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    return $encoded . '.' . ark_base64url(sodium_crypto_sign_detached($encoded, $secret));
 }
 
 /**
@@ -1485,25 +1600,65 @@ function ark_board_flush(PDO $db, int $limit = 10): int
  */
 const ARK_SUBPROFILE_LOOKUP = 'arkagent_subprofile_monthly_eur';
 const ARK_SUBPROFILE_CENTS = 1500;
+/**
+ * The annual twin (Amgad, 1 Dec 2026, #192): EUR 144 a year, 12 months less 20%, for a sub-profile on
+ * an annual subscription, because Stripe keeps one billing period per subscription.
+ */
+const ARK_SUBPROFILE_ANNUAL_LOOKUP = 'arkagent_subprofile_annual_eur';
+const ARK_SUBPROFILE_ANNUAL_CENTS = 14400;
 const ARK_SUBPROFILE_MAX = 50;
 /** At most this many more sub-profiles in one change (security review of v0.1.54, F7). */
 const ARK_SUBPROFILE_STEP = 5;
 
-function ark_subprofile_price(): ?string
+/**
+ * The live sub-profile prices, by billing period: ['month' => id|null, 'year' => id|null]. A price is
+ * left out (null) when it is missing, inactive, or differs from what the customer is shown.
+ */
+function ark_subprofile_prices(): array
 {
-    $answer = ark_stripe_get('/v1/prices', ['lookup_keys' => [ARK_SUBPROFILE_LOOKUP], 'active' => 'true', 'limit' => 1]);
-    $price = $answer['data'][0] ?? null;
-    if (
-        !is_array($price) || ($price['lookup_key'] ?? '') !== ARK_SUBPROFILE_LOOKUP || ($price['active'] ?? false) !== true
-        || (int) ($price['unit_amount'] ?? -1) !== ARK_SUBPROFILE_CENTS || strtolower((string) ($price['currency'] ?? '')) !== 'eur'
-        || ($price['type'] ?? '') !== 'recurring' || ($price['recurring']['interval'] ?? '') !== 'month'
-        || ($price['tax_behavior'] ?? '') !== 'exclusive'
-        || preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($price['id'] ?? '')) !== 1
-    ) {
-        error_log('ark-subprofile: the Stripe price is missing or differs from EUR 15 a month.');
-        return null;
+    $want = [
+        'month' => [ARK_SUBPROFILE_LOOKUP, ARK_SUBPROFILE_CENTS],
+        'year' => [ARK_SUBPROFILE_ANNUAL_LOOKUP, ARK_SUBPROFILE_ANNUAL_CENTS],
+    ];
+    $answer = ark_stripe_get('/v1/prices', ['lookup_keys' => [ARK_SUBPROFILE_LOOKUP, ARK_SUBPROFILE_ANNUAL_LOOKUP], 'active' => 'true', 'limit' => 2]);
+    $found = ['month' => null, 'year' => null];
+    foreach ((array) ($answer['data'] ?? []) as $price) {
+        foreach ($want as $interval => [$lookup, $cents]) {
+            if (
+                is_array($price) && ($price['lookup_key'] ?? '') === $lookup && ($price['active'] ?? false) === true
+                && (int) ($price['unit_amount'] ?? -1) === $cents && strtolower((string) ($price['currency'] ?? '')) === 'eur'
+                && ($price['type'] ?? '') === 'recurring' && ($price['recurring']['interval'] ?? '') === $interval
+                && ($price['tax_behavior'] ?? '') === 'exclusive'
+                && preg_match('/^price_[A-Za-z0-9]{1,80}$/', (string) ($price['id'] ?? '')) === 1
+            ) {
+                $found[$interval] = (string) $price['id'];
+            }
+        }
     }
-    return (string) $price['id'];
+    return $found;
+}
+
+/** The sub-profile price for a billing period ('month', or 'year' on an annual subscription), or null. */
+function ark_subprofile_price(string $interval = 'month'): ?string
+{
+    $price = ark_subprofile_prices()[$interval] ?? null;
+    if ($price === null) {
+        error_log('ark-subprofile: the Stripe price is missing or differs from ' . ($interval === 'year' ? 'EUR 144 a year.' : 'EUR 15 a month.'));
+    }
+    return $price;
+}
+
+/** How a Stripe subscription is billed: 'month' or 'year', from its plan item; null when unknown. */
+function ark_subscription_interval(string $subscription): ?string
+{
+    $sub = ark_stripe_get('/v1/subscriptions/' . rawurlencode($subscription), []);
+    foreach ((array) ($sub['items']['data'] ?? []) as $one) {
+        $interval = (string) ($one['price']['recurring']['interval'] ?? '');
+        if (in_array($interval, ['month', 'year'], true)) {
+            return $interval;
+        }
+    }
+    return null;
 }
 
 /**
@@ -1601,9 +1756,10 @@ function ark_subprofile_paid(PDO $db, string $customer): array
     $sub = ark_stripe_get('/v1/subscriptions/' . rawurlencode($subscription), []);
     $status = (string) ($sub['status'] ?? '');
     $quantity = 0;
-    $price = ark_subprofile_price();
+    // Monthly, or the annual twin on an annual subscription (#192).
+    $ours = array_values(array_filter(ark_subprofile_prices()));
     foreach ((array) ($sub['items']['data'] ?? []) as $one) {
-        if ($price !== null && ($one['price']['id'] ?? '') === $price) {
+        if (in_array((string) ($one['price']['id'] ?? ''), $ours, true)) {
             $quantity = (int) ($one['quantity'] ?? 0);
             if ($item === '') {
                 $item = (string) ($one['id'] ?? '');

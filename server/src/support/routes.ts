@@ -62,6 +62,11 @@ export function supportRoutes(
   });
 
   const read = async (raw: unknown) => body.safeParse(raw);
+  /** The signed-in person's own address, from the session; never taken from the request body. */
+  const actorEmail = (context: { var: { actor: unknown } }) => {
+    const email = (context.var.actor as { email?: unknown }).email;
+    return typeof email === "string" ? email : null;
+  };
 
   app.post("/preview", async (context) => {
     const parsed = await read(await context.req.json().catch(() => null));
@@ -69,7 +74,10 @@ export function supportRoutes(
       return context.json({ error: "Write a subject and what happened." }, 400);
     try {
       return context.json({
-        payload: await service.preview(context.var.actor.id, parsed.data),
+        payload: await service.preview(context.var.actor.id, {
+          ...parsed.data,
+          replyEmail: actorEmail(context),
+        }),
       });
     } catch (error) {
       if (error instanceof SupportUnavailableError)
@@ -90,7 +98,7 @@ export function supportRoutes(
         {
           request: await service.submit(
             context.var.actor.id,
-            input,
+            { ...input, replyEmail: actorEmail(context) },
             parsed.data.previewId,
           ),
         },

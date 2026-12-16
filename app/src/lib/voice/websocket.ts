@@ -1,4 +1,4 @@
-import { tNow } from "@/lib/i18n";
+import { storedLanguage, tNow } from "@/lib/i18n";
 import { decodePcm, encodePcm } from "./pcm";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
@@ -125,7 +125,8 @@ export const connectWebSocket: ConnectVoice = async ({
       credentials: "include",
       signal,
       headers: { "Content-Type": "application/json", "x-openbot-voice": "1" },
-      body: JSON.stringify({ channelId }),
+      // The call speaks and hears the language the person chose for the app (v0.1.72).
+      body: JSON.stringify({ channelId, language: storedLanguage() }),
     });
     const body: unknown = await response.json();
     if (!response.ok)

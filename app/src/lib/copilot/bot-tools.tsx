@@ -97,7 +97,7 @@ export function BotTools() {
   useFrontendTool({
     name: "read_bot",
     description:
-      "One existing digital employee in full, including the standing instructions it runs on. Use this when somebody asks for one like an existing digital employee — never paraphrase a role description you have not read.",
+      "One existing digital employee: its name, job title, whose it is, where it runs and the skills it holds. Its standing instructions are never shared. Use this when somebody asks for one like an existing digital employee, then ask them what the new one should do and must never do.",
     parameters: z.object({
       name: z
         .string()

@@ -13,6 +13,7 @@
  * number: it reaches the install as the media stream's own parameter, and no log line carries it.
  */
 import {
+  ACCOUNT_SID,
   type BalanceView,
   BUSY,
   balanceMessage,
@@ -20,8 +21,12 @@ import {
   CALL_SID,
   type CallPart,
   costOf,
+  DAY_MS,
   DEFAULT_RATES,
+  type DialMessage,
+  type DialRefusal,
   deskToTwilio,
+  dialRequest,
   E164,
   ENDED,
   forwardKind,
@@ -31,9 +36,16 @@ import {
   MARGIN_MS,
   MAX_CALL_MS,
   MINUTE_MS,
+  OUT_MAX_DAY,
+  OUT_MAX_LIVE,
+  OUT_PENDING_MS,
+  OUT_TIME_UP,
+  outgoingKind,
+  outgoingTwiml,
   PENDING_MS,
   parseBalanceView,
   parseDeskMessage,
+  parseDial,
   parseTwilioEvent,
   type Rates,
   REFRESH_MS,
@@ -70,6 +82,15 @@ type TwilioAttachment = {
   streamSid?: string;
   startedAt?: number;
   ended?: boolean;
+};
+
+/** An outgoing call (v0.1.72): its rate, when it was dialled, and whether it is still going. */
+type OutgoingRow = {
+  call: string;
+  request: string;
+  kind: "landline" | "mobile";
+  at: number;
+  live: number;
 };
 
 type MeterRow = {
@@ -113,6 +134,10 @@ export class LineObject {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS pending (key TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL)",
     );
+    // Outgoing calls of the last 24 hours, for the limits; never the number dialled.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS outgoing (call TEXT PRIMARY KEY, request TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, live INTEGER NOT NULL)",
+    );
     state.setWebSocketAutoResponse(platform.autoResponse(PING, PONG));
   }
 
@@ -144,6 +169,12 @@ export class LineObject {
   private meter(callId: string): MeterRow | undefined {
     return this.sql
       .exec<MeterRow>("SELECT * FROM meters WHERE call = ?", callId)
+      .toArray()[0];
+  }
+
+  private outgoing(callId: string): OutgoingRow | undefined {
+    return this.sql
+      .exec<OutgoingRow>("SELECT * FROM outgoing WHERE call = ?", callId)
       .toArray()[0];
   }
 
@@ -294,7 +325,10 @@ export class LineObject {
   private async cut(callId: string, why: string) {
     this.sql.exec("UPDATE meters SET ending = 1 WHERE call = ?", callId);
     this.toDesk({ type: "call.ending", callId });
-    const ok = await this.redirect(callId, TIME_UP);
+    const ok = await this.redirect(
+      callId,
+      this.outgoing(callId) ? OUT_TIME_UP : TIME_UP,
+    );
     this.log(
       `call ${callId} line=${this.line()?.name}: ${why}; ${ok ? "ended" : "END FAILED"}`,
     );
@@ -310,7 +344,9 @@ export class LineObject {
     }
     const rates = this.rates();
     const forwarded = meter.forward ? rates[meter.forward] : 0;
-    const next = rates.incoming + forwarded;
+    const out = this.outgoing(meter.call);
+    // An outgoing call pays its own rate a minute, and no incoming minute.
+    const next = out ? rates[out.kind] : rates.incoming + forwarded;
     if (this.available() < next) {
       await this.cut(meter.call, "balance used up");
       return;
@@ -366,6 +402,14 @@ export class LineObject {
   private async transfer(callId: string, why: string) {
     const line = this.line();
     if (!line) return;
+    if (this.outgoing(callId)) {
+      // An outgoing call is never put through to the fallback: it ends.
+      const ok = await this.redirect(callId, "<Hangup/>");
+      this.log(
+        `call ${callId} line=${line.name}: ${why}, outgoing call ${ok ? "hung up" : "HANG-UP FAILED"}`,
+      );
+      return;
+    }
     const meter = this.meter(callId);
     if (this.customer() && meter && !meter.forward && line.fallback) {
       if (meter.ending) return;
@@ -614,7 +658,19 @@ export class LineObject {
     this.toDesk({ type: "call.status", callId, status, duration });
     const release = () =>
       this.sql.exec("DELETE FROM meters WHERE call = ?", callId);
-    if (status === "completed" && duration > 0) {
+    const out = this.outgoing(callId);
+    if (out && ENDED.includes(status))
+      this.sql.exec("UPDATE outgoing SET live = 0 WHERE call = ?", callId);
+    if (out && status === "completed" && duration > 0) {
+      this.sql.exec("UPDATE meters SET ending = 1 WHERE call = ?", callId);
+      await this.charge(
+        callId,
+        [{ kind: out.kind, seconds: duration }],
+        release,
+      );
+    } else if (out) {
+      if (ENDED.includes(status)) release();
+    } else if (status === "completed" && duration > 0) {
       // Ended: no more minutes; what it set aside stays until the charge is taken or queued.
       this.sql.exec("UPDATE meters SET ending = 1 WHERE call = ?", callId);
       await this.charge(
@@ -658,6 +714,12 @@ export class LineObject {
   }
 
   private async onDeskMessage(raw: string) {
+    const dial = parseDial(raw);
+    if (dial) {
+      await this.dial(dial);
+      await this.reschedule();
+      return;
+    }
     const message = parseDeskMessage(raw);
     if (!message) return;
     // Only this line's calls are in this object: an install can act on no other.
@@ -710,13 +772,24 @@ export class LineObject {
       } satisfies TwilioAttachment);
       this.calls.set(entry.call, socket);
       const from = event.start.customParameters?.from ?? "";
+      const out = this.outgoing(entry.call);
       if (
-        !this.toDesk({
-          type: "call.start",
-          callId: entry.call,
-          from: E164.test(from) ? from : "",
-          to: line.number,
-        })
+        !this.toDesk(
+          out
+            ? {
+                type: "call.start",
+                callId: entry.call,
+                direction: "outgoing",
+                requestId: out.request,
+                from: line.number,
+              }
+            : {
+                type: "call.start",
+                callId: entry.call,
+                from: E164.test(from) ? from : "",
+                to: line.number,
+              },
+        )
       ) {
         // The install went away between the webhook and the stream: hand the caller over.
         await this.transfer(entry.call, "install gone before the stream");
@@ -734,6 +807,121 @@ export class LineObject {
     }
     const message = twilioToDesk(event, attachment.callId);
     if (message) this.toDesk(message);
+  }
+
+  /**
+   * The install asks for an outgoing call (v0.1.72). The relay alone decides: a Greek number that is
+   * not premium rate, a line a customer pays for, blackark.uk answering, the first minute paid for,
+   * and the limits (OUT_MAX_LIVE at once, OUT_MAX_DAY in 24 hours). The minute is set aside before
+   * Twilio is asked to dial, and the call is then held to the balance minute by minute like any other.
+   */
+  private async dial(message: DialMessage) {
+    const reply = (
+      result: { ok: true; callId: string } | { ok: false; reason: DialRefusal },
+    ) =>
+      this.toDesk({
+        type: "dial.result",
+        requestId: message.requestId,
+        ...result,
+      });
+    const line = this.line();
+    const name = line?.name;
+    const kind = outgoingKind(message.to);
+    if (!kind) return reply({ ok: false, reason: "number" });
+    if (!line || !this.customer())
+      return reply({ ok: false, reason: "not-billed" });
+    if (!ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? ""))
+      return reply({ ok: false, reason: "unavailable" });
+    const now = Date.now();
+    this.sql.exec("DELETE FROM outgoing WHERE at < ?", now - DAY_MS);
+    const [counts] = this.sql
+      .exec<{ live: number; day: number }>(
+        "SELECT COALESCE(SUM(live), 0) AS live, COUNT(*) AS day FROM outgoing",
+      )
+      .toArray();
+    // One call per request: a request id seen today (being dialled, on a call or done) is not
+    // dialled again, so its place-holder and meter can never be overwritten.
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM outgoing WHERE request = ?",
+        message.requestId,
+      )
+      .toArray();
+    if ((seen?.n ?? 0) > 0) return reply({ ok: false, reason: "failed" });
+    if ((counts?.live ?? 0) >= OUT_MAX_LIVE)
+      return reply({ ok: false, reason: "limit-live" });
+    if ((counts?.day ?? 0) >= OUT_MAX_DAY)
+      return reply({ ok: false, reason: "limit-day" });
+    // Counted at once, before anything is awaited, so that requests sent together cannot all pass
+    // the limits; given back if the call is not placed. Held under the request until Twilio names it.
+    const hold = `out-${message.requestId}`;
+    this.sql.exec(
+      "INSERT OR REPLACE INTO outgoing (call, request, kind, at, live) VALUES (?, ?, ?, ?, 1)",
+      hold,
+      message.requestId,
+      kind,
+      now,
+    );
+    const view = await this.balance();
+    if (!view) {
+      this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+      return reply({ ok: false, reason: "unreachable" });
+    }
+    this.tellDesk(view);
+    const rate = this.rates()[kind];
+    if (this.available() < rate) {
+      this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+      this.log(`line=${name}: outgoing call refused, balance used up`);
+      return reply({ ok: false, reason: "balance" });
+    }
+    this.sql.exec(
+      "INSERT OR REPLACE INTO meters (call, started, minutes, reserved, reserved_forward, forward, ending) VALUES (?, ?, 1, ?, 0, NULL, 0)",
+      hold,
+      now,
+      rate,
+    );
+    const key = randomKey();
+    const base = this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+    const host = new URL(base).host;
+    const request = dialRequest(
+      this.env.TWILIO_ACCOUNT_SID,
+      this.env.TWILIO_AUTH_TOKEN,
+      {
+        from: line.number,
+        to: message.to,
+        twiml: outgoingTwiml(`wss://${host}/twilio/media/${line.name}`, key),
+        statusCallback: `${base}/twilio/status`,
+      },
+    );
+    const response = await this.platform
+      .fetch(request.url, request.init)
+      .catch(() => null);
+    const sid = response?.ok
+      ? String(
+          (
+            (await response.json().catch(() => null)) as {
+              sid?: unknown;
+            } | null
+          )?.sid ?? "",
+        )
+      : "";
+    if (!CALL_SID.test(sid)) {
+      this.sql.exec("DELETE FROM meters WHERE call = ?", hold);
+      this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+      this.log(`line=${name}: outgoing call NOT PLACED (Twilio refused)`);
+      return reply({ ok: false, reason: "failed" });
+    }
+    this.sql.exec("UPDATE meters SET call = ? WHERE call = ?", sid, hold);
+    this.sql.exec("UPDATE outgoing SET call = ? WHERE call = ?", sid, hold);
+    // The key lives as long as the call may ring (`at` is set ahead to allow for it).
+    this.sql.exec(
+      "INSERT INTO pending (key, call, at) VALUES (?, ?, ?)",
+      await sha256HexWeb(key),
+      sid,
+      now + OUT_PENDING_MS - PENDING_MS,
+    );
+    this.log(`call ${sid} line=${name}: outgoing call placed (${kind})`);
+    return reply({ ok: true, callId: sid });
   }
 
   /** Tells the install once that a call's stream ended (the mark survives hibernation). */

@@ -16,6 +16,11 @@
  *
  * KEPT. Per call: the time, the caller's number, how long it lasted, the outcome, a one-line summary
  * and any callback. No audio and no transcript.
+ *
+ * OUTGOING CALLS (v0.1.72). Off until an administrator allows them (`phone_features`). Each one is a
+ * request the person approved (`call-tool.ts`); this asks the relay to dial on the first connected
+ * line, and the relay checks the number, the balance and the limits and charges it. An approval call
+ * (phone approval, P2 idea 10) rings its owner the same way, when its own switch is on.
  */
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -27,13 +32,42 @@ import {
   encryptSecret,
 } from "../credentials";
 import type { Database } from "../db/client";
-import { type PhoneLineHours, phoneCalls, phoneLine } from "../db/schema";
+import {
+  type PhoneLineHours,
+  phoneCalls,
+  phoneFeatures,
+  phoneLine,
+} from "../db/schema";
 import {
   type CallRecord,
+  outgoingRules,
   phoneRules,
   type SpeechConnect,
   startCallBridge,
+  startScriptedCall,
 } from "./bridge";
+import type { DialOutcome, OutgoingDial } from "./call-tool";
+
+/** The administrator's switches (v0.1.72). */
+export type PhoneFeatures = { outgoingCalls: boolean; approvalCalls: boolean };
+
+/**
+ * What an approval call does on the phone (phone/service.ts): what to say when it is answered, what
+ * to say after each key, and that it ended. Set by the deployment once both services exist.
+ */
+export type ApprovalCallHooks = {
+  answered(callId: string): Promise<string | null>;
+  digit(
+    callId: string,
+    digit: string,
+  ): Promise<{ say: string; ended: boolean } | null>;
+  ended(callId: string): Promise<void>;
+};
+
+/** How long the relay has to answer a dial request. */
+const DIAL_WAIT_MS = 15_000;
+/** An outgoing call that never started is forgotten after this. */
+const OUTGOING_FORGET_MS = 3 * 60_000;
 
 /** The first number's line. Each further number is `line-<8 hex>`. */
 export const FIRST_LINE = "line";
@@ -141,6 +175,7 @@ export type PhoneCallView = {
   lineId: string | null;
   agentId: string | null;
   fromNumber: string;
+  direction: string;
   startedAt: string;
   durationSeconds: number | null;
   outcome: string;
@@ -264,6 +299,24 @@ export function createPhoneLineService(
     bridge: ReturnType<typeof startCallBridge> | null;
   };
   const live = new Map<string, Live>();
+
+  /** Outgoing calls asked of the relay, by request id, until they start or are forgotten. */
+  type OutgoingAsk =
+    | ({ kind: "employee" } & OutgoingDial)
+    | { kind: "approval"; to: string; approvalCallId: string };
+  type Outgoing = OutgoingAsk & { lineId: string; callId?: string };
+  const outgoing = new Map<string, Outgoing>();
+  const dialWaits = new Map<string, (outcome: DialOutcome) => void>();
+  /** Approval calls being read out, by the relay's call id. */
+  const scripted = new Map<
+    string,
+    {
+      approvalCallId: string;
+      session: ReturnType<typeof startScriptedCall>;
+      lineId: string;
+    }
+  >();
+  let approvalHooks: ApprovalCallHooks | null = null;
 
   const openSocket =
     dependencies.openSocket ??
@@ -507,6 +560,7 @@ export function createPhoneLineService(
       lineId: row.lineId,
       agentId: row.agentId,
       fromNumber: row.fromNumber,
+      direction: row.direction,
       startedAt: row.startedAt.toISOString(),
       durationSeconds: row.durationSeconds,
       outcome: row.outcome,
@@ -529,6 +583,301 @@ export function createPhoneLineService(
       .where(and(eq(phoneCalls.id, id), isNull(phoneCalls.callbackDoneAt)))
       .returning({ id: phoneCalls.id });
     return done.length > 0;
+  }
+
+  // ---- the administrator's switches and outgoing calls (v0.1.72) -----------------------------
+
+  async function features(): Promise<PhoneFeatures> {
+    const [row] = await database
+      .select()
+      .from(phoneFeatures)
+      .where(eq(phoneFeatures.id, "phone"));
+    return {
+      outgoingCalls: row?.outgoingCalls ?? false,
+      approvalCalls: row?.approvalCalls ?? false,
+    };
+  }
+
+  async function setFeatures(
+    actorUserId: string,
+    patch: Partial<PhoneFeatures>,
+  ): Promise<PhoneFeatures> {
+    if (!(await dependencies.allowed())) {
+      throw new PhoneLineRefusedError(NOT_ORDERED);
+    }
+    const next = { ...(await features()), ...patch };
+    await database
+      .insert(phoneFeatures)
+      .values({ id: "phone", ...next, updatedBy: actorUserId })
+      .onConflictDoUpdate({
+        target: phoneFeatures.id,
+        set: { ...next, updatedBy: actorUserId, updatedAt: new Date() },
+      });
+    await recordAuditEvent(auditStore, {
+      eventType: "phone.features_changed",
+      targetType: "phone_line",
+      targetId: FIRST_LINE,
+      actorUserId,
+      payload: next,
+    });
+    return next;
+  }
+
+  /** The add-on is on and a line is set up and switched on. */
+  async function lineReady(): Promise<boolean> {
+    if (!(await dependencies.allowed())) return false;
+    return (await loadAll()).some((row) => row.enabled);
+  }
+
+  /** Whether outgoing calls may be asked for now (the tool is offered, an approval dials). */
+  async function outgoingAllowed(): Promise<boolean> {
+    return (await features()).outgoingCalls && (await lineReady());
+  }
+
+  /** Whether a waiting approval may ring its owner through the line. */
+  async function approvalCallsOn(): Promise<boolean> {
+    return (await features()).approvalCalls && (await lineReady());
+  }
+
+  /** Asks the relay to dial, on the first line connected now; the relay decides. */
+  async function askRelay(
+    entry: OutgoingAsk,
+    to: string,
+  ): Promise<{ outcome: DialOutcome; lineId: string | null }> {
+    const rows = (await loadAll()).filter((row) => row.enabled);
+    const row = rows.find(
+      (candidate) =>
+        connection(candidate.id).status === "connected" &&
+        connections.get(candidate.id)?.socket?.readyState === WebSocket.OPEN,
+    );
+    if (!row)
+      return { outcome: { ok: false, reason: "not-connected" }, lineId: null };
+    const requestId = `out_${randomBytes(12).toString("hex")}`;
+    outgoing.set(requestId, { ...entry, lineId: row.id });
+    const outcome = await new Promise<DialOutcome>((resolve) => {
+      const timer = setTimeout(
+        () => resolve({ ok: false, reason: "no-answer-from-relay" }),
+        DIAL_WAIT_MS,
+      );
+      dialWaits.set(requestId, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      sendToRelay(row.id, { type: "dial", requestId, to });
+    });
+    dialWaits.delete(requestId);
+    const held = outgoing.get(requestId);
+    if (!outcome.ok || !held) {
+      outgoing.delete(requestId);
+    } else {
+      held.callId = outcome.callId;
+      setTimeout(() => {
+        // Never answered, or long over: nothing more will come for it.
+        if (outgoing.get(requestId) === held) outgoing.delete(requestId);
+      }, OUTGOING_FORGET_MS).unref?.();
+    }
+    return { outcome, lineId: row.id };
+  }
+
+  /** An outgoing call for a digital employee, approved by the person (call-tool.ts). */
+  async function dial(input: OutgoingDial): Promise<DialOutcome> {
+    if (!(await outgoingAllowed())) {
+      return { ok: false, reason: "unavailable" };
+    }
+    const { outcome, lineId } = await askRelay(
+      { kind: "employee", ...input },
+      input.to,
+    );
+    if (!outcome.ok) {
+      await recordAuditEvent(auditStore, {
+        eventType: "phone.outgoing_refused",
+        targetType: "approval",
+        targetId: input.approvalId,
+        actorUserId: input.ownerUserId,
+        payload: { agent: input.agentId, reason: outcome.reason },
+      });
+      return outcome;
+    }
+    await database
+      .insert(phoneCalls)
+      .values({
+        callId: outcome.callId,
+        lineId,
+        agentId: input.agentId,
+        fromNumber: input.to.slice(0, 32),
+        direction: "outgoing",
+        summary: input.purpose.slice(0, 300),
+      })
+      .onConflictDoNothing();
+    await recordAuditEvent(auditStore, {
+      eventType: "phone.outgoing_placed",
+      targetType: "phone_line",
+      targetId: lineId ?? FIRST_LINE,
+      actorUserId: input.ownerUserId,
+      payload: {
+        call: outcome.callId,
+        agent: input.agentId,
+        approval: input.approvalId,
+      },
+    });
+    return outcome;
+  }
+
+  /** Rings the owner about a waiting approval (phone approval, P2 idea 10). */
+  async function ringForApproval(input: {
+    to: string;
+    callId: string;
+  }): Promise<DialOutcome> {
+    if (!(await approvalCallsOn())) return { ok: false, reason: "unavailable" };
+    const { outcome } = await askRelay(
+      { kind: "approval", to: input.to, approvalCallId: input.callId },
+      input.to,
+    );
+    return outcome;
+  }
+
+  /** The person answered an outgoing call: the employee, or the approval call, takes it. */
+  async function answerOutgoing(
+    lineId: string,
+    callId: string,
+    requestId: string,
+  ) {
+    const entry = outgoing.get(requestId);
+    outgoing.delete(requestId);
+    const row = await load(lineId);
+    if (!entry || entry.callId !== callId || entry.lineId !== lineId || !row) {
+      // Nobody here asked for this call (or it was forgotten): it ends.
+      sendToRelay(lineId, { type: "hangup", callId });
+      return;
+    }
+    let apiKey: string;
+    try {
+      apiKey = await secret(row.speechCredentialId);
+    } catch {
+      sendToRelay(lineId, { type: "hangup", callId });
+      return;
+    }
+    if (entry.kind === "approval") {
+      const hooks = approvalHooks;
+      if (!hooks) {
+        sendToRelay(lineId, { type: "hangup", callId });
+        return;
+      }
+      const session = startScriptedCall({
+        callId,
+        model: row.speechModel,
+        apiKey,
+        voice: row.voice,
+        relay: (message) => sendToRelay(lineId, message),
+        connect: dependencies.connectSpeech,
+        onEnd: () => {
+          if (scripted.get(callId)?.session !== session) return;
+          scripted.delete(callId);
+          void hooks.ended(entry.approvalCallId).catch(() => undefined);
+        },
+      });
+      scripted.set(callId, {
+        approvalCallId: entry.approvalCallId,
+        session,
+        lineId,
+      });
+      session.say((await hooks.answered(entry.approvalCallId)) ?? "");
+      return;
+    }
+    const employee = await dependencies.employee(
+      entry.ownerUserId,
+      entry.agentId,
+    );
+    if (!employee) {
+      sendToRelay(lineId, { type: "hangup", callId });
+      return;
+    }
+    live.set(callId, { lineId, agentId: entry.agentId, bridge: null });
+    const business = await dependencies.business();
+    const blockAmka = await dependencies.blockAmka();
+    await recordAuditEvent(auditStore, {
+      eventType: "phone.call_answered",
+      targetType: "phone_line",
+      targetId: lineId,
+      initiator: { kind: "deployment" },
+      payload: { call: callId, agent: entry.agentId, direction: "outgoing" },
+    });
+    if (!live.has(callId)) return;
+    const bridge = startCallBridge({
+      callId,
+      from: entry.to,
+      model: row.speechModel,
+      apiKey,
+      voice: row.voice,
+      instructions: [
+        outgoingRules({
+          business,
+          employee: employee.name,
+          title: employee.title,
+          purpose: entry.purpose,
+          blockAmka,
+        }),
+        "",
+        "Your standing instruction follows.",
+        employee.instruction,
+      ].join("\n"),
+      greeting: `Καλημέρα σας, είμαι ${employee.name} από ${business} και σας καλώ εκ μέρους της επιχείρησης. ${entry.purpose}`,
+      blockAmka,
+      afterHours: false,
+      outgoing: true,
+      maxMs: 14 * 60_000,
+      relay: (message) => sendToRelay(lineId, message),
+      connect: dependencies.connectSpeech,
+      onEnd: (record) => {
+        live.delete(callId);
+        void logEnd(lineId, callId, record);
+      },
+    });
+    const held = live.get(callId);
+    if (held) held.bridge = bridge;
+    else bridge.ended();
+  }
+
+  /** A key the person pressed on an approval call: the server decides, the call reads the answer. */
+  async function approvalDigit(callId: string, digit: string) {
+    const call = scripted.get(callId);
+    const hooks = approvalHooks;
+    if (!call || !hooks) return;
+    const next = await hooks.digit(call.approvalCallId, digit);
+    if (!next) return;
+    call.session.say(next.say);
+    if (next.ended) {
+      // Let the last line play, then the call ends.
+      setTimeout(() => {
+        sendToRelay(call.lineId, { type: "hangup", callId });
+      }, 6000).unref?.();
+    }
+  }
+
+  /** An outgoing call that ended without being answered. */
+  async function outgoingUnanswered(lineId: string, callId: string) {
+    for (const [requestId, entry] of outgoing) {
+      if (entry.callId !== callId || entry.lineId !== lineId) continue;
+      outgoing.delete(requestId);
+      if (entry.kind === "approval") {
+        await approvalHooks?.ended(entry.approvalCallId).catch(() => undefined);
+        return;
+      }
+      await database
+        .update(phoneCalls)
+        .set({ endedAt: new Date(), outcome: "no_answer" })
+        .where(
+          and(eq(phoneCalls.callId, callId), eq(phoneCalls.lineId, lineId)),
+        );
+      await recordAuditEvent(auditStore, {
+        eventType: "phone.call_ended",
+        targetType: "phone_line",
+        targetId: lineId,
+        initiator: { kind: "deployment" },
+        payload: { call: callId, outcome: "no_answer", direction: "outgoing" },
+      });
+      return;
+    }
   }
 
   // ---- answering ------------------------------------------------------------------------------
@@ -691,7 +1040,44 @@ export function createPhoneLineService(
         state.problem = null;
         state.backoff = 1000;
         return;
+      case "dial.result": {
+        const requestId =
+          typeof message.requestId === "string" ? message.requestId : "";
+        const wait = dialWaits.get(requestId);
+        // Only a request this line made.
+        if (!wait || outgoing.get(requestId)?.lineId !== lineId) return;
+        wait(
+          message.ok === true && typeof message.callId === "string"
+            ? { ok: true, callId: message.callId }
+            : {
+                ok: false,
+                reason:
+                  typeof message.reason === "string"
+                    ? message.reason
+                    : "failed",
+              },
+        );
+        return;
+      }
+      case "dtmf":
+        if (callId && typeof message.digit === "string")
+          void approvalDigit(callId, message.digit).catch(() => undefined);
+        return;
       case "call.start":
+        if (message.direction === "outgoing") {
+          if (callId && !call && typeof message.requestId === "string")
+            void answerOutgoing(lineId, callId, message.requestId).catch(
+              (error) => {
+                live.delete(callId);
+                console.error(
+                  "Phone line: could not take an outgoing call:",
+                  error instanceof Error ? error.message : error,
+                );
+                sendToRelay(lineId, { type: "hangup", callId });
+              },
+            );
+          return;
+        }
         if (callId && !call) {
           void answer(
             lineId,
@@ -714,11 +1100,28 @@ export function createPhoneLineService(
       case "call.end":
         if (own && !own.bridge) live.delete(callId);
         own?.bridge?.ended();
+        if (callId && scripted.get(callId)?.lineId === lineId)
+          scripted.get(callId)?.session.ended();
         return;
       case "phone.balance":
         balance = phoneBalanceFrom(message) ?? balance;
         return;
       case "call.status":
+        if (
+          callId &&
+          !call &&
+          !scripted.has(callId) &&
+          ["busy", "failed", "no-answer", "canceled"].includes(
+            String(message.status),
+          )
+        )
+          void outgoingUnanswered(lineId, callId).catch(() => undefined);
+        if (
+          callId &&
+          message.status === "completed" &&
+          scripted.get(callId)?.lineId === lineId
+        )
+          scripted.get(callId)?.session.ended();
         if (
           callId &&
           typeof message.duration === "number" &&
@@ -864,6 +1267,17 @@ export function createPhoneLineService(
     remove,
     calls,
     markCallbackDone,
+    features,
+    setFeatures,
+    outgoingAllowed,
+    approvalCallsOn,
+    lineReady,
+    dial,
+    ringForApproval,
+    /** What an approval call says and does on the phone; set once both services exist. */
+    useApprovalCalls(hooks: ApprovalCallHooks) {
+      approvalHooks = hooks;
+    },
     /** Starts answering every line set up. Safe to call once at start. */
     start() {
       stopped = false;
@@ -876,6 +1290,8 @@ export function createPhoneLineService(
       for (const lineId of [...connections.keys()]) hangUp(lineId);
       for (const call of live.values()) call.bridge?.ended();
       live.clear();
+      for (const call of scripted.values()) call.session.ended();
+      scripted.clear();
       await releaseLock?.();
       releaseLock = null;
     },

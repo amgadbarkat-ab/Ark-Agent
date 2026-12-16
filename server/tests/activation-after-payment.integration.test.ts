@@ -155,7 +155,11 @@ return [
   'license_public_key' => '${publicKeyToBase64(licenseKey.publicKey)}',
   'license_grace_days' => 7,
   'stripe_webhook_secret' => '${WEBHOOK_SECRET}',
-  'stripe_prices' => ['price_team' => ['plan' => 'team', 'seats' => 1]],
+  'stripe_prices' => ['price_team' => ['plan' => 'team', 'seats' => 1], 'price_phone' => ['addon' => 'phone']],
+  'stripe_buy' => ['phone' => 'price_phone', 'block' => 'price_block5h'],
+  'phone_addon_monthly_cents' => 2000,
+  'stripe_api_key' => 'rk_test_fake',
+  'stripe_api_base' => '${base.replace(/\/checkin$/, "")}/fakestripe',
   'public_base_url' => '${base}',
   'buy_link_secret' => 'buy-link-secret-for-tests-0123456789abcdef',
   'selfserve_trial_secret_key' => '${sodiumSecret(selfServeKey)}',
@@ -163,8 +167,24 @@ return [
 ];
 `,
   );
+  // A stand-in for Stripe's API: a checkout page, and the item it adds to a subscription.
+  for (const [path, answer] of [
+    [
+      "fakestripe/v1/checkout/sessions",
+      '{"id":"cs_test_fake","url":"https://checkout.stripe.com/c/pay/cs_test_fake"}',
+    ],
+    ["fakestripe/v1/subscription_items", '{"id":"si_phone_1"}'],
+  ] as const) {
+    mkdirSync(join(work, path), { recursive: true });
+    writeFileSync(
+      join(work, path, "index.php"),
+      `<?php file_put_contents(__DIR__ . '/sent.log', file_get_contents('php://input') . "\\n", FILE_APPEND); header('Content-Type: application/json'); echo '${answer}';`,
+    );
+  }
   server = spawn("php", ["-S", `127.0.0.1:${port}`, "-t", work], {
     stdio: "ignore",
+    // More than one at a time: the buy page asks the Stripe stand-in on this same server.
+    env: { ...process.env, PHP_CLI_SERVER_WORKERS: "4" },
   });
   for (let i = 0; i < 100; i++) {
     const ok = await fetch(`${base}/renew/`).then(
@@ -243,13 +263,17 @@ async function customerPays(customer: string, periodEnd: Date) {
   ).toBe(200);
 }
 
-function profileFile(customer: string, key: KeyObject = trialKey.privateKey) {
+function profileFile(
+  customer: string,
+  key: KeyObject = trialKey.privateKey,
+  endsAt = "2026-12-16T00:00:00Z",
+) {
   const profile = readProfile({
     v: 1,
     customer: { id: customer, name: customer },
     issuedAt: "2026-11-15T10:00:00Z",
     startsAt: "2026-11-16T00:00:00Z",
-    endsAt: "2026-12-16T00:00:00Z",
+    endsAt,
     plan: "team",
     createBlocked: true,
     roster: [],
@@ -323,6 +347,15 @@ function desktop(
     activation,
     view: async () => (await call("/")).activation as Record<string, unknown>,
     openBuyPage: () => call("/buying", { method: "POST" }),
+    addPhone: async () => {
+      const response = await app.request("/api/activation/phone-addon", {
+        method: "POST",
+      });
+      return {
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      };
+    },
     startTrial: (body: Record<string, unknown>) =>
       app.request("/api/activation/trial/start", {
         method: "POST",
@@ -666,6 +699,142 @@ describe.skipIf(!havePhp)(
         state: "paid",
         source: "license",
       });
+    });
+  },
+);
+
+describe.skipIf(!havePhp)(
+  "the phone answering add-on, bought from inside the app (Amgad's test, 15 Dec 2026)",
+  () => {
+    /** What Stripe sends once the add-on's checkout is paid, as the buy page opened it. */
+    function addonPaid(customer: string, mode: "item" | "subscription") {
+      const tag = customer.replace(/-/g, "");
+      return stripeSends({
+        id: `evt_addon_${tag}`,
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: `cs_test_${tag}addon`,
+            client_reference_id: customer,
+            customer: "cus_1",
+            subscription: mode === "subscription" ? `sub_${tag}phone` : null,
+            payment_status: "paid",
+            metadata: {
+              kind: "phone_addon",
+              mode,
+              customer_id: customer,
+              phone_blocks: "1",
+              proven: "1",
+              ...(mode === "item" ? { subscription_id: `sub_${tag}` } : {}),
+            },
+          },
+        },
+      });
+    }
+
+    test("on a trial: the signed link, the payment, and phone answering unlocks by itself", async () => {
+      const install = desktop(new Date().toISOString());
+      await install.trial.importProfile(
+        profileFile(
+          "demo-phonetrial",
+          trialKey.privateKey,
+          "2099-01-01T00:00:00Z",
+        ),
+      );
+      expect(await install.activation.addonEnabled("phone")).toBe(false);
+      const opened = await install.addPhone();
+      expect(opened.status).toBe(200);
+      expect(String(opened.body.buyUrl)).toMatch(
+        new RegExp(
+          `^${base.replace(/[.]/g, "\\.")}/buy/\\?customer=demo-phonetrial&e=\\d+&t=[A-Za-z0-9_-]{43}&addphone=1$`,
+        ),
+      );
+      // blackark.uk opens the checkout for this customer with that link.
+      const page = await fetch(String(opened.body.buyUrl), {
+        redirect: "manual",
+      });
+      expect(page.status).toBe(303);
+      expect(page.headers.get("location")).toStartWith(
+        "https://checkout.stripe.com/",
+      );
+      const stop = install.activation.startKeyFetch();
+      try {
+        expect(await addonPaid("demo-phonetrial", "subscription")).toBe(200);
+        // The install's own clock, moved on as time passes: it asks every 20 seconds.
+        expect(
+          await until(async () => {
+            install.advance(21_000);
+            return install.activation.addonEnabled("phone");
+          }),
+        ).toBe(true);
+      } finally {
+        stop();
+      }
+      expect((await install.view()).addons).toEqual(["phone"]);
+      // Bought: the button now says so instead of selling it again.
+      expect((await install.addPhone()).status).toBe(409);
+    });
+
+    test("with a licence: added to the subscription, and the new key reaches the app with nothing typed", async () => {
+      const install = desktop(new Date().toISOString());
+      await install.trial.importProfile(
+        profileFile(
+          "demo-phonepaid",
+          trialKey.privateKey,
+          "2099-01-01T00:00:00Z",
+        ),
+      );
+      await customerPays(
+        "demo-phonepaid",
+        new Date(Date.now() + 30 * 86_400_000),
+      );
+      expect(await install.activation.fetchKey()).toBe("activated");
+      expect(await install.activation.addonEnabled("phone")).toBe(false);
+      const opened = await install.addPhone();
+      expect(String(opened.body.buyUrl)).toContain("&addphone=1");
+      // A re-signed key replaces the one on file only when issued later, to the second: in life the
+      // add-on is bought minutes after the plan, here within the same second.
+      await Bun.sleep(1_100);
+      const stop = install.activation.startKeyFetch();
+      try {
+        expect(await addonPaid("demo-phonepaid", "item")).toBe(200);
+        // The install's own clock, moved on as time passes: it asks every 20 seconds.
+        expect(
+          await until(async () => {
+            install.advance(21_000);
+            return install.activation.addonEnabled("phone");
+          }),
+        ).toBe(true);
+      } finally {
+        stop();
+      }
+      expect(await install.view()).toMatchObject({
+        state: "paid",
+        source: "license",
+        addons: ["phone"],
+      });
+    });
+
+    test("when BlackArk cannot be reached, it says so plainly and opens nothing", async () => {
+      const install = desktop(
+        new Date().toISOString(),
+        trialKey.publicKey,
+        "renew",
+        "nowhere",
+      );
+      await install.trial.importProfile(
+        profileFile(
+          "demo-phoneoff",
+          trialKey.privateKey,
+          "2099-01-01T00:00:00Z",
+        ),
+      );
+      const opened = await install.addPhone();
+      expect(opened.status).toBe(503);
+      expect(opened.body.error).toBe(
+        "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
+      );
+      expect(opened.body.buyUrl).toBeUndefined();
     });
   },
 );

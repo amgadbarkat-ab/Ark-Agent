@@ -24,6 +24,13 @@
  * that this is that customer's install (its signed trial setup file, activation code or licence key,
  * exactly as BlackArk issued it; install-proof.ts). Nothing else: no conversation, name or file. A
  * key that comes back is applied exactly as a typed key is, so a payment unlocks the app by itself.
+ *
+ * THE DAILY CHECK-IN (v0.1.72; Amgad, 15 Dec 2026). An install activated by a licence key or a trial
+ * activation code checks in once a day to blackark.uk's check-in (`checkin/`, next to the licence
+ * address), as a trial profile's install always has, so the Control Board sees every install. Same
+ * request as the profile's (service.ts), with the key or code as its proof: the customer id, this
+ * install's random id, the version, the state and days left, and counts only (counts.ts). Not when
+ * the trial profile names a check-in address of its own: that install already reports there.
  */
 import type { KeyObject } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -41,6 +48,7 @@ import {
 import {
   CODE_PREFIX,
   decodeBase64Url,
+  TRIAL_ADDONS,
   type TrialAddon,
   TrialFormatError,
 } from "../../../shared/trial";
@@ -49,6 +57,7 @@ import { signedByAny } from "../../../shared/trial-sign";
 import type { Entitlement } from "../accounts/store";
 import type { Database } from "../db/client";
 import { activationState } from "../db/schema";
+import type { CheckInCounts } from "./counts";
 import { installIdentity, preActivationInstallId } from "./install-proof";
 import {
   TrialRefusedError,
@@ -138,11 +147,18 @@ export function keyFetchDue(state: {
   lastRenewAt: Date | null;
   failed: boolean;
   fastUntil: Date | null;
+  /**
+   * Until when the phone add-on's payment page is open (15 Dec 2026): every 20 seconds then, paid or
+   * not, since the add-on reaches a paid install as a new key too.
+   */
+  addonFastUntil?: Date | null;
   now: Date;
 }): boolean {
   const now = state.now.getTime();
   const since = (at: Date | null) =>
     at ? now - at.getTime() : Number.POSITIVE_INFINITY;
+  if (state.addonFastUntil && now < state.addonFastUntil.getTime())
+    return since(state.lastAttemptAt) >= FAST_EVERY;
   if (state.paid) {
     if (state.failed) return since(state.lastAttemptAt) >= 60 * MINUTE;
     return since(state.lastRenewAt) >= DAY - 5 * MINUTE;
@@ -184,6 +200,40 @@ export function readConfirmation(
       return null;
     }
     return { customer: raw.customer, installId: raw.installId, at };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * BlackArk's signed word that a customer's add-ons are on, for one install (renew/, 15 Dec 2026): for
+ * the phone add-on bought in the app on a subscription of its own, which no key carries. Read from
+ * its signed text, or null.
+ */
+export function readAddonGrant(payload: string): {
+  customer: string;
+  installId: string;
+  addons: TrialAddon[];
+  at: Date;
+} | null {
+  try {
+    const raw = JSON.parse(decodeBase64Url(payload)) as Record<string, unknown>;
+    const at = typeof raw.at === "string" ? new Date(raw.at) : null;
+    if (
+      raw.v !== 1 ||
+      raw.action !== "addons" ||
+      typeof raw.customer !== "string" ||
+      typeof raw.installId !== "string" ||
+      !Array.isArray(raw.addons) ||
+      !at ||
+      Number.isNaN(at.getTime())
+    ) {
+      return null;
+    }
+    const addons = raw.addons.filter((one): one is TrialAddon =>
+      (TRIAL_ADDONS as readonly unknown[]).includes(one),
+    );
+    return { customer: raw.customer, installId: raw.installId, addons, at };
   } catch {
     return null;
   }
@@ -239,6 +289,10 @@ export function createActivationService(
     buyUrl?: string;
     /** How often the scheduler looks whether asking is due; tests make it short. */
     tickMs?: number;
+    /** The counts a check-in carries (counts.ts). Absent, or failing: the check-in goes without. */
+    counts?: () => Promise<CheckInCounts>;
+    /** Where the daily check-in goes; blackark.uk's `checkin/`, next to the licence address, unless set. */
+    checkInUrl?: string;
   },
 ) {
   const { trial } = options;
@@ -247,6 +301,8 @@ export function createActivationService(
   const licenseUrl = options.licenseUrl ?? DEFAULT_LICENSE_URL;
   const buyUrl = options.buyUrl ?? DEFAULT_BUY_URL;
   const trialUrl = options.trialUrl ?? new URL("../trial/", buyUrl).toString();
+  const checkInUrl =
+    options.checkInUrl ?? new URL("../", licenseUrl).toString();
   /** A self-serve trial being started: the email the code went to, and this install's id for it. */
   let selfServePending: {
     email: string;
@@ -259,8 +315,28 @@ export function createActivationService(
     lastError: null as string | null,
     lastSuccessAt: null as Date | null,
     fastUntil: null as Date | null,
+    /** Until when the phone add-on's payment page is open (15 Dec 2026). */
+    addonFastUntil: null as Date | null,
     paymentReceivedAt: null as Date | null,
   };
+  /**
+   * BlackArk's signed word that add-ons are on for this install (renew/, 15 Dec 2026), checked when it
+   * came. In memory: renew/ sends it with every answer, and an install asks soon after it starts.
+   */
+  let addonGrant: {
+    customer: string;
+    installId: string;
+    addons: TrialAddon[];
+    at: Date;
+  } | null = null;
+
+  /** The add-ons BlackArk's word says are on for this customer now: within CONFIRM_WITHIN_DAYS. */
+  function grantedAddons(customerId: string | null): TrialAddon[] {
+    if (!addonGrant || !customerId || addonGrant.customer !== customerId)
+      return [];
+    const age = now().getTime() - addonGrant.at.getTime();
+    return age <= CONFIRM_WITHIN_DAYS * DAY ? addonGrant.addons : [];
+  }
 
   /**
    * The stored activation, only while it is still exactly what BlackArk signed (Amgad, 8 Dec 2026).
@@ -489,6 +565,11 @@ export function createActivationService(
         daysLeft: null,
       };
     }
+    if (view.state === "trial" || view.state === "paid") {
+      for (const addon of grantedAddons(view.customerId)) {
+        if (!view.addons.includes(addon)) view.addons = [...view.addons, addon];
+      }
+    }
     view.selfServeTrial =
       options.required &&
       view.state === "none" &&
@@ -513,6 +594,8 @@ export function createActivationService(
   async function signedBuyUrl(
     customerId: string,
     unsigned: string,
+    /** The phone answering add-on alone (15 Dec 2026): the link must then end with it. */
+    addPhone = false,
   ): Promise<string | null> {
     const who = await installIdentity(database);
     if (!who || who.customerId !== customerId) return null;
@@ -524,7 +607,11 @@ export function createActivationService(
           customerId: who.customerId,
           installId: who.installId,
           proof: who.proof,
-          ...(unsigned.includes("&phone=1") ? { phone: true } : {}),
+          ...(addPhone
+            ? { addPhone: true }
+            : unsigned.includes("&phone=1")
+              ? { phone: true }
+              : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       });
@@ -536,7 +623,8 @@ export function createActivationService(
       const prefix = `${buyUrl}?customer=${encodeURIComponent(customerId)}&`;
       return typeof body.buyUrl === "string" &&
         body.buyUrl.length <= 400 &&
-        body.buyUrl.startsWith(prefix)
+        body.buyUrl.startsWith(prefix) &&
+        (!addPhone || body.buyUrl.endsWith("&addphone=1"))
         ? body.buyUrl
         : null;
     } catch {
@@ -760,6 +848,29 @@ export function createActivationService(
   }
 
   /**
+   * BlackArk's word on add-ons, when it checks: signed with a built-in licence key, for this customer
+   * and this install, and dated within a few minutes of now. Otherwise nothing.
+   */
+  function checkAddonGrant(
+    text: string,
+    customerId: string,
+    installId: string,
+  ): typeof addonGrant {
+    const [payload, signature, extra] = text.split(".");
+    if (!payload || !signature || extra !== undefined) return null;
+    if (!signedByAny(options.licenseKeys, payload, signature)) return null;
+    const read = readAddonGrant(payload);
+    if (
+      !read ||
+      read.customer !== customerId ||
+      read.installId !== installId ||
+      Math.abs(read.at.getTime() - now().getTime()) > 10 * MINUTE
+    )
+      return null;
+    return read;
+  }
+
+  /**
    * Asks blackark.uk for this install's licence key, and takes it if it is a newer one (v0.1.44
    * renewal; v0.1.49 also before there is a key, so a payment unlocks the app with nothing typed).
    *
@@ -768,6 +879,85 @@ export function createActivationService(
    * (install-proof.ts). A key that comes back is applied exactly as a typed one: the same signature
    * check, the same customer check, the same rule that only a longer key replaces one.
    */
+  /**
+   * The activation that checks in itself: a licence key or trial activation code, on an install whose
+   * trial profile names no check-in address. Undefined otherwise.
+   */
+  async function checkInRow(): Promise<Row | undefined> {
+    const row = await load();
+    if (!row) return undefined;
+    const profile = await trial.current();
+    return profile?.checkInHost ? undefined : row;
+  }
+
+  /** Once a day, and hourly after a failure; never with nothing to report. */
+  async function checkInDue(): Promise<boolean> {
+    const row = await checkInRow();
+    if (!row) return false;
+    if (row.lastCheckInError) {
+      return (
+        now().getTime() - (row.lastCheckInAt?.getTime() ?? 0) >= 60 * MINUTE &&
+        now().getTime() - row.updatedAt.getTime() >= 60 * MINUTE
+      );
+    }
+    const last = row.lastCheckInAt?.getTime() ?? 0;
+    return now().getTime() - last >= DAY - 5 * MINUTE;
+  }
+
+  /** Reports this install to blackark.uk (v0.1.72), as the trial profile's check-in does. */
+  async function checkIn(): Promise<"sent" | "none" | "failed"> {
+    const row = await checkInRow();
+    if (!row) return "none";
+    const { view } = await resolve();
+    let counts: CheckInCounts | Record<string, never> = {};
+    try {
+      counts = (await options.counts?.()) ?? {};
+    } catch {
+      counts = {};
+    }
+    const status =
+      view.state === "paid"
+        ? "paid"
+        : view.state === "trial"
+          ? "trial"
+          : "ended";
+    const body = {
+      customerId: row.customerId,
+      installId: row.installId,
+      version: options.version,
+      status,
+      daysLeft: Math.min(10_000, Math.max(0, view.daysLeft ?? 0)),
+      ...(view.until ? { endsAt: view.until } : {}),
+      ...counts,
+      // The key or code itself, exactly as BlackArk signed it: blackark.uk checks it.
+      proof: { kind: "code", payload: row.payload, signature: row.signature },
+    };
+    let error: string | null = null;
+    try {
+      const response = await send(checkInUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+      await response.body?.cancel();
+      if (!response.ok)
+        error = `The check-in was refused (${response.status}).`;
+    } catch {
+      error = "The check-in address could not be reached.";
+    }
+    await database
+      .update(activationState)
+      .set(
+        error
+          ? { lastCheckInError: error, updatedAt: now() }
+          : { lastCheckInAt: now(), lastCheckInError: null },
+      )
+      .where(eq(activationState.id, row.id));
+    return error ? "failed" : "sent";
+  }
+
   async function fetchKey(): Promise<
     "activated" | "renewed" | "unchanged" | "none" | "failed"
   > {
@@ -803,9 +993,15 @@ export function createActivationService(
         const body = (await response.json().catch(() => ({}))) as {
           key?: unknown;
           confirmed?: unknown;
+          addons?: unknown;
         };
         confirmation =
           typeof body.confirmed === "string" ? body.confirmed : null;
+        // BlackArk's word on add-ons no key carries: kept when it checks, dropped when it stops coming.
+        addonGrant =
+          typeof body.addons === "string"
+            ? checkAddonGrant(body.addons, who.customerId, who.installId)
+            : null;
         if (typeof body.key === "string" && body.key.trim()) {
           const read = readActivationCode(body.key);
           if (read.code.action !== "license") {
@@ -1034,10 +1230,77 @@ export function createActivationService(
     },
 
     /**
+     * "Add phone answering" (Amgad's test, 15 Dec 2026): blackark.uk's signed payment page for the
+     * phone add-on, for this install's customer, and from now the install asks every 20 seconds for
+     * 30 minutes, so the add-on unlocks moments after it is paid. blackark.uk charges and switches it
+     * on; this only asks.
+     */
+    async buyPhoneAddon(): Promise<
+      { buyUrl: string } | { status: 409 | 503; error: string }
+    > {
+      const view = await current();
+      if (
+        !view.customerId ||
+        !(view.state === "trial" || view.state === "paid")
+      )
+        return {
+          status: 409,
+          error:
+            "Activate ArkAgent first: phone answering is added to a trial or a licence.",
+        };
+      if (await this.addonEnabled("phone"))
+        return { status: 409, error: "Phone answering is already on." };
+      fetching.addonFastUntil = new Date(now().getTime() + FAST_FOR);
+      const url = await signedBuyUrl(view.customerId, "", true);
+      if (!url)
+        return {
+          status: 503,
+          error:
+            "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
+        };
+      return { buyUrl: url };
+    },
+
+    /**
      * Asks for the key when `keyFetchDue` says so: on start-up, every few minutes while on a trial
      * or waiting on Activate, every 20 seconds after the buy page opens, daily once paid. Returns the
      * stop function.
      */
+    checkIn,
+
+    checkInDue,
+
+    /** Soon after start, then hourly it looks whether the daily check-in is due. Returns the stop. */
+    startCheckIns(): () => void {
+      let stopped = false;
+      let running = false;
+      const tick = async () => {
+        if (stopped || running) return;
+        running = true;
+        try {
+          if (await checkInDue()) await checkIn();
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: "activation-check-in-failed",
+              error: String(error),
+            }),
+          );
+        } finally {
+          running = false;
+        }
+      };
+      const first = setTimeout(tick, 30_000);
+      const every = setInterval(tick, 60 * MINUTE);
+      first.unref?.();
+      every.unref?.();
+      return () => {
+        stopped = true;
+        clearTimeout(first);
+        clearInterval(every);
+      };
+    },
+
     startKeyFetch(): () => void {
       let stopped = false;
       let running = false;
@@ -1056,6 +1319,7 @@ export function createActivationService(
               ? license.lastRenewError !== null
               : fetching.lastError !== null,
             fastUntil: fetching.fastUntil,
+            addonFastUntil: fetching.addonFastUntil,
             now: now(),
           });
           if (due) await fetchKey();

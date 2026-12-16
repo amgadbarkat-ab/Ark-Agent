@@ -123,6 +123,16 @@ export function staleBanner(
     : html`<p class="error" role="alert">${t(lang, "The check-in service could not be reached.")}</p>`;
 }
 
+/** The warning when the check-in data is more than a day old (summary.ts), or nothing. */
+export function ageWarning(
+  lang: Lang,
+  updatedAt: number | null,
+  stale: boolean,
+): Html {
+  if (!stale || updatedAt === null) return html``;
+  return html`<p class="error" role="alert">${t(lang, "The check-in data is more than a day old: last updated {time}.", { time: when(lang, new Date(updatedAt).toISOString()) })}</p>`;
+}
+
 // ---- Sign-in and setup -------------------------------------------------------------------------
 
 export type FirstFactor = "access" | "passkey";
@@ -214,7 +224,16 @@ export function messagePage(frame: Frame, title: string, text: string): string {
 
 // ---- Overview ----------------------------------------------------------------------------------
 
-export type ServiceRow = { name: string; health: Health };
+export type ServiceRow = {
+  name: string;
+  health: Health;
+  /** When the board last had a good answer from it; null before the first. */
+  updatedAt: number | null;
+};
+
+function lastUpdated(lang: Lang, at: number | null): string {
+  return at === null ? "–" : when(lang, new Date(at).toISOString());
+}
 
 function serviceState(lang: Lang, health: Health): Html {
   if (health.up === null)
@@ -284,7 +303,8 @@ export function overviewPage(
 </section>
 <h2>${t(l, "Services")}</h2>
 <ul class="services">${services.map(
-      (row) => html`<li>${serviceState(l, row.health)} ${t(l, row.name)}</li>`,
+      (row) =>
+        html`<li>${serviceState(l, row.health)} ${t(l, row.name)}${row.updatedAt === null ? "" : html` <span class="muted">· ${t(l, "Last updated")} ${lastUpdated(l, row.updatedAt)}</span>`}</li>`,
     )}</ul>`,
   );
 }
@@ -478,10 +498,10 @@ export function servicesPage(frame: Frame, services: ServiceRow[]): string {
     frame,
     t(l, "Services"),
     html`<table>
-<thead><tr><th>${t(l, "Service")}</th><th>${t(l, "State")}</th><th>${t(l, "Detail")}</th><th>${t(l, "Answered in")}</th></tr></thead>
+<thead><tr><th>${t(l, "Service")}</th><th>${t(l, "State")}</th><th>${t(l, "Detail")}</th><th>${t(l, "Answered in")}</th><th>${t(l, "Last updated")}</th></tr></thead>
 <tbody>${services.map(
       (row) =>
-        html`<tr><td>${t(l, row.name)}</td><td>${serviceState(l, row.health)}</td><td>${t(l, row.health.detail)}</td><td>${row.health.ms !== undefined ? `${row.health.ms} ms` : "–"}</td></tr>`,
+        html`<tr><td>${t(l, row.name)}</td><td>${serviceState(l, row.health)}</td><td>${t(l, row.health.detail)}</td><td>${row.health.ms !== undefined ? `${row.health.ms} ms` : "–"}</td><td>${lastUpdated(l, row.updatedAt)}</td></tr>`,
     )}</tbody></table>
 <p class="muted">${t(l, "Checked when this page opens, at most once a minute.")}</p>`,
   );

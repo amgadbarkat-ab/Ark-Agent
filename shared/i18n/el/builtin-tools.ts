@@ -42,6 +42,9 @@ export const EL_BUILTIN_TOOLS: Record<string, string> = {
     "Δεν ήταν δυνατή η αφαίρεση του τιμοκαταλόγου",
   "Could not load the price list":
     "Δεν ήταν δυνατή η φόρτωση του τιμοκαταλόγου",
+  // Where these are given to a digital employee (Security Engineer v0.1.71, F4).
+  "Staff who use this digital employee can use these too.":
+    "Το προσωπικό που χρησιμοποιεί αυτόν τον ψηφιακό υπάλληλο μπορεί επίσης να τα χρησιμοποιεί.",
   "Could not check video editing":
     "Δεν ήταν δυνατός ο έλεγχος της επεξεργασίας βίντεο",
 };

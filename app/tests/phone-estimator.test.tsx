@@ -1,21 +1,28 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PhoneEstimator } from "@/components/settings/phone-estimator";
+import { queryClient } from "@/query-client";
+
+const wrap = (node: React.ReactNode) => (
+  <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
+);
 
 /**
  * The phone add-on's price, before anyone buys it. It shows what the customer pays and nothing else
  * (Amgad's test, 15 Dec 2026): it used to list BlackArk's own supplier costs line by line, a "Live
  * audio stream: not published: ask BlackArk for a quote", a speech model, a currency rate, and
- * outgoing calls the add-on does not make.
+ * outgoing calls the add-on does not make. And it is bought here, with nothing to copy and send
+ * (Amgad's test, 15 Dec 2026).
  */
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
 test("the add-on and the calls at the customer's own prices, with a total excluding VAT", async () => {
-  const screen = render(<PhoneEstimator />);
+  const screen = render(wrap(<PhoneEstimator />));
   const country = screen.getByLabelText("Country") as HTMLSelectElement;
   expect(country.options).toHaveLength(33);
   expect(country.value).toBe("GR");
@@ -36,29 +43,81 @@ test("the add-on and the calls at the customer's own prices, with a total exclud
   ]) {
     expect(text).not.toContain(gone);
   }
-  expect(text).toContain("Outgoing calls are not offered yet");
+  expect(text).not.toContain("Outgoing calls are not offered yet");
+  // Outgoing calls (v0.1.72), at the relay's landline and mobile rates.
+  expect(text).toContain(
+    "Outgoing calls, once an administrator allows them and each one approved by a person, cost €0.140 a minute to a Greek landline and €0.193 to a Greek mobile. Numbers abroad and premium-rate numbers are not called.",
+  );
   // A call passed on to a person costs more (the Security Engineer, v0.1.71, F1).
   expect(text).toContain(
     "A call passed on to a person costs €0.129 plus €0.140 a minute to a Greek landline, or plus €0.193 to any other number.",
   );
 });
 
-test("the request to send BlackArk says only what the customer pays", async () => {
+const PAY =
+  "https://blackark.uk/checkin/buy/?customer=demo-shop&e=1&t=abc&addphone=1";
+const sent: { url: string; method: string }[] = [];
+const opened: string[] = [];
+
+function stub(answer: () => Response) {
+  sent.length = 0;
+  opened.length = 0;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    sent.push({ url, method: init?.method ?? "GET" });
+    if (url === "/api/activation/phone-addon") return answer();
+    return Response.json({ allowed: false, line: null, lines: [] });
+  }) as unknown as typeof fetch;
+  window.open = ((url: string) => {
+    opened.push(url);
+    return null;
+  }) as typeof window.open;
+}
+
+test("Add phone answering opens BlackArk's payment page for this install, then waits for the payment (Amgad's test, 15 Dec 2026)", async () => {
+  stub(() => Response.json({ buyUrl: PAY }));
   const user = userEvent.setup({ document });
-  const screen = render(<PhoneEstimator />);
-  await user.selectOptions(screen.getByLabelText("Country"), "IT");
-  await user.click(screen.getByRole("button", { name: "Request activation" }));
-  const summary = (
-    screen.container.querySelector("textarea") as HTMLTextAreaElement
-  ).value;
-  expect(summary).toContain("Country: Italy");
-  expect(summary).toContain("Incoming calls: 10 hours a month");
-  expect(summary).toContain("€20.00 a month");
-  expect(summary).toContain("€77.40");
-  expect(summary).toContain("excluding VAT");
-  expect(summary).toContain("plus €0.193 to any other number");
-  for (const gone of ["USD", "not published", "gpt-", "Outgoing"]) {
-    expect(summary).not.toContain(gone);
-  }
-  expect(screen.getByText(/Nothing has been sent or paid/)).toBeTruthy();
+  const screen = render(wrap(<PhoneEstimator />));
+  // Nothing to copy and send any more.
+  expect(
+    screen.queryByRole("button", { name: "Request activation" }),
+  ).toBeNull();
+  expect(screen.container.querySelector("textarea")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Add phone answering" }));
+  await waitFor(() => expect(opened).toEqual([PAY]));
+  expect(sent[0]).toEqual({
+    url: "/api/activation/phone-addon",
+    method: "POST",
+  });
+  expect(
+    screen.getByText(
+      "Waiting for your payment. Phone line settings open here by themselves as soon as it is paid; nothing needs to be typed.",
+    ),
+  ).toBeTruthy();
+  // and from now it reads the phone line again by itself, to unlock it
+  await waitFor(() =>
+    expect(sent.some((one) => one.url === "/api/phone-line")).toBe(true),
+  );
+  // Only functions named on the screen, never an outside provider.
+  expect(screen.container.textContent ?? "").not.toContain("Stripe");
+});
+
+test("when the payment page cannot be made, it says so plainly and opens nothing", async () => {
+  stub(() =>
+    Response.json(
+      {
+        error:
+          "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
+      },
+      { status: 503 },
+    ),
+  );
+  const user = userEvent.setup({ document });
+  const screen = render(wrap(<PhoneEstimator />));
+  await user.click(screen.getByRole("button", { name: "Add phone answering" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
+    ),
+  );
+  expect(opened).toEqual([]);
 });

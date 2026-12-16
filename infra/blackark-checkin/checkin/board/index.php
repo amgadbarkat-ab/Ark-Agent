@@ -166,7 +166,7 @@ switch ($action) {
                 'updatedAt' => $row['updated_at'],
             ];
         }
-        $account = $db->prepare('SELECT balance_mils, auto_topup, updated_at FROM phone_accounts WHERE customer_id = ?');
+        $account = $db->prepare('SELECT balance_mils, auto_topup, auto_topup_failed_at, auto_topup_failure, updated_at FROM phone_accounts WHERE customer_id = ?');
         $account->execute([$customer]);
         $phone = $account->fetch() ?: null;
         $ledger = $db->prepare('SELECT kind, minutes, mils, written_off_mils, at FROM phone_ledger WHERE customer_id = ? ORDER BY id DESC LIMIT 50');
@@ -190,6 +190,11 @@ switch ($action) {
         } catch (Throwable $error) {
             $bound = null;
         }
+        // The phone add-on bought in the app (15 Dec 2026).
+        ark_phone_addons_table($db);
+        $addon = $db->prepare('SELECT mode, subscription_id, status, started_at FROM phone_addons WHERE customer_id = ?');
+        $addon->execute([$customer]);
+        $addonRow = $addon->fetch() ?: null;
         $trials = $db->prepare('SELECT install_id, issued_at, until FROM selfserve_trials WHERE customer_id = ? ORDER BY issued_at DESC');
         $trials->execute([$customer]);
         board_answer(200, [
@@ -199,6 +204,9 @@ switch ($action) {
                 'balanceMils' => (int) $phone['balance_mils'],
                 'state' => ark_phone_state((int) $phone['balance_mils']),
                 'autoTopup' => (int) $phone['auto_topup'] === 1,
+                // When the automatic top-up last failed and Stripe's reason (F2c); null once one works.
+                'autoTopupFailedAt' => $phone['auto_topup_failed_at'] ?: null,
+                'autoTopupFailure' => $phone['auto_topup_failure'] ?: null,
                 'updatedAt' => $phone['updated_at'],
             ] : null,
             'ledger' => array_map(fn ($row) => [
@@ -234,6 +242,12 @@ switch ($action) {
                 'startedAt' => $at($row['started_at']),
                 'paidUntil' => $at($row['paid_until']),
             ], $support->fetchAll()),
+            'phoneAddon' => $addonRow ? [
+                'mode' => $addonRow['mode'],
+                'subscriptionId' => $addonRow['subscription_id'],
+                'status' => $addonRow['status'],
+                'startedAt' => $at($addonRow['started_at']),
+            ] : null,
             'subprofiles' => [
                 'subscriptionId' => $plan['subscription_id'] ?? null,
                 'paid' => $plan ? (int) $plan['paid'] : 0,

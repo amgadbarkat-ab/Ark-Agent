@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { AppVariables } from "../auth/guards";
+import { type AppVariables, requireAdmin } from "../auth/guards";
 import {
   type ActiveCall,
   type PhoneApprovals,
@@ -10,13 +10,20 @@ import {
 } from "./service";
 
 /**
- * Approving by phone (P2 idea 10). Mounted only when `PHONE_APPROVAL_ENABLED=true`.
+ * Approving by phone (P2 idea 10).
+ *
+ * Offered where the business's phone line is set up (v0.1.72): an administrator switches approval
+ * calls on (`/switch`), and they then ring through the line. `PHONE_APPROVAL_ENABLED=true` still
+ * mounts the simulated phone, which rings inside the app, where there is no line or it is off.
+ * Where neither applies, `/settings` answers 404 and the Settings entry is not listed.
  *
  * `/settings` is the person's own number, PIN and employees. `/call/:approvalId` rings them about
- * one request. `/calls` and the three call actions are the simulated phone, which rings inside the
- * app until a real provider has Amgad's yes.
+ * one request. `/calls` and the three call actions are the simulated phone.
  */
 const REFUSALS: Record<PhoneRefusal, string> = {
+  off: "Phone approval is off. An administrator turns it on under Settings, then Phone approval.",
+  "not-placed":
+    "The call could not be placed through the phone line. Approve it in the app.",
   "device-control":
     "Browser and computer actions are never approved by phone. Approve it in the app.",
   payment:
@@ -47,19 +54,68 @@ function callDto(call: ActiveCall) {
   };
 }
 
+/** The administrator's switch for approval calls through the phone line. */
+export type ApprovalCallSwitch = {
+  /** The phone add-on is on and a line is set up: the switch can be offered. */
+  ready(): Promise<boolean>;
+  on(): Promise<boolean>;
+  set(actorUserId: string, on: boolean): Promise<boolean>;
+};
+
 export function createPhoneRoutes(options: {
   phone: PhoneApprovals;
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
+  approvalCalls?: ApprovalCallSwitch;
+  /** `PHONE_APPROVAL_ENABLED=true`: the simulated phone, where the line does not ring. */
+  simulated: boolean;
 }) {
-  const { phone, requireUser } = options;
+  const { phone, requireUser, approvalCalls, simulated } = options;
   const routes = new Hono<{ Variables: AppVariables }>();
 
-  routes.get("/settings", requireUser, async (context) =>
-    context.json({
-      provider: phone.providerName,
+  /** How approval calls ring now: through the line, in the app, or not at all. */
+  const mode = async (): Promise<"phone-line" | "simulated" | null> =>
+    (await approvalCalls?.on().catch(() => false))
+      ? "phone-line"
+      : simulated
+        ? "simulated"
+        : null;
+  const NOT_HERE = { error: "Phone approval is not offered here." };
+
+  routes.get("/settings", requireUser, async (context) => {
+    const ringing = await mode();
+    const admin = context.var.actor.role === "admin";
+    const switchable =
+      admin && Boolean(await approvalCalls?.ready().catch(() => false));
+    if (!ringing && !switchable) return context.json(NOT_HERE, 404);
+    return context.json({
+      provider: ringing ?? "off",
+      approvalCalls: switchable
+        ? { on: Boolean(await approvalCalls?.on()) }
+        : null,
       ...(await phone.settings(context.var.actor.id)),
-    }),
-  );
+    });
+  });
+
+  routes.put("/switch", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    if (!approvalCalls || !(await approvalCalls.ready()))
+      return context.json(
+        {
+          error:
+            "Set up the phone line under Settings, then Phone line, first.",
+        },
+        409,
+      );
+    const body = (await context.req.json().catch(() => null)) as {
+      on?: unknown;
+    } | null;
+    if (typeof body?.on !== "boolean")
+      return context.json({ error: "Say on or off." }, 400);
+    return context.json({
+      on: await approvalCalls.set(context.var.actor.id, body.on),
+    });
+  });
 
   routes.put("/settings", requireUser, async (context) => {
     const parsed = settingsBody.safeParse(
@@ -133,8 +189,12 @@ export function createPhoneRoutes(options: {
   });
 
   routes.post("/calls/:callId/hang-up", requireUser, async (context) => {
-    await phone.hangUp(context.var.actor.id, context.req.param("callId"));
-    return context.body(null, 204);
+    return (await phone.hangUp(
+      context.var.actor.id,
+      context.req.param("callId"),
+    ))
+      ? context.body(null, 204)
+      : context.json({ error: "No such call." }, 404);
   });
 
   return routes;

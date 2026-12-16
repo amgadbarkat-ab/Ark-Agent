@@ -165,6 +165,43 @@ describe("Help & support (#149)", () => {
     expect("contactEmail" in preview).toBe(false);
   });
 
+  test("once activated, the signed-in person's own address goes with it, so the answer reaches them by email (Amgad's test, 15 Dec 2026)", async () => {
+    await importTrial();
+    const { service } = harness([], { beforeActivation: true });
+    const preview = await service.preview("user-1", {
+      ...input,
+      replyEmail: " amgad@blackark.example ",
+    });
+    expect(preview.replyEmail).toBe("amgad@blackark.example");
+    expect("contactEmail" in preview).toBe(false);
+    // The address comes from the session, never from what the browser sends.
+    const app = new Hono();
+    app.route(
+      "/api/support",
+      supportRoutes(async (context, next) => {
+        context.set(
+          "actor" as never,
+          { id: "user-1", email: "amgad@blackark.example" } as never,
+        );
+        await next();
+      }, service),
+    );
+    const shown = await app.request("/api/support/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    expect((await shown.json()).payload.replyEmail).toBe(
+      "amgad@blackark.example",
+    );
+    const forged = await app.request("/api/support/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...input, replyEmail: "someone@else.example" }),
+    });
+    expect(forged.status).toBe(400);
+  });
+
   test("the preview is exactly what is sent: the words, the install, and BlackArk's own proof", async () => {
     const trial = await importTrial();
     const { service, sent } = harness([{ status: 200, body: { case: 7 } }]);
@@ -178,6 +215,7 @@ describe("Help & support (#149)", () => {
       "language",
       "message",
       "proof",
+      "replyEmail",
       "requestId",
       "subject",
       "urgent",
