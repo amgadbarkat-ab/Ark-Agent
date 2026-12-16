@@ -18,6 +18,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   - With a licence, the add-on joins the existing subscription (by the year on an annual plan), and the renewed licence arrives by itself.
   - On a trial it has its own subscription, and a licence bought later carries it.
   - The first €23.40 of talk time is paid with the add-on. If BlackArk can't be reached, ArkAgent says so plainly and opens nothing.
+  - On a trial, if the add-on's payments stop (Stripe marks it unpaid or paused, or a failed payment is not made good within 14 days), the add-on turns off; paid again, it is back.
 - **A trial can come with prepaid talk time.** BlackArk can put a phone balance in a signed trial; it is credited once, at the trial's first check-in, with the email that gets the low-balance warnings.
 - **Automatic phone top-up:** when the payment is refused (for example an older account with no address once VAT is on), nothing is charged. The top-up is tried again at the next low balance, the customer gets the low-balance email to top up by hand, and the Control Board shows the failure and its reason.
 

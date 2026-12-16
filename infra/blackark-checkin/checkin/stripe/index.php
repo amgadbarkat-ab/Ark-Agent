@@ -217,7 +217,7 @@ function licence_from(array $lines, callable $periodEndOf): ?array
     ];
 }
 
-$subscription = (string) ($object['subscription'] ?? ($event['type'] === 'customer.subscription.deleted' ? ($object['id'] ?? '') : ''));
+$subscription = (string) ($object['subscription'] ?? (in_array($event['type'], ['customer.subscription.deleted', 'customer.subscription.updated'], true) ? ($object['id'] ?? '') : ''));
 if (is_array($object['subscription'] ?? null)) {
     $subscription = (string) ($object['subscription']['id'] ?? '');
 }
@@ -622,6 +622,25 @@ if ($addonRow !== null || ($addonMeta['kind'] ?? '') === 'phone_addon') {
                 $addonOrder((string) $addonRow['customer_id'], 'payment_failed');
             }
             reply(200, 'Phone add-on renewal failed.');
+        case 'customer.subscription.updated':
+            // Its own subscription (a trial's add-on): when Stripe stops collecting for it (unpaid,
+            // paused, ended), the add-on is off and the next key lacks phone; paid again, it is back.
+            if ($addonRow !== null) {
+                $state = (string) ($object['status'] ?? '');
+                $next = match ($state) {
+                    'active', 'trialing' => 'active',
+                    'past_due' => 'past_due',
+                    'unpaid', 'paused', 'canceled', 'incomplete_expired' => 'cancelled',
+                    default => null,
+                };
+                if ($next !== null && $next !== (string) $addonRow['status']) {
+                    $db->prepare('UPDATE phone_addons SET status = ?, updated_at = ? WHERE customer_id = ?')
+                        ->execute([$next, $now, $addonRow['customer_id']]);
+                    $reissue((string) $addonRow['customer_id']);
+                    $addonOrder((string) $addonRow['customer_id'], $next === 'active' ? 'renewed' : ($next === 'past_due' ? 'payment_failed' : 'cancelled'));
+                }
+            }
+            reply(200, 'Phone add-on updated.');
         case 'customer.subscription.deleted':
             if ($addonRow !== null) {
                 $db->prepare("UPDATE phone_addons SET status = 'cancelled', updated_at = ? WHERE customer_id = ?")

@@ -1277,11 +1277,16 @@ function ark_phone_addons_table(PDO $db): void
 }
 
 /** Whether this customer's phone add-on, bought in the app, is on (paid, or Stripe still retrying). */
+/** How long a phone add-on whose payment failed stays on while Stripe retries. */
+const ARK_ADDON_PAST_DUE_DAYS = 14;
+
 function ark_phone_addon_active(PDO $db, string $customerId): bool
 {
     ark_phone_addons_table($db);
-    $find = $db->prepare("SELECT 1 FROM phone_addons WHERE customer_id = ? AND status IN ('active', 'past_due')");
-    $find->execute([$customerId]);
+    // A failed payment leaves it on while Stripe retries, for at most ARK_ADDON_PAST_DUE_DAYS.
+    $find = $db->prepare("SELECT 1 FROM phone_addons WHERE customer_id = ?
+        AND (status = 'active' OR (status = 'past_due' AND updated_at >= ?))");
+    $find->execute([$customerId, time() - ARK_ADDON_PAST_DUE_DAYS * 86400]);
     return (bool) $find->fetchColumn();
 }
 

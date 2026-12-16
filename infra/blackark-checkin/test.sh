@@ -1620,6 +1620,13 @@ send_event '{"id":"evt_addon_t2","type":"checkout.session.completed","data":{"ob
 send_event '{"id":"evt_addon_t3","type":"invoice.paid","data":{"object":{"subscription":"sub_clinic_plan","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$addon_end"'}}]}}}}' >/dev/null
 [[ "$(addons_of_key "$(addon_key demo-clinic)")" == "phone" ]] \
   && { pass=$((pass+1)); echo "ok   and the licence key it brings carries phone"; } || { fail=$((fail+1)); echo "FAIL plan key lacks phone: $(addons_of_key "$(addon_key demo-clinic)")"; }
+# Stripe gives up on its payments (unpaid or paused): the add-on is off, and the next key lacks phone;
+# paid again, it is back (Security Engineer v0.1.72, finding 4).
+send_event '{"id":"evt_addon_t3u","type":"customer.subscription.updated","data":{"object":{"id":"sub_addon_t1","status":"unpaid","metadata":{"kind":"phone_addon","customer_id":"demo-clinic"}}}}' >/dev/null
+unpaid_addons="$(addons_of_key "$(addon_key demo-clinic)")"
+send_event '{"id":"evt_addon_t3a","type":"customer.subscription.updated","data":{"object":{"id":"sub_addon_t1","status":"active","metadata":{"kind":"phone_addon","customer_id":"demo-clinic"}}}}' >/dev/null
+[[ "$unpaid_addons" == "" && "$(addons_of_key "$(addon_key demo-clinic)")" == "phone" ]] \
+  && { pass=$((pass+1)); echo "ok   an add-on Stripe stops collecting for is off, and back on once it is paid"; } || { fail=$((fail+1)); echo "FAIL unpaid add-on: '$unpaid_addons' then $(addons_of_key "$(addon_key demo-clinic)")"; }
 send_event '{"id":"evt_addon_t4","type":"customer.subscription.deleted","data":{"object":{"id":"sub_addon_t1","metadata":{"kind":"phone_addon","customer_id":"demo-clinic"}}}}' >/dev/null
 send_event '{"id":"evt_addon_t5","type":"invoice.paid","data":{"object":{"subscription":"sub_clinic_plan","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$((addon_end + 86400))"'}}]}}}}' >/dev/null
 [[ "$(addons_of_key "$(addon_key demo-clinic)")" == "" ]] \
