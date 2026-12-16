@@ -32,7 +32,22 @@ export function state(text: string | undefined): Record<string, unknown> {
   }
 }
 
-export async function telnyxSetup(options: Parameters<typeof setup>[0] = {}) {
+/** Ways a test changes what the stand-in Telnyx API does. */
+export type TelnyxApiHooks = {
+  /** Runs while POST /calls is still waiting for its answer, with the new call's id and the body. */
+  onDial?: (call: string, body: Record<string, unknown>) => Promise<void>;
+  /** Answers a request instead of the stand-in's "ok" (e.g. a failure, or a redirect). */
+  reply?: (entry: {
+    action: string;
+    call: string;
+    body: Record<string, unknown>;
+  }) => Response | undefined;
+};
+
+export async function telnyxSetup(
+  options: Parameters<typeof setup>[0] = {},
+  hooks: TelnyxApiHooks = {},
+) {
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
     "sign",
     "verify",
@@ -57,12 +72,15 @@ export async function telnyxSetup(options: Parameters<typeof setup>[0] = {}) {
     call: string;
     body: Record<string, unknown>;
     auth: string;
+    /** The request's redirect mode: a credentialed request never follows one. */
+    redirect?: string;
   }[] = [];
   let next = 900;
   const t = setup({
     ...options,
-    api: (url, init) => {
+    api: async (url, init) => {
       if (!url.startsWith("https://api.telnyx.com/")) return undefined;
+      const redirect = init.redirect;
       const body = JSON.parse(String(init.body ?? "{}"));
       const auth = String(
         (init.headers as Record<string, string>)?.authorization ?? "",
@@ -73,13 +91,19 @@ export async function telnyxSetup(options: Parameters<typeof setup>[0] = {}) {
       );
       if (url === "https://api.telnyx.com/v2/calls") {
         const id = ccid(next++);
-        api.push({ url, action: "dial", call: id, body, auth });
+        api.push({ url, action: "dial", call: id, body, auth, redirect });
+        const own = hooks.reply?.({ action: "dial", call: id, body });
+        if (own) return own;
+        await hooks.onDial?.(id, body);
         return Response.json({
           data: { record_type: "call", call_control_id: id, is_alive: false },
         });
       }
-      api.push({ url, action: action ?? "?", call, body, auth });
-      return Response.json({ data: { result: "ok" } });
+      api.push({ url, action: action ?? "?", call, body, auth, redirect });
+      return (
+        hooks.reply?.({ action: action ?? "?", call, body }) ??
+        Response.json({ data: { result: "ok" } })
+      );
     },
   });
   Object.assign(t.env, {
