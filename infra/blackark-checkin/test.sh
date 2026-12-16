@@ -628,6 +628,11 @@ summary="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $b = [];
 # 3 trial-profile installs of demo-shop, and 3 more that checked in with a licence key, a trial code and a kind:profile proof (v0.1.72).
 [[ "$summary" == "6 23400/ok ledger canceled:team:phone" ]] \
   && { pass=$((pass+1)); echo "ok   the export carries installs, phone balances with their state, the ledger and licences"; } || { fail=$((fail+1)); echo "FAIL export content: $summary"; }
+# A licence key or activation code that proved a check-in is in the export as "seen", with what it
+# grants and until when: keys BlackArk signs outside Stripe (trials, by hand) show on the board too.
+seen="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $o = []; foreach ($d["licencesSeen"] ?? [] as $r) { if ($r["customerId"] === "demo-shop") { $o[] = $r["kind"] . ":" . $r["plan"] . ":" . implode("+", $r["addons"]) . ":" . ($r["validUntil"] ? "until" : "none") . ":" . ($r["lastSeen"] ? "seen" : "never"); } } sort($o); echo implode(" ", $o);' "$work/export.b")"
+[[ "$seen" == "license:team:phone:until:seen trial:team::until:seen" ]] \
+  && { pass=$((pass+1)); echo "ok   the export carries the licence keys and activation codes seen at check-in"; } || { fail=$((fail+1)); echo "FAIL licences seen: $seen"; }
 ! grep -q -e 'owner@shop.example' -e 'owner@gulf.example' -e 'ARK1-' -e 'cus_' -e 'sub_' -e 'cs_test' -e '"CA0' -e '"GR"' -e '"AE"' -e '127.0.0.1' "$work/export.b" \
   && { pass=$((pass+1)); echo "ok   the export has no email, country, licence key, Stripe id, call id or IP"; } || { fail=$((fail+1)); echo "FAIL export leaks: $(grep -o -e 'owner@[a-z.]*' -e 'ARK1-.\{8\}' -e 'cus_[0-9]*' -e 'sub_[0-9]*' "$work/export.b" | head -3)"; }
 [[ "$(export_call "$t" "$n" "$(sign_export "$t" "$n" "$want")")" == 409 ]] \

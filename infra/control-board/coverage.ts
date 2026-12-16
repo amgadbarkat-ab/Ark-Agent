@@ -21,6 +21,11 @@ export const TABLES: Record<string, Covered> = {
     manage: [],
     note: "Check-ins, sent by each install; nothing to change here.",
   },
+  licences_seen: {
+    page: "customer",
+    manage: [],
+    note: "Licence keys and activation codes that proved a check-in: what each grants and until when, so keys signed outside Stripe show too. Read-only: a key signed by hand is changed by signing a new one.",
+  },
   licenses: {
     page: "customer",
     manage: [

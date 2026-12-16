@@ -101,6 +101,7 @@ $installId = strtolower($installId);
 
 $verified = 0;
 $signedProfileText = null;
+$signedCodeText = null;
 if (array_key_exists('proof', $body)) {
     $proof = $body['proof'];
     // Before v0.1.72 the proof is the bare signed profile, with no kind.
@@ -115,6 +116,8 @@ if (array_key_exists('proof', $body)) {
     // proves the install, but says nothing about a balance.
     $isProfile = !(is_array($proof) && array_key_exists('kind', $proof)) || $proof['kind'] === 'profile';
     $signedProfileText = $verified === 1 && $isProfile ? (string) $proof['profile'] : null;
+    // A licence key or activation code that proved it: what it grants, for the Control Board.
+    $signedCodeText = $verified === 1 && !$isProfile ? (string) $proof['payload'] : null;
 } elseif (ark_config('require_proof', true)) {
     ark_refuse(403, 'A signed trial profile is required.');
 }
@@ -155,6 +158,14 @@ try {
 } catch (Throwable $error) {
     error_log('ark-checkin: ' . $error->getMessage());
     ark_refuse(500, 'The check-in could not be stored.');
+}
+
+if ($signedCodeText !== null) {
+    try {
+        ark_licence_seen($db, $customerId, $signedCodeText);
+    } catch (Throwable $error) {
+        error_log('ark-checkin: licence seen not stored: ' . $error->getMessage());
+    }
 }
 
 // A prepaid phone balance in the signed trial file (Amgad, 15 Dec 2026: Eurodiagnosi's €100 paid by

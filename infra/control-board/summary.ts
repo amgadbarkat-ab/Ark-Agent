@@ -7,6 +7,7 @@ import type {
   Install,
   LedgerEntry,
   Licence,
+  LicenceSeen,
   PhoneAccount,
 } from "./sources";
 
@@ -71,6 +72,7 @@ export function customerRows(data: CheckinExport, now: number): CustomerRow[] {
   for (const licence of data.licences)
     if (licence.customerId) ids.add(licence.customerId);
   for (const account of data.phone) ids.add(account.customerId);
+  for (const seen of data.licencesSeen ?? []) ids.add(seen.customerId);
   return [...ids].sort().map((customerId) => {
     const installs = data.installs
       .filter((install) => install.customerId === customerId)
@@ -78,11 +80,24 @@ export function customerRows(data: CheckinExport, now: number): CustomerRow[] {
     const licence = activeLicence(
       data.licences.filter((row) => row.customerId === customerId),
     );
+    // A licence key BlackArk signed outside Stripe (a trial's key, one signed by hand), seen at
+    // check-in and not run out: it counts as paid, with its plan, when Stripe has no licence.
+    const seen = (data.licencesSeen ?? [])
+      .filter(
+        (row) =>
+          row.customerId === customerId &&
+          row.kind === "license" &&
+          row.validUntil !== null &&
+          Date.parse(row.validUntil) > now,
+      )
+      .sort((a, b) =>
+        (b.validUntil ?? "").localeCompare(a.validUntil ?? ""),
+      )[0];
     const trials = installs.filter(
       (install) => install.status === "trial" && install.daysLeft > 0,
     );
     const plan: Plan =
-      licence || installs.some((install) => install.status === "paid")
+      licence || seen || installs.some((install) => install.status === "paid")
         ? "paid"
         : trials.length > 0
           ? "trial"
@@ -95,8 +110,8 @@ export function customerRows(data: CheckinExport, now: number): CustomerRow[] {
       installs,
       version: installs[0]?.version ?? null,
       plan,
-      planName: licence?.plan ?? null,
-      addons: licence?.addons ?? [],
+      planName: licence?.plan ?? seen?.plan ?? null,
+      addons: licence?.addons ?? seen?.addons ?? [],
       daysLeft: plan === "trial" ? (freshest?.daysLeft ?? null) : null,
       endsAt:
         plan === "trial"
@@ -153,6 +168,7 @@ export type TimelineEvent =
   | { at: string; kind: "last-checkin"; install: Install }
   | { at: string; kind: "trial-ends"; install: Install }
   | { at: string; kind: "licence"; licence: Licence }
+  | { at: string; kind: "licence-seen"; seen: LicenceSeen }
   | { at: string; kind: "phone"; entry: LedgerEntry }
   | {
       at: string;
@@ -184,6 +200,11 @@ export function timeline(
     (row) => row.customerId === customerId,
   )) {
     events.push({ at: licence.updatedAt, kind: "licence", licence });
+  }
+  for (const seen of (data.licencesSeen ?? []).filter(
+    (row) => row.customerId === customerId,
+  )) {
+    events.push({ at: seen.lastSeen, kind: "licence-seen", seen });
   }
   for (const entry of data.ledger.filter(
     (row) => row.customerId === customerId,

@@ -122,6 +122,23 @@ foreach ($db->query('SELECT customer_id, plan, seats, max_agents, addons, status
     ];
 }
 
+// Licence keys and activation codes seen at check-in (16 Dec 2026): what each grants, never the key.
+ark_licences_seen_table($db);
+$licencesSeen = [];
+foreach ($db->query('SELECT customer_id, kind, plan, seats, max_agents, addons, valid_until, first_seen, last_seen FROM licences_seen ORDER BY customer_id, kind LIMIT 5000') as $row) {
+    $licencesSeen[] = [
+        'customerId' => (string) $row['customer_id'],
+        'kind' => (string) $row['kind'],
+        'plan' => $row['plan'] === null ? null : (string) $row['plan'],
+        'seats' => $row['seats'] === null ? null : (int) $row['seats'],
+        'maxAgents' => $row['max_agents'] === null ? null : (int) $row['max_agents'],
+        'addons' => $row['addons'] ? explode(',', (string) $row['addons']) : [],
+        'validUntil' => $row['valid_until'] === null ? null : (string) $row['valid_until'],
+        'firstSeen' => (string) $row['first_seen'],
+        'lastSeen' => (string) $row['last_seen'],
+    ];
+}
+
 // More phone numbers and Ark Private Server orders (Control Board, 4 Dec 2026): never a token or key.
 ark_phone_numbers_table($db);
 ark_private_servers_table($db);
@@ -176,6 +193,7 @@ $answer = json_encode([
     'generatedAt' => ark_now(),
     'installs' => $installs,
     'licences' => $licences,
+    'licencesSeen' => $licencesSeen,
     'phone' => $phone,
     'numbers' => $numbers,
     'servers' => $servers,
