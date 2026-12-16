@@ -839,6 +839,15 @@ export class LineObject {
         "SELECT COALESCE(SUM(live), 0) AS live, COUNT(*) AS day FROM outgoing",
       )
       .toArray();
+    // One call per request: a request id seen today (being dialled, on a call or done) is not
+    // dialled again, so its place-holder and meter can never be overwritten.
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM outgoing WHERE request = ?",
+        message.requestId,
+      )
+      .toArray();
+    if ((seen?.n ?? 0) > 0) return reply({ ok: false, reason: "failed" });
     if ((counts?.live ?? 0) >= OUT_MAX_LIVE)
       return reply({ ok: false, reason: "limit-live" });
     if ((counts?.day ?? 0) >= OUT_MAX_DAY)

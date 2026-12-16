@@ -787,6 +787,15 @@ export function createRelay(config: RelayConfig) {
     const live = [...outgoing.values()].filter(
       (call) => call.live && call.line.customerId === line.customerId,
     ).length;
+    // One call per request: a request id already being dialled or on a call is not dialled again.
+    if (
+      [...outgoing.values()].some(
+        (call) =>
+          call.request === message.requestId &&
+          call.line.customerId === line.customerId,
+      )
+    )
+      return reply({ ok: false, reason: "failed" });
     if (live >= OUT_MAX_LIVE) return reply({ ok: false, reason: "limit-live" });
     if (placed.length >= OUT_MAX_DAY)
       return reply({ ok: false, reason: "limit-day" });
