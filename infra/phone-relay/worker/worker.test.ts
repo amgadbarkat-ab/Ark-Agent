@@ -65,38 +65,63 @@ describe("Twilio's webhooks on the Workers relay", () => {
     expect(twiml).not.toContain("<Stream");
   });
 
-  test("a call through a Twilio SIP Domain finds its line by the number in the SIP address (#109, 16 Dec)", async () => {
+  test("a SIP call reaches a line only through the SIP address bound to it (Security Engineer, PR 250)", async () => {
     const t = fresh({ billing: false });
     await t.admin("add", { line: demoLine });
+    const sipCall = (to: string, n: number) =>
+      t
+        .post("/twilio/voice", {
+          AccountSid: accountSid,
+          CallSid: callId(n),
+          From: "sip:+306912345678@zadarma.example",
+          To: to,
+        })
+        .then((response) => response.text());
+    // Unbound, the line refuses SIP calls, even one naming its number.
+    expect(
+      await sipCall(`sip:${demoLine.number}@blackark.sip.twilio.com`, 4),
+    ).toContain('language="el-GR"');
+    const user = "l0123456789abcdef01234567";
+    expect(
+      (
+        await t.admin("sip", {
+          name: demoLine.name,
+          sip: `${user}@blackark.sip.twilio.com`,
+        })
+      ).status,
+    ).toBe(200);
+    // Its number in a SIP address still reaches nothing; its own address reaches it.
+    expect(
+      await sipCall(`sip:${demoLine.number}@blackark.sip.twilio.com`, 5),
+    ).toContain('language="el-GR"');
     const desk = await t.connectedDesk();
-    const answered = await t
-      .post("/twilio/voice", {
-        AccountSid: accountSid,
-        CallSid: callId(4),
-        From: "sip:+306912345678@zadarma.example",
-        To: `sip:${demoLine.number}@blackark.sip.twilio.com`,
-      })
-      .then((response) => response.text());
-    expect(answered).toContain("<Connect><Stream");
+    expect(
+      await sipCall(`sip:${user}@blackark.sip.twilio.com;transport=tls`, 6),
+    ).toContain("<Connect><Stream");
     expect(desk.messages().length).toBeGreaterThan(0);
   });
 
   test("a SIP call passed to a person shows the line's own number, which Twilio accepts as caller ID (#109, 16 Dec)", async () => {
     const t = fresh({ billing: false });
     await t.admin("add", { line: demoLine });
+    const user = "l0123456789abcdef01234567";
+    await t.admin("sip", {
+      name: demoLine.name,
+      sip: `${user}@blackark.sip.twilio.com`,
+    });
     const twiml = await t
       .post("/twilio/voice", {
         AccountSid: accountSid,
-        CallSid: callId(5),
+        CallSid: callId(7),
         From: "sip:+306912345678@zadarma.example",
-        To: `sip:${demoLine.number}@blackark.sip.twilio.com`,
+        To: `sip:${user}@blackark.sip.twilio.com`,
       })
       .then((response) => response.text());
     expect(twiml).toContain(
       `<Dial callerId="${demoLine.number}">+306900000000</Dial>`,
     );
     // An ordinary call keeps the caller's own number on the forwarded leg, as before.
-    expect(await t.voice(demoLine, 6)).toContain("<Dial>+306900000000</Dial>");
+    expect(await t.voice(demoLine, 8)).toContain("<Dial>+306900000000</Dial>");
   });
 
   test("a number that is no line here hears the Greek sorry", async () => {
@@ -307,6 +332,50 @@ describe("the prepaid balance on the Workers relay", () => {
       topUpUrl:
         "https://blackark.example/checkin/buy/?topup=1&customer=demo-phone",
     });
+  });
+
+  test("a call through a SIP Domain is charged like any other (Security Engineer, PR 250)", async () => {
+    const t = await billed({ balance: 10_000 });
+    const user = "l00112233445566778899aabb";
+    await t.admin("sip", {
+      name: billedLine.name,
+      sip: `${user}@blackark.sip.twilio.com`,
+    });
+    const desk = await deskWithBalance(t);
+    const to = `sip:${user}@blackark.sip.twilio.com`;
+    const twiml = await t
+      .post("/twilio/voice", {
+        AccountSid: accountSid,
+        CallSid: callId(26),
+        From: "sip:+306912345678@zadarma.example",
+        To: to,
+      })
+      .then((response) => response.text());
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 26);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    t.asked.length = 0;
+    expect(
+      (
+        await t.post("/twilio/status", {
+          AccountSid: accountSid,
+          CallSid: callId(26),
+          CallStatus: "completed",
+          CallDuration: "75",
+          From: "sip:+306912345678@zadarma.example",
+          To: to,
+        })
+      ).status,
+    ).toBe(204);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: callId(26),
+        parts: [{ kind: "incoming", seconds: 75 }],
+      },
+    ]);
+    expect(t.bank.balance).toBe(10_000 - 2 * 129);
   });
 
   test("a balance that cannot pay a first minute: busy (not answered, so Twilio does not bill it)", async () => {

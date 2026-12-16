@@ -17,14 +17,15 @@ import {
   ACCOUNT_SID,
   CALL_SID,
   hmacSha1Base64,
+  isSipAddress,
   LINE_NAME,
   type Line,
-  lineNumberFromAddress,
   lineNumberOf,
   SORRY,
   sameText,
   sha256HexWeb,
   signatureBase,
+  sipAddressOf,
   twiml,
 } from "../core";
 import { call } from "./directory-object";
@@ -58,10 +59,21 @@ export function createWorker(platform: Platform) {
       }),
     );
 
-  async function byNumber(env: Env, number: string): Promise<Line | null> {
+  /**
+   * The line a webhook is for: by its number, or, for a call through a SIP Domain, by the SIP address
+   * bound to it. Never by a number written in a SIP address (Security Engineer, PR 250).
+   */
+  async function byNumber(env: Env, address: string): Promise<Line | null> {
+    if (isSipAddress(address)) {
+      const sip = sipAddressOf(address);
+      if (!sip) return null;
+      return (
+        await call<{ line: Line | null }>(directory(env), "/by-sip", { sip })
+      ).line;
+    }
     return (
       await call<{ line: Line | null }>(directory(env), "/by-number", {
-        number,
+        number: address,
       })
     ).line;
   }
@@ -142,7 +154,7 @@ export function createWorker(platform: Platform) {
       await lineObject(env, result.line.name).fetch(
         new Request("https://line/forget", { method: "POST" }),
       );
-    if (answer.ok && command === "bill" && result.line)
+    if (answer.ok && (command === "bill" || command === "sip") && result.line)
       await toLine(env, result.line, "/update");
     return answer;
   }
@@ -176,7 +188,9 @@ export function createWorker(platform: Platform) {
       }
       if (request.method !== "POST")
         return new Response("Not found", { status: 404 });
-      const command = /^\/admin\/(add|bill|remove|lines|alerts)$/.exec(path);
+      const command = /^\/admin\/(add|bill|sip|remove|lines|alerts)$/.exec(
+        path,
+      );
       if (command) return admin(request, env, command[1] as string);
 
       if (
@@ -189,9 +203,7 @@ export function createWorker(platform: Platform) {
         // An outgoing call's report names the line as From (v0.1.72).
         const line = await byNumber(
           env,
-          path === "/twilio/status"
-            ? lineNumberOf(form)
-            : lineNumberFromAddress(form.To ?? ""),
+          path === "/twilio/status" ? lineNumberOf(form) : (form.To ?? ""),
         );
         const known = line && CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {

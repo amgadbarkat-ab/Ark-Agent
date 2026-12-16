@@ -18,7 +18,32 @@ export type Line = {
   fallback?: string;
   /** The ArkAgent customer whose prepaid phone balance pays for this line. None: not billed. */
   customerId?: string;
+  /**
+   * The SIP address this line takes calls on through a Twilio SIP Domain, `user@domain`, lower case,
+   * with an unguessable user part (`cli.ts sip-line`). None: the line refuses SIP calls. Never found by
+   * the number in a SIP address: anybody able to send into the domain could then call, and charge, any
+   * line (Security Engineer, PR 250).
+   */
+  sip?: string;
 };
+
+/** A SIP address as a line holds it: `user@domain`, lower case. */
+export const SIP_LINE_ADDRESS =
+  /^[a-z0-9][a-z0-9._-]{15,63}@[a-z0-9.-]{3,253}$/;
+
+/**
+ * The `user@domain` of a SIP address, lower case, without scheme, angle brackets or parameters, for
+ * finding the line bound to it. Empty for anything that is not a SIP address.
+ */
+export function sipAddressOf(address: string): string {
+  const trimmed = address.trim().replace(/^<|>$/g, "");
+  if (!/^sips?:/i.test(trimmed)) return "";
+  const bare =
+    (trimmed.replace(/^sips?:/i, "").split(";")[0] ?? "")
+      .split("?")[0]
+      ?.toLowerCase() ?? "";
+  return SIP_LINE_ADDRESS.test(bare) ? bare : "";
+}
 
 export type Rates = { incoming: number; landline: number; mobile: number };
 
@@ -181,13 +206,14 @@ export function lineNumberFromAddress(address: string): string {
   return "";
 }
 
-/** The line a status report is about: an outgoing call's `From` is the line, an incoming one's `To`. */
+/**
+ * The address a status report names its line by: an outgoing call's `From` is the line, an incoming
+ * one's `To`. A phone number, or a SIP address to be matched against a line's bound address.
+ */
 export function lineNumberOf(form: Record<string, string>): string {
-  return lineNumberFromAddress(
-    (form.Direction ?? "").startsWith("outbound")
-      ? (form.From ?? "")
-      : (form.To ?? ""),
-  );
+  return (form.Direction ?? "").startsWith("outbound")
+    ? (form.From ?? "")
+    : (form.To ?? "");
 }
 
 /** What an outgoing call's callee hears as it is ended for want of balance. */

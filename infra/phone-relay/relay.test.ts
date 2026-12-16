@@ -9,11 +9,14 @@ const accountSid = `AC${"1".repeat(32)}`;
 const authToken = "test-auth-token";
 const callId = `CA${"a".repeat(32)}`;
 const lineToken = "line-token-for-tests";
+/** The unguessable SIP address bound to the line (`cli.ts sip-line`). */
+const SIP_USER = "l0123456789abcdef01234567";
 const line: Line = {
   name: "demo-shop",
   number: "+302101234567",
   tokenSha256: sha256Hex(lineToken),
   fallback: "+306900000000",
+  sip: `${SIP_USER}@blackark.sip.twilio.com`,
 };
 const redirects: { url: string; body: string }[] = [];
 const logs: string[] = [];
@@ -25,7 +28,15 @@ const relay = createRelay({
   get publicBaseUrl() {
     return base;
   },
-  lines: () => [line],
+  lines: () => [
+    line,
+    {
+      name: "other-shop",
+      number: "+302107777777",
+      tokenSha256: sha256Hex("other-token"),
+      fallback: "+306900000000",
+    },
+  ],
   fetch: (async (url: string, init: RequestInit) => {
     redirects.push({ url, body: String(init.body) });
     return new Response("{}", { status: 200 });
@@ -106,23 +117,29 @@ describe("the phone relay (#109)", () => {
     expect(body).not.toContain("<Stream");
   });
 
-  test("a call through a Twilio SIP Domain goes to the same line's fallback (#109, 16 Dec)", async () => {
-    const response = await signedPost("/twilio/voice", {
-      ...voiceParams,
-      To: `sip:${line.number}@blackark.sip.twilio.com`,
-    });
-    expect(response.status).toBe(200);
-    const body = await response.text();
-    expect(body).toContain("<Dial>+306900000000</Dial>");
-  });
-
-  test("a SIP caller passed to a person shows the line's own number (#109, 16 Dec)", async () => {
-    const response = await signedPost("/twilio/voice", {
+  test("a SIP call reaches a line only through the SIP address bound to it (Security Engineer, PR 250)", async () => {
+    // The line's own number written in a SIP address reaches nothing: anybody able to send into the
+    // SIP Domain could otherwise call, and charge, any line.
+    const byNumber = await signedPost("/twilio/voice", {
       ...voiceParams,
       From: "sip:+306912345678@zadarma.example",
       To: `sip:${line.number}@blackark.sip.twilio.com`,
     });
-    expect(await response.text()).toContain(
+    expect(await byNumber.text()).toContain('language="el-GR"');
+    // A line with no SIP address bound refuses SIP calls.
+    const other = await signedPost("/twilio/voice", {
+      ...voiceParams,
+      From: "sip:+306912345678@zadarma.example",
+      To: "sip:+302107777777@blackark.sip.twilio.com",
+    });
+    expect(await other.text()).toContain('language="el-GR"');
+    // Its own address reaches it, and a call passed to a person shows the line's own number.
+    const bound = await signedPost("/twilio/voice", {
+      ...voiceParams,
+      From: "sip:+306912345678@zadarma.example",
+      To: `sip:${SIP_USER}@Blackark.sip.twilio.com;transport=udp`,
+    });
+    expect(await bound.text()).toContain(
       `<Dial callerId="${line.number}">+306900000000</Dial>`,
     );
   });
