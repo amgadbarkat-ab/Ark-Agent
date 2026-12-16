@@ -80,6 +80,8 @@ export type Platform = {
     marginMs?: number;
     refreshMs?: number;
     retryMs?: number;
+    /** How long a call's audio socket may stay open without starting a call. */
+    idleMediaMs?: number;
   };
 };
 
@@ -105,6 +107,12 @@ export type Env = {
   RELAY_SECRET?: string;
   /** Secret: what `cli.ts` presents for `/admin/*`. Unset: no admin. */
   ADMIN_TOKEN?: string;
+  /**
+   * Secret: what the Control Board presents for the read-only `GET /board/lines` (`board.ts`), and
+   * nothing else: it opens no `/admin/*`, and ADMIN_TOKEN does not open the board's door. Set to the
+   * admin token, it is refused. Unset: `/board/lines` answers 404.
+   */
+  BOARD_TOKEN?: string;
   ALERT_SMTP_HOST?: string;
   ALERT_SMTP_PORT?: string;
   ALERT_SMTP_USER?: string;

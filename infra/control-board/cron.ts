@@ -1,7 +1,8 @@
 /**
  * What the Worker's Cron Triggers do (wrangler.toml):
- * - every 10 minutes, `refreshSources`: the check-in export, the relay, GitHub and Stripe, each
- *   parsed here and stored as one snapshot row (snapshots.ts), so pages never fetch;
+ * - every 10 minutes, `refreshSources`: the check-in export, the relay (its health and its lines),
+ *   GitHub and Stripe, each parsed here and stored as one snapshot row (snapshots.ts), so pages
+ *   never fetch;
  * - every 5 minutes, the support mailbox (intake.ts `pollMailbox`, through Microsoft Graph in mail.ts);
  * - every night, `nightly`: the audit chain is checked, the new audit entries are copied off-site
  *   (R2, or blackark.uk's `checkin/audit-copy/`), and expired sessions and challenges are pruned.
@@ -44,6 +45,7 @@ export async function refreshSources(
   await Promise.all([
     timed("checkins", () => sources.checkins.load()),
     timed("relay", () => sources.relay.check()),
+    timed("relay-lines", () => sources.relayLines.list()),
     timed("issues", () => sources.issues.list()),
     timed("billing", () => sources.billing.snapshot()),
   ]);

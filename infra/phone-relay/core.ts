@@ -145,6 +145,12 @@ export const MAX_FRAME = 64 * 1024;
 export const MAX_AUDIO_B64 = 16 * 1024;
 /** The one-time media key lives this long. */
 export const PENDING_MS = 30_000;
+/**
+ * How long a call's audio socket may stay open on the Workers relay without starting a call, and
+ * how many such sockets may wait on one line at once (Security Engineer, #109).
+ */
+export const IDLE_MEDIA_MS = 10_000;
+export const MAX_IDLE_MEDIA = 8;
 const STATES = new Set(["ok", "low", "empty"]);
 /** Unsent charges are tried again this often, for a day. */
 export const RETRY_MS = 60_000;

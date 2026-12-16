@@ -5,7 +5,8 @@
  * PAGES
  *   /customers/<id>/manage  the customer's whole record, read live from blackark.uk (checkin/board/),
  *                           with Stripe's view of each subscription, and a form for every action
- *   /numbers                every phone number order, flagged when one needs staff
+ *   /numbers                every phone number order, flagged when one needs staff, and every line on
+ *                           the phone relay with its carrier (read-only; changed with the relay's CLI)
  *   /servers                every Ark Private Server order, flagged when one needs staff
  *
  * ACTIONS. POST /customers/<id>/act, with the CSRF token. Only an owner or an admin acts (the
@@ -35,9 +36,10 @@ import { type Html, html } from "./html";
 import { type Lang, money, t, when } from "./i18n";
 import * as pages from "./pages";
 import { can } from "./roles";
-import type { CheckinExport } from "./sources";
+import type { CheckinExport, RelayLine } from "./sources";
 import type { Sql } from "./sql";
 import type { BillingSnapshot } from "./stripe";
+import { customerRows } from "./summary";
 
 export type ManageOptions = {
   /** blackark.uk's checkin/board/, and the secret it shares with this board. */
@@ -813,10 +815,25 @@ export function manageExtension(options: ManageOptions): Extension {
       if (method === "GET" && (path === "/numbers" || path === "/servers")) {
         await context.audit("view", path.slice(1));
         const checkins = await context.snapshot<CheckinExport>("checkins");
+        if (path === "/servers")
+          return respond(serversPage(frame, checkins.value?.servers ?? []));
+        const lines = await context.snapshot<RelayLine[] | null>("relay-lines");
+        const known = new Set(
+          checkins.value
+            ? customerRows(checkins.value, context.now).map(
+                (row) => row.customerId,
+              )
+            : [],
+        );
         return respond(
-          path === "/numbers"
-            ? numbersPage(frame, checkins.value?.numbers ?? [])
-            : serversPage(frame, checkins.value?.servers ?? []),
+          numbersPage(
+            frame,
+            checkins.value?.numbers ?? [],
+            pages.relayLinesSection(frame.lang, lines, {
+              known,
+              billedTo: true,
+            }),
+          ),
         );
       }
 
@@ -1166,6 +1183,7 @@ ${licences}${phone}${servers}${team}`,
 function numbersPage(
   frame: pages.Frame,
   numbers: NonNullable<CheckinExport["numbers"]>,
+  relayLines: Html,
 ): string {
   const l = frame.lang;
   return pages.layout(
@@ -1181,7 +1199,8 @@ ${numbers.map(
 <td>${one.status}${one.status === "setting_up" ? html` <span class="tag warn">${t(l, "needs setting up")}</span>` : ""}${one.status === "cancelled" && one.number ? html` <span class="tag warn">${t(l, "remove its line at the relay")}</span>` : ""}</td>
 <td>${one.orderedAt ? when(l, one.orderedAt) : "–"}</td><td>${one.paidUntil ? when(l, one.paidUntil) : "–"}</td></tr>`,
 )}
-</tbody></table></div>`,
+</tbody></table></div>
+${relayLines}`,
   );
 }
 

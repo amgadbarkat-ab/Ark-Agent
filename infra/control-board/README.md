@@ -5,7 +5,7 @@ One page for what BlackArk holds centrally about ArkAgent customers:
 - support cases, from the app's Help & support and from mail sent to support@blackark.uk;
 - Stripe subscriptions, renewals and failed payments;
 - every phone number and Ark Private Server order;
-- the phone relay's health, and GitHub issues and fixes.
+- the phone relay's health and every line on it, with its carrier, and GitHub issues and fixes.
 
 **It manages every customer too (Amgad, 4 Dec 2026).** An owner or admin can, from a customer's page:
 - issue, extend, cancel, release or refuse a licence;
@@ -45,6 +45,7 @@ staff browser ── https ──▶ blackark-board.<account>.workers.dev   (a W
      graph.microsoft.com (General@)    ◀── app-only token; mail to support@ only
      api.stripe.com                    ◀── restricted read-only key
      phone relay /health               ◀── GET
+     phone relay /board/lines          ◀── GET with the relay's read-only BOARD_TOKEN
      api.github.com                    ◀── read-only token
 ```
 
@@ -90,7 +91,7 @@ staff browser ── https ──▶ blackark-board.<account>.workers.dev   (a W
 | The audit copy at blackark.uk | HMAC-SHA256 with `audit_copy_secret`, both ways, as the export; it keeps only a batch that continues its chain |
 | Support mail | only mail in General@ whose To or Cc (as Graph lists it, or in the raw header) is exactly support@blackark.uk; everything else is never fetched, flagged or moved |
 | Stripe | a restricted key that can only read Subscriptions, Checkout Sessions and Invoices |
-| The relay | only its public `/health` answer (`ok`) |
+| The relay | its public `/health` answer (`ok`), and `GET /board/lines` with its `BOARD_TOKEN`, a token that opens only that read-only list (never an admin action). The board keeps only each line's name, number, carrier, SIP domain, billed customer and whether a fallback is set; never the SIP address's user part |
 | GitHub | a fine-grained token that can only read this repository's issues and PRs |
 
 It holds **no signing key**. Licences are signed only on Amgad's PC.
@@ -154,7 +155,7 @@ There is no QR code: it would need a package. The key and the `otpauth://` link 
 | **Audit log** | every entry, newest first, and the result of the last nightly chain check |
 | **Accounts** | owners and admins add, disable and reset accounts |
 | **Customer → Manage** | the customer's whole record, read live from blackark.uk, with Stripe's view of each subscription and, for an owner or admin, a form for every action |
-| **Phone numbers** | every number ordered beyond the first: customer, number, status, ordered, paid until; flagged when it needs setting up or a cancelled one's line is still at the relay |
+| **Phone numbers** | every number ordered beyond the first: customer, number, status, ordered, paid until; flagged when it needs setting up or a cancelled one's line is still at the relay. Below it, **Lines on the phone relay**: every line, its number, carrier (Twilio, SignalWire, Telnyx, Plivo, Vonage), "SIP on <domain>" when it takes SIP calls, the customer it is billed to (linked when the board has that customer) and whether a fallback is set. Read-only: a carrier is changed with the relay's `cli.ts provider-line`, which refuses it during a live call. A customer's page shows the lines billed to them |
 | **Private servers** | every Ark Private Server order, flagged while it is being set up |
 
 Pages show what the last Cron Trigger fetched (at most 10 minutes old). When a source fails, the
@@ -458,6 +459,8 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
   Passkeys are tied to this host name: changing it later means everyone makes a new passkey (reset).
 - `FIRST_FACTOR`: `passkey` (default). For `access`, also `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`.
 - `RELAY_HEALTH_URL`, `BOARD_HOLIDAYS` (e.g. `2026-12-25,2027-01-01,2027-01-06`).
+- `RELAY_LINES_URL`: the relay's read-only list of lines, `https://blackark-phone.blackark.workers.dev/board/lines`.
+  It needs the secret `RELAY_BOARD_TOKEN` too; with either unset, the Phone numbers page says the lines are not connected.
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
 - `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
@@ -479,6 +482,7 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `MS_CLIENT_SECRET` | the board app's client secret *value* (`Mail.ReadWrite`, and `Mail.Send` once Amgad says yes; both limited to General@) | Entra |
 | `BOARD_SECRET` | 32+ random characters, a different one, for managing customers | `board_secret` in `config.php` |
 | `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
+| `RELAY_BOARD_TOKEN` | 32+ random characters (`openssl rand -hex 32`), a different one; it opens only the relay's read-only `GET /board/lines`, never an admin action. Never the relay's `ADMIN_TOKEN` (the relay refuses that) | the phone relay's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/phone-relay/worker`) |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
 

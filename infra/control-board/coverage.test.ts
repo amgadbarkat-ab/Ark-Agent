@@ -3,17 +3,20 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PLANS as APP_PLANS } from "../../shared/plans";
 import { TRIAL_ADDONS } from "../../shared/trial";
+import { PROVIDER_NAMES, PROVIDERS } from "../phone-relay/core";
 import { ACTIONS, PAGES } from "./capabilities";
 import {
   ADDONS,
   type Covered,
   ENDPOINTS,
   ORDER_KINDS,
+  PHONE_PROVIDERS,
   PLANS,
   PRICES,
   TABLES,
 } from "./coverage";
 import { ACTION_HANDLERS } from "./manage";
+import { CARRIERS } from "./sources";
 
 /**
  * Amgad, 4 Dec 2026: every release and every new feature is reflected on the Control Board, in the
@@ -100,6 +103,15 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
     check("add-on", [...TRIAL_ADDONS], ADDONS);
   });
 
+  test("every carrier the phone relay can put a line on (#109)", () => {
+    check("phone provider", [...PROVIDERS], PHONE_PROVIDERS);
+    // Each is named on the board as the relay names it.
+    for (const provider of PROVIDERS)
+      expect(CARRIERS[provider], `carrier ${provider}`).toBe(
+        PROVIDER_NAMES[provider],
+      );
+  });
+
   test("every page is served, and every action has a handler", () => {
     for (const [id, path] of Object.entries(PAGES)) {
       expect(board.includes(`"${path}`), `page ${id} (${path})`).toBe(true);
@@ -112,11 +124,18 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
 
   test("every action is in the manifest somewhere, so none is hidden", () => {
     const used = new Set(
-      [TABLES, ORDER_KINDS, ENDPOINTS, PLANS, ADDONS, PRICES].flatMap(
-        (manifest) =>
-          Object.values(manifest).flatMap((entry) =>
-            "manage" in entry ? [...entry.manage] : [],
-          ),
+      [
+        TABLES,
+        ORDER_KINDS,
+        ENDPOINTS,
+        PLANS,
+        ADDONS,
+        PRICES,
+        PHONE_PROVIDERS,
+      ].flatMap((manifest) =>
+        Object.values(manifest).flatMap((entry) =>
+          "manage" in entry ? [...entry.manage] : [],
+        ),
       ),
     );
     expect(ACTIONS.filter((action) => !used.has(action))).toEqual([]);
