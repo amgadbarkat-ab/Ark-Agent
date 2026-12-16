@@ -183,9 +183,12 @@ Governance:
 - compiled components are published when first seen by the app catalogue sync;
 - sandboxed components are saved as drafts and become usable only after publish;
 - every call asks the server whether the component exists, is published, and is not withheld from the Bot;
-- component data functions require a separate per-component grant.
+- component data functions require a separate per-component grant. The one exception is the built-in
+  Activity report, which is granted its two reads once, when the build first adds it (and once by
+  migration 0090 on installs that already had it). An administrator can switch them off, and that stays off.
 
-The shipped component data functions read the audit trail: `botActivity` and `recentRefusals`.
+The shipped component data functions read the audit trail: `botActivity` and `recentRefusals`. Because the
+trail is the administrator's, both answer only an administrator's runs, whatever is granted.
 
 ## One Bot handing work to another
 

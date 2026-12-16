@@ -29,7 +29,13 @@ function harness() {
     context,
     next,
   ) => {
-    context.set("actor", { id: "u1", email: "someone@openbot.test" });
+    // An administrator: these two functions read the whole install's trail, which only an
+    // administrator may (component-admin-only-reads.test.ts). This file is about the grants.
+    context.set("actor", {
+      id: "u1",
+      email: "someone@openbot.test",
+      role: "admin",
+    });
     return next();
   };
 

@@ -475,6 +475,13 @@ function asSomebodyElses(
   messages: readonly unknown[],
   asker: string,
 ): readonly unknown[] {
+  // A name is the asker's display name: no brackets or line breaks, so it cannot close the label
+  // early or start a second one.
+  const name =
+    asker
+      .replace(/[[\]\r\n]+/g, " ")
+      .trim()
+      .slice(0, 80) || "Your colleague";
   return messages.map((message) => {
     const { id, role, content } = message as {
       id?: unknown;
@@ -483,12 +490,15 @@ function asSomebodyElses(
     };
     const who =
       role === "assistant"
-        ? `${asker} (your colleague, not you) said`
+        ? `${name} (your colleague, not you) said`
         : "The person said";
+    // Text inside the quotation that imitates a label (copied from a web page, an email, a file) is
+    // defused, so it cannot pass itself off as the person (Security Engineer, v0.1.73, finding 3).
+    const quoted = textOf(content).replace(/\[(\s*Earlier in)/gi, "($1");
     return {
       id,
       role: "user",
-      content: `[Earlier in ${asker}'s conversation with the person. ${who}:]\n${textOf(content)}`,
+      content: `[Earlier in ${name}'s conversation with the person. ${who}:]\n${quoted}`,
     };
   });
 }

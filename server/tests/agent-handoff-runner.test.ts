@@ -117,6 +117,10 @@ describe("delivering a hop", () => {
     expect(calls.filter((call) => call.verb !== "offer")).toEqual([
       { verb: "finish", key: "run-1:abc", owner: "replica-a" },
     ]);
+    // Whatever goes home goes under a key of its own, never the hop's.
+    for (const call of calls.filter((one) => one.verb === "offer")) {
+      expect(call.key).toMatch(/^(notice|relay):/);
+    }
     expect(delivered).toHaveLength(1);
   });
 

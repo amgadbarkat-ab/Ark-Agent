@@ -278,6 +278,21 @@ describe("learning what a build ships", () => {
     expect(await withDefaults.mayCall(builtIn.name, "botActivity")).toBeFalse();
   });
 
+  test("a name that is not a built-in's own entry is not looked up as one (Security Engineer, v0.1.73, finding 2)", async () => {
+    fixtureComponentNames.add("constructor");
+    const plain = createComponentStore(database);
+    const { added } = await plain.syncCatalogue([
+      {
+        name: "constructor",
+        title: "Not a built-in",
+        kind: "card",
+        description: "Named after an inherited property.",
+      },
+    ]);
+    expect(added.length).toBeLessThanOrEqual(1);
+    expect(await plain.mayCall("constructor", "botActivity")).toBeFalse();
+  });
+
   test("the Activity report is the built-in that reads the trail", async () => {
     const { BUILT_IN_FUNCTION_GRANTS } = await import(
       "../src/components/store"

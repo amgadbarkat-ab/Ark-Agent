@@ -169,7 +169,12 @@ export function createComponentStore(
 
       // Only for what this call added: a component already known keeps whatever was decided for it.
       const defaults = inserted.flatMap((row) =>
-        (builtInFunctions[row.name] ?? [])
+        // Its own entry only: an inherited name ("constructor", "toString") is not a built-in
+        // (Security Engineer, v0.1.73, finding 2).
+        (Object.hasOwn(builtInFunctions, row.name)
+          ? (builtInFunctions[row.name] ?? [])
+          : []
+        )
           .filter((functionName) => dataFunction(functionName))
           .map((functionName) => ({
             componentName: row.name,
