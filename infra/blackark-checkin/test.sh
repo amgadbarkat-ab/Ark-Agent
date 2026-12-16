@@ -295,6 +295,13 @@ curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepa
 curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepaid_body 0a1b2c3d-0000-4000-8000-0000000000f3 demo-forged "$(json prepaidForged)")" "$url"
 [[ "$(pbal demo-forged)" == "none" ]] \
   && { pass=$((pass+1)); echo "ok   and never from a file signed by anyone else"; } || { fail=$((fail+1)); echo "FAIL forged prepaid: $(pbal demo-forged)"; }
+# A prepaid balance comes only from a trial profile whose signature was checked: a licence key or
+# trial code proves the install and carries no balance (Security Engineer v0.1.72, finding 1).
+mixed="$(php -r '$d = json_decode($argv[1], true); $d["profile"] = rtrim(strtr(base64_encode(json_encode(["v"=>1,"customer"=>["id"=>"demo-shop","name"=>"x"],"endsAt"=>"2099-01-01T00:00:00Z","phonePrepaid"=>["mils"=>10000000]])), "+/", "-_"), "="); echo json_encode($d);' "$(json trialCode)")"
+before="$(pbal demo-shop)"
+curl -s -o /dev/null -X POST -H 'content-type: application/json' --data "$(prepaid_body 0a1b2c3d-0000-4000-8000-0000000000f9 demo-shop "$mixed")" "$url"
+[[ "$(pbal demo-shop)" == "$before" ]] \
+  && { pass=$((pass+1)); echo "ok   a code proof with an extra unsigned profile credits nothing"; } || { fail=$((fail+1)); echo "FAIL code proof credited a balance: $before -> $(pbal demo-shop)"; }
 expect "the config file is not served" 404 "http://127.0.0.1:$port/checkin/lib.php"
 
 # The admin lock (Amgad, 30 Nov): the browser's own password prompt comes first, before any page.
@@ -625,8 +632,9 @@ answer_sig="$(grep -i '^x-ark-signature:' "$work/export.h" | tr -d '\r' | awk '{
 [[ "$got" == 200 && "$answer_sig" == "$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . file_get_contents($argv[3]), $argv[4]);' "$answered_at" "$n" "$work/export.b" "$export_secret")" ]] \
   && { pass=$((pass+1)); echo "ok   a signed request gets the export, and the answer is signed for its nonce"; } || { fail=$((fail+1)); echo "FAIL export good: $got $(head -c 300 "$work/export.b")"; }
 summary="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $b = []; foreach ($d["phone"] as $p) { $b[$p["customerId"]] = $p["balanceMils"] . "/" . $p["state"]; } $i = array_filter($d["installs"], fn($r) => $r["customerId"] === "demo-shop"); echo count($i), " ", $b["demo-phone"] ?? "-", " ", count($d["ledger"]) > 0 ? "ledger" : "none"; foreach ($d["licences"] as $l) { if ($l["customerId"] === "demo-shop") { echo " ", $l["status"], ":", $l["plan"], ":", implode("+", $l["addons"]); } }' "$work/export.b")"
-# 3 trial-profile installs of demo-shop, and 3 more that checked in with a licence key, a trial code and a kind:profile proof (v0.1.72).
-[[ "$summary" == "6 23400/ok ledger canceled:team:phone" ]] \
+# 3 trial-profile installs of demo-shop, 3 more that checked in with a licence key, a trial code and a kind:profile proof
+# (v0.1.72), and 1 whose code proof carried an extra unsigned profile.
+[[ "$summary" == "7 23400/ok ledger canceled:team:phone" ]] \
   && { pass=$((pass+1)); echo "ok   the export carries installs, phone balances with their state, the ledger and licences"; } || { fail=$((fail+1)); echo "FAIL export content: $summary"; }
 ! grep -q -e 'owner@shop.example' -e 'owner@gulf.example' -e 'ARK1-' -e 'cus_' -e 'sub_' -e 'cs_test' -e '"CA0' -e '"GR"' -e '"AE"' -e '127.0.0.1' "$work/export.b" \
   && { pass=$((pass+1)); echo "ok   the export has no email, country, licence key, Stripe id, call id or IP"; } || { fail=$((fail+1)); echo "FAIL export leaks: $(grep -o -e 'owner@[a-z.]*' -e 'ARK1-.\{8\}' -e 'cus_[0-9]*' -e 'sub_[0-9]*' "$work/export.b" | head -3)"; }
