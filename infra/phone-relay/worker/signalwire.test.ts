@@ -736,7 +736,12 @@ describe("the line CLI for a SignalWire line", () => {
 const swBasic = `Basic ${Buffer.from(`${signalwire.projectId}:${signalwire.apiToken}`).toString("base64")}`;
 
 /** Starts the stream SignalWire would, with the parameters the cXML gave. */
-function swStart(socket: FakeSocket, cxml: string, n: number) {
+function swStart(
+  socket: FakeSocket,
+  cxml: string,
+  n: number,
+  callSid = swCallId(n),
+) {
   const customParameters: Record<string, string> = {};
   for (const [, name, value] of cxml.matchAll(
     /<Parameter name="([^"]+)" value="([^"]+)"\/>/g,
@@ -751,7 +756,7 @@ function swStart(socket: FakeSocket, cxml: string, n: number) {
       sequenceNumber: "1",
       start: {
         accountSid: signalwire.projectId,
-        callSid: swCallId(n),
+        callSid,
         streamSid: "MZsw",
         tracks: ["inbound"],
         customParameters,
@@ -764,3 +769,216 @@ function swStart(socket: FakeSocket, cxml: string, n: number) {
     }),
   );
 }
+
+// ---- the Security Engineer's findings on SignalWire (S1, S2, 16 Dec 2026) ----------------------
+
+/** SignalWire's REST API in front of the harness's stand-in: records each request, fails as told. */
+function swRest(
+  fail: (form: URLSearchParams, url: string) => boolean = () => false,
+) {
+  const seen: {
+    url: string;
+    form: URLSearchParams;
+    redirect?: string;
+    at: number;
+  }[] = [];
+  const api = (url: string, init: RequestInit) => {
+    if (!url.startsWith(`https://${signalwire.space}/`)) return undefined;
+    const form = new URLSearchParams(String(init.body ?? ""));
+    seen.push({ url, form, redirect: init.redirect, at: Date.now() });
+    return fail(form, url) ? new Response("{}", { status: 500 }) : undefined;
+  };
+  return { seen, api };
+}
+type Seen = ReturnType<typeof swRest>["seen"];
+/** Requests that end the call: REST "Update a Call" with Status=completed. */
+const ends = (seen: Seen, id: string) =>
+  seen.filter(
+    (entry) =>
+      entry.url.endsWith(`/Calls/${id}.json`) &&
+      entry.form.get("Status") === "completed",
+  );
+/** Requests that move the call to new cXML. */
+const moves = (seen: Seen, id: string) =>
+  seen.filter(
+    (entry) =>
+      entry.url.endsWith(`/Calls/${id}.json`) && entry.form.get("Url") !== null,
+  );
+
+/** A SignalWire call streamed to the install. */
+async function streamed(
+  t: ReturnType<typeof setup>,
+  desk: FakeSocket,
+  n: number,
+  line = swLine,
+) {
+  const cxml = await (
+    await swPost(t, "/signalwire/voice", voiceForm(n, line))
+  ).text();
+  const stream = await t.media(cxml);
+  swStart(stream, cxml, n);
+  await until(() =>
+    desk
+      .messages()
+      .some((m) => m.type === "call.start" && m.callId === swCallId(n)),
+  );
+  return stream;
+}
+
+describe("S1: a SignalWire call is ended through REST Status=completed", () => {
+  test("the install's hang-up ends the call with Status=completed, not through a cXML fetch", async () => {
+    const rest = swRest();
+    const t = fresh({ billing: false, api: rest.api });
+    await t.admin("add", { line: swLine });
+    const desk = await t.connectedDesk();
+    await streamed(t, desk, 30);
+    desk.send(JSON.stringify({ type: "hangup", callId: swCallId(30) }));
+    await until(() => ends(rest.seen, swCallId(30)).length > 0);
+    const [end] = ends(rest.seen, swCallId(30));
+    expect(end?.form.toString()).toBe("Status=completed");
+    expect(end?.redirect).toBe("manual");
+    expect(moves(rest.seen, swCallId(30))).toEqual([]);
+  });
+
+  test("the time-up: the sentence through cXML, then Status=completed once it has had its time", async () => {
+    // 200 pays one minute at 129; the next is due 400 ms in. The sentence has 1.2 s.
+    const rest = swRest();
+    const t = await billed({
+      balance: 200,
+      timing: { minuteMs: 2000, marginMs: 1600 },
+      api: rest.api,
+    });
+    const desk = await deskWithBalance(t);
+    await streamed(t, desk, 31, billedSw);
+    await until(() => ends(rest.seen, swCallId(31)).length > 0, 4000);
+    const [move] = moves(rest.seen, swCallId(31));
+    const [end] = ends(rest.seen, swCallId(31));
+    expect(move).toBeDefined();
+    expect((end?.at ?? 0) - (move?.at ?? 0)).toBeGreaterThanOrEqual(1100);
+  });
+
+  test("if the sentence's redirect fails, Status=completed is sent at once", async () => {
+    const rest = swRest(
+      (form, url) => url.includes("/Calls/") && form.get("Url") !== null,
+    );
+    const t = await billed({
+      balance: 200,
+      timing: { minuteMs: 2000, marginMs: 1600 },
+      api: rest.api,
+    });
+    const desk = await deskWithBalance(t);
+    await streamed(t, desk, 32, billedSw);
+    await until(() => ends(rest.seen, swCallId(32)).length > 0, 4000);
+    const [move] = moves(rest.seen, swCallId(32));
+    const [end] = ends(rest.seen, swCallId(32));
+    expect(move).toBeDefined();
+    expect((end?.at ?? 0) - (move?.at ?? 0)).toBeLessThan(600);
+  });
+
+  test("a Status=completed that fails is sent again at the next alarm, until the status callback says the call ended", async () => {
+    const rest = swRest((form) => form.get("Status") === "completed");
+    const t = await billed({ balance: 300, api: rest.api });
+    const desk = await deskWithBalance(t);
+    await streamed(t, desk, 33, billedSw);
+    await until(() => ends(rest.seen, swCallId(33)).length >= 3, 4000);
+    await swPost(t, "/signalwire/status", {
+      AccountSid: signalwire.projectId,
+      CallSid: swCallId(33),
+      CallStatus: "completed",
+      CallDuration: "61",
+      Direction: "inbound",
+      From: caller,
+      To: billedSw.number,
+    });
+    await Bun.sleep(50);
+    const sent = ends(rest.seen, swCallId(33)).length;
+    await Bun.sleep(400);
+    expect(ends(rest.seen, swCallId(33)).length).toBe(sent);
+  });
+
+  test("an outgoing call at its 15-minute cut ends with Status=completed even when the sentence's redirect fails", async () => {
+    const rest = swRest(
+      (form, url) => url.includes("/Calls/") && form.get("Url") !== null,
+    );
+    const t = await billed({
+      balance: 100_000,
+      timing: { minuteMs: 40, marginMs: 10 },
+      api: rest.api,
+    });
+    const desk = await deskWithBalance(t);
+    dial(desk, "sw-cut-00001", "+302107654321");
+    expect(await dialResult(desk, "sw-cut-00001")).toMatchObject({ ok: true });
+    await until(() => ends(rest.seen, swCallId(900)).length > 0, 3000);
+  });
+
+  test("every request to SignalWire's API with the project's credentials refuses to follow a redirect", async () => {
+    const rest = swRest();
+    const t = await billed({ balance: 10_000, api: rest.api });
+    const desk = await deskWithBalance(t);
+    await streamed(t, desk, 34, billedSw);
+    desk.send(JSON.stringify({ type: "transfer", callId: swCallId(34) }));
+    dial(desk, "sw-manual-001", "+302107654321");
+    await dialResult(desk, "sw-manual-001");
+    // A hand-over and a placed call: both REST requests carry the credentials.
+    await until(() => rest.seen.length >= 2);
+    expect(rest.seen.every((entry) => entry.redirect === "manual")).toBe(true);
+  });
+});
+
+describe("S2: SignalWire call ids in upper case", () => {
+  test("an upper-case call id is the same call as its lower-case form, and charged under the same name", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const upper = swCallId(35).toUpperCase();
+    expect(upper).not.toBe(swCallId(35));
+    const cxml = await (
+      await swPost(t, "/signalwire/voice", {
+        ...voiceForm(35, billedSw),
+        CallSid: upper,
+      })
+    ).text();
+    expect(cxml).toContain("<Connect><Stream");
+    const stream = await t.media(cxml);
+    swStart(stream, cxml, 35, upper);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    expect(desk.messages().find((m) => m.type === "call.start")?.callId).toBe(
+      swCallId(35),
+    );
+    t.asked.length = 0;
+    await swPost(t, "/signalwire/status", {
+      AccountSid: signalwire.projectId,
+      CallSid: upper,
+      CallStatus: "completed",
+      CallDuration: "61",
+      Direction: "inbound",
+      From: caller,
+      To: billedSw.number,
+    });
+    const named = await billingCallId(billedSw, swCallId(35));
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: named,
+        parts: [{ kind: "incoming", seconds: 61 }],
+      },
+    ]);
+    expect(await billingCallId(billedSw, upper)).toBe(named);
+  });
+
+  test("an outgoing call whose id SignalWire writes in upper case is placed and known by its lower-case form", async () => {
+    const t = await billed({
+      balance: 10_000,
+      api: (url) =>
+        url.endsWith("/Calls.json")
+          ? Response.json({ sid: swCallId(36).toUpperCase() }, { status: 201 })
+          : undefined,
+    });
+    const desk = await deskWithBalance(t);
+    dial(desk, "sw-upper-0001", "+302107654321");
+    expect(await dialResult(desk, "sw-upper-0001")).toMatchObject({
+      ok: true,
+      callId: swCallId(36),
+    });
+  });
+});
