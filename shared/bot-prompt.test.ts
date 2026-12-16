@@ -87,3 +87,14 @@ describe("a website that refuses automated visitors (Amgad's test, 15 Dec 2026)"
     expect(COMPUTER_GUIDANCE).toContain("paste the text");
   });
 });
+
+describe("where the administrator's switches are (Amgad's test, 16 Dec 2026)", () => {
+  test("names the Activity report's real switch, and never invents a menu path", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "Admin, then UI Components, then Activity report, then May read",
+    );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "Never describe a menu, screen or setting you have not been told about",
+    );
+  });
+});

@@ -8,6 +8,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.73
+
+### From Amgad's test of the Chief of Staff (16 Dec 2026)
+
+- **The Activity report works out of the box, for administrators.** The built-in Activity report may now read this install's own record of what each digital employee did and what was refused. Before, it was refused on every new install until an administrator found the switch. Because that record is the administrator's, the report answers only an administrator; staff are told so. An administrator can still switch it off: Admin, then UI Components, then Activity report, then May read. Installs that already have it get the same once, unless an administrator had already switched it off.
+- **A refusal says where the switch is.** When a report's data is not allowed, the message names the exact place, instead of "an administrator grants each function to each component".
+- **Employees no longer invent menu paths.** Every digital employee knows where the administrator's switches are, and says it does not know, pointing to Help & support, rather than describing a screen it has not been told about.
+- **Asking a colleague works properly.** When a lead asks a colleague (for example, the Chief of Staff asking for a status update), the colleague now reads the conversation as somebody else's, with who said what. It answers for itself and does not hand the work on. Before, it read the lead's replies as its own: one answered as the Chief of Staff, and another started asking its colleagues for the report itself.
+- **Only a real answer is passed back.** What a colleague says while it is still working ("let me check…") is no longer passed on as its answer. If it stops without answering, the lead is told it did not finish, instead of waiting for ever.
+
 ### Control Board: licences signed outside Stripe show up (Amgad, 16 Dec 2026)
 
 - **Licences seen at check-in:** blackark.uk now keeps what each licence key or trial activation code grants, from the check-ins it proved: plan, digital employees, add-ons and until when. The key itself is never kept. The Control Board shows it, so a customer whose key BlackArk signed outside Stripe (a trial like Eurodiagnosi's, or one signed by hand) shows as paid with its plan, and the key appears on their timeline. Needs the upload of `checkin/` (`index.php`, `lib.php`, `export/index.php`) and a board redeploy.
