@@ -105,6 +105,16 @@ export type Env = {
   ALERT_TO?: string;
   /** Secret: the alert mailbox's password. Unset: the alert is only recorded and logged. */
   ALERT_SMTP_PASSWORD?: string;
+  /** SignalWire (#109, 16 Dec 2026): the space's address, e.g. `blackark.signalwire.com`. */
+  SIGNALWIRE_SPACE?: string;
+  /** SignalWire's Project ID (a UUID). Not a secret. */
+  SIGNALWIRE_PROJECT_ID?: string;
+  /** Secret: a SignalWire API token with the Voice scope, for hand-overs, hang-ups and dialling. */
+  SIGNALWIRE_API_TOKEN?: string;
+  /** Secret: the project's Signing Key, which signs SignalWire's webhooks. */
+  SIGNALWIRE_SIGNING_KEY?: string;
+  /** SignalWire's voice for the Greek sentences, e.g. a Greek voice from its TTS list. Optional. */
+  SIGNALWIRE_SAY_VOICE?: string;
 };
 
 /** The real runtime's globals, reached only when running on Workers. */

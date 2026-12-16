@@ -18,7 +18,6 @@ import {
   BUSY,
   balanceMessage,
   billingHeaders,
-  CALL_SID,
   type CallPart,
   costOf,
   DAY_MS,
@@ -63,6 +62,15 @@ import {
   xml,
 } from "../core";
 import { call } from "./directory-object";
+import {
+  billingCallId,
+  routePrefix,
+  SW_OUT_MAX_MINUTES,
+  signalwireReady,
+  swDialRequest,
+  swRedirectRequest,
+  validCallId,
+} from "./signalwire";
 import type {
   CfWebSocket,
   DurableObjectState,
@@ -143,6 +151,10 @@ export class LineObject {
     // Outgoing calls of the last 24 hours, for the limits; never the number dialled.
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS outgoing (call TEXT PRIMARY KEY, request TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, live INTEGER NOT NULL)",
+    );
+    // SignalWire (#109): the cXML a call fetches next, by the SHA-256 of a one-time key, single use.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS sw_next (key TEXT PRIMARY KEY, call TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)",
     );
     state.setWebSocketAutoResponse(platform.autoResponse(PING, PONG));
   }
@@ -252,19 +264,69 @@ export class LineObject {
     return this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("directory"));
   }
 
-  /** Moves a live call to new TwiML through Twilio's API: hand-over or hang-up. */
+  /** Moves a live call to new TwiML through its provider's API: hand-over or hang-up. */
   private async redirect(callId: string, body: string): Promise<boolean> {
-    const request = redirectRequest(
-      this.env.TWILIO_ACCOUNT_SID,
-      this.env.TWILIO_AUTH_TOKEN,
-      callId,
-      body,
-    );
+    const line = this.line();
+    const request =
+      line?.provider === "signalwire"
+        ? swRedirectRequest(
+            this.env,
+            callId,
+            await this.nextUrl(line, callId, body),
+          )
+        : redirectRequest(
+            this.env.TWILIO_ACCOUNT_SID,
+            this.env.TWILIO_AUTH_TOKEN,
+            callId,
+            body,
+          );
     if (!request) return false;
     const response = await this.platform
       .fetch(request.url, request.init)
       .catch(() => null);
     return Boolean(response?.ok);
+  }
+
+  /**
+   * SignalWire documents no inline cXML for a call: the cXML is kept here under a one-time key, and
+   * SignalWire fetches it from `/signalwire/next/<line>?k=…`, signed like any webhook (#109).
+   */
+  private async nextUrl(
+    line: Line,
+    callId: string,
+    body: string,
+  ): Promise<string> {
+    const key = randomKey();
+    const now = Date.now();
+    this.sql.exec("DELETE FROM sw_next WHERE at < ?", now - OUT_PENDING_MS);
+    this.sql.exec(
+      "INSERT INTO sw_next (key, call, body, at) VALUES (?, ?, ?, ?)",
+      await sha256HexWeb(key),
+      callId,
+      body,
+      now,
+    );
+    return `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/signalwire/next/${line.name}?k=${key}`;
+  }
+
+  /** SignalWire fetches the cXML kept for its call: once, for that call only, else it hangs up. */
+  private async next(form: Record<string, string>, line: Line) {
+    const hash = await sha256HexWeb(String(form.key ?? ""));
+    const [entry] = this.sql
+      .exec<{ call: string; body: string; at: number }>(
+        "SELECT call, body, at FROM sw_next WHERE key = ?",
+        hash,
+      )
+      .toArray();
+    this.sql.exec("DELETE FROM sw_next WHERE key = ?", hash);
+    if (
+      line.provider !== "signalwire" ||
+      !entry ||
+      entry.call !== form.callId ||
+      Date.now() - entry.at > OUT_PENDING_MS
+    )
+      return twiml("<Hangup/>");
+    return twiml(entry.body);
   }
 
   private async ask(
@@ -330,7 +392,7 @@ export class LineObject {
     return handOver(
       line,
       this.customer()
-        ? `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/twilio/dialed`
+        ? `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}${routePrefix(line)}/dialed`
         : undefined,
       viaSip,
     );
@@ -360,6 +422,15 @@ export class LineObject {
     const rates = this.rates();
     const forwarded = meter.forward ? rates[meter.forward] : 0;
     const out = this.outgoing(meter.call);
+    // SignalWire takes no TimeLimit: an outgoing call ends at 15 minutes here (#109).
+    if (
+      out &&
+      this.line()?.provider === "signalwire" &&
+      meter.minutes >= SW_OUT_MAX_MINUTES
+    ) {
+      await this.cut(meter.call, "longest outgoing call reached");
+      return;
+    }
     // An outgoing call pays its own rate a minute, and no incoming minute.
     const next = out ? rates[out.kind] : rates.incoming + forwarded;
     if (this.available() < next) {
@@ -455,10 +526,12 @@ export class LineObject {
       release();
       return;
     }
+    // blackark.uk takes Twilio's form of call id; another provider's call is named in that form.
+    const billedId = await billingCallId(this.line(), callId);
     const view = await this.ask({
       action: "charge",
       customerId,
-      callId,
+      callId: billedId,
       parts,
     });
     const name = this.line()?.name;
@@ -472,7 +545,7 @@ export class LineObject {
     }
     this.sql.exec(
       "INSERT INTO unsent (call, parts, first_at, cost) VALUES (?, ?, ?, ?)",
-      callId,
+      billedId,
       JSON.stringify(parts),
       Date.now(),
       costOf(parts, this.rates()),
@@ -610,6 +683,7 @@ export class LineObject {
     if (path === "/voice") answer = await this.voice(form, line);
     else if (path === "/status") answer = await this.status(form);
     else if (path === "/dialed") answer = await this.dialed(form, line);
+    else if (path === "/next") answer = await this.next(form, line);
     else answer = new Response("Not found.", { status: 404 });
     await this.reschedule();
     return answer;
@@ -636,7 +710,7 @@ export class LineObject {
 
   private async voice(form: Record<string, string>, line: Line) {
     const callId = form.CallSid ?? "";
-    if (!CALL_SID.test(callId)) return twiml(SORRY);
+    if (!validCallId(line, callId)) return twiml(SORRY);
     const now = Date.now();
     this.sql.exec("DELETE FROM pending WHERE at < ?", now - PENDING_MS);
     this.sql.exec("DELETE FROM via_sip WHERE at < ?", now - DAY_MS);
@@ -673,13 +747,14 @@ export class LineObject {
     const from = E164.test(caller) ? caller : "";
     return twiml(
       // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
-      `<Connect><Stream url="wss://${xml(host)}/twilio/media/${xml(line.name)}"><Parameter name="key" value="${xml(key)}"/><Parameter name="from" value="${xml(from)}"/></Stream></Connect>${this.customer() ? "<Hangup/>" : this.forwardTwiml(callId)}`,
+      `<Connect><Stream url="wss://${xml(host)}${routePrefix(line)}/media/${xml(line.name)}"><Parameter name="key" value="${xml(key)}"/><Parameter name="from" value="${xml(from)}"/></Stream></Connect>${this.customer() ? "<Hangup/>" : this.forwardTwiml(callId)}`,
     );
   }
 
   private async status(form: Record<string, string>) {
     const callId = form.CallSid ?? "";
-    if (!CALL_SID.test(callId)) return new Response(null, { status: 204 });
+    if (!validCallId(this.line(), callId))
+      return new Response(null, { status: 204 });
     const status = form.CallStatus ?? "";
     const duration = seconds(form.CallDuration);
     this.toDesk({ type: "call.status", callId, status, duration });
@@ -713,7 +788,7 @@ export class LineObject {
     // Twilio reports here when a forwarded leg ends (only billed lines dial with this action).
     const callId = form.CallSid ?? "";
     const duration = seconds(form.DialCallDuration);
-    if (line.fallback && CALL_SID.test(callId) && duration > 0) {
+    if (line.fallback && validCallId(line, callId) && duration > 0) {
       this.sql.exec("UPDATE meters SET forward = NULL WHERE call = ?", callId);
       await this.charge(
         callId,
@@ -857,7 +932,12 @@ export class LineObject {
     if (!kind) return reply({ ok: false, reason: "number" });
     if (!line || !this.customer())
       return reply({ ok: false, reason: "not-billed" });
-    if (!ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? ""))
+    const viaSignalwire = line.provider === "signalwire";
+    if (
+      viaSignalwire
+        ? !signalwireReady(this.env)
+        : !ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? "")
+    )
       return reply({ ok: false, reason: "unavailable" });
     const now = Date.now();
     this.sql.exec("DELETE FROM outgoing WHERE at < ?", now - DAY_MS);
@@ -910,16 +990,23 @@ export class LineObject {
     const key = randomKey();
     const base = this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
     const host = new URL(base).host;
-    const request = dialRequest(
-      this.env.TWILIO_ACCOUNT_SID,
-      this.env.TWILIO_AUTH_TOKEN,
-      {
-        from: line.number,
-        to: message.to,
-        twiml: outgoingTwiml(`wss://${host}/twilio/media/${line.name}`, key),
-        statusCallback: `${base}/twilio/status`,
-      },
+    const answered = outgoingTwiml(
+      `wss://${host}${routePrefix(line)}/media/${line.name}`,
+      key,
     );
+    const request = viaSignalwire
+      ? swDialRequest(this.env, {
+          from: line.number,
+          to: message.to,
+          url: await this.nextUrl(line, hold, answered),
+          statusCallback: `${base}/signalwire/status`,
+        })
+      : dialRequest(this.env.TWILIO_ACCOUNT_SID, this.env.TWILIO_AUTH_TOKEN, {
+          from: line.number,
+          to: message.to,
+          twiml: answered,
+          statusCallback: `${base}/twilio/status`,
+        });
     const response = await this.platform
       .fetch(request.url, request.init)
       .catch(() => null);
@@ -932,14 +1019,18 @@ export class LineObject {
           )?.sid ?? "",
         )
       : "";
-    if (!CALL_SID.test(sid)) {
+    if (!validCallId(line, sid)) {
       this.sql.exec("DELETE FROM meters WHERE call = ?", hold);
       this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
-      this.log(`line=${name}: outgoing call NOT PLACED (Twilio refused)`);
+      this.sql.exec("DELETE FROM sw_next WHERE call = ?", hold);
+      this.log(
+        `line=${name}: outgoing call NOT PLACED (${viaSignalwire ? "SignalWire" : "Twilio"} refused)`,
+      );
       return reply({ ok: false, reason: "failed" });
     }
     this.sql.exec("UPDATE meters SET call = ? WHERE call = ?", sid, hold);
     this.sql.exec("UPDATE outgoing SET call = ? WHERE call = ?", sid, hold);
+    this.sql.exec("UPDATE sw_next SET call = ? WHERE call = ?", sid, hold);
     // The key lives as long as the call may ring (`at` is set ahead to allow for it).
     this.sql.exec(
       "INSERT INTO pending (key, call, at) VALUES (?, ?, ?)",

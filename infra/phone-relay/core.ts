@@ -25,6 +25,11 @@ export type Line = {
    * line (Security Engineer, PR 250).
    */
   sip?: string;
+  /**
+   * The phone provider whose number this is (#109, Amgad 16 Dec 2026: not only Twilio). None: Twilio.
+   * A line takes webhooks only on its own provider's routes, checked with that provider's key.
+   */
+  provider?: "twilio" | "signalwire";
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */

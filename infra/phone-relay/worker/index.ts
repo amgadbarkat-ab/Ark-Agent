@@ -30,6 +30,7 @@ import {
 } from "../core";
 import { call } from "./directory-object";
 import { LINE_HEADER } from "./line-object";
+import { signalwireRoute } from "./signalwire";
 import type { Env, Platform } from "./types";
 
 const MAX_FORM = 16 * 1024;
@@ -154,7 +155,11 @@ export function createWorker(platform: Platform) {
       await lineObject(env, result.line.name).fetch(
         new Request("https://line/forget", { method: "POST" }),
       );
-    if (answer.ok && (command === "bill" || command === "sip") && result.line)
+    if (
+      answer.ok &&
+      (command === "bill" || command === "sip" || command === "provider") &&
+      result.line
+    )
       await toLine(env, result.line, "/update");
     return answer;
   }
@@ -164,6 +169,9 @@ export function createWorker(platform: Platform) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (path === "/health") return new Response("ok");
+      // A line at SignalWire (#109, 16 Dec 2026): its own routes, checked with its own key.
+      if (path.startsWith("/signalwire/"))
+        return signalwireRoute(request, env, { byNumber, toLine, lineObject });
       // Twilio can come after the deploy (19 Nov): lines and installs work without it; only
       // Twilio's own routes wait for its Account SID.
       if (
@@ -188,9 +196,8 @@ export function createWorker(platform: Platform) {
       }
       if (request.method !== "POST")
         return new Response("Not found", { status: 404 });
-      const command = /^\/admin\/(add|bill|sip|remove|lines|alerts)$/.exec(
-        path,
-      );
+      const command =
+        /^\/admin\/(add|bill|sip|provider|remove|lines|alerts)$/.exec(path);
       if (command) return admin(request, env, command[1] as string);
 
       if (
@@ -205,7 +212,11 @@ export function createWorker(platform: Platform) {
           env,
           path === "/twilio/status" ? lineNumberOf(form) : (form.To ?? ""),
         );
-        const known = line && CALL_SID.test(form.CallSid ?? "");
+        // Only a Twilio line: another provider's line takes its calls on that provider's routes.
+        const known =
+          line &&
+          (line.provider ?? "twilio") === "twilio" &&
+          CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {
           if (!known) return twiml(SORRY);
           return toLine(env, line, "/voice", form);

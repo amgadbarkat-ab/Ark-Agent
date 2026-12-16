@@ -26,6 +26,17 @@ export const rates = { incoming: 129, landline: 140, mobile: 193 };
 export const callId = (n: number) => `CA${String(n).padStart(32, "0")}`;
 export const caller = "+306912345678";
 
+/** SignalWire (#109, 16 Dec 2026): a space, a project and its keys, all made up for the tests. */
+export const signalwire = {
+  space: "blackark-test.signalwire.com",
+  projectId: "0f1e2d3c-4b5a-4968-8776-655443322110",
+  apiToken: "PT-test-api-token-not-real",
+  signingKey: "PSK_test-signing-key-not-real",
+};
+/** SignalWire's call ids are UUIDs, not Twilio's `CA…`. */
+export const swCallId = (n: number) =>
+  `5ca1ab1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 export const lineToken = "line-token-for-tests";
 export const demoLine: Line = {
   name: "demo-shop",
@@ -68,6 +79,8 @@ export function setup(
     alerts?: boolean;
     /** False: deployed before Twilio exists (no Account SID or Auth Token yet). */
     twilio?: boolean;
+    /** True: a SignalWire space is set up as well (#109, 16 Dec 2026). */
+    signalwire?: boolean;
   } = {},
 ) {
   const logs: string[] = [];
@@ -97,7 +110,14 @@ export function setup(
     if (url !== billingUrl) {
       twilio.push({ url, body: String(init.body) });
       if (url.endsWith("/Calls.json"))
-        return Response.json({ sid: callId(nextSid++) }, { status: 201 });
+        return Response.json(
+          {
+            sid: url.includes(".signalwire.com/")
+              ? swCallId(nextSid++)
+              : callId(nextSid++),
+          },
+          { status: 201 },
+        );
       return new Response("{}", { status: 200 });
     }
     const headers = init.headers as Record<string, string>;
@@ -129,6 +149,14 @@ export function setup(
       ? {}
       : { TWILIO_ACCOUNT_SID: accountSid, TWILIO_AUTH_TOKEN: authToken }),
     ADMIN_TOKEN: adminToken,
+    ...(options.signalwire
+      ? {
+          SIGNALWIRE_SPACE: signalwire.space,
+          SIGNALWIRE_PROJECT_ID: signalwire.projectId,
+          SIGNALWIRE_API_TOKEN: signalwire.apiToken,
+          SIGNALWIRE_SIGNING_KEY: signalwire.signingKey,
+        }
+      : {}),
     ...(options.billing === false
       ? {}
       : { BILLING_URL: billingUrl, RELAY_SECRET: secret }),
