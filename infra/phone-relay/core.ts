@@ -30,7 +30,7 @@ export type Line = {
    * A line takes webhooks only on its own provider's routes, checked with that provider's key. Only
    * the Workers relay takes other providers' calls; the Bun relay is Twilio only.
    */
-  provider?: "twilio" | "signalwire" | "telnyx";
+  provider?: "twilio" | "signalwire" | "telnyx" | "plivo";
 };
 
 /**
@@ -40,6 +40,7 @@ export const PROVIDERS: readonly NonNullable<Line["provider"]>[] = [
   "twilio",
   "signalwire",
   "telnyx",
+  "plivo",
 ];
 
 export function isProvider(
@@ -53,6 +54,7 @@ export const PROVIDER_NAMES: Record<NonNullable<Line["provider"]>, string> = {
   twilio: "Twilio",
   signalwire: "SignalWire",
   telnyx: "Telnyx",
+  plivo: "Plivo",
 };
 
 /** A SIP address as a line holds it: `user@domain`, lower case. */

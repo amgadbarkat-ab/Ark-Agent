@@ -31,6 +31,13 @@ import {
 } from "../core";
 import { call } from "./directory-object";
 import { LINE_HEADER } from "./line-object";
+import {
+  PLIVO_AUTH_ID,
+  plivoNumber,
+  plivoSay,
+  plivoXml,
+  verifyPlivoSignature,
+} from "./plivo";
 import { signalwireRoute } from "./signalwire";
 import {
   decodeState,
@@ -205,6 +212,110 @@ export function createWorker(platform: Platform) {
     );
   }
 
+  /**
+   * The form of a webhook Plivo signed (X-Plivo-Signature-V3 with its nonce, HMAC-SHA256 with the
+   * auth token, over the exact public URL and the sorted fields), or null. A field given twice is
+   * refused: it is not what Plivo signs.
+   */
+  async function plivoForm(
+    request: Request,
+    env: Env,
+    path: string,
+  ): Promise<Record<string, string> | null> {
+    const signature = request.headers.get("x-plivo-signature-v3") ?? "";
+    const nonce = request.headers.get("x-plivo-signature-v3-nonce") ?? "";
+    const text = await request.text();
+    if (!signature || !nonce || text.length > MAX_FORM) return null;
+    const params: Record<string, string> = {};
+    for (const [key, value] of new URLSearchParams(text)) {
+      if (key in params) return null;
+      params[key] = value;
+    }
+    const url = `${env.PUBLIC_BASE_URL.replace(/\/+$/, "")}${path}`;
+    const valid = await verifyPlivoSignature(
+      env.PLIVO_AUTH_TOKEN ?? "",
+      url,
+      params,
+      nonce,
+      signature,
+    );
+    return valid ? params : null;
+  }
+
+  /**
+   * Plivo's routes (#109, 16 Dec 2026). Nothing reaches a line without Plivo's signature: the answer
+   * and hang-up webhooks find the line by its number (an outgoing call's `From`, an incoming one's
+   * `To`), and only a Plivo line; the next-XML and Dial callbacks name the line in a URL only this
+   * relay gives Plivo, and Plivo signs; the stream's WebSocket is signed by Plivo and then needs the
+   * one-time key.
+   */
+  async function plivo(
+    request: Request,
+    env: Env,
+    path: string,
+  ): Promise<Response> {
+    if (
+      !PLIVO_AUTH_ID.test(env.PLIVO_AUTH_ID ?? "") ||
+      !env.PLIVO_AUTH_TOKEN?.trim()
+    )
+      return new Response("PLIVO_AUTH_ID is not set.", { status: 503 });
+    const media = /^\/plivo\/media\/([a-z0-9-]{2,40})$/.exec(path);
+    if (media) {
+      const name = media[1] as string;
+      const host = new URL(env.PUBLIC_BASE_URL).host;
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+        return new Response("Expected a WebSocket.", { status: 426 });
+      const signed = await verifyPlivoSignature(
+        env.PLIVO_AUTH_TOKEN,
+        `wss://${host}${path}`,
+        {},
+        request.headers.get("x-plivo-signature-v3-nonce") ?? "",
+        request.headers.get("x-plivo-signature-v3") ?? "",
+      );
+      if (!signed) {
+        platform.log(`plivo media: signature refused for line=${name}`);
+        return new Response("Forbidden", { status: 403 });
+      }
+      // The object checks the one-time key in the stream's first message.
+      return lineObject(env, name).fetch(
+        new Request("https://line/plivo/media", {
+          headers: { upgrade: "websocket" },
+        }),
+      );
+    }
+    if (request.method !== "POST")
+      return new Response("Not found", { status: 404 });
+    const named =
+      /^\/plivo\/(next\/(?:forward|time-up|out-time-up)|dialed)\/([a-z0-9-]{2,40})$/.exec(
+        path,
+      );
+    if (path !== "/plivo/answer" && path !== "/plivo/hangup" && !named)
+      return new Response("Not found", { status: 404 });
+    const form = await plivoForm(request, env, path);
+    if (!form) return new Response("Forbidden", { status: 403 });
+    if (named) {
+      // The line's object knows the line from the call's answer; it checks the call is its own.
+      return lineObject(env, named[2] as string).fetch(
+        new Request(`https://line/plivo/${named[1]}`, {
+          method: "POST",
+          body: JSON.stringify(form),
+        }),
+      );
+    }
+    const number = plivoNumber(
+      form.Direction === "outbound" ? form.From : form.To,
+    );
+    const line = number ? await byNumber(env, number) : null;
+    const known = line?.provider === "plivo";
+    if (path === "/plivo/answer")
+      return known
+        ? toLine(env, line, "/plivo/answer", form)
+        : plivoXml(plivoSay("sorry", env.PLIVO_AUDIO_URL));
+    return known
+      ? toLine(env, line, "/plivo/hangup", form)
+      : new Response("", { status: 200 });
+  }
+
   async function desk(request: Request, env: Env): Promise<Response> {
     const header = request.headers.get("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -295,6 +406,8 @@ export function createWorker(platform: Platform) {
           return telnyxWebhook(request, env);
         return new Response("Not found", { status: 404 });
       }
+      // Plivo (#109): its routes wait for its auth id and token.
+      if (path.startsWith("/plivo/")) return plivo(request, env, path);
       if (path.startsWith("/twilio/media/")) {
         const name = path.slice("/twilio/media/".length);
         if (

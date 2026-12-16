@@ -18,6 +18,7 @@ import {
   BUSY,
   balanceMessage,
   billingHeaders,
+  CALL_SID,
   type CallPart,
   costOf,
   DAY_MS,
@@ -35,6 +36,7 @@ import {
   type Line,
   lineNumberFromAddress,
   MARGIN_MS,
+  MAX_AUDIO_B64,
   MAX_CALL_MS,
   MINUTE_MS,
   OUT_MAX_DAY,
@@ -65,6 +67,24 @@ import {
   xml,
 } from "../core";
 import { call } from "./directory-object";
+import {
+  deskToPlivo,
+  PLIVO_AUTH_ID,
+  PLIVO_BUSY,
+  PLIVO_UUID,
+  plivoCallId,
+  plivoDialRequest,
+  plivoEvent,
+  plivoHandOver,
+  plivoHangupRequest,
+  plivoKey,
+  plivoNumber,
+  plivoSay,
+  plivoStatus,
+  plivoStream,
+  plivoTransferRequest,
+  plivoXml,
+} from "./plivo";
 import {
   billingCallId,
   routePrefix,
@@ -102,6 +122,8 @@ type TwilioAttachment = {
   kind: "twilio";
   /** The media socket is Telnyx's (#109): its frames are turned into Twilio's and back. */
   telnyx?: boolean;
+  /** The stream is Plivo's (#109, 16 Dec 2026): its frames are Plivo's, turned into Twilio's. */
+  plivo?: boolean;
   callId?: string;
   streamSid?: string;
   startedAt?: number;
@@ -173,6 +195,15 @@ export class LineObject {
       "CREATE TABLE IF NOT EXISTS sw_next (key TEXT PRIMARY KEY, call TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)",
     );
     this.telnyx = new TelnyxCalls(this.sql, env, platform);
+    // A Plivo line's calls (#109, 16 Dec 2026): the id the install sees, Plivo's call UUID (an
+    // outgoing call's once answered) and its request UUID; and callbacks already acted on, as
+    // Plivo may send one again.
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS plivo_calls (call TEXT PRIMARY KEY, uuid TEXT, request TEXT, at INTEGER NOT NULL)",
+    );
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS plivo_done (key TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    );
     state.setWebSocketAutoResponse(platform.autoResponse(PING, PONG));
   }
 
@@ -289,6 +320,8 @@ export class LineObject {
       return line
         ? this.telnyx.apply(callId, body, line, "redirect", this.byeMs())
         : false;
+    // A Plivo call: Plivo is told to hang up, or to fetch its next XML from this relay (#109).
+    if (this.isPlivo()) return this.plivoRedirect(callId, body);
     const request =
       line?.provider === "signalwire"
         ? swRedirectRequest(
@@ -684,13 +717,15 @@ export class LineObject {
     switch (path) {
       case "/desk":
         return this.acceptDesk();
-      case "/media": {
+      case "/media":
+      case "/plivo/media": {
         const { client, server } = this.platform.socketPair();
         this.state.acceptWebSocket(server, ["twilio"]);
         server.serializeAttachment({
           kind: "twilio",
           telnyx:
             new URL(request.url).searchParams.get("provider") === "telnyx",
+          ...(path === "/plivo/media" ? { plivo: true } : {}),
         } satisfies TwilioAttachment);
         return this.platform.upgraded(client);
       }
@@ -704,7 +739,11 @@ export class LineObject {
         await this.reschedule();
         return Response.json({ ok: true });
     }
-    if (!line) return new Response("Not found.", { status: 404 });
+    if (!line)
+      // Plivo's next-XML for a line this object has not seen a call on: nothing but a hang-up.
+      return path.startsWith("/plivo/next/")
+        ? plivoXml("<Hangup/>")
+        : new Response("Not found.", { status: 404 });
     const form = (await request.json()) as Record<string, string>;
     let answer: Response;
     if (path === "/telnyx")
@@ -713,6 +752,8 @@ export class LineObject {
     else if (path === "/status") answer = await this.status(form);
     else if (path === "/dialed") answer = await this.dialed(form, line);
     else if (path === "/next") answer = await this.next(form, line);
+    else if (path.startsWith("/plivo/"))
+      answer = await this.plivoWebhook(path, form, line);
     else answer = new Response("Not found.", { status: 404 });
     await this.reschedule();
     return answer;
@@ -908,6 +949,266 @@ export class LineObject {
     return twiml("<Hangup/>");
   }
 
+  // ---- Plivo (#109, 16 Dec 2026) -----------------------------------------------------------------
+  //
+  // A Plivo line keeps every rule above: the same admission, minutes, charges and messages to the
+  // install. What differs is Plivo's: its XML, its stream's frames (`./plivo.ts`), and that Plivo's
+  // API acts on a call by fetching new XML from a URL rather than taking it inline.
+
+  private isPlivo(): boolean {
+    return this.line()?.provider === "plivo";
+  }
+
+  private plivoReady(): boolean {
+    return (
+      PLIVO_AUTH_ID.test(this.env.PLIVO_AUTH_ID ?? "") &&
+      Boolean(this.env.PLIVO_AUTH_TOKEN?.trim())
+    );
+  }
+
+  private plivoBase(): string {
+    return this.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
+  }
+
+  /** The id the install sees for one of this line's Plivo calls, by Plivo's call UUID. */
+  private plivoCallOf(uuid: string): string | undefined {
+    return this.sql
+      .exec<{ call: string }>(
+        "SELECT call FROM plivo_calls WHERE uuid = ?",
+        uuid.toLowerCase(),
+      )
+      .toArray()[0]?.call;
+  }
+
+  /** True the first time a callback is acted on; Plivo may send the same one again. */
+  private plivoFirst(key: string): boolean {
+    const [seen] = this.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM plivo_done WHERE key = ?",
+        key,
+      )
+      .toArray();
+    if ((seen?.n ?? 0) > 0) return false;
+    this.sql.exec(
+      "INSERT INTO plivo_done (key, at) VALUES (?, ?)",
+      key,
+      Date.now(),
+    );
+    return true;
+  }
+
+  /** The caller put through to the line's fallback; when billed, Plivo reports the leg's seconds. */
+  private plivoForward(): string {
+    const line = this.line();
+    return plivoHandOver(
+      line?.fallback,
+      this.customer() && line
+        ? `${this.plivoBase()}/plivo/dialed/${line.name}`
+        : undefined,
+      this.env.PLIVO_AUDIO_URL,
+    );
+  }
+
+  /**
+   * What `redirect` does on Twilio, through Plivo's API: a hang-up ends the call; anything else
+   * (the hand-over, the time-up sentences) tells Plivo to fetch the call's next XML from this relay.
+   * An outgoing call Plivo has not connected yet is cancelled by its request.
+   */
+  private async plivoRedirect(callId: string, body: string): Promise<boolean> {
+    const line = this.line();
+    const row = this.sql
+      .exec<{ uuid: string | null; request: string | null }>(
+        "SELECT uuid, request FROM plivo_calls WHERE call = ?",
+        callId,
+      )
+      .toArray()[0];
+    if (!line || !row || !this.plivoReady()) return false;
+    const id = this.env.PLIVO_AUTH_ID as string;
+    const token = this.env.PLIVO_AUTH_TOKEN as string;
+    const next =
+      body === TIME_UP
+        ? "time-up"
+        : body === OUT_TIME_UP
+          ? "out-time-up"
+          : "forward";
+    const request = !row.uuid
+      ? row.request
+        ? plivoHangupRequest(id, token, row.request, true)
+        : null
+      : body === "<Hangup/>"
+        ? plivoHangupRequest(id, token, row.uuid)
+        : plivoTransferRequest(
+            id,
+            token,
+            row.uuid,
+            `${this.plivoBase()}/plivo/next/${next}/${line.name}`,
+          );
+    if (!request) return false;
+    const response = await this.platform
+      .fetch(request.url, request.init)
+      .catch(() => null);
+    return Boolean(response?.ok);
+  }
+
+  /** Places an outgoing call through Plivo's Call API; the id the install sees, or "". */
+  private async plivoPlace(line: Line, to: string): Promise<string> {
+    const base = this.plivoBase();
+    const request = plivoDialRequest(
+      this.env.PLIVO_AUTH_ID as string,
+      this.env.PLIVO_AUTH_TOKEN as string,
+      {
+        from: line.number,
+        to,
+        answerUrl: `${base}/plivo/answer`,
+        hangupUrl: `${base}/plivo/hangup`,
+        ringSeconds: OUT_RING_SECONDS,
+        maxSeconds: OUT_MAX_SECONDS,
+      },
+    );
+    const response = await this.platform
+      .fetch(request.url, request.init)
+      .catch(() => null);
+    const uuid = response?.ok
+      ? String(
+          (
+            (await response.json().catch(() => null)) as {
+              request_uuid?: unknown;
+            } | null
+          )?.request_uuid ?? "",
+        ).toLowerCase()
+      : "";
+    const sid = await plivoCallId(uuid);
+    if (!CALL_SID.test(sid)) return "";
+    this.sql.exec(
+      "INSERT OR REPLACE INTO plivo_calls (call, uuid, request, at) VALUES (?, NULL, ?, ?)",
+      sid,
+      uuid,
+      Date.now(),
+    );
+    return sid;
+  }
+
+  /** Plivo's webhooks for this line, signature already checked by the Worker. */
+  private async plivoWebhook(
+    path: string,
+    form: Record<string, string>,
+    line: Line,
+  ): Promise<Response> {
+    const ok = () => new Response("", { status: 200 });
+    if (line.provider !== "plivo")
+      return path === "/plivo/hangup" || path === "/plivo/dialed"
+        ? ok()
+        : plivoXml("<Hangup/>");
+    if (path === "/plivo/answer") return this.plivoAnswer(form, line);
+    if (path === "/plivo/hangup") {
+      // An outgoing call is known by its request until answered; after, by its call UUID too.
+      const callId =
+        (form.Direction === "outbound"
+          ? await plivoCallId(form.RequestUUID ?? "")
+          : "") || this.plivoCallOf(form.CallUUID ?? "");
+      const known =
+        callId &&
+        this.sql
+          .exec<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM plivo_calls WHERE call = ?",
+            callId,
+          )
+          .toArray()[0]?.n === 1;
+      if (known && this.plivoFirst(`hangup:${callId}`))
+        await this.status({
+          CallSid: callId,
+          CallStatus: plivoStatus(form.CallStatus),
+          CallDuration: form.Duration ?? "0",
+        });
+      return ok();
+    }
+    if (path === "/plivo/dialed") {
+      // Only the forwarded leg's end carries its seconds.
+      const callId = this.plivoCallOf(form.DialALegUUID ?? "");
+      if (
+        form.DialAction === "hangup" &&
+        callId &&
+        this.plivoFirst(`dialed:${callId}`)
+      )
+        await this.dialed(
+          { CallSid: callId, DialCallDuration: form.DialBLegDuration ?? "0" },
+          line,
+        );
+      return ok();
+    }
+    // The next XML Plivo was told to fetch: only for one of this line's own calls.
+    const callId = this.plivoCallOf(form.CallUUID ?? "");
+    if (!callId) return plivoXml("<Hangup/>");
+    const audio = this.env.PLIVO_AUDIO_URL;
+    if (path === "/plivo/next/time-up")
+      return plivoXml(plivoSay("time-up", audio));
+    if (path === "/plivo/next/out-time-up")
+      return plivoXml(plivoSay("out-time-up", audio));
+    if (path === "/plivo/next/forward" && !this.outgoing(callId))
+      return plivoXml(this.plivoForward());
+    return plivoXml("<Hangup/>");
+  }
+
+  /** Plivo asks what an answered call does: the same rules as Twilio's `voice`, in Plivo's XML. */
+  private async plivoAnswer(form: Record<string, string>, line: Line) {
+    const now = Date.now();
+    this.sql.exec("DELETE FROM pending WHERE at < ?", now - PENDING_MS);
+    this.sql.exec("DELETE FROM plivo_calls WHERE at < ?", now - DAY_MS);
+    this.sql.exec("DELETE FROM plivo_done WHERE at < ?", now - DAY_MS);
+    const uuid = (form.CallUUID ?? "").toLowerCase();
+    const host = new URL(this.env.PUBLIC_BASE_URL).host;
+    const streamUrl = `wss://${host}/plivo/media/${line.name}`;
+    if (form.Direction === "outbound") {
+      // An outgoing call this line placed, now answered: its audio to the install, then it ends.
+      const callId = await plivoCallId(form.RequestUUID ?? "");
+      const out = callId ? this.outgoing(callId) : undefined;
+      if (!out?.live || !PLIVO_UUID.test(uuid)) return plivoXml("<Hangup/>");
+      this.sql.exec(
+        "UPDATE plivo_calls SET uuid = ? WHERE call = ?",
+        uuid,
+        callId,
+      );
+      const key = plivoKey();
+      this.sql.exec(
+        "INSERT INTO pending (key, call, at) VALUES (?, ?, ?)",
+        await sha256HexWeb(key),
+        callId,
+        now,
+      );
+      return plivoXml(`${plivoStream(streamUrl, key, "")}<Hangup/>`);
+    }
+    const callId = await plivoCallId(uuid);
+    if (!callId) return plivoXml(plivoSay("sorry", this.env.PLIVO_AUDIO_URL));
+    this.sql.exec(
+      "INSERT OR REPLACE INTO plivo_calls (call, uuid, request, at) VALUES (?, ?, NULL, ?)",
+      callId,
+      uuid,
+      now,
+    );
+    const connected = Boolean(this.desk());
+    if (this.customer()) {
+      const refused = await this.admit(callId, !connected);
+      if (refused) return plivoXml(PLIVO_BUSY);
+    }
+    if (!connected) {
+      this.log(
+        `call ${callId} line=${line.name}: install not connected, handed over`,
+      );
+      return plivoXml(this.plivoForward());
+    }
+    const key = plivoKey();
+    this.sql.exec(
+      "INSERT INTO pending (key, call, at) VALUES (?, ?, ?)",
+      await sha256HexWeb(key),
+      callId,
+      now,
+    );
+    // A billed call is put through only by `transfer`, which first sets the leg's minute aside.
+    return plivoXml(
+      `${plivoStream(streamUrl, key, plivoNumber(form.From))}${this.customer() ? "<Hangup/>" : this.plivoForward()}`,
+    );
+  }
+
   // ---- the Hibernation API's handlers ----------------------------------------------------------
 
   async webSocketMessage(socket: CfWebSocket, raw: string | ArrayBuffer) {
@@ -941,7 +1242,9 @@ export class LineObject {
       return;
     }
     const attachment = twilio.deserializeAttachment() as TwilioAttachment;
-    const frame = deskToTwilio(message, attachment.streamSid);
+    const frame = attachment.plivo
+      ? deskToPlivo(message, attachment.streamSid, MAX_AUDIO_B64)
+      : deskToTwilio(message, attachment.streamSid);
     const sent = frame && attachment.telnyx ? toTelnyxMedia(frame) : frame;
     if (sent) twilio.send(sent);
   }
@@ -950,8 +1253,13 @@ export class LineObject {
     const attachment = socket.deserializeAttachment() as TwilioAttachment;
     const event = attachment?.telnyx
       ? await fromTelnyxMedia(raw)
-      : parseTwilioEvent(raw);
+      : attachment?.plivo
+        ? plivoEvent(raw)
+        : parseTwilioEvent(raw);
     if (!event) return;
+    if (attachment?.plivo && event.start)
+      // Plivo names the call by its UUID; the line knows it by the id the install sees.
+      event.start.callSid = this.plivoCallOf(event.start.callSid ?? "") ?? "";
     if (event.event === "start") {
       const key = event.start?.customParameters?.key ?? "";
       const hash = key ? await sha256HexWeb(key) : "";
@@ -976,6 +1284,7 @@ export class LineObject {
       socket.serializeAttachment({
         kind: "twilio",
         telnyx: attachment?.telnyx,
+        ...(attachment?.plivo ? { plivo: true } : {}),
         callId: entry.call,
         streamSid: event.start.streamSid,
         startedAt: Date.now(),
@@ -1091,6 +1400,19 @@ export class LineObject {
       now,
       rate,
     );
+    if (this.isPlivo()) {
+      const sid = await this.plivoPlace(line, message.to);
+      if (!sid) {
+        this.sql.exec("DELETE FROM meters WHERE call = ?", hold);
+        this.sql.exec("DELETE FROM outgoing WHERE call = ?", hold);
+        this.log(`line=${name}: outgoing call NOT PLACED (Plivo refused)`);
+        return reply({ ok: false, reason: "failed" });
+      }
+      this.sql.exec("UPDATE meters SET call = ? WHERE call = ?", sid, hold);
+      this.sql.exec("UPDATE outgoing SET call = ? WHERE call = ?", sid, hold);
+      this.log(`call ${sid} line=${name}: outgoing call placed (${kind})`);
+      return reply({ ok: true, callId: sid });
+    }
     const key = randomKey();
     const host = new URL(this.env.PUBLIC_BASE_URL).host;
     const sid =
@@ -1136,6 +1458,8 @@ export class LineObject {
         return signalwireReady(this.env);
       case "telnyx":
         return telnyxReady(this.env);
+      case "plivo":
+        return this.plivoReady();
       default:
         return ACCOUNT_SID.test(this.env.TWILIO_ACCOUNT_SID ?? "");
     }

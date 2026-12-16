@@ -121,6 +121,12 @@ export type Env = {
   TELNYX_CONNECTION_ID?: string;
   /** Secret: a Telnyx API key, for the relay's commands on its own calls. */
   TELNYX_API_KEY?: string;
+  /** Plivo's auth id (MA…), not a secret. Unset: Plivo's routes answer 503 (#109, 16 Dec 2026). */
+  PLIVO_AUTH_ID?: string;
+  /** Secret: Plivo's auth token; it signs Plivo's webhooks and the relay's calls to Plivo's API. */
+  PLIVO_AUTH_TOKEN?: string;
+  /** Where BlackArk hosts the Greek recordings Plivo plays (`sorry.mp3`, `time-up.mp3`, `out-time-up.mp3`). */
+  PLIVO_AUDIO_URL?: string;
 };
 
 /** The real runtime's globals, reached only when running on Workers. */

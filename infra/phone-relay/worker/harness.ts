@@ -25,6 +25,11 @@ export const adminToken = "admin-token-for-tests-0123456789";
 export const rates = { incoming: 129, landline: 140, mobile: 193 };
 export const callId = (n: number) => `CA${String(n).padStart(32, "0")}`;
 export const caller = "+306912345678";
+/** Plivo's stand-in account (#109): an auth id, a token, and call ids as Plivo makes them. */
+export const plivoAuthId = `MA${"A".repeat(18)}`;
+export const plivoToken = "plivo-test-token";
+export const plivoUuid = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 /** SignalWire (#109, 16 Dec 2026): a space, a project and its keys, all made up for the tests. */
 export const signalwire = {
@@ -86,11 +91,17 @@ export function setup(
       url: string,
       init: RequestInit,
     ) => Response | Promise<Response> | null | undefined;
+    /** True: Plivo's auth id and token are set (#109, 16 Dec 2026). */
+    plivo?: boolean;
+    /** Plivo's address for the Greek recordings (PLIVO_AUDIO_URL). */
+    plivoAudio?: string;
   } = {},
 ) {
   const logs: string[] = [];
   const asked: Record<string, unknown>[] = [];
   const twilio: { url: string; body: string; authorization?: string }[] = [];
+  /** Requests to Plivo's API stand-in: what the relay asked Plivo to do. */
+  const plivo: { url: string; method: string; body: string }[] = [];
   const bank = {
     balance: options.balance ?? 10_000,
     reachable: options.reachable ?? true,
@@ -111,9 +122,27 @@ export function setup(
   });
   /** Outgoing calls Twilio's stand-in creates get these ids, from 900 up. */
   let nextSid = 900;
+  /** Outgoing calls Plivo's stand-in queues get these request ids, from 900 up. */
+  let nextRequest = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
     const own = await options.api?.(url, init);
     if (own) return own;
+    if (url.startsWith("https://api.plivo.com/")) {
+      const method = init.method ?? "GET";
+      plivo.push({ url, method, body: String(init.body ?? "") });
+      if (method === "POST" && url.endsWith("/Call/"))
+        return Response.json(
+          {
+            message: "call fired",
+            request_uuid: plivoUuid(nextRequest++),
+            api_id: plivoUuid(1),
+          },
+          { status: 201 },
+        );
+      return new Response(method === "DELETE" ? null : "{}", {
+        status: method === "DELETE" ? 204 : 202,
+      });
+    }
     if (url !== billingUrl) {
       twilio.push({
         url,
@@ -169,6 +198,10 @@ export function setup(
           SIGNALWIRE_SIGNING_KEY: signalwire.signingKey,
         }
       : {}),
+    ...(options.plivo
+      ? { PLIVO_AUTH_ID: plivoAuthId, PLIVO_AUTH_TOKEN: plivoToken }
+      : {}),
+    ...(options.plivoAudio ? { PLIVO_AUDIO_URL: options.plivoAudio } : {}),
     ...(options.billing === false
       ? {}
       : { BILLING_URL: billingUrl, RELAY_SECRET: secret }),
@@ -314,6 +347,7 @@ export function setup(
     logs,
     asked,
     twilio,
+    plivo,
     bank,
     stop,
   };
