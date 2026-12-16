@@ -12,6 +12,10 @@
  *   employees   0–1000 (optional)
  * From v0.1.38 also:
  *   proof       { profile, signature }: the install's signed trial profile, checked here.
+ * From v0.1.72 (every activated install checks in daily; Amgad, 15 Dec 2026) the proof may also be
+ * { kind: "profile", profile, signature } or { kind: "code", payload, signature }: the install's
+ * licence key or trial activation code, exactly as BlackArk issued it, checked against this
+ * server's own public keys (ark_install_proof_ok). A trial unlock code is never proof.
  * From v0.1.49 also (#149, Amgad 18 Nov 2026: counts only, never a name or an email), each optional:
  *   people           0–10000: people with an account on this install
  *   activePeople7d   0–10000: of those, how many used it in the last 7 days
@@ -96,12 +100,21 @@ if (!$valid) {
 $installId = strtolower($installId);
 
 $verified = 0;
+$signedProfileText = null;
 if (array_key_exists('proof', $body)) {
-    $ok = ark_proof_ok($body['proof'], $customerId);
+    $proof = $body['proof'];
+    // Before v0.1.72 the proof is the bare signed profile, with no kind.
+    $ok = is_array($proof) && array_key_exists('kind', $proof)
+        ? ark_install_proof_ok($proof, $customerId)
+        : ark_proof_ok($proof, $customerId);
     if ($ok === false) {
-        ark_refuse(403, 'The proof is not a BlackArk trial profile for this customer.');
+        ark_refuse(403, 'The proof is not BlackArk\'s for this customer.');
     }
     $verified = $ok === true ? 1 : 0;
+    // The trial profile whose signature was checked, and only that one: a licence key or trial code
+    // proves the install, but says nothing about a balance.
+    $isProfile = !(is_array($proof) && array_key_exists('kind', $proof)) || $proof['kind'] === 'profile';
+    $signedProfileText = $verified === 1 && $isProfile ? (string) $proof['profile'] : null;
 } elseif (ark_config('require_proof', true)) {
     ark_refuse(403, 'A signed trial profile is required.');
 }
@@ -142,6 +155,34 @@ try {
 } catch (Throwable $error) {
     error_log('ark-checkin: ' . $error->getMessage());
     ark_refuse(500, 'The check-in could not be stored.');
+}
+
+// A prepaid phone balance in the signed trial file (Amgad, 15 Dec 2026: Eurodiagnosi's €100 paid by
+// invoice): credited once per customer, at the first check-in that proves the file, under one ledger
+// reference that can be taken only once. With it, the address and country for the low-balance email,
+// unless the account already has them.
+if ($signedProfileText !== null) {
+    $signedProfile = json_decode((string) ark_base64url_decode($signedProfileText), true);
+    $prepaid = is_array($signedProfile) ? ($signedProfile['phonePrepaid'] ?? null) : null;
+    $mils = is_array($prepaid) ? ($prepaid['mils'] ?? null) : null;
+    if (is_int($mils) && $mils > 0 && $mils <= 10000000) {
+        try {
+            $db = $db ?? ark_db();
+            if (ark_phone_post($db, $customerId, 'trial-prepaid:' . $customerId, 'trial_prepaid', 0, $mils)) {
+                $email = $prepaid['email'] ?? null;
+                $country = strtoupper((string) ($prepaid['country'] ?? ''));
+                if (is_string($email) && strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+                    $db->prepare('UPDATE phone_accounts SET email = COALESCE(email, ?) WHERE customer_id = ?')->execute([$email, $customerId]);
+                }
+                if (preg_match('/^[A-Z]{2}$/', $country) === 1) {
+                    $db->prepare('UPDATE phone_accounts SET country = COALESCE(country, ?) WHERE customer_id = ?')->execute([$country, $customerId]);
+                }
+            }
+        } catch (Throwable $error) {
+            // The check-in itself is stored; the credit is tried again at the next check-in.
+            error_log('ark-checkin: prepaid phone balance not credited: ' . $error->getMessage());
+        }
+    }
 }
 
 http_response_code(204);

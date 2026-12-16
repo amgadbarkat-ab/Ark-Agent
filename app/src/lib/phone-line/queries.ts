@@ -40,7 +40,10 @@ export type PhoneCall = {
   /** Which number it came in on, and who answered; null for calls before several numbers. */
   lineId: string | null;
   agentId: string | null;
+  /** The other end: the caller, or the number an outgoing call dialled. */
   fromNumber: string;
+  /** v0.1.72; absent from servers before it. */
+  direction?: "incoming" | "outgoing";
   startedAt: string;
   durationSeconds: number | null;
   outcome: string;
@@ -101,6 +104,8 @@ export type PhoneLineState = {
   line: PhoneLine | null;
   /** Every number, the first first. */
   lines: PhoneLine[];
+  /** The administrator's switches (v0.1.72); absent from servers before it. */
+  features?: { outgoingCalls: boolean; approvalCalls: boolean };
 };
 
 export function phoneLineQueryOptions() {

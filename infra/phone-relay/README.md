@@ -145,6 +145,25 @@ The test checks that:
 - **If it fails:** a report blackark.uk did not take is held against the balance and sent again every minute, for a day.
 - **The install:** gets the new balance on its line connection, and the app shows it under Settings → Phone line, with **Add €23.40 of phone time** in the last hour.
 
+## Outgoing calls (v0.1.72)
+
+Approved by Amgad on 15 Dec 2026. Both relays (Bun and Workers) do the same.
+
+**Who asks:** a connected install, over its own `/line` socket (`{"type":"dial","requestId":"…","to":"+30…"}`). The app sends it only after a person approved that one call, and only while an administrator allows outgoing calls.
+
+**What the relay checks itself, before dialling:**
+- **The number:** only Greek landlines (`+302…`, landline rate) and Greek mobiles (`+3069…`, mobile rate). Premium-rate (90x), shared-cost (80x), personal (70x), short codes, numbers abroad and anything not E.164 are refused.
+- **The line is billed** (has a `customerId`). A trial or demo line dials nothing.
+- **blackark.uk answers.** There is no "one call while it is down" for outgoing calls.
+- **The balance pays the first minute.** It is set aside before Twilio is asked to dial; each next minute is set aside before it starts; a call that cannot pay its next minute hears «Η κλήση τελειώνει τώρα. Ευχαριστούμε.» and ends.
+- **Limits:** at most 2 outgoing calls of one customer at once, and 50 in any 24 hours.
+
+**How it dials:** Twilio's `Calls.json` from the line's own number, rings for 30 seconds, at most 15 minutes, with the call's audio streamed to the install as for an incoming call. An outgoing call is never put through to the fallback: a hand-over request hangs it up.
+
+**What it keeps:** the call's reference, its rate kind and when it was placed (for the limits), never the number dialled. Charges go to blackark.uk as `landline` or `mobile` parts: **no blackark.uk change**.
+
+**Deploy (COO):** redeploy the relay (Workers: `wrangler deploy` from `worker/`; Bun: `./deploy.sh update`). No new secret or setting. The Twilio account must allow outgoing calls to Greece (Voice geographic permissions: Greece on, nothing else needed).
+
 ## On Cloudflare Workers (Free plan)
 
 Ordered by Amgad on 19 Nov 2026. **Not deployed:** COO deploys it.

@@ -88,6 +88,41 @@ describe("trial profile", () => {
     );
   });
 
+  test("a prepaid phone balance is signed with the file, in mils, with the low-balance email's address (15 Dec 2026)", () => {
+    expect(readProfile(draft).phonePrepaid).toBeUndefined();
+    expect(
+      readProfile({
+        ...draft,
+        phonePrepaid: {
+          mils: 100000,
+          email: "accounts@clinic.example",
+          country: "gr",
+        },
+      }).phonePrepaid,
+    ).toEqual({
+      mils: 100000,
+      email: "accounts@clinic.example",
+      country: "GR",
+    });
+    expect(
+      readProfile({ ...draft, phonePrepaid: { mils: 100000 } }).phonePrepaid,
+    ).toEqual({
+      mils: 100000,
+    });
+    for (const bad of [
+      { mils: 0 },
+      { mils: 100.5 },
+      { mils: 10000001 },
+      { mils: 100000, email: "not an address" },
+      { mils: 100000, country: "Greece" },
+      100,
+    ]) {
+      expect(() => readProfile({ ...draft, phonePrepaid: bad })).toThrow(
+        TrialFormatError,
+      );
+    }
+  });
+
   test("a signature covers exactly the signed text", () => {
     const { privateKey, publicKey } = generateKeyPairSync("ed25519");
     const key = publicKeyFromBase64(publicKeyToBase64(publicKey));

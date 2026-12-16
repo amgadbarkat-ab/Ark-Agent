@@ -66,11 +66,15 @@ describe("ArkAgent's own features before anything else (Amgad's test, 15 Dec 202
     }
   });
 
-  test("it does not promise outgoing calls, which the add-on does not make yet", () => {
+  test("outgoing calls (v0.1.72): once an administrator allows them, each one approved by the person", () => {
     expect(ARKAGENT_FEATURES_GUIDANCE).toContain("answers incoming calls");
-    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+    expect(ARKAGENT_FEATURES_GUIDANCE).not.toContain(
       "does not make outgoing calls yet",
     );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "makes outgoing calls once an administrator allows them in Settings, then Phone line, and each call only after the person approves it",
+    );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("Greek landlines and mobiles");
   });
 });
 

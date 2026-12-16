@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -48,3 +49,27 @@ export const voiceSessions = pgTable(
     ),
   ],
 );
+
+/**
+ * Live voice, switched on in Settings by an administrator (v0.1.72). One row or none, keyed
+ * "deployment"; none is off. The deployment's VOICE_* variables, when set, win over this row.
+ *
+ * The key is one of two things: an administrator's existing model connection to the provider
+ * (`connectionUserId` and `connectionId`; the key stays in `model_connections`, sealed), or a key
+ * entered here, sealed with KEY_ENCRYPTION_KEY like every other secret (`sealedKey`; rekey.ts).
+ * Neither is ever sent to a browser.
+ */
+export const voiceSettings = pgTable("voice_settings", {
+  id: text("id").primaryKey().default("deployment"),
+  enabled: boolean("enabled").notNull().default(false),
+  model: text("model").notNull(),
+  connectionUserId: text("connection_user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  connectionId: text("connection_id"),
+  sealedKey: text("sealed_key"),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

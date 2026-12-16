@@ -71,6 +71,9 @@ export type CustomerDetail = {
     balanceMils: number;
     state: string;
     autoTopup: boolean;
+    /** When the automatic top-up last failed, and Stripe's reason (Security Engineer v0.1.71, F2c). */
+    autoTopupFailedAt?: string | null;
+    autoTopupFailure?: string | null;
   } | null;
   ledger: { kind: string; minutes: number; mils: number; at: string }[];
   numbers: {
@@ -105,6 +108,13 @@ export type CustomerDetail = {
     freeSetHere: { count: number; until: string | null } | null;
   };
   boundInstall: { installId: string; since: string | null } | null;
+  /** The phone add-on bought in the app (15 Dec 2026); absent from blackark.uk before v0.1.72. */
+  phoneAddon?: {
+    mode: string;
+    subscriptionId: string | null;
+    status: string;
+    startedAt: string | null;
+  } | null;
   trials: {
     installId: string;
     issuedAt: string | null;
@@ -182,6 +192,25 @@ async function paymentOf(
     list.data as { payment?: { payment_intent?: string } }[] | undefined
   )?.[0];
   return first?.payment?.payment_intent ?? null;
+}
+
+/**
+ * Whether a subscription is billed by the year (the annual plan at 20% off; Amgad, 1 Dec 2026, #192):
+ * no refunds, and the service runs to the end of the paid year, so it is never cancelled at once.
+ */
+async function isAnnual(deps: Deps, subscription: string): Promise<boolean> {
+  const sub = await deps.stripe(
+    "GET",
+    `/v1/subscriptions/${encodeURIComponent(subscription)}`,
+  );
+  const items = (
+    sub.items as
+      | { data?: { price?: { recurring?: { interval?: string } | null } }[] }
+      | undefined
+  )?.data;
+  return (items ?? []).some(
+    (item) => item.price?.recurring?.interval === "year",
+  );
 }
 
 /** Stripe's first item of a subscription (one plan per subscription in ArkAgent's checkouts). */
@@ -477,6 +506,12 @@ export const ACTION_HANDLERS: Record<
     danger: true,
     on: "stripe",
     run: async ({ target }, deps) => {
+      if (await isAnnual(deps, target))
+        return {
+          ok: false,
+          error:
+            'An annual plan runs to the end of the paid year: use "Cancel at the end of the period".',
+        };
       await deps.stripe("DELETE", `/v1/subscriptions/${target}`);
       return { ok: true, message: "Cancelled now." };
     },
@@ -576,6 +611,13 @@ export const ACTION_HANDLERS: Record<
     run: async ({ form, target, actor }, deps) => {
       const note = text(form, "note");
       if (!note) return { ok: false, error: "Say why, in a sentence." };
+      // No refunds on the annual plan (Amgad, 1 Dec 2026, #192): it runs to the end of the paid year.
+      if (await isAnnual(deps, target))
+        return {
+          ok: false,
+          error:
+            "An annual plan is not refunded: the service stays available until the end of the paid year.",
+        };
       const list = await deps.stripe(
         "GET",
         `/v1/invoices?subscription=${target}&status=paid&limit=1`,
@@ -709,6 +751,7 @@ function subscriptionsOf(detail: CustomerDetail): Set<string> {
       ...detail.servers.map((one) => one.subscriptionId),
       ...detail.support.map((one) => one.subscriptionId),
       detail.subprofiles.subscriptionId ?? "",
+      detail.phoneAddon?.subscriptionId ?? "",
     ].filter((id) => /^sub_[A-Za-z0-9_]+$/.test(id)),
   );
 }
@@ -1067,8 +1110,16 @@ ${detail.licences.map(
 
   const phone = html`<h2>${t(l, "Phone")}</h2>
 <p>${detail.phone ? html`${t(l, "Balance")}: ${money(l, detail.phone.balanceMils)} (${detail.phone.state}) · ${t(l, "Automatic top-up")}: ${detail.phone.autoTopup ? t(l, "on") : t(l, "off")}` : t(l, "No phone balance.")}</p>
+${detail.phone?.autoTopupFailedAt ? html`<p><span class="tag warn">${t(l, "Automatic top-up last failed")}</span> ${when(l, detail.phone.autoTopupFailedAt)} · ${detail.phone.autoTopupFailure ?? ""}</p>` : ""}
 <div class="actions">${act("blackark.phone.credit")}${detail.phone ? act("blackark.phone.autotopup") : ""}${detail.phone ? act("blackark.phone.contact") : ""}</div>
 ${detail.ledger.length ? html`<details><summary>${t(l, "Last entries")}</summary><ul>${detail.ledger.map((one) => html`<li>${when(l, one.at)} · ${one.kind} · ${one.minutes} min · ${money(l, one.mils)}</li>`)}</ul></details>` : ""}
+${
+  detail.phoneAddon
+    ? html`<h3>${t(l, "Phone answering add-on")}</h3>
+<p>${t(l, "Bought in the app")}: ${detail.phoneAddon.startedAt ? when(l, detail.phoneAddon.startedAt) : "–"} · ${t(l, detail.phoneAddon.mode === "item" ? "on the licence subscription" : "on its own subscription")} · ${detail.phoneAddon.status}${detail.phoneAddon.status === "failed" ? html` <span class="tag warn">${t(l, "paid, not added: add it by hand")}</span>` : ""}${detail.phoneAddon.subscriptionId ? html`<br><small class="muted">${detail.phoneAddon.subscriptionId}</small>` : ""}</p>
+${detail.phoneAddon.mode === "subscription" && detail.phoneAddon.subscriptionId ? stripeActions(detail.phoneAddon.subscriptionId) : ""}`
+    : ""
+}
 <h3>${t(l, "Numbers")}</h3>
 <div class="wrap"><table><thead><tr><th>${t(l, "Number")}</th><th>${t(l, "Status")}</th><th>${t(l, "Paid until")}</th><th></th></tr></thead><tbody>
 ${detail.numbers.length === 0 ? html`<tr><td colspan="4" class="muted">${t(l, "None")}</td></tr>` : ""}

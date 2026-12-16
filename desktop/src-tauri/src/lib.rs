@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod engine;
 pub mod env;
 pub mod harness;
+pub mod healthcheck;
 pub mod host_access;
 pub mod install;
 pub mod join;

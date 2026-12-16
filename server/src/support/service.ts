@@ -50,6 +50,11 @@ export type SupportInput = {
   language: "el" | "en";
   /** Only before activation, and only if the person gives one: where BlackArk may answer. */
   contactEmail?: string | null;
+  /**
+   * Once activated: the signed-in person's own address, from their session (never from the
+   * browser), so BlackArk's answer reaches them by email too (Amgad's test, 15 Dec 2026).
+   */
+  replyEmail?: string | null;
 };
 
 export type SupportProof = InstallProof;
@@ -69,6 +74,8 @@ export type SupportPayload = {
   proof: SupportProof | null;
   /** Present only on a request sent before activation: the address the person gave, or null. */
   contactEmail?: string | null;
+  /** Present only once activated: the signed-in person's own address, or null. */
+  replyEmail?: string | null;
 };
 
 export type SupportRequestView = {
@@ -297,8 +304,10 @@ export function createSupportService(
           }
         : null,
       proof: who?.proof ?? null,
-      // Only an unverified request may carry an address; blackark.uk refuses it on any other.
-      ...(unverified ? { contactEmail: contactOf(input) } : {}),
+      // Before activation, the address the person typed; after, the one they sign in with.
+      ...(unverified
+        ? { contactEmail: contactOf(input) }
+        : { replyEmail: input.replyEmail?.trim() || null }),
     };
   }
 

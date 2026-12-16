@@ -91,9 +91,13 @@ export function setup(
       "https://blackark.example/checkin/buy/?topup=1&customer=demo-phone",
     rates,
   });
+  /** Outgoing calls Twilio's stand-in creates get these ids, from 900 up. */
+  let nextSid = 900;
   const fakeFetch = async (url: string, init: RequestInit = {}) => {
     if (url !== billingUrl) {
       twilio.push({ url, body: String(init.body) });
+      if (url.endsWith("/Calls.json"))
+        return Response.json({ sid: callId(nextSid++) }, { status: 201 });
       return new Response("{}", { status: 200 });
     }
     const headers = init.headers as Record<string, string>;
@@ -217,6 +221,22 @@ export function setup(
     if (!socket) throw new Error(`no media socket: ${response.status}`);
     return socket;
   }
+  /** Twilio's status report for an outgoing call: From is the line, To the number dialled. */
+  const outgoingStatus = (
+    line: Line,
+    n: number,
+    callStatus: string,
+    seconds: number,
+  ) =>
+    post("/twilio/status", {
+      AccountSid: accountSid,
+      CallSid: callId(n),
+      CallStatus: callStatus,
+      CallDuration: String(seconds),
+      Direction: "outbound-api",
+      From: line.number,
+      To: "+302107654321",
+    });
   /** Starts the stream Twilio would, with the parameters the TwiML gave. */
   function start(socket: FakeSocket, twiml: string, n: number, sid = "MZ1") {
     const customParameters: Record<string, string> = {};
@@ -246,6 +266,7 @@ export function setup(
     voice,
     status,
     dialed,
+    outgoingStatus,
     desk,
     connectedDesk,
     media,

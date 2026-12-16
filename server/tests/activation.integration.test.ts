@@ -133,6 +133,13 @@ function harness(required = true, start = "2026-11-17T09:00:00Z") {
     version: "0.1.42",
     now: () => clock,
     fetch: fakeFetch,
+    counts: async () => ({
+      people: 2,
+      activePeople7d: 1,
+      conversations7d: 4,
+      phoneLine: false,
+      os: "linux",
+    }),
   });
   return {
     trial,
@@ -641,6 +648,136 @@ describe("activation after payment (#109, v0.1.49)", () => {
   });
 });
 
+describe("every activated install checks in once a day (v0.1.72)", () => {
+  const CHECKIN = "https://blackark.uk/checkin/";
+  const checkIns = (sent: { url: string }[]) =>
+    sent.filter((request) => request.url === CHECKIN);
+
+  test("a licence-key install reports to blackark.uk with its key as proof, counts only", async () => {
+    const { activation, sent, answerWith } = harness();
+    const key = license();
+    await activation.apply(key);
+    answerWith(() => new Response(null, { status: 204 }));
+    expect(await activation.checkIn()).toBe("sent");
+    const [request] = checkIns(sent);
+    const [payload, signature] = key.slice(CODE_PREFIX.length).split(".");
+    expect(request?.body).toEqual({
+      customerId: "demo-shop",
+      installId: expect.any(String),
+      version: "0.1.42",
+      status: "paid",
+      daysLeft: 37,
+      endsAt: "2026-12-24T00:00:00.000Z",
+      people: 2,
+      activePeople7d: 1,
+      conversations7d: 4,
+      phoneLine: false,
+      os: "linux",
+      proof: { kind: "code", payload, signature },
+    });
+    const [row] = await database.select().from(activationState);
+    expect(request?.body.installId).toBe(row?.installId);
+    expect(row?.lastCheckInAt?.toISOString()).toBe("2026-11-17T09:00:00.000Z");
+    expect(row?.lastCheckInError).toBeNull();
+  });
+
+  test("a trial-code install reports too, as a trial", async () => {
+    const { activation, sent, answerWith } = harness();
+    await activation.apply(trialCode());
+    answerWith(() => new Response(null, { status: 204 }));
+    expect(await activation.checkIn()).toBe("sent");
+    expect(checkIns(sent)[0]?.body).toMatchObject({
+      status: "trial",
+      daysLeft: 30,
+      proof: { kind: "code" },
+    });
+  });
+
+  test("an ended trial code still reports, as ended", async () => {
+    const { activation, sent, answerWith, setClock } = harness();
+    await activation.apply(trialCode());
+    setClock("2026-12-18T00:00:00Z");
+    answerWith(() => new Response(null, { status: 204 }));
+    expect(await activation.checkIn()).toBe("sent");
+    expect(checkIns(sent)[0]?.body).toMatchObject({
+      status: "ended",
+      daysLeft: 0,
+    });
+  });
+
+  test("nothing activated, nothing sent", async () => {
+    const { activation, sent } = harness();
+    expect(await activation.checkIn()).toBe("none");
+    expect(await activation.checkInDue()).toBe(false);
+    expect(checkIns(sent)).toEqual([]);
+  });
+
+  test("an install whose trial profile names a check-in address is reported by the profile, not twice", async () => {
+    const { activation, trial, sent } = harness();
+    await trial.importProfile(
+      profileFile({ checkInUrl: "https://blackark.example/checkin/" }),
+    );
+    await activation.apply(license());
+    expect(await activation.checkIn()).toBe("none");
+    expect(await activation.checkInDue()).toBe(false);
+    expect(checkIns(sent)).toEqual([]);
+  });
+
+  test("a trial profile with no check-in address does not stop the licence's check-in", async () => {
+    const { activation, trial, sent, answerWith } = harness();
+    await trial.importProfile(profileFile());
+    await activation.apply(license());
+    answerWith(() => new Response(null, { status: 204 }));
+    expect(await activation.checkIn()).toBe("sent");
+    expect(checkIns(sent)[0]?.body.proof).toMatchObject({ kind: "code" });
+  });
+
+  test("once a day; after a failure, again within the hour", async () => {
+    const { activation, answerWith, setClock } = harness();
+    await activation.apply(license());
+    expect(await activation.checkInDue()).toBe(true);
+    answerWith(() => new Response(null, { status: 204 }));
+    await activation.checkIn();
+    setClock("2026-11-18T08:00:00Z");
+    expect(await activation.checkInDue()).toBe(false);
+    setClock("2026-11-18T09:00:00Z");
+    expect(await activation.checkInDue()).toBe(true);
+    answerWith(() => new Response(null, { status: 500 }));
+    expect(await activation.checkIn()).toBe("failed");
+    const [row] = await database.select().from(activationState);
+    expect(row?.lastCheckInError).toBe("The check-in was refused (500).");
+    expect(row?.lastCheckInAt?.toISOString()).toBe("2026-11-17T09:00:00.000Z");
+    setClock("2026-11-18T09:59:00Z");
+    expect(await activation.checkInDue()).toBe(false);
+    setClock("2026-11-18T10:00:00Z");
+    expect(await activation.checkInDue()).toBe(true);
+  });
+
+  test("goes next to the licence address when that is set (ARK_LICENSE_URL)", async () => {
+    const sent: string[] = [];
+    const trial = createTrialService(database, {
+      keys: [trialKey.publicKey],
+      version: "0.1.42",
+    });
+    const activation = createActivationService(database, {
+      required: true,
+      trialKeys: [trialKey.publicKey],
+      licenseKeys: [licenseKey.publicKey],
+      trial,
+      version: "0.1.42",
+      now: () => new Date("2026-11-17T09:00:00Z"),
+      licenseUrl: "https://blackark.example/checkin/renew/",
+      fetch: (async (url: string) => {
+        sent.push(url);
+        return new Response(null, { status: 204 });
+      }) as unknown as typeof fetch,
+    });
+    await activation.apply(license());
+    expect(await activation.checkIn()).toBe("sent");
+    expect(sent).toEqual(["https://blackark.example/checkin/"]);
+  });
+});
+
 describe("when the app asks for its key (#109, v0.1.49)", () => {
   const start = new Date("2026-11-19T08:00:00Z");
   const at = (ms: number) => new Date(start.getTime() + ms);
@@ -683,5 +820,19 @@ describe("when the app asks for its key (#109, v0.1.49)", () => {
     expect(
       keyFetchDue({ ...paid, fastUntil: at(30 * 60_000), now: at(20_000) }),
     ).toBe(false);
+  });
+
+  test("after the phone add-on's payment page opens, a paid install asks every 20 seconds too (15 Dec 2026)", () => {
+    const paid = {
+      ...base,
+      paid: true,
+      lastRenewAt: start,
+      lastAttemptAt: start,
+      addonFastUntil: at(30 * 60_000),
+    };
+    expect(keyFetchDue({ ...paid, now: at(19_000) })).toBe(false);
+    expect(keyFetchDue({ ...paid, now: at(20_000) })).toBe(true);
+    const late = { ...paid, lastAttemptAt: at(30 * 60_000) };
+    expect(keyFetchDue({ ...late, now: at(30 * 60_000 + 20_000) })).toBe(false);
   });
 });

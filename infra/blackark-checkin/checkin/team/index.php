@@ -11,6 +11,12 @@
  *   unpaid. A customer without one pays on a Stripe checkout first.
  * - Free sub-profiles (Amgad, 2 Dec 2026): a customer named in `subprofiles_free` has that many
  *   counted as paid until its date, never bought or charged; `quantity` beyond them is bought as above.
+ * - Never raise what is bought when the team shrinks (Security Engineer, M1): a `quantity` smaller than
+ *   the one last asked for, or one sent with `"shrink": true` (a removal, from v0.1.72), only ever
+ *   lowers what Stripe bills, or leaves it; it never buys more, even when the paid number is below it
+ *   (a charge that failed, or free sub-profiles that ended).
+ * - On an annual subscription (#192) a sub-profile is billed by the year, at EUR 144 (12 months less
+ *   20%), because Stripe keeps one period per subscription.
  * - Without `quantity`: only how many are paid now.
  * - `members`: the team as the app has it (name, email, role, status, created, number of employees),
  *   passed to the Control Board for BlackArk's team to see. Never kept here.
@@ -88,6 +94,21 @@ $before = ark_subprofile_paid($db, $customer);
 // Free ones first (ark_subprofile_free): only what the customer asks beyond them is bought.
 $free = ark_subprofile_free($customer);
 $want = $quantity === null ? null : max(0, $quantity - $free);
+/*
+ * Never raise what is bought when the team shrinks (Security Engineer, M1). The app asks for the number
+ * of sub-profiles it has, paid or not; after a removal that number can still be above what is paid (a
+ * charge that failed, free ones that ended), and buying up to it would charge for a smaller team.
+ */
+$db->exec('CREATE TABLE IF NOT EXISTS team_asked (customer_id TEXT PRIMARY KEY, quantity INTEGER NOT NULL, at INTEGER NOT NULL)');
+if ($quantity !== null) {
+    $asked = $db->prepare('SELECT quantity FROM team_asked WHERE customer_id = ?');
+    $asked->execute([$customer]);
+    $last = $asked->fetchColumn();
+    $shrinks = ($body['shrink'] ?? false) === true || ($last !== false && $quantity < (int) $last);
+    if ($shrinks) {
+        $want = min($want, $before['paid']);
+    }
+}
 $checkoutUrl = null;
 if ($want !== null && $want !== $before['paid']) {
     /*
@@ -124,10 +145,6 @@ if ($want !== null && $want !== $before['paid']) {
     if ($holder === false) {
         $db->prepare('INSERT INTO team_bindings (customer_id, install_id, at) VALUES (?, ?, ?)')->execute([$customer, $install, time()]);
     }
-    $price = ark_subprofile_price();
-    if ($price === null) {
-        team_answer(503, ['error' => 'Sub-profiles cannot be bought yet.']);
-    }
     $read = $db->prepare('SELECT * FROM subprofile_plans WHERE customer_id = ?');
     $read->execute([$customer]);
     $plan = $read->fetch() ?: null;
@@ -138,6 +155,12 @@ if ($want !== null && $want !== $before['paid']) {
         $find = $db->prepare("SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active' AND subscription_id LIKE 'sub_%' ORDER BY updated_at DESC LIMIT 1");
         $find->execute([$customer]);
         $licence = (string) $find->fetchColumn();
+        // The same period as the subscription it joins: by the year on an annual plan (#192).
+        $interval = $licence !== '' ? (ark_subscription_interval($licence) ?? 'month') : 'month';
+        $price = ark_subprofile_price($interval);
+        if ($price === null) {
+            team_answer(503, ['error' => 'Sub-profiles cannot be bought yet.']);
+        }
         if ($licence !== '') {
             // On the customer's Ark Team subscription: one invoice, one renewal date.
             $item = ark_stripe_api('/v1/subscription_items', $change + [
@@ -173,6 +196,11 @@ if ($want !== null && $want !== $before['paid']) {
                 ->execute([$customer, (string) ($session['id'] ?? ''), time()]);
         }
     }
+}
+if ($quantity !== null) {
+    $db->prepare('INSERT INTO team_asked (customer_id, quantity, at) VALUES (?, ?, ?)
+        ON CONFLICT(customer_id) DO UPDATE SET quantity = excluded.quantity, at = excluded.at')
+        ->execute([$customer, $quantity, time()]);
 }
 $after = ark_subprofile_paid($db, $customer);
 

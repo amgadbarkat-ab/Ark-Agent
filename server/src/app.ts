@@ -171,6 +171,7 @@ import { userPreferencesRoutes } from "./user-preferences-routes";
 import { createVoiceProvider } from "./voice/provider";
 import { createVoiceRoutes } from "./voice/routes";
 import type { VoiceSessionServices } from "./voice/session-routes";
+import type { VoiceSettingsService } from "./voice/settings";
 
 /**
  * How much of a multipart body is boundary, headers and other fields rather than file.
@@ -502,8 +503,9 @@ export function createApp(
    */
   teamFanoutDesk?: HandoffDesk,
   /**
-   * Approving by phone (P2 idea 10). Built in `index.ts` only when `PHONE_APPROVAL_ENABLED` is on,
-   * so absent here means `/api/phone-approval` is not mounted.
+   * Approving by phone (P2 idea 10). Absent means `/api/phone-approval` is not mounted. Since
+   * v0.1.72 `index.ts` always builds it: it rings through the phone line once an administrator
+   * switches it on, or in the app where `PHONE_APPROVAL_ENABLED` is on.
    */
   phoneApprovals?: PhoneApprovals,
   /**
@@ -542,6 +544,12 @@ export function createApp(
    * to this one, over HTTPS with its own certificate. Only with a team. Appended last, as above.
    */
   office?: OfficeService,
+  /**
+   * Live voice switched on in Settings by an administrator (v0.1.72), read from the database on
+   * every call; the deployment's VOICE_* settings still win. Appended last, as above. Absent: only
+   * the VOICE_* settings, as before.
+   */
+  voiceSettings?: VoiceSettingsService,
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
   // First, so it sees every request and every answer, including the ones a later guard refuses.
@@ -901,10 +909,15 @@ export function createApp(
     "/api/voice",
     createVoiceRoutes(
       requireUser,
-      config.voice ? createVoiceProvider(config.voice) : undefined,
+      voiceSettings
+        ? () => voiceSettings.provider()
+        : config.voice
+          ? createVoiceProvider(config.voice)
+          : undefined,
       channelStore,
       agentProfileStore,
       voiceSessions,
+      voiceSettings,
     ),
   );
 
@@ -2077,7 +2090,25 @@ export function createApp(
   if (phoneApprovals) {
     app.route(
       "/api/phone-approval",
-      createPhoneRoutes({ phone: phoneApprovals, requireUser }),
+      createPhoneRoutes({
+        phone: phoneApprovals,
+        requireUser,
+        simulated: phoneApprovals.simulatedMount,
+        ...(phoneLine
+          ? {
+              approvalCalls: {
+                ready: () => phoneLine.lineReady(),
+                on: () => phoneLine.approvalCallsOn(),
+                set: async (actorUserId: string, on: boolean) =>
+                  (
+                    await phoneLine.setFeatures(actorUserId, {
+                      approvalCalls: on,
+                    })
+                  ).approvalCalls,
+              },
+            }
+          : {}),
+      }),
     );
   }
 

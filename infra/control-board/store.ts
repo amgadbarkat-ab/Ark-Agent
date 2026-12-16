@@ -188,6 +188,16 @@ export const SCHEMA: string[] = [
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  // The phone answering add-on bought in the app (orders.ts, 15 Dec 2026): one per customer, its case.
+  `CREATE TABLE IF NOT EXISTS phone_addon_orders (
+    customer_id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('item', 'subscription')),
+    subscription_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'past_due', 'cancelled', 'failed')),
+    case_number INTEGER REFERENCES cases (number),
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   // Each customer's team as their app last sent it: administrator and sub-profiles.
   `CREATE TABLE IF NOT EXISTS customer_teams (
     customer_id TEXT PRIMARY KEY,

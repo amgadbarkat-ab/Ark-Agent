@@ -54,7 +54,7 @@ export const TABLES: Record<string, Covered> = {
   phone_ledger: {
     page: "customer",
     manage: ["blackark.phone.credit"],
-    note: "Append-only; a correction is a credit or debit with a note.",
+    note: "Append-only; a correction is a credit or debit with a note. Landline and mobile rows are forwarded legs and, from v0.1.72, outgoing calls.",
   },
   phone_numbers: {
     page: "numbers",
@@ -82,6 +82,17 @@ export const TABLES: Record<string, Covered> = {
   subprofile_plans: {
     page: "customer",
     manage: ["stripe.seats", "blackark.subprofiles.free", "stripe.cancel"],
+  },
+  phone_addons: {
+    page: "customer",
+    manage: [
+      "stripe.cancel",
+      "stripe.cancel_now",
+      "stripe.resume",
+      "blackark.phone.credit",
+      "blackark.licence.issue",
+    ],
+    note: "The phone add-on bought in the app (15 Dec 2026): on the customer's page and its manage page, with its order and case.",
   },
   team_bindings: { page: "customer", manage: ["blackark.team.unbind"] },
   team_changes: {
@@ -124,6 +135,10 @@ export const TABLES: Record<string, Covered> = {
   request_log: { internal: "Rate limits by install and by address." },
   servers_requests: { internal: "Rate limit on servers/." },
   team_requests: { internal: "Rate limit on team/." },
+  team_asked: {
+    internal:
+      "The last number of sub-profiles each app asked for, so a smaller one never raises what is bought (SE M1).",
+  },
   priority_requests: { internal: "Rate limit on support/priority/." },
   stripe_events: { internal: "Stripe events already handled, by id." },
   meter_events: {
@@ -133,11 +148,42 @@ export const TABLES: Record<string, Covered> = {
 
 /** The kinds of order the buy page opens (`'kind' => '…'` in its checkouts). */
 export const ORDER_KINDS: Record<string, Covered> = {
+  phone_addon: TABLES.phone_addons as Covered,
   phone_number: TABLES.phone_numbers as Covered,
   phone_topup: { page: "customer", manage: ["blackark.phone.credit"] },
   private_server: TABLES.private_servers as Covered,
   subprofiles: TABLES.subprofile_plans as Covered,
   support_247: TABLES.support_plans as Covered,
+};
+
+/**
+ * The prices the buy page sells (`stripe_buy` in config.sample.php), monthly and annual. The annual
+ * plan at 20% off (Amgad, 1 Dec 2026, #192) has no refunds and runs to the end of the paid year: the
+ * board refuses a refund on it and cancels it only at the period's end (manage.ts). Each subscription's
+ * period (month or year) shows on the customer's page, from Stripe.
+ */
+const LICENCE_PRICE: Covered = {
+  page: "customer",
+  manage: ["stripe.price", "stripe.seats", "stripe.cancel", "stripe.refund"],
+};
+const ANNUAL_PRICE: Covered = {
+  page: "customer",
+  manage: ["stripe.price", "stripe.seats", "stripe.cancel"],
+  note: "Annual: no refund, cancelled only at the end of the paid year.",
+};
+export const PRICES: Record<string, Covered> = {
+  agent: LICENCE_PRICE,
+  tiers: LICENCE_PRICE,
+  phone: { page: "customer", manage: ["stripe.cancel", "stripe.refund"] },
+  block: { page: "customer", manage: ["blackark.phone.credit"] },
+  number: TABLES.phone_numbers as Covered,
+  agent_annual: ANNUAL_PRICE,
+  tiers_annual: ANNUAL_PRICE,
+  phone_annual: {
+    page: "customer",
+    manage: ["stripe.cancel"],
+    note: "On an annual subscription: no refund.",
+  },
 };
 
 /** blackark.uk's endpoints (the folders of infra/blackark-checkin/checkin). */
@@ -150,13 +196,14 @@ export const ENDPOINTS: Record<string, Covered> = {
   buy: {
     page: "billing",
     manage: ["stripe.price", "stripe.seats", "stripe.cancel"],
+    note: "Plans, top-ups, numbers, servers, 24/7 support, and the phone add-on bought in the app (?addphone=1, shown on the customer's page).",
   },
   export: { internal: "This board's source." },
   key: { internal: "The buyer's key page, right after paying." },
   phone: {
     page: "numbers",
     manage: ["blackark.phone.credit", "blackark.number.attach"],
-    note: "The relay's balance and charges, and phone/numbers/ for the app.",
+    note: "The relay's balance and charges, and phone/numbers/ for the app. From v0.1.72 the charges include outgoing calls, as landline or mobile minutes in phone_ledger like a forwarded leg.",
   },
   renew: {
     page: "customer",

@@ -505,3 +505,212 @@ describe("the admin door", () => {
 });
 
 export type { FakeSocket };
+
+/** The `dial.result` the install hears for one request. */
+async function dialResult(desk: FakeSocket, requestId: string) {
+  await until(() =>
+    desk
+      .messages()
+      .some((m) => m.type === "dial.result" && m.requestId === requestId),
+  );
+  return desk
+    .messages()
+    .find((m) => m.type === "dial.result" && m.requestId === requestId);
+}
+const dial = (desk: FakeSocket, requestId: string, to: string) =>
+  desk.send(JSON.stringify({ type: "dial", requestId, to }));
+const created = (t: ReturnType<typeof setup>) =>
+  t.twilio.filter((entry) => entry.url.endsWith("/Calls.json"));
+
+describe("outgoing calls on the Workers relay (v0.1.72)", () => {
+  test("the relay dials from the line's own number, streams the call to the install, and charges it at the landline rate", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    t.asked.length = 0;
+    dial(desk, "request-0001", "+302107654321");
+    const result = await dialResult(desk, "request-0001");
+    expect(result).toMatchObject({ ok: true, callId: callId(900) });
+    // It asked blackark.uk first, and never with the number dialled.
+    expect(t.asked).toEqual([{ action: "balance", customerId: "demo-phone" }]);
+    const [request] = created(t);
+    expect(request?.url).toBe(
+      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`,
+    );
+    const form = new URLSearchParams(request?.body ?? "");
+    expect(form.get("To")).toBe("+302107654321");
+    expect(form.get("From")).toBe(billedLine.number);
+    expect(form.get("StatusCallback")).toBe(`${base}/twilio/status`);
+    const twiml = form.get("Twiml") ?? "";
+    expect(twiml).toContain("<Connect><Stream");
+    expect(twiml).toContain('<Parameter name="direction" value="outgoing"/>');
+    // The first landline minute is set aside before the call is dialled.
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 900);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    expect(desk.messages().find((m) => m.type === "call.start")).toMatchObject({
+      callId: callId(900),
+      direction: "outgoing",
+      requestId: "request-0001",
+    });
+    t.asked.length = 0;
+    await t.outgoingStatus(billedLine, 900, "completed", 61);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: callId(900),
+        parts: [{ kind: "landline", seconds: 61 }],
+      },
+    ]);
+    expect(t.bank.balance).toBe(10_000 - 2 * 140);
+  });
+
+  test("a mobile number is charged at the mobile rate; an unanswered call is not charged", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0002", "+306912345678");
+    expect(await dialResult(desk, "request-0002")).toMatchObject({ ok: true });
+    t.asked.length = 0;
+    await t.outgoingStatus(billedLine, 900, "completed", 30);
+    expect(t.asked[0]).toMatchObject({
+      parts: [{ kind: "mobile", seconds: 30 }],
+    });
+    dial(desk, "request-0003", "+306912345678");
+    expect(await dialResult(desk, "request-0003")).toMatchObject({ ok: true });
+    t.asked.length = 0;
+    await t.outgoingStatus(billedLine, 901, "no-answer", 0);
+    expect(t.asked).toEqual([]);
+  });
+
+  test("premium-rate, short, foreign and malformed numbers are never dialled", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    const refused = [
+      "+30901234567", // premium rate
+      "+308011234567", // shared cost
+      "1234", // short code
+      "+44700000000", // outside Greece
+      "6912345678", // not E.164
+      "+302107654321;+30901",
+    ];
+    for (const [i, to] of refused.entries()) {
+      dial(desk, `refused-${i}-xxxx`, to);
+      expect(await dialResult(desk, `refused-${i}-xxxx`)).toMatchObject({
+        ok: false,
+        reason: "number",
+      });
+    }
+    expect(created(t)).toEqual([]);
+  });
+
+  test("a balance that cannot pay the first minute is not dialled", async () => {
+    const t = await billed({ balance: 139 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0004", "+302107654321");
+    expect(await dialResult(desk, "request-0004")).toMatchObject({
+      ok: false,
+      reason: "balance",
+    });
+    expect(created(t)).toEqual([]);
+  });
+
+  test("a line nobody pays for (not billed) dials nothing", async () => {
+    const t = fresh({ billing: false });
+    await t.admin("add", { line: demoLine });
+    const desk = await t.connectedDesk();
+    dial(desk, "request-0005", "+302107654321");
+    expect(await dialResult(desk, "request-0005")).toMatchObject({
+      ok: false,
+      reason: "not-billed",
+    });
+    expect(created(t)).toEqual([]);
+  });
+
+  test("blackark.uk not answering: nothing is dialled", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    t.bank.reachable = false;
+    dial(desk, "request-0006", "+302107654321");
+    expect(await dialResult(desk, "request-0006")).toMatchObject({
+      ok: false,
+      reason: "unreachable",
+    });
+    expect(created(t)).toEqual([]);
+  });
+
+  test("at most 2 outgoing calls at once, and 50 a day", async () => {
+    const t = await billed({ balance: 100_000 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "live-0001", "+302107654321");
+    dial(desk, "live-0002", "+302107654321");
+    await dialResult(desk, "live-0002");
+    dial(desk, "live-0003", "+302107654321");
+    expect(await dialResult(desk, "live-0003")).toMatchObject({
+      ok: false,
+      reason: "limit-live",
+    });
+    // One ends: another may start.
+    await t.outgoingStatus(billedLine, 900, "completed", 10);
+    dial(desk, "live-0004", "+302107654321");
+    expect(await dialResult(desk, "live-0004")).toMatchObject({ ok: true });
+    let n = 902;
+    await t.outgoingStatus(billedLine, 901, "no-answer", 0);
+    await t.outgoingStatus(billedLine, n++, "no-answer", 0);
+    // 3 placed so far today; 47 more reach the cap.
+    for (let i = 0; i < 47; i++) {
+      dial(desk, `day-${String(i).padStart(4, "0")}`, "+302107654321");
+      expect(
+        await dialResult(desk, `day-${String(i).padStart(4, "0")}`),
+      ).toMatchObject({ ok: true });
+      await t.outgoingStatus(billedLine, n++, "no-answer", 0);
+    }
+    dial(desk, "day-over", "+302107654321");
+    expect(await dialResult(desk, "day-over")).toMatchObject({
+      ok: false,
+      reason: "limit-day",
+    });
+  });
+
+  test("requests sent together still get at most 2 calls at once", async () => {
+    const t = await billed({ balance: 100_000 });
+    const desk = await deskWithBalance(t);
+    const ids = ["burst-0001", "burst-0002", "burst-0003", "burst-0004"];
+    for (const id of ids) dial(desk, id, "+302107654321");
+    const results = [];
+    for (const id of ids) results.push(await dialResult(desk, id));
+    expect(results.filter((r) => r?.ok === true)).toHaveLength(2);
+    expect(
+      results.filter((r) => r?.ok === false && r.reason === "limit-live"),
+    ).toHaveLength(2);
+    expect(created(t)).toHaveLength(2);
+  });
+
+  test("when the next minute cannot be paid, the call ends before it starts", async () => {
+    // 300 pays two landline minutes (280), not a third.
+    const t = await billed({ balance: 300 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0007", "+302107654321");
+    await dialResult(desk, "request-0007");
+    await until(() => t.twilio.length > 1, 2000);
+    const ended = t.twilio.at(-1);
+    expect(ended?.url).toContain(`/Calls/${callId(900)}.json`);
+    expect(decoded(ended?.body ?? "")).toContain("<Hangup/>");
+  });
+
+  test("an install cannot put an outgoing call through to the fallback; it is hung up instead", async () => {
+    const t = await billed({ balance: 10_000 });
+    const desk = await deskWithBalance(t);
+    dial(desk, "request-0008", "+302107654321");
+    await dialResult(desk, "request-0008");
+    const twiml =
+      new URLSearchParams(created(t)[0]?.body ?? "").get("Twiml") ?? "";
+    const twilio = await t.media(twiml);
+    t.start(twilio, twiml, 900);
+    await until(() => desk.messages().some((m) => m.type === "call.start"));
+    desk.send(JSON.stringify({ type: "transfer", callId: callId(900) }));
+    await until(() => t.twilio.length > 1);
+    const body = decoded(t.twilio.at(-1)?.body ?? "");
+    expect(body).not.toContain("<Dial");
+    expect(body).toContain("<Hangup/>");
+  });
+});

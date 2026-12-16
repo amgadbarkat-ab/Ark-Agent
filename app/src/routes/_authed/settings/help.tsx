@@ -257,7 +257,11 @@ function PayloadView({ payload }: { payload: SupportPayload }) {
       ? ([[t("Your email"), payload.contactEmail ?? t("None given")]] as Array<
           [string, string]
         >)
-      : []),
+      : payload.replyEmail
+        ? ([[t("The answer also goes to"), payload.replyEmail]] as Array<
+            [string, string]
+          >)
+        : []),
     [t("This computer's random id"), payload.installId],
     [t("App version"), payload.appVersion],
   ];

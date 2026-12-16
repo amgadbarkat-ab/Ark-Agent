@@ -99,10 +99,21 @@ export const EL_PHONE_ESTIMATOR: Record<string, string> = {
     "Γράψτε τις ώρες ως αριθμό, π.χ. 10.",
   "Calls are paid from a prepaid balance, topped up {amount} at a time. The balance never goes below zero.":
     "Οι κλήσεις πληρώνονται από προπληρωμένο υπόλοιπο, που ανανεώνεται κατά {amount} κάθε φορά. Το υπόλοιπο δεν πέφτει ποτέ κάτω από το μηδέν.",
-  "Outgoing calls are not offered yet.":
-    "Οι εξερχόμενες κλήσεις δεν προσφέρονται ακόμη.",
+  "Outgoing calls, once an administrator allows them and each one approved by a person, cost {landline} a minute to a Greek landline and {mobile} to a Greek mobile. Numbers abroad and premium-rate numbers are not called.":
+    "Οι εξερχόμενες κλήσεις, όταν τις επιτρέψει ένας διαχειριστής και με έγκριση κάθε κλήσης από έναν άνθρωπο, κοστίζουν {landline} το λεπτό προς ελληνικό σταθερό και {mobile} προς ελληνικό κινητό. Δεν γίνονται κλήσεις σε αριθμούς του εξωτερικού ή σε αριθμούς υψηλής χρέωσης.",
   "A digital employee can answer the business's phone line. It is a paid add-on, billed apart from ArkAgent, and stays off until it is ordered and paid for.":
     "Ένας ψηφιακός υπάλληλος μπορεί να απαντά στο τηλέφωνο της επιχείρησης. Είναι πληρωμένο πρόσθετο, χρεώνεται χωριστά από το ArkAgent και μένει ανενεργό μέχρι να παραγγελθεί και να πληρωθεί.",
+  "Add phone answering": "Προσθήκη τηλεφωνικής απάντησης",
+  "Waiting for your payment. Phone line settings open here by themselves as soon as it is paid; nothing needs to be typed.":
+    "Αναμονή της πληρωμής σας. Οι ρυθμίσεις της τηλεφωνικής γραμμής ανοίγουν εδώ μόνες τους μόλις πληρωθεί· δεν χρειάζεται να πληκτρολογήσετε τίποτα.",
+  "Opens the payment page in your browser: the add-on and the first {amount} of talk time, prices excluding VAT. Phone answering is on as soon as it is paid.":
+    "Ανοίγει τη σελίδα πληρωμής στο πρόγραμμα περιήγησής σας: το πρόσθετο και τα πρώτα {amount} χρόνου ομιλίας, τιμές χωρίς ΦΠΑ. Η τηλεφωνική απάντηση ενεργοποιείται μόλις πληρωθεί.",
+  "Could not open the payment page": "Η σελίδα πληρωμής δεν άνοιξε",
+  "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.":
+    "Η σελίδα πληρωμής δεν άνοιξε: δεν ήταν δυνατή η σύνδεση με την BlackArk. Ελέγξτε τη σύνδεση στο διαδίκτυο και δοκιμάστε ξανά.",
+  "Phone answering is already on.": "Η τηλεφωνική απάντηση είναι ήδη ενεργή.",
+  "Activate ArkAgent first: phone answering is added to a trial or a licence.":
+    "Ενεργοποιήστε πρώτα το ArkAgent: η τηλεφωνική απάντηση προστίθεται σε δοκιμή ή άδεια.",
   "A call passed on to a person costs {incoming} plus {landline} a minute to a Greek landline, or plus {other} to any other number.":
     "Μια κλήση που μεταφέρεται σε άνθρωπο κοστίζει {incoming} συν {landline} το λεπτό προς ελληνικό σταθερό, ή συν {other} προς οποιονδήποτε άλλο αριθμό.",
 };

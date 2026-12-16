@@ -171,6 +171,7 @@ describe("re-sealing under the current key", () => {
       "sso_providers.saml_config",
       "office_network.sealed_key",
       "office_network.sealed_relay",
+      "voice_settings.sealed_key",
     ]);
   });
 

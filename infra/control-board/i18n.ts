@@ -33,6 +33,8 @@ export const EL: Record<string, string> = {
   "no key": "χωρίς κλειδί",
   Balance: "Υπόλοιπο",
   "Automatic top-up": "Αυτόματη ανανέωση υπολοίπου",
+  "Automatic top-up last failed":
+    "Τελευταία αποτυχία αυτόματης ανανέωσης υπολοίπου",
   on: "ενεργή",
   off: "ανενεργή",
   "No phone balance.": "Δεν υπάρχει υπόλοιπο τηλεφωνίας.",
@@ -161,6 +163,9 @@ export const EL: Record<string, string> = {
   "The check-in service could not be reached.":
     "Η υπηρεσία check-in δεν απάντησε.",
   "No check-in data yet.": "Δεν υπάρχουν ακόμη στοιχεία check-in.",
+  "The check-in data is more than a day old: last updated {time}.":
+    "Τα στοιχεία check-in είναι παλαιότερα από μία ημέρα: τελευταία ενημέρωση {time}.",
+  "Last updated": "Τελευταία ενημέρωση",
   Installs: "Εγκαταστάσεις",
   Install: "Εγκατάσταση",
   "On trial": "Σε δοκιμή",
@@ -356,6 +361,12 @@ export const EL: Record<string, string> = {
   "As the customer's app last sent it":
     "Όπως το έστειλε τελευταία η εφαρμογή του πελάτη",
   "Sub-profile orders": "Παραγγελίες προφίλ προσωπικού",
+  "Phone answering add-on": "Πρόσθετο τηλεφωνικής απάντησης",
+  "Bought in the app": "Αγοράστηκε στην εφαρμογή",
+  "on the licence subscription": "στη συνδρομή της άδειας",
+  "on its own subscription": "σε δική του συνδρομή",
+  "paid, not added: add it by hand":
+    "πληρώθηκε, δεν προστέθηκε: προσθέστε το χειροκίνητα",
   "Active: answer within 1 hour, any day, any time":
     "Ενεργή: απάντηση μέσα σε 1 ώρα, κάθε μέρα, οποιαδήποτε ώρα",
   "Renewal payment failed: not active":

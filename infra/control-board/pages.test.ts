@@ -97,6 +97,47 @@ describe("Overview", () => {
     );
   });
 
+  test("says when each source was last updated", async () => {
+    const { browser } = await signedIn();
+    const overviewPage = (await browser.get("/")).text;
+    expect(overviewPage).toContain(
+      'Check-in service (blackark.uk) <span class="muted">· Last updated 18/11/2026 12:00</span>',
+    );
+    const services = (await browser.get("/services")).text;
+    expect(row(services, "Check-in service (blackark.uk)")).toContain(
+      "18/11/2026 12:00",
+    );
+    expect(row(services, "Stripe")).toContain("–");
+  });
+
+  test("warns when the check-in data is more than a day old", async () => {
+    const { t, browser } = await signedIn();
+    // Fresh: no warning.
+    expect((await browser.get("/")).text).not.toContain("more than a day old");
+    // The export keeps failing for a day: the last good data is shown, with the age warning.
+    t.sources.checkinsDown = true;
+    t.clock.now += 25 * 3_600_000;
+    await t.refresh();
+    const later = t.browser();
+    await later.signIn("maria", t.code("maria"));
+    for (const path of ["/", "/customers", "/customers/demo-shop"]) {
+      const page = (await later.get(path)).text;
+      expect(page).toContain(
+        "The check-in data is more than a day old: last updated 18/11/2026 12:00.",
+      );
+    }
+  });
+
+  test("warns when the export itself was made more than a day ago", async () => {
+    const { t, browser } = await signedIn();
+    t.sources.exportAgeMs = 2 * 86_400_000;
+    await t.refresh();
+    const page = (await browser.get("/")).text;
+    expect(page).toContain(
+      "The check-in data is more than a day old: last updated 16/11/2026 12:00.",
+    );
+  });
+
   test("with no data at all, says so", async () => {
     const t = await testBoard();
     current = t;
@@ -239,23 +280,27 @@ describe("Services", () => {
       "Up",
       "ok",
       "0 ms",
+      "18/11/2026 12:00",
     ]);
     expect(row(page, "Phone relay")).toEqual([
       "Phone relay",
       "Up",
       "ok",
       "12 ms",
+      "18/11/2026 12:00",
     ]);
     expect(row(page, "GitHub")).toEqual([
       "GitHub",
       "Not connected",
       "not connected",
       "–",
+      "–",
     ]);
     expect(row(page, "Stripe")).toEqual([
       "Stripe",
       "Not connected",
       "not connected",
+      "–",
       "–",
     ]);
   });

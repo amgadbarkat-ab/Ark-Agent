@@ -261,20 +261,37 @@ export function describeBots(agents: readonly AgentProfile[]): string {
 }
 
 /**
- * One coworker in full, including the instructions it runs on, for `read_bot`.
+ * One coworker, for `read_bot`: its name, job title, whose it is, where it runs and the skills it
+ * holds (by slug and title), and never its standing instructions.
  *
- * Separate from {@link describeBots} so the expensive field is fetched deliberately, one coworker at
- * a time, by a Bot that has been asked to make something like it. Never paraphrase a role
- * description that has not been read: it is the only place a coworker's actual rules are written.
+ * WHY NOT THE INSTRUCTIONS (Security Engineer v0.1.71, F6). `read_bot` runs without an approval card,
+ * and the Bot calling it also reads web pages and files. Text in one of those could steer it into
+ * reading a colleague's standing instructions, which are often the most confidential thing in the
+ * deployment, and sending them on. So they are never given to the model here; neither are the
+ * instructions of the skills the colleague holds. A coworker like an existing one is still made
+ * from its job and its skills, and the person says what it should keep, on the `save_bot` card.
+ *
+ * `skills` is null when the colleague's skills could not be read, which is said rather than
+ * answered as "none".
  */
-export function describeBot(agent: AgentProfile): string {
+export function describeBot(
+  agent: AgentProfile,
+  skills: readonly { slug: string; title: string }[] | null,
+): string {
   return [
     `${agent.name} — ${agent.title} (${ownershipOf(agent)})`,
     agent.endpoint
       ? "Runs at its own address, which a digital employee made here cannot be given."
-      : "Runs on this deployment, on the instructions below.",
-    "Instructions:",
-    agent.roleDescription,
+      : "Runs on this deployment.",
+    skills === null
+      ? "Its skills could not be read."
+      : skills.length === 0
+        ? "It holds no skills."
+        : [
+            "Skills it holds:",
+            ...skills.map((skill) => `- /${skill.slug} — ${skill.title}`),
+          ].join("\n"),
+    "Its standing instructions are not shared with you. To make one like it, ask the person what it should do and must never do.",
   ].join("\n");
 }
 

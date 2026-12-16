@@ -24,6 +24,8 @@ export type SupportPayload = {
     | null;
   /** Only on a request sent before activation: the address the person gave, or null. */
   contactEmail?: string | null;
+  /** Once activated: the signed-in person's own address, where the answer also goes. */
+  replyEmail?: string | null;
 };
 
 export type SupportRequest = {

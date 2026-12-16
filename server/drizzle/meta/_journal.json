@@ -617,6 +617,20 @@
       "when": 1797244620027,
       "tag": "0087_licence_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797363510934,
+      "tag": "0088_voice_settings_and_checkin",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797379291988,
+      "tag": "0089_phone_outgoing_calls",
+      "breakpoints": true
     }
   ]
 }

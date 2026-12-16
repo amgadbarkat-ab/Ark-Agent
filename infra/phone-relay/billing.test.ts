@@ -59,6 +59,8 @@ function setup(options: {
   const asked: Record<string, unknown>[] = [];
   const alerts: { subject: string; body: string }[] = [];
   const twilio: string[] = [];
+  const created: { url: string; body: string }[] = [];
+  let nextSid = 900;
   const bank = {
     balance: options.balance,
     reachable: options.reachable ?? true,
@@ -95,6 +97,9 @@ function setup(options: {
     fetch: (async (url: string, init: RequestInit) => {
       if (url !== billingUrl) {
         twilio.push(String(init.body));
+        created.push({ url, body: String(init.body) });
+        if (url.endsWith("/Calls.json"))
+          return Response.json({ sid: callId(nextSid++) }, { status: 201 });
         return new Response("{}", { status: 200 });
       }
       const headers = init.headers as Record<string, string>;
@@ -164,8 +169,26 @@ function setup(options: {
     socket.onmessage = (event) => received.push(JSON.parse(String(event.data)));
     stops.push(() => socket.close());
     await until(() => received.some((m) => m.type === "phone.balance"));
-    return received;
+    return Object.assign(received, {
+      send: (message: Record<string, unknown>) =>
+        socket.send(JSON.stringify(message)),
+    });
   }
+  const outgoingStatus = (
+    line: Line,
+    n: number,
+    callStatus: string,
+    seconds: number,
+  ) =>
+    post("/twilio/status", {
+      AccountSid: accountSid,
+      CallSid: callId(n),
+      CallStatus: callStatus,
+      CallDuration: String(seconds),
+      Direction: "outbound-api",
+      From: line.number,
+      To: "+302107654321",
+    });
   return {
     relay,
     asked,
@@ -177,6 +200,8 @@ function setup(options: {
     status,
     desk,
     base,
+    created: () => created.filter((c) => c.url.endsWith("/Calls.json")),
+    outgoingStatus,
   };
 }
 
@@ -430,5 +455,119 @@ describe("the prepaid phone balance in the relay (#109)", () => {
         rates,
       ),
     ).toBe(2 * 129 + 2 * 193);
+  });
+});
+
+describe("outgoing calls on the Bun relay (v0.1.72)", () => {
+  async function dialled(
+    _t: ReturnType<typeof setup>,
+    desk: Awaited<ReturnType<ReturnType<typeof setup>["desk"]>>,
+    requestId: string,
+    to: string,
+  ) {
+    desk.send({ type: "dial", requestId, to });
+    await until(() =>
+      desk.some((m) => m.type === "dial.result" && m.requestId === requestId),
+    );
+    return desk.find(
+      (m) => m.type === "dial.result" && m.requestId === requestId,
+    );
+  }
+
+  test("dials from the line's number, after the balance, and charges the landline rate", async () => {
+    const t = setup({ balance: 10_000 });
+    const desk = await t.desk();
+    t.asked.length = 0;
+    expect(
+      await dialled(t, desk, "request-0001", "+302107654321"),
+    ).toMatchObject({ ok: true, callId: callId(900) });
+    expect(t.asked).toEqual([{ action: "balance", customerId: "demo-phone" }]);
+    const form = new URLSearchParams(t.created()[0]?.body ?? "");
+    expect(form.get("To")).toBe("+302107654321");
+    expect(form.get("From")).toBe(billedLine.number);
+    expect(form.get("Twiml")).toContain(
+      '<Parameter name="direction" value="outgoing"/>',
+    );
+    expect(t.relay.state.meters.get(callId(900))?.reserved).toBe(140);
+    t.asked.length = 0;
+    await t.outgoingStatus(billedLine, 900, "completed", 61);
+    await until(() => t.asked.length > 0);
+    expect(t.asked).toEqual([
+      {
+        action: "charge",
+        customerId: "demo-phone",
+        callId: callId(900),
+        parts: [{ kind: "landline", seconds: 61 }],
+      },
+    ]);
+    expect(t.bank.balance).toBe(10_000 - 2 * 140);
+  });
+
+  test("refuses premium-rate and foreign numbers, a first minute it cannot pay, and a third call at once", async () => {
+    const t = setup({ balance: 10_000 });
+    const desk = await t.desk();
+    expect(
+      await dialled(t, desk, "request-0002", "+30901234567"),
+    ).toMatchObject({ ok: false, reason: "number" });
+    expect(
+      await dialled(t, desk, "request-0003", "+447700900000"),
+    ).toMatchObject({ ok: false, reason: "number" });
+    expect(t.created()).toEqual([]);
+    await dialled(t, desk, "request-0004", "+306912345678");
+    await dialled(t, desk, "request-0005", "+306912345678");
+    expect(
+      await dialled(t, desk, "request-0006", "+306912345678"),
+    ).toMatchObject({ ok: false, reason: "limit-live" });
+    const poor = setup({ balance: 139 });
+    const poorDesk = await poor.desk();
+    expect(
+      await dialled(poor, poorDesk, "request-0007", "+302107654321"),
+    ).toMatchObject({ ok: false, reason: "balance" });
+    expect(poor.created()).toEqual([]);
+  });
+
+  test("requests sent together still get at most 2 calls at once", async () => {
+    const t = setup({ balance: 10_000 });
+    const desk = await t.desk();
+    const ids = ["burst-0001", "burst-0002", "burst-0003", "burst-0004"];
+    for (const requestId of ids)
+      desk.send({ type: "dial", requestId, to: "+306912345678" });
+    await until(() =>
+      ids.every((id) =>
+        desk.some((m) => m.type === "dial.result" && m.requestId === id),
+      ),
+    );
+    const results = ids.map((id) =>
+      desk.find((m) => m.type === "dial.result" && m.requestId === id),
+    );
+    expect(results.filter((r) => r?.ok === true)).toHaveLength(2);
+    expect(
+      results.filter((r) => r?.ok === false && r.reason === "limit-live"),
+    ).toHaveLength(2);
+    expect(t.created()).toHaveLength(2);
+  });
+
+  test("a line nobody pays for dials nothing", async () => {
+    const t = setup({ balance: 10_000 });
+    const socket = new WebSocket(`${t.base.replace("http", "ws")}/line`, {
+      headers: { authorization: "Bearer trial-line-token" },
+    } as never);
+    const received: Record<string, unknown>[] = [];
+    socket.onmessage = (event) => received.push(JSON.parse(String(event.data)));
+    stops.push(() => socket.close());
+    await until(() => received.some((m) => m.type === "hello"));
+    socket.send(
+      JSON.stringify({
+        type: "dial",
+        requestId: "request-0008",
+        to: "+302107654321",
+      }),
+    );
+    await until(() => received.some((m) => m.type === "dial.result"));
+    expect(received.find((m) => m.type === "dial.result")).toMatchObject({
+      ok: false,
+      reason: "not-billed",
+    });
+    expect(t.created()).toEqual([]);
   });
 });

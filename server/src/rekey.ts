@@ -7,16 +7,18 @@ import {
   modelConnections,
   officeNetwork,
   ssoProviders,
+  voiceSettings,
 } from "./db/schema";
 
 /**
  * Re-seal everything the server keeps encrypted under the current key, so a retired key can be
  * removed (docs/ark/13-azure-hosting.md, "Rotating the data encryption key").
  *
- * WHAT HOLDS A SEALED VALUE. Four columns in three tables, and nowhere else: a stored credential
- * (`credentials.encrypted_value`, which also holds connected-app tokens and agent endpoint keys), a
- * person's model key (`model_connections.encrypted_key`), and a company's directory secrets
- * (`sso_providers.oidc_config` and `saml_config`). A value added somewhere new belongs in this list,
+ * WHAT HOLDS A SEALED VALUE. A stored credential (`credentials.encrypted_value`, which also holds
+ * connected-app tokens and agent endpoint keys), a person's model key
+ * (`model_connections.encrypted_key`), a company's directory secrets (`sso_providers.oidc_config`
+ * and `saml_config`), the office network's keys (`office_network`), and a live voice key entered in
+ * Settings (`voice_settings.sealed_key`). A value added somewhere new belongs in this list,
  * and the test that seals one of each fails until it is.
  *
  * SAFE TO RUN WHILE THE SERVICE RUNS, and to run twice. A row is rewritten only if it still holds
@@ -210,6 +212,40 @@ export function sealedColumns(database: Database): SealedColumn[] {
             ),
           )
           .returning({ id: officeNetwork.id });
+        return done.length > 0;
+      },
+    },
+    {
+      // A key entered for live voice in Settings (voice/settings.ts, v0.1.72).
+      table: "voice_settings",
+      column: "sealed_key",
+      page: async (after, size) => {
+        const rows = await database
+          .select({ id: voiceSettings.id, value: voiceSettings.sealedKey })
+          .from(voiceSettings)
+          .where(
+            and(
+              after === null ? undefined : gt(voiceSettings.id, after),
+              isNotNull(voiceSettings.sealedKey),
+            ),
+          )
+          .orderBy(asc(voiceSettings.id))
+          .limit(size);
+        return rows.flatMap((row) =>
+          row.value === null ? [] : [{ id: row.id, value: row.value }],
+        );
+      },
+      replace: async (id, previous, next) => {
+        const done = await database
+          .update(voiceSettings)
+          .set({ sealedKey: next })
+          .where(
+            and(
+              eq(voiceSettings.id, id),
+              eq(voiceSettings.sealedKey, previous),
+            ),
+          )
+          .returning({ id: voiceSettings.id });
         return done.length > 0;
       },
     },

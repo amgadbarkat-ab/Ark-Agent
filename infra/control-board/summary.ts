@@ -11,6 +11,28 @@ import type {
 } from "./sources";
 
 export const SILENT_MS = 2 * 86_400_000;
+/**
+ * The check-in data is a day behind (v0.1.72): every activated install checks in once a day, so data
+ * older than that misses a day's check-ins and the board warns.
+ */
+export const CHECKIN_STALE_MS = 86_400_000;
+
+/**
+ * When the check-in data was last brought up to date: the older of when the board fetched it and
+ * when blackark.uk made the export. Null with no data.
+ */
+export function checkinDataUpdatedAt(
+  data: CheckinExport | null,
+  fetchedAt: number | null,
+): number | null {
+  if (!data || fetchedAt === null) return null;
+  const made = Date.parse(data.generatedAt);
+  return Number.isFinite(made) ? Math.min(made, fetchedAt) : fetchedAt;
+}
+
+export function checkinDataStale(updatedAt: number | null, now: number) {
+  return updatedAt !== null && now - updatedAt > CHECKIN_STALE_MS;
+}
 export const ENDING_DAYS = 7;
 
 export type Plan = "paid" | "trial" | "ended";

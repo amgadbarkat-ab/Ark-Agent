@@ -308,6 +308,20 @@ export function activationRoutes(
   });
 
   /*
+   * "Add phone answering" (Amgad's test, 15 Dec 2026): blackark.uk's signed payment page for the
+   * phone add-on, for an administrator. blackark.uk charges and switches it on; the install then asks
+   * every 20 seconds for half an hour, so Phone line settings open by themselves once it is paid.
+   */
+  app.post("/phone-addon", async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const result = await activation.buyPhoneAddon();
+    if ("error" in result)
+      return context.json({ error: result.error }, result.status);
+    return context.json({ buyUrl: result.buyUrl });
+  });
+
+  /*
    * The self-serve trial (v0.1.58): the administrator asks for a code by email, then types it, and
    * the 7-day trial starts with nothing else to do. Only before this computer has any activation.
    */

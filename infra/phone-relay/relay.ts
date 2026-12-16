@@ -47,21 +47,33 @@ import {
   type CallPart,
   CUSTOMER_ID,
   costOf,
+  DAY_MS,
   DEFAULT_RATES,
+  type DialMessage,
+  type DialRefusal,
   deskToTwilio,
+  dialRequest,
   E164,
   forwardKind,
   GIVE_UP_MS,
   handOver,
   type Line,
+  lineNumberOf,
   MARGIN_MS,
   MAX_CALL_MS,
   MAX_FRAME,
   MINUTE_MS,
+  OUT_MAX_DAY,
+  OUT_MAX_LIVE,
+  OUT_PENDING_MS,
+  OUT_TIME_UP,
   outageAlert,
+  outgoingKind,
+  outgoingTwiml,
   PENDING_MS,
   parseBalanceView,
   parseDeskMessage,
+  parseDial,
   parseTwilioEvent,
   type Rates,
   REFRESH_MS,
@@ -114,6 +126,8 @@ export type RelayConfig = {
 type SocketData =
   | { kind: "desk"; line: Line }
   | { kind: "twilio"; callId?: string; streamSid?: string; line?: Line };
+
+const ENDED_STATUSES = ["completed", "busy", "failed", "no-answer", "canceled"];
 
 export function sha256Hex(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -170,8 +184,20 @@ export function createRelay(config: RelayConfig) {
   /** One-time keys a signed webhook handed out, until Twilio's media socket presents them. */
   const pending = new Map<
     string,
-    { callId: string; line: Line; from: string; at: number }
+    { callId: string; line: Line; from: string; at: number; ttl?: number }
   >();
+  /** Outgoing calls (v0.1.72) by call id: their rate and the install's request. Never the number. */
+  const outgoing = new Map<
+    string,
+    {
+      line: Line & { customerId: string };
+      request: string;
+      kind: "landline" | "mobile";
+      live: boolean;
+    }
+  >();
+  /** When each customer's outgoing calls were placed, for the daily limit. */
+  const dialledAt = new Map<string, number[]>();
   /** Live calls: Twilio's media socket and the line, by call id. */
   const calls = new Map<
     string,
@@ -325,10 +351,11 @@ export function createRelay(config: RelayConfig) {
     meter.ending = true;
     clearTimeout(meter.timer);
     toDesk(meter.line, { type: "call.ending", callId });
-    void redirect(callId, TIME_UP).then((ok) =>
-      log(
-        `call ${callId} line=${meter.line.name}: ${why}; ${ok ? "ended" : "END FAILED"}`,
-      ),
+    void redirect(callId, outgoing.has(callId) ? OUT_TIME_UP : TIME_UP).then(
+      (ok) =>
+        log(
+          `call ${callId} line=${meter.line.name}: ${why}; ${ok ? "ended" : "END FAILED"}`,
+        ),
     );
   }
 
@@ -354,7 +381,9 @@ export function createRelay(config: RelayConfig) {
     }
     const rates = ratesFor(meter.line);
     const forwarded = meter.forward ? rates[meter.forward] : 0;
-    const next = rates.incoming + forwarded;
+    const out = outgoing.get(callId);
+    // An outgoing call pays its own rate a minute, and no incoming minute.
+    const next = out ? rates[out.kind] : rates.incoming + forwarded;
     if (available(meter.line.customerId) < next) {
       cut(callId, meter, "balance used up");
       return;
@@ -416,6 +445,15 @@ export function createRelay(config: RelayConfig) {
 
   /** Puts a live call through to the line's fallback, first setting that leg's minute aside. */
   function transfer(callId: string, line: Line, why: string) {
+    if (outgoing.has(callId)) {
+      // An outgoing call is never put through to the fallback: it ends.
+      void redirect(callId, "<Hangup/>").then((ok) =>
+        log(
+          `call ${callId} line=${line.name}: ${why}, outgoing call ${ok ? "hung up" : "HANG-UP FAILED"}`,
+        ),
+      );
+      return;
+    }
     const meter = meters.get(callId);
     if (billed(line) && meter && !meter.forward && line.fallback) {
       if (meter.ending) return;
@@ -572,7 +610,7 @@ export function createRelay(config: RelayConfig) {
   function sweep() {
     const now = Date.now();
     for (const [key, entry] of pending)
-      if (now - entry.at > PENDING_MS) pending.delete(key);
+      if (now - entry.at > (entry.ttl ?? PENDING_MS)) pending.delete(key);
   }
 
   async function fetchHandler(
@@ -645,7 +683,8 @@ export function createRelay(config: RelayConfig) {
     if (url.pathname === "/twilio/status") {
       const form = await signedForm(request, "/twilio/status");
       if (!form) return new Response("Forbidden", { status: 403 });
-      const line = lineFor(form.To ?? "");
+      // An outgoing call's report names the line as From (v0.1.72).
+      const line = lineFor(lineNumberOf(form));
       if (line && CALL_SID.test(form.CallSid ?? "")) {
         toDesk(line, {
           type: "call.status",
@@ -661,7 +700,23 @@ export function createRelay(config: RelayConfig) {
           clearTimeout(meter?.timer);
           meters.delete(callId);
         };
-        if (status === "completed" && seconds > 0) {
+        const out = outgoing.get(callId);
+        if (out && ENDED_STATUSES.includes(status)) out.live = false;
+        if (out) {
+          if (status === "completed" && seconds > 0) {
+            if (meter) {
+              meter.ending = true;
+              clearTimeout(meter.timer);
+            }
+            void charge(line, callId, [{ kind: out.kind, seconds }], () => {
+              release();
+              outgoing.delete(callId);
+            });
+          } else if (ENDED_STATUSES.includes(status)) {
+            release();
+            outgoing.delete(callId);
+          }
+        } else if (status === "completed" && seconds > 0) {
           if (meter) {
             // Ended: no more minutes; what it set aside stays until the charge is taken.
             meter.ending = true;
@@ -707,10 +762,124 @@ export function createRelay(config: RelayConfig) {
     return new Response("Not found", { status: 404 });
   }
 
+  /**
+   * The install asks for an outgoing call (v0.1.72). The relay alone decides: a Greek number that is
+   * not premium rate, a line a customer pays for, blackark.uk answering, the first minute paid for,
+   * and the limits (OUT_MAX_LIVE at once and OUT_MAX_DAY in 24 hours, per customer, across lines).
+   */
+  async function dial(line: Line, message: DialMessage) {
+    const reply = (
+      result: { ok: true; callId: string } | { ok: false; reason: DialRefusal },
+    ) =>
+      toDesk(line, {
+        type: "dial.result",
+        requestId: message.requestId,
+        ...result,
+      });
+    const kind = outgoingKind(message.to);
+    if (!kind) return reply({ ok: false, reason: "number" });
+    if (!billed(line)) return reply({ ok: false, reason: "not-billed" });
+    const now = Date.now();
+    const placed = (dialledAt.get(line.customerId) ?? []).filter(
+      (at) => now - at < DAY_MS,
+    );
+    dialledAt.set(line.customerId, placed);
+    const live = [...outgoing.values()].filter(
+      (call) => call.live && call.line.customerId === line.customerId,
+    ).length;
+    // One call per request: a request id already being dialled or on a call is not dialled again.
+    if (
+      [...outgoing.values()].some(
+        (call) =>
+          call.request === message.requestId &&
+          call.line.customerId === line.customerId,
+      )
+    )
+      return reply({ ok: false, reason: "failed" });
+    if (live >= OUT_MAX_LIVE) return reply({ ok: false, reason: "limit-live" });
+    if (placed.length >= OUT_MAX_DAY)
+      return reply({ ok: false, reason: "limit-day" });
+    // Counted at once, before anything is awaited, so that requests sent together cannot all pass
+    // the limits; given back if the call is not placed. Held under the request until Twilio names it.
+    const hold = `out-${message.requestId}`;
+    const entry = { line, request: message.requestId, kind, live: true };
+    outgoing.set(hold, entry);
+    placed.push(now);
+    const giveBack = () => {
+      outgoing.delete(hold);
+      const current = dialledAt.get(line.customerId) ?? [];
+      const at = current.indexOf(now);
+      if (at >= 0) current.splice(at, 1);
+    };
+    const view = await balanceFor(line);
+    if (!view) {
+      giveBack();
+      return reply({ ok: false, reason: "unreachable" });
+    }
+    tellDesk(line, view);
+    const rate = ratesFor(line)[kind];
+    if (available(line.customerId) < rate) {
+      giveBack();
+      log(`line=${line.name}: outgoing call refused, balance used up`);
+      return reply({ ok: false, reason: "balance" });
+    }
+    const meter: Meter = {
+      line,
+      startedAt: now,
+      minutes: 1,
+      reserved: rate,
+      reservedForward: 0,
+      ending: false,
+    };
+    meters.set(hold, meter);
+    const key = randomBytes(24).toString("base64url");
+    const host = new URL(config.publicBaseUrl).host;
+    const call = dialRequest(config.accountSid, config.authToken, {
+      from: line.number,
+      to: message.to,
+      twiml: outgoingTwiml(`wss://${host}/twilio/media`, key),
+      statusCallback: `${config.publicBaseUrl}/twilio/status`,
+    });
+    const response = await send(call.url, call.init).catch(() => null);
+    const sid = response?.ok
+      ? String(
+          (
+            (await response.json().catch(() => null)) as {
+              sid?: unknown;
+            } | null
+          )?.sid ?? "",
+        )
+      : "";
+    meters.delete(hold);
+    if (!CALL_SID.test(sid)) {
+      giveBack();
+      log(`line=${line.name}: outgoing call NOT PLACED (Twilio refused)`);
+      return reply({ ok: false, reason: "failed" });
+    }
+    outgoing.delete(hold);
+    meters.set(sid, meter);
+    outgoing.set(sid, entry);
+    schedule(sid, meter);
+    pending.set(key, {
+      callId: sid,
+      line,
+      from: line.number,
+      at: now,
+      ttl: OUT_PENDING_MS,
+    });
+    log(`call ${sid} line=${line.name}: outgoing call placed (${kind})`);
+    return reply({ ok: true, callId: sid });
+  }
+
   function onDeskMessage(
     desk: ServerWebSocket<SocketData> & { data: { kind: "desk"; line: Line } },
     raw: string,
   ) {
+    const asked = parseDial(raw);
+    if (asked) {
+      void dial(desk.data.line, asked);
+      return;
+    }
     const message = parseDeskMessage(raw);
     if (!message) return;
     const call = calls.get(message.callId);
@@ -764,13 +933,25 @@ export function createRelay(config: RelayConfig) {
           line: entry.line,
           startedAt: Date.now(),
         });
+        const out = outgoing.get(entry.callId);
         if (
-          !toDesk(entry.line, {
-            type: "call.start",
-            callId: entry.callId,
-            from: entry.from,
-            to: entry.line.number,
-          })
+          !toDesk(
+            entry.line,
+            out
+              ? {
+                  type: "call.start",
+                  callId: entry.callId,
+                  direction: "outgoing",
+                  requestId: out.request,
+                  from: entry.line.number,
+                }
+              : {
+                  type: "call.start",
+                  callId: entry.callId,
+                  from: entry.from,
+                  to: entry.line.number,
+                },
+          )
         ) {
           // The install went away between the webhook and the stream: hand the caller over.
           transfer(entry.callId, entry.line, "install gone before the stream");
@@ -839,7 +1020,7 @@ export function createRelay(config: RelayConfig) {
     fetch: fetchHandler,
     websocket,
     retryCharges,
-    state: { desks, pending, calls, unsent, meters, wallets },
+    state: { desks, pending, calls, unsent, meters, wallets, outgoing },
   };
 }
 

@@ -168,7 +168,12 @@ export function appOrders(
       return null;
     },
     async customerSection(customerId, lang) {
-      return customerTeamSection(db, customerId, lang);
+      const [team, phone] = await Promise.all([
+        customerTeamSection(db, customerId, lang),
+        customerPhoneAddonSection(db, customerId, lang),
+      ]);
+      if (!team && !phone) return null;
+      return html`${team ?? ""}${phone ?? ""}`;
     },
     async handlePublic(request, url) {
       if (url.pathname === "/intake/team") {
@@ -200,6 +205,8 @@ export function appOrders(
       if (signed instanceof Response) return signed;
       if ((signed.json as { kind?: unknown } | null)?.kind === "subprofiles")
         return subprofileOrder(db, signed.json, now());
+      if ((signed.json as { kind?: unknown } | null)?.kind === "phone_addon")
+        return phoneAddonOrder(db, signed.json, now());
       const order = readOrder(signed.json);
       if (!order) return json(400, { error: "Not an order." });
       const at = new Date(now()).toISOString();
@@ -502,4 +509,164 @@ ${
       )}</ul>`
     : ""
 }`;
+}
+
+// ---- The phone answering add-on bought in the app (Amgad's test, 15 Dec 2026) ------------------
+
+const ADDON_EVENTS = [
+  "started",
+  "renewed",
+  "payment_failed",
+  "cancelled",
+  "failed",
+] as const;
+const ADDON_STATUSES = ["active", "past_due", "cancelled", "failed"] as const;
+
+type PhoneAddonOrder = {
+  customer_id: string;
+  mode: "item" | "subscription";
+  subscription_id: string;
+  status: (typeof ADDON_STATUSES)[number];
+  case_number: number | null;
+  started_at: string;
+  updated_at: string;
+};
+
+const ADDON_STATUS_WORDS: Record<PhoneAddonOrder["status"], string> = {
+  active: "active",
+  past_due: "renewal payment failed (past due)",
+  cancelled: "cancelled",
+  failed: "paid, not added: add it by hand",
+};
+
+const ADDON_NOTES: Record<
+  (typeof ADDON_EVENTS)[number],
+  (mode: PhoneAddonOrder["mode"]) => string
+> = {
+  started: (mode) =>
+    mode === "item"
+      ? "Phone answering was bought in the app and switched on, as an item on the licence subscription (prorated). The first EUR 23.40 block is on the balance."
+      : "Phone answering was bought in the app and switched on, on a subscription of its own (a trial). The first EUR 23.40 block is on the balance.",
+  renewed: () => "Renewal paid: phone answering is on.",
+  payment_failed: () =>
+    "Renewal payment FAILED: phone answering stays on while Stripe retries.",
+  cancelled: () => "Subscription cancelled: phone answering has ended.",
+  failed: () =>
+    "The first block was paid, but Stripe did not add phone answering to the licence subscription. Add the phone add-on's price to that subscription by hand, then issue the licence again with the phone add-on.",
+};
+
+/**
+ * The phone add-on bought in the app: one case per customer (opened urgent when Stripe did not add
+ * it, so staff finish it by hand), a note per change, and the order on the customer's page.
+ */
+async function phoneAddonOrder(
+  db: Sql,
+  value: unknown,
+  now: number,
+): Promise<Response> {
+  const body = (value ?? {}) as Record<string, unknown>;
+  const event = ADDON_EVENTS.find((one) => one === body.event);
+  const status = ADDON_STATUSES.find((one) => one === body.status);
+  const mode =
+    body.mode === "item" || body.mode === "subscription" ? body.mode : null;
+  const customerId = body.customerId;
+  const subscriptionId = body.subscriptionId;
+  if (
+    !event ||
+    !status ||
+    !mode ||
+    typeof customerId !== "string" ||
+    !CUSTOMER_ID.test(customerId) ||
+    typeof subscriptionId !== "string" ||
+    !/^(sub_[A-Za-z0-9_]+)?$/.test(subscriptionId)
+  )
+    return json(400, { error: "Not an order." });
+  const at = new Date(now).toISOString();
+  const known = await db.first<PhoneAddonOrder>(
+    "SELECT * FROM phone_addon_orders WHERE customer_id = ?",
+    customerId,
+  );
+  const line = `${ADDON_NOTES[event](mode)}\nStripe subscription: ${subscriptionId || "-"}\nStatus: ${ADDON_STATUS_WORDS[status]}`;
+  if (!known) {
+    const made = await openCase(
+      db,
+      {
+        customerId,
+        channel: "in-app",
+        language: "el",
+        priority: status === "failed" ? "urgent" : "normal",
+        plan: "paid",
+        subject: "Phone answering add-on bought in the app",
+        note: line,
+        sourceRef: `phone_addon:${customerId}`,
+      },
+      "intake:order",
+      now,
+    );
+    await db.run(
+      "INSERT INTO phone_addon_orders (customer_id, mode, subscription_id, status, case_number, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      customerId,
+      mode,
+      subscriptionId,
+      status,
+      made.number,
+      at,
+      at,
+    );
+    await appendAudit(
+      db,
+      {
+        actor: "intake:order",
+        action: "order.create",
+        target: `case:${made.number}`,
+        outcome: "ok",
+        detail: `phone add-on, customer ${customerId}, ${mode}, ${status}`,
+      },
+      now,
+    );
+    return json(201, { case: made.number });
+  }
+  if (
+    known.status === status &&
+    known.mode === mode &&
+    known.subscription_id === subscriptionId
+  )
+    return json(200, { case: known.case_number });
+  await db.run(
+    "UPDATE phone_addon_orders SET mode = ?, subscription_id = ?, status = ?, updated_at = ? WHERE customer_id = ?",
+    mode,
+    subscriptionId,
+    status,
+    at,
+    customerId,
+  );
+  if (known.case_number !== null)
+    await addNote(db, known.case_number, "intake:order", line, now);
+  await appendAudit(
+    db,
+    {
+      actor: "intake:order",
+      action: "order.update",
+      target: `case:${known.case_number ?? "-"}`,
+      outcome: "ok",
+      detail: `phone add-on, customer ${customerId}, ${event}, ${status}`,
+    },
+    now,
+  );
+  return json(200, { case: known.case_number });
+}
+
+/** The customer's phone add-on bought in the app, on their page. */
+async function customerPhoneAddonSection(
+  db: Sql,
+  customerId: string,
+  l: Lang,
+): Promise<Html | null> {
+  const order = await db.first<PhoneAddonOrder>(
+    "SELECT * FROM phone_addon_orders WHERE customer_id = ?",
+    customerId,
+  );
+  if (!order) return null;
+  return html`<h2>${t(l, "Phone answering add-on")}</h2>
+<p>${t(l, "Bought in the app")}: ${when(l, order.started_at)} · ${t(l, order.mode === "item" ? "on the licence subscription" : "on its own subscription")} · ${t(l, ADDON_STATUS_WORDS[order.status])}${order.subscription_id ? html` · <code>${order.subscription_id}</code>` : ""}${order.case_number ? html` · <a href="/cases/${order.case_number}">#${order.case_number}</a>` : ""}</p>`;
 }

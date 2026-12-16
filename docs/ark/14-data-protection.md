@@ -51,8 +51,9 @@ Nothing here is used for advertising, sold, or used to train a model.
 | Who | What they receive | Why | Notes |
 | --- | --- | --- | --- |
 | **Microsoft Azure** (West Europe) | Everything, as the host | Hosting, backups, logs; and **Entra ID** for staff sign-in | Processor. Microsoft's data protection addendum applies to the subscription **[owner: confirm it is in force]**. Backups are geo-copied to the paired region (Europe). |
-| **Paddle** | Name, address, country, what was bought, and the payment | Selling the plan, tax and VAT, invoices, refunds | Paddle is the **seller (merchant of record)** and holds payment data under its own terms. It is an independent controller for that. We never see card numbers. |
-| **The model provider the person chooses** (Anthropic, OpenAI, Google, xAI or others they connect, or a local model) | The text, files and tool results of the conversation the coworker is having | Producing the answers | The person connects their own account, so the data goes where they instructed. With a local model it goes nowhere. Providers are outside the EU in some cases; the transfer is under that provider's standard contractual clauses **[owner/lawyer]**. If Ark later provides its own managed model access, Ark's agreement with that provider is added here and the notice updated. |
+| **Stripe** (desktop app, bought on blackark.uk) | Name, email address, billing address, VAT number if a business gives one, what was bought, and the payment | Taking payment for plans and add-ons; working out VAT (Stripe Tax), invoices, refunds | **BlackArk is the seller.** Stripe is a processor for checkout and tax calculation, and holds card data under its own terms; we never see card numbers. VAT is added on top of the prices, and an EU business's VAT number gets the reverse charge (from 15 Dec 2026). BlackArk keeps the sale and tax records as tax law requires. |
+| **Paddle** (hosted service only) | Name, address, country, what was bought, and the payment | Selling the hosted plan, tax and VAT, invoices, refunds | Paddle is the **seller (merchant of record)** for the hosted service and holds payment data under its own terms. It is an independent controller for that. We never see card numbers. |
+| **The model provider the person chooses** (Anthropic, OpenAI, Google, xAI or others they connect, or a local model) | The text, files and tool results of the conversation the coworker is having | Producing the answers | The person connects their own account, so the data goes where they instructed. With a local model it goes nowhere. The provider may keep copies of requests and answers under its own terms; for OpenAI's newer models ArkAgent uses its Responses API and does not ask it not to store them (Amgad, 15 Dec 2026). Providers are outside the EU in some cases; the transfer is under that provider's standard contractual clauses **[owner/lawyer]**. If Ark later provides its own managed model access, Ark's agreement with that provider is added here and the notice updated. |
 | **Composio** (integration broker) | The connection to the apps the person links, and the calls a coworker makes through them | Letting a coworker use Gmail, Calendar, etc. | Processor. Erasure asks Composio to revoke the connection; if it does not answer, the person is told and staff are told **to follow up** (below). |
 | **Google** | That the person signed in | Sign-in with Google | Independent controller for its own sign-in. |
 | **A transcription provider**, if the deployment enables dictation | The audio of a dictation | Turning speech into text | Optional; off unless configured **[owner: decide before launch]**. |
@@ -61,14 +62,14 @@ Nothing here is used for advertising, sold, or used to train a model.
 
 There are **no analytics, advertising or tracking services** in the product. CopilotKit's telemetry
 and its hosted service, which the original code called, have been removed and replaced (docs/ark/05).
-There is no email provider in the product today; if one is added, add it here first.
+Email: BlackArk's support mail (General@ and support@blackark.uk, Microsoft 365) sends case replies and new-case notices; blackark.uk sends trial codes and low-balance emails from its own host. Both are listed in the privacy notice.
 
 ## Lawful basis (for the lawyer to confirm)
 
 - Running the service the person signed up for, and charging for it: **contract**.
 - Security logging, abuse handling, the audit trail: **legitimate interest** (and a legal duty where
   a regulator or court requires it).
-- Tax and accounting records: **legal obligation**, held by Paddle as the seller.
+- Tax and accounting records: **legal obligation**, held by BlackArk as the seller for desktop sales (Stripe), and by Paddle as the seller for the hosted service.
 - Anything marketing or non-essential: **consent**, asked separately. None exists today.
 
 ## People's rights, and how each is met
@@ -95,7 +96,7 @@ no way back in. A shared company account's other members are never removed by on
    record that can be edited is not evidence. An erasure is itself recorded there (the id, not the
    address). Its retention is the compromise between the duty to be able to show what happened and the
    duty not to keep what is not needed; **the lawyer should confirm 365 days**.
-2. **Paddle's records** of the purchase, because tax law makes Paddle keep them. We hold no copy of
+2. **The sale and tax records**, because tax law makes the seller keep them: BlackArk's for a desktop purchase (Stripe), Paddle's for the hosted service. We hold no copy of
    payment details; a person who wants Paddle's records erased or exported asks Paddle.
 3. **Backups**, which fall out of the 35-day window by themselves. They are not queried or restored
    except in a disaster, and after a restore every erasure made since the restore point is **done

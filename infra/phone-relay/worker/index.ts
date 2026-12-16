@@ -19,6 +19,7 @@ import {
   hmacSha1Base64,
   LINE_NAME,
   type Line,
+  lineNumberOf,
   SORRY,
   sameText,
   sha256HexWeb,
@@ -184,7 +185,11 @@ export function createWorker(platform: Platform) {
       ) {
         const form = await signedForm(request, env, path);
         if (!form) return new Response("Forbidden", { status: 403 });
-        const line = await byNumber(env, form.To ?? "");
+        // An outgoing call's report names the line as From (v0.1.72).
+        const line = await byNumber(
+          env,
+          path === "/twilio/status" ? lineNumberOf(form) : (form.To ?? ""),
+        );
         const known = line && CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {
           if (!known) return twiml(SORRY);
