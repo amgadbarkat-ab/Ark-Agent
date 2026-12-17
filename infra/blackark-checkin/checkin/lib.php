@@ -725,8 +725,9 @@ function ark_signer_signed(string $text): ?array
  * "<time>.<nonce>.<body>" with `signer_secret`. With `$admin`, also the admin token, for a licence
  * no Stripe payment stands behind. Its JSON answer on 200; null on anything else, logged.
  */
-function ark_signer_call(array $request, bool $admin = false): ?array
+function ark_signer_call(string $kind, array $request, bool $admin = false): ?array
 {
+    $request = ['kind' => $kind] + $request;
     $url = rtrim(trim((string) ark_config('signer_url', '')), '/');
     $secret = (string) ark_config('signer_secret', '');
     if ($url === '' || strlen($secret) < 32 || (string) ark_config('signer_public_key', '') === '') {
@@ -813,7 +814,6 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
     $maxAgents = in_array($maxAgents, ARK_AGENT_TIERS, true) ? $maxAgents : null;
     if (ark_signer_on()) {
         $request = [
-            'kind' => 'licence',
             'customer' => $customerId,
             'plan' => $plan,
             'seats' => $seats,
@@ -826,7 +826,7 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
                 $request[$field] = $evidence[$field];
             }
         }
-        $answer = ark_signer_call($request, isset($evidence['admin']));
+        $answer = ark_signer_call('licence', $request, isset($evidence['admin']));
         $key = is_array($answer) && is_string($answer['key'] ?? null) ? $answer['key'] : '';
         $payload = strpos($key, 'ARK1-') === 0 ? ark_signer_signed(substr($key, 5)) : null;
         // Only a key the signer's own key signed, for exactly what was asked.
@@ -919,7 +919,7 @@ function ark_signer_grant(string $installId, string $kind, string $customerId, i
     if (is_string($kept)) {
         return $kept;
     }
-    $answer = ark_signer_call($request);
+    $answer = ark_signer_call($kind, $request);
     $text = is_array($answer) && is_string($answer['signed'] ?? null) ? $answer['signed'] : '';
     $payload = ark_signer_signed($text);
     if ($payload === null || ($payload['action'] ?? '') !== $kind || ($payload['customer'] ?? '') !== $customerId
@@ -946,7 +946,7 @@ function ark_sign_confirmation(string $customerId, string $installId, ?array $li
         if (!is_array($licence) || !is_string($licence['license_key'] ?? null)) {
             return null;
         }
-        $request = ['kind' => 'confirm', 'customer' => $customerId, 'installId' => $installId, 'licence' => $licence['license_key']];
+        $request = ['customer' => $customerId, 'installId' => $installId, 'licence' => $licence['license_key']];
         if (strpos((string) ($licence['subscription_id'] ?? ''), 'sub_') === 0) {
             $request['subscriptionId'] = $licence['subscription_id'];
         }
@@ -1628,7 +1628,6 @@ function ark_sign_addons(string $customerId, string $installId, array $addons, ?
             return null;
         }
         return ark_signer_grant($installId, 'addons', $customerId, ARK_SIGNER_ADDONS_KEEP, [
-            'kind' => 'addons',
             'customer' => $customerId,
             'installId' => $installId,
             'addons' => array_values($addons),

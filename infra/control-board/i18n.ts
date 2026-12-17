@@ -6,6 +6,41 @@
 export type Lang = "en" | "el";
 
 export const EL: Record<string, string> = {
+  // The licence signer (Move 1, 17 Dec 2026).
+  "Licence signer": "Υπογραφή αδειών",
+  "The licence signer's record could not be read.":
+    "Δεν ήταν δυνατή η ανάγνωση του αρχείου της υπηρεσίας υπογραφής αδειών.",
+  "Active installs (seen in 7 days) still on the old licence key: {count}":
+    "Ενεργές εγκαταστάσεις (εμφανίστηκαν τις τελευταίες 7 ημέρες) ακόμη με το παλιό κλειδί άδειας: {count}",
+  "Active installs on the new licence key: {count}":
+    "Ενεργές εγκαταστάσεις με το νέο κλειδί άδειας: {count}",
+  "The app stops trusting the old key in v0.1.75 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.":
+    "Η εφαρμογή παύει να εμπιστεύεται το παλιό κλειδί στην έκδοση v0.1.75 (29 Δεκ 2026). Μια εγκατάσταση που το έχει ακόμη ανανεώνεται τότε με το νέο κλειδί μόλις συνδεθεί ξανά με το blackark.uk.",
+  How: "Πώς",
+  Seats: "Θέσεις",
+  "Add-ons": "Πρόσθετα",
+  "Valid until": "Ισχύει έως",
+  "Asked by": "Ζητήθηκε από",
+  Outcome: "Αποτέλεσμα",
+  "Confirmations and add-on grants, last 24 hours":
+    "Επιβεβαιώσεις και πρόσθετα, τελευταίες 24 ώρες",
+  Kind: "Είδος",
+  Signed: "Υπογράφηκε",
+  Refused: "Απορρίφθηκε",
+  Last: "Τελευταία",
+  "Read-only. The signer signs a licence only when Stripe says it is paid, or by hand with its admin token; a licence is changed with the customer's licence actions.":
+    "Μόνο για ανάγνωση. Η υπηρεσία υπογράφει άδεια μόνο όταν το Stripe λέει ότι έχει πληρωθεί, ή χειροκίνητα με το κλειδί διαχειριστή της· μια άδεια αλλάζει με τις ενέργειες άδειας του πελάτη.",
+  "The licence signer's record has not been read yet.":
+    "Το αρχείο της υπηρεσίας υπογραφής αδειών δεν έχει διαβαστεί ακόμη.",
+  "The licence signer is not connected: set SIGNER_SIGNINGS_URL and SIGNER_BOARD_TOKEN.":
+    "Η υπηρεσία υπογραφής αδειών δεν έχει συνδεθεί: ορίστε τα SIGNER_SIGNINGS_URL και SIGNER_BOARD_TOKEN.",
+  "Checked with Stripe": "Ελέγχθηκε με το Stripe",
+  "Signed by hand": "Υπογράφηκε χειροκίνητα",
+  "Over the limit": "Πάνω από το όριο",
+  "Stripe unreachable": "Το Stripe δεν απάντησε",
+  Pending: "Σε εκκρεμότητα",
+  Confirmations: "Επιβεβαιώσεις",
+  "Add-on grants": "Πρόσθετα",
   // Managing customers (Amgad, 4 Dec 2026).
   "Phone numbers": "Τηλεφωνικοί αριθμοί",
   // The phone relay's lines, with each one's carrier (#109).

@@ -23,19 +23,28 @@ const stripe = (async (input: RequestInfo | URL) => {
   const path = new URL(String(input)).pathname;
   const id = /^\/v1\/subscriptions\/([^/]+)$/.exec(path)?.[1];
   const all = existsSync(join(dir, "subscriptions.json"))
-    ? (JSON.parse(readFileSync(join(dir, "subscriptions.json"), "utf8")) as Record<
+    ? (JSON.parse(
+        readFileSync(join(dir, "subscriptions.json"), "utf8"),
+      ) as Record<
         string,
         {
           status: string;
           customer?: string;
           metadata?: Record<string, string>;
-          items: { price: string; quantity?: number; current_period_end?: number }[];
+          items: {
+            price: string;
+            quantity?: number;
+            current_period_end?: number;
+          }[];
         }
       >)
     : {};
   const sub = id ? all[id] : undefined;
   if (!id || !sub)
-    return Response.json({ error: { message: "No such object" } }, { status: 404 });
+    return Response.json(
+      { error: { message: "No such object" } },
+      { status: 404 },
+    );
   return Response.json({
     id,
     status: sub.status,
@@ -77,7 +86,10 @@ const server = Bun.serve({
       const body = await request.clone().text();
       try {
         const parsed = JSON.parse(body) as { kind?: string; customer?: string };
-        appendFileSync(join(dir, "signer.log"), `${parsed.kind} ${parsed.customer}\n`);
+        appendFileSync(
+          join(dir, "signer.log"),
+          `${parsed.kind} ${parsed.customer}\n`,
+        );
       } catch {
         appendFileSync(join(dir, "signer.log"), "unreadable\n");
       }
