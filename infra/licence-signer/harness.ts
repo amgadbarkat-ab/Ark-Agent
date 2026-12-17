@@ -31,7 +31,7 @@ export function throwawayKey() {
 type Handler = { fetch(request: Request): Promise<Response> };
 
 /** One SQLite database per object name, like the runtime's SQLite-backed Durable Objects. */
-function fakeNamespace(
+export function fakeNamespace(
   make: (state: DurableObjectState) => Handler,
 ): DurableObjectNamespace & { evict(): void } {
   const objects = new Map<string, Handler>();

@@ -167,9 +167,11 @@ function issue(PDO $db, string $subscription): void
         $addons[] = 'phone';
     }
     $maxAgents = $row['max_agents'] === null ? null : (int) $row['max_agents'];
-    $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $maxAgents);
+    // With the licence signer (17 Dec 2026) it checks all of this with Stripe itself. When it cannot
+    // sign, the key on file stays, and works until its own end (fail closed).
+    $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $maxAgents, ark_licence_evidence($db, $row));
     if ($signed) {
-        upsert($db, $subscription, ['license_key' => $signed['key'], 'valid_until' => $signed['valid_until']]);
+        upsert($db, $subscription, ['license_key' => $signed['key'], 'valid_until' => $signed['valid_until'], 'signer' => $signed['signer'], 'signer_retry_at' => null]);
     }
 }
 

@@ -116,10 +116,10 @@ if (in_array($action, ['licence_release', 'licence_refuse'], true)) {
         $row = $read->fetch();
         if ($row && $row['status'] === 'active' && $row['plan'] && $row['period_end']) {
             $addons = $row['addons'] ? explode(',', (string) $row['addons']) : [];
-            $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $row['max_agents'] === null ? null : (int) $row['max_agents']);
+            $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $row['max_agents'] === null ? null : (int) $row['max_agents'], ark_licence_evidence($db, $row));
             if ($signed) {
-                $db->prepare('UPDATE licenses SET license_key = ?, valid_until = ?, updated_at = ? WHERE subscription_id = ?')
-                    ->execute([$signed['key'], $signed['valid_until'], ark_now(), $subscription]);
+                $db->prepare('UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ? WHERE subscription_id = ?')
+                    ->execute([$signed['key'], $signed['valid_until'], $signed['signer'], ark_now(), $subscription]);
             }
         }
         ark_action_log($db, 'admin-page', 'licence.release', "licence:$subscription", []);

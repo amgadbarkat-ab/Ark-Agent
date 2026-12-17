@@ -36,8 +36,27 @@ return [
     // ---- Paid licence keys after Stripe payment (v0.1.44) -------------------------------------
     // From `bun scripts/ark-trial.ts license-keygen` on Amgad's PC: paste the two lines from
     // ~/.arklicense/license-config.php.txt here. The secret never goes anywhere else.
+    // ONCE THE LICENCE SIGNER IS LIVE (below; Mon 21 Dec 2026) DELETE license_secret_key: nothing
+    // here signs with it any more. KEEP license_public_key for good: licences signed with it are
+    // still accepted as an install's proof, so an install that comes back holding one is renewed
+    // under the new key (Amgad, 17 Dec 2026).
     'license_secret_key' => '',
     'license_public_key' => '',
+
+    // ---- The licence signer (Move 1, from v0.1.74; infra/licence-signer/README.md) --------------
+    // With signer_url set, NOTHING here signs a licence, a confirmation or an add-on grant: each is
+    // asked of BlackArk's signer, which checks it with Stripe itself. When the signer cannot be
+    // reached or refuses, nothing is signed, and the key on file works until its own end.
+    // The Worker's address, e.g. 'https://blackark-signer.<account-subdomain>.workers.dev'.
+    'signer_url' => '',
+    // The Worker's CALLER_SECRET: at least 32 random characters, made on your own computer.
+    'signer_secret' => '',
+    // The signer's PUBLIC key (from new-key.ts; the same as LICENSE_SIGNER_PUBLIC_KEY in the app).
+    // Every answer from the signer is checked against it before it is kept or sent.
+    'signer_public_key' => '',
+    // The Worker's ADMIN_TOKEN: for a licence the Control Board grants or extends by hand, and for
+    // re-signing a licence Stripe does not stand behind. Each is recorded at the signer.
+    'signer_admin_token' => '',
     // Days a key stays valid after the paid period ends.
     'license_grace_days' => 7,
     // Where the app asks daily for the renewed key. Leave as is.
