@@ -240,7 +240,7 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
    - **API Credentials → Signing Key**;
    - a new **API token** with the **Voice** scope.
    - Use a prepaid balance with auto-recharge off, as for Twilio.
-2. **`worker/wrangler.toml`:** `SIGNALWIRE_SPACE` and `SIGNALWIRE_PROJECT_ID` (not secrets). Then `$W deploy`.
+2. **`$W secret put SIGNALWIRE_SPACE`** and **`$W secret put SIGNALWIRE_PROJECT_ID`** (not secrets, but never in `wrangler.toml`, where a deploy would overwrite them; optional `SIGNALWIRE_SAY_VOICE` the same way).
 3. **The secrets,** at wrangler's hidden prompt:
    ```bash
    $W secret put SIGNALWIRE_API_TOKEN     # the API token (Voice scope)
@@ -328,10 +328,10 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
      - allow calls to **Greece only**. The fallback is always a Greek number; a line whose fallback is abroad has its forwarded calls refused by Telnyx;
      - set a **daily spend limit**;
      - set a **maximum rate per minute** that covers Greek landlines and mobiles and nothing dearer.
-2. **The two plain settings in `worker/wrangler.toml`** (not secrets):
+2. **The two plain settings, with `$W secret put`** (not secrets, but never in `wrangler.toml`, where a deploy would overwrite them):
    - `TELNYX_PUBLIC_KEY`: the account's public key, base64, from the portal's API Keys → Public Key page.
    - `TELNYX_CONNECTION_ID`: the Call Control app's id.
-   - `TELNYX_REQUIRE_MEDIA_SIGNATURE`: leave it `"false"` until the first test call (below).
+   - `TELNYX_REQUIRE_MEDIA_SIGNATURE` stays `"false"` in `wrangler.toml` until the first test call (below).
 3. **The secret,** at wrangler's hidden prompt, never in a file or a chat: `$W secret put TELNYX_API_KEY`, a Telnyx API key (portal → API Keys).
    - Until all three are set, only `/telnyx/…` answers 503. Twilio lines are unaffected.
 4. **Redeploy:** `$W deploy` from `worker/`.
@@ -425,9 +425,9 @@ Ordered by Amgad on 16 Dec 2026 (#109): ArkAgent Phone is not limited to Twilio.
    - **Phone Numbers:** attach the Greek number to that application. For outgoing calls, the account's voice geo permissions must allow Greece.
    - **Spend cap:** prepaid credit with auto-recharge off, as for Twilio.
 2. **The relay** (`worker/`, the same terminal as in "Deploy"):
-   - in `wrangler.toml`, `PLIVO_AUTH_ID` = the account's Auth ID (`MA…`; not a secret);
+   - `$W secret put PLIVO_AUTH_ID`: the account's Auth ID (`MA…`; not a secret, but never in `wrangler.toml`, where a deploy would overwrite it);
    - `$W secret put PLIVO_AUTH_TOKEN` (the Auth Token, at the hidden prompt; never in a file or a chat);
-   - optional: `PLIVO_AUDIO_URL` = an `https://` folder holding `sorry.mp3`, `time-up.mp3` and `out-time-up.mp3`, the three Greek sentences of the Twilio relay, recorded;
+   - optional, the same way: `$W secret put PLIVO_AUDIO_URL`, an `https://` folder holding `sorry.mp3`, `time-up.mp3` and `out-time-up.mp3`, the three Greek sentences of the Twilio relay, recorded;
    - `$W deploy`.
 3. **The line:** `bun cli.ts add-line <name> +30XXXXXXXXXX +30YYYYYYYYYY --provider plivo` (prints the token once), then `bun cli.ts bill-line <name> <customer-id>` as for Twilio. `bun cli.ts provider-line <name> <twilio|plivo>` moves an existing line; `bun cli.ts lines` shows "on Plivo".
 
@@ -538,8 +538,8 @@ Nothing is bought here. Buying a Vonage number or account is Amgad's decision.
 - **Numbers:** link the Greek number to that application.
 - **For outgoing calls:** allow calls to Greece in the account's voice settings, if asked.
 
-**2. The relay's settings** (`worker/wrangler.toml`, not secrets): `VONAGE_API_KEY`,
-`VONAGE_APPLICATION_ID`. Until all four Vonage settings are set, `/vonage/…` answers 503 and Twilio lines
+**2. The relay's settings**, with `$W secret put` (not secrets, but never in `wrangler.toml`, where a
+deploy would overwrite them): `VONAGE_API_KEY`, `VONAGE_APPLICATION_ID`. Until all four Vonage settings are set, `/vonage/…` answers 503 and Twilio lines
 work as before.
 
 **3. The secrets**, from `infra/phone-relay/worker`:
@@ -686,10 +686,10 @@ cd infra/phone-relay/worker
 W="npx --yes wrangler@4.20.0"   # the same pin as the board
 ```
 
-**2. The plain settings in `wrangler.toml`.** None of these are secrets.
-- `TWILIO_ACCOUNT_SID`: from the Twilio console. It can be set later: until it is, lines can be added and installs connect, and only Twilio's routes (`/twilio/…`) answer 503.
-- `ALERT_SMTP_USER`, `ALERT_FROM`, `ALERT_TO`: BlackArk's own mailbox and addresses. Leave them empty and alerts are only recorded.
-- `PUBLIC_BASE_URL` is already `https://blackark-phone.blackark.workers.dev`. Twilio signs this exact address.
+**2. The account's own settings, with `$W secret put`.** They are not secrets, but they are never written in `wrangler.toml`: a deploy replaces every value in that file, so a placeholder there overwrites the live setting (17 Dec 2026: Twilio's routes answered 503 for a minute). Set once, they survive every deploy. `worker/config.test.ts` fails a `wrangler.toml` that holds one.
+- `$W secret put TWILIO_ACCOUNT_SID`: from the Twilio console (`AC…`). It can be set later: until it is, lines can be added and installs connect, and only Twilio's routes (`/twilio/…`) answer 503.
+- `$W secret put ALERT_SMTP_USER`, `ALERT_FROM`, `ALERT_TO`: BlackArk's own mailbox and addresses. Unset, alerts are only recorded.
+- `PUBLIC_BASE_URL` is already `https://blackark-phone.blackark.workers.dev` in `wrangler.toml`. Twilio signs this exact address.
 
 **3. Deploy, then the secrets.** Each secret is typed at wrangler's hidden prompt. Never put one in a file, a commit or a chat.
 

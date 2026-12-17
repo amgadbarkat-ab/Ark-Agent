@@ -17,6 +17,7 @@ Only BlackArk's phone service changes; the app does not, and needs no update.
 - **A line's carrier is not changed while it has a call.** Idle audio connections are closed, and oversized messages refused.
 - **The Control Board shows every line on the phone service,** with its carrier and SIP connection, on the Phone numbers page and the customer's page. Needs `BOARD_TOKEN` on the phone service and `RELAY_LINES_URL` and `RELAY_BOARD_TOKEN` on the board.
 - **The data processing agreement names the phone service's host and the carriers** as sub-processors.
+- **A deploy of the phone service can no longer wipe its account settings.** Its settings file had placeholders (the Twilio account id, each new carrier's ids, the alert email) that replaced the live values on every deploy: on 17 Dec the Twilio routes answered 503 for a minute. They are now set once with `wrangler secret put`, which a deploy never touches; a test fails the settings file if one comes back. COO: set `ALERT_SMTP_USER`, `ALERT_FROM` and `ALERT_TO` that way if the alert email is wanted.
 
 ## 0.1.73
 
