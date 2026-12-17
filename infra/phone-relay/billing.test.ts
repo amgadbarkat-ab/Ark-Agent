@@ -284,9 +284,12 @@ describe("the prepaid phone balance in the relay (#109)", () => {
     );
     expect(ended).toContain("Ο διαθέσιμος χρόνος της γραμμής τελείωσε");
     expect(ended).toContain("<Hangup/>");
-    expect(
+    // The install hears it too. Its socket is another connection than Twilio's request, so the
+    // message can arrive a moment after Twilio is asked: wait for it rather than look at once
+    // (this failed on a busy CI runner, PR 253).
+    await until(() =>
       received.some((m) => m.type === "call.ending" && m.callId === callId(5)),
-    ).toBe(true);
+    );
     // Nothing more is set aside after the cut.
     await Bun.sleep(400);
     expect(t.relay.state.meters.get(callId(5))?.reserved).toBe(258);
