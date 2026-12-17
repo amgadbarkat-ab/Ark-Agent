@@ -256,8 +256,15 @@ php -S "127.0.0.1:18767" "$work/board/router.php" >/dev/null 2>&1 & board_pid=$!
 trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 port=18765
-# The tests change config.php while it runs: opcache must see that at once.
-php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+# The twin test (Move 2): CHECKIN_TARGET=worker runs every check below against the Cloudflare Worker
+# (infra/checkin-worker), served by its harness on the same port, with the same config.php and the
+# same SQLite file; anything else runs them against this PHP. Both must pass the same checks.
+if [[ "${CHECKIN_TARGET:-php}" == worker ]]; then
+  (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" "$port") >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & server=$!
+else
+  # The tests change config.php while it runs: opcache must see that at once.
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+fi
 for _ in $(seq 1 50); do curl -s "http://127.0.0.1:$port/checkin/" -o /dev/null && break; sleep 0.1; done
 
 pass=0; fail=0
