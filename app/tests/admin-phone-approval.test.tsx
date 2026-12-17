@@ -48,7 +48,6 @@ function serve(state: { on: boolean; ready: boolean }) {
 }
 
 async function page() {
-  queryClient.setDefaultOptions({ queries: { retry: false } });
   const Page = Route.options.component as () => React.JSX.Element;
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),
