@@ -13,6 +13,9 @@ import { Route } from "@/routes/_authed/settings/phone-approval";
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
 afterEach(() => queryClient.clear());
+// The tests turn retrying off on the app's one client; it is put back so no other file inherits that.
+const originalDefaults = queryClient.getDefaultOptions();
+afterAll(() => queryClient.setDefaultOptions(originalDefaults));
 afterAll(async () => {
   // Let React finish the work the last test scheduled before the DOM goes away.
   await new Promise((resolve) => setTimeout(resolve, 50));
