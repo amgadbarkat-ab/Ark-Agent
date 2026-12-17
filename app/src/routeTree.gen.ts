@@ -35,6 +35,7 @@ import { Route as AuthedAdminCredentialsRouteImport } from './routes/_authed/adm
 import { Route as AuthedAdminIdentityProvidersRouteImport } from './routes/_authed/admin/identity-providers'
 import { Route as AuthedAdminMarketplaceRouteImport } from './routes/_authed/admin/marketplace'
 import { Route as AuthedAdminPeopleRouteImport } from './routes/_authed/admin/people'
+import { Route as AuthedAdminPhoneApprovalRouteImport } from './routes/_authed/admin/phone-approval'
 import { Route as AuthedAdminPlaygroundRouteImport } from './routes/_authed/admin/playground'
 import { Route as AuthedAdminSkillsRouteImport } from './routes/_authed/admin/skills'
 import { Route as AuthedAdminTrialsRouteImport } from './routes/_authed/admin/trials'
@@ -193,6 +194,12 @@ const AuthedAdminPeopleRoute = AuthedAdminPeopleRouteImport.update({
   path: '/people',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminPhoneApprovalRoute =
+  AuthedAdminPhoneApprovalRouteImport.update({
+    id: '/phone-approval',
+    path: '/phone-approval',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminPlaygroundRoute = AuthedAdminPlaygroundRouteImport.update({
   id: '/playground',
   path: '/playground',
@@ -373,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/marketplace': typeof AuthedAdminMarketplaceRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
+  '/admin/phone-approval': typeof AuthedAdminPhoneApprovalRoute
   '/admin/playground': typeof AuthedAdminPlaygroundRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
   '/admin/trials': typeof AuthedAdminTrialsRoute
@@ -425,6 +433,7 @@ export interface FileRoutesByTo {
   '/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/admin/marketplace': typeof AuthedAdminMarketplaceRoute
   '/admin/people': typeof AuthedAdminPeopleRoute
+  '/admin/phone-approval': typeof AuthedAdminPhoneApprovalRoute
   '/admin/playground': typeof AuthedAdminPlaygroundRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
   '/admin/trials': typeof AuthedAdminTrialsRoute
@@ -481,6 +490,7 @@ export interface FileRoutesById {
   '/_authed/admin/identity-providers': typeof AuthedAdminIdentityProvidersRoute
   '/_authed/admin/marketplace': typeof AuthedAdminMarketplaceRoute
   '/_authed/admin/people': typeof AuthedAdminPeopleRoute
+  '/_authed/admin/phone-approval': typeof AuthedAdminPhoneApprovalRoute
   '/_authed/admin/playground': typeof AuthedAdminPlaygroundRoute
   '/_authed/admin/skills': typeof AuthedAdminSkillsRoute
   '/_authed/admin/trials': typeof AuthedAdminTrialsRoute
@@ -538,6 +548,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/marketplace'
     | '/admin/people'
+    | '/admin/phone-approval'
     | '/admin/playground'
     | '/admin/skills'
     | '/admin/trials'
@@ -590,6 +601,7 @@ export interface FileRouteTypes {
     | '/admin/identity-providers'
     | '/admin/marketplace'
     | '/admin/people'
+    | '/admin/phone-approval'
     | '/admin/playground'
     | '/admin/skills'
     | '/admin/trials'
@@ -645,6 +657,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/identity-providers'
     | '/_authed/admin/marketplace'
     | '/_authed/admin/people'
+    | '/_authed/admin/phone-approval'
     | '/_authed/admin/playground'
     | '/_authed/admin/skills'
     | '/_authed/admin/trials'
@@ -868,6 +881,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminPeopleRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/phone-approval': {
+      id: '/_authed/admin/phone-approval'
+      path: '/phone-approval'
+      fullPath: '/admin/phone-approval'
+      preLoaderRoute: typeof AuthedAdminPhoneApprovalRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/playground': {
       id: '/_authed/admin/playground'
       path: '/playground'
@@ -1077,6 +1097,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminIdentityProvidersRoute: typeof AuthedAdminIdentityProvidersRoute
   AuthedAdminMarketplaceRoute: typeof AuthedAdminMarketplaceRoute
   AuthedAdminPeopleRoute: typeof AuthedAdminPeopleRoute
+  AuthedAdminPhoneApprovalRoute: typeof AuthedAdminPhoneApprovalRoute
   AuthedAdminPlaygroundRoute: typeof AuthedAdminPlaygroundRoute
   AuthedAdminSkillsRoute: typeof AuthedAdminSkillsRoute
   AuthedAdminTrialsRoute: typeof AuthedAdminTrialsRoute
@@ -1100,6 +1121,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminIdentityProvidersRoute: AuthedAdminIdentityProvidersRoute,
   AuthedAdminMarketplaceRoute: AuthedAdminMarketplaceRoute,
   AuthedAdminPeopleRoute: AuthedAdminPeopleRoute,
+  AuthedAdminPhoneApprovalRoute: AuthedAdminPhoneApprovalRoute,
   AuthedAdminPlaygroundRoute: AuthedAdminPlaygroundRoute,
   AuthedAdminSkillsRoute: AuthedAdminSkillsRoute,
   AuthedAdminTrialsRoute: AuthedAdminTrialsRoute,

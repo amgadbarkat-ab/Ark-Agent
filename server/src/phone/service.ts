@@ -1,9 +1,14 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { ApprovalRecord, ApprovalStore } from "../approvals/store";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
-import { phoneApprovalSettings } from "../db/schema";
+import {
+  phoneApprovalSettings,
+  revokedAccess,
+  userRoles,
+  users,
+} from "../db/schema";
 import { answered, type CallOutcome, type CallState, pressed } from "./keypad";
 import type { PhoneProvider } from "./provider";
 
@@ -168,6 +173,28 @@ export function createPhoneApprovals(options: {
   return {
     providerName: provider.name,
     simulatedMount: options.simulatedMount ?? false,
+
+    /**
+     * Who can turn phone approval on (#56): the administrators, by the name they gave, for a person
+     * who cannot. Never their email; at most five.
+     */
+    async administrators(): Promise<string[]> {
+      const rows = await database
+        .select({ name: users.name })
+        .from(userRoles)
+        .innerJoin(users, eq(users.id, userRoles.userId))
+        // Not one whose access was removed: they can no longer turn anything on.
+        .leftJoin(
+          revokedAccess,
+          eq(revokedAccess.email, sql`lower(${users.email})`),
+        )
+        .where(and(eq(userRoles.role, "admin"), isNull(revokedAccess.email)))
+        .orderBy(asc(userRoles.createdAt))
+        .limit(5);
+      return rows
+        .map((row) => row.name?.trim() ?? "")
+        .filter((name) => name.length > 0);
+    },
 
     async settings(userId: string): Promise<PhoneSettingsView> {
       const row = await settingsRow(userId);

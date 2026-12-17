@@ -275,14 +275,43 @@ export const EL_SCREENS2: Record<string, string> = {
     "Προς το παρόν οι κλήσεις χτυπούν μέσα στο ArkAgent, όχι στο τηλέφωνό σας: μια πραγματική τηλεφωνική γραμμή χρειάζεται ξεχωριστή έγκριση.",
   "New PIN (leave empty to keep it)": "Νέο PIN (αφήστε κενό για να διατηρηθεί)",
   // Phone approval through the phone line (v0.1.72)
-  "When this is on, a digital employee waiting for an approval can ring the person's own phone through the business's phone line. Each call is paid from the phone balance.":
-    "Όταν είναι ενεργό, ένας ψηφιακός υπάλληλος που περιμένει έγκριση μπορεί να καλέσει το τηλέφωνο του ανθρώπου μέσω της τηλεφωνικής γραμμής της επιχείρησης. Κάθε κλήση πληρώνεται από το υπόλοιπο τηλεφώνου.",
   "For the whole business": "Για όλη την επιχείρηση",
   "Ring through the phone line": "Κλήση μέσω της τηλεφωνικής γραμμής",
   "Calls ring your phone through the business's phone line, and are paid from the phone balance.":
     "Οι κλήσεις χτυπούν στο τηλέφωνό σας μέσω της τηλεφωνικής γραμμής της επιχείρησης και πληρώνονται από το υπόλοιπο τηλεφώνου.",
-  "Phone approval rings nobody until it is switched on above.":
-    "Η έγκριση μέσω τηλεφώνου δεν καλεί κανέναν μέχρι να ενεργοποιηθεί παραπάνω.",
+  // The administrator's switch, under Admin (Amgad's test, 15 Dec 2026, #56)
+  "Phone approval rings nobody until an administrator switches it on.":
+    "Η έγκριση μέσω τηλεφώνου δεν καλεί κανέναν μέχρι να την ενεργοποιήσει ένας διαχειριστής.",
+  "A digital employee waiting for a person's approval can ring their own phone through the business's phone line. They answer with their PIN and the keypad.":
+    "Ένας ψηφιακός υπάλληλος που περιμένει την έγκριση ενός ανθρώπου μπορεί να τον καλέσει στο τηλέφωνό του μέσω της τηλεφωνικής γραμμής της επιχείρησης. Απαντά με το PIN του και το πληκτρολόγιο.",
+  "Browser and computer actions, and anything that moves money, are never approved by phone, whoever asks. Every change is recorded in Admin, then Audit.":
+    "Οι ενέργειες στο πρόγραμμα περιήγησης και στον υπολογιστή, και ό,τι μετακινεί χρήματα, δεν εγκρίνονται ποτέ μέσω τηλεφώνου, όποιος κι αν το ζητά. Κάθε αλλαγή καταγράφεται στη Διαχείριση, μετά Ιστορικό ελέγχου.",
+  "Never by phone": "Ποτέ μέσω τηλεφώνου",
+  "Off. No approval rings anyone. Each person sets their number and PIN under Settings, then Phone approval.":
+    "Ανενεργή. Καμία έγκριση δεν καλεί κανέναν. Ο καθένας ορίζει τον αριθμό και το PIN του στις Ρυθμίσεις, μετά Έγκριση μέσω τηλεφώνου.",
+  "On. A waiting approval may ring its person, who set a number and PIN under Settings, then Phone approval. Each call is paid from the phone balance.":
+    "Ενεργή. Μια έγκριση σε αναμονή μπορεί να καλέσει τον άνθρωπό της, που έχει ορίσει αριθμό και PIN στις Ρυθμίσεις, μετά Έγκριση μέσω τηλεφώνου. Κάθε κλήση πληρώνεται από το υπόλοιπο τηλεφώνου.",
+  "Open Admin, then Phone approval":
+    "Άνοιγμα Διαχείρισης, μετά Έγκριση μέσω τηλεφώνου",
+  "Open Connect your Data": "Άνοιγμα Σύνδεσης δεδομένων",
+  "Phone approval is off. An administrator can turn it on, under Admin, then Phone approval.":
+    "Η έγκριση μέσω τηλεφώνου είναι ανενεργή. Μπορεί να την ενεργοποιήσει ένας διαχειριστής, στη Διαχείριση, μετά Έγκριση μέσω τηλεφώνου.",
+  "Phone approval is off. Turn it on under Admin, then Phone approval.":
+    "Η έγκριση μέσω τηλεφώνου είναι ανενεργή. Ενεργοποιήστε την στη Διαχείριση, μετά Έγκριση μέσω τηλεφώνου.",
+  "Phone approval is off. {names} can turn it on, under Admin, then Phone approval.":
+    "Η έγκριση μέσω τηλεφώνου είναι ανενεργή. Μπορεί να την ενεργοποιήσει: {names}, στη Διαχείριση, μετά Έγκριση μέσω τηλεφώνου.",
+  "Phone approval is off. An administrator turns it on under Admin, then Phone approval.":
+    "Η έγκριση μέσω τηλεφώνου είναι ανενεργή. Την ενεργοποιεί ένας διαχειριστής στη Διαχείριση, μετά Έγκριση μέσω τηλεφώνου.",
+  "Phone approval rings through the business's phone line, a paid add-on. An administrator buys phone answering under Settings, then Connect your Data, then turns phone approval on under Admin, then Phone approval.":
+    "Η έγκριση μέσω τηλεφώνου καλεί μέσω της τηλεφωνικής γραμμής της επιχείρησης, που είναι πρόσθετη υπηρεσία με χρέωση. Ένας διαχειριστής αγοράζει την τηλεφωνική απάντηση στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, και έπειτα ενεργοποιεί την έγκριση μέσω τηλεφώνου στη Διαχείριση, μετά Έγκριση μέσω τηλεφώνου.",
+  "Phone approval rings through the business's phone line. Buy phone answering and set up the line under Settings, then Connect your Data, then Phone line, first.":
+    "Η έγκριση μέσω τηλεφώνου καλεί μέσω της τηλεφωνικής γραμμής της επιχείρησης. Αγοράστε πρώτα την τηλεφωνική απάντηση και ρυθμίστε τη γραμμή στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  "Whether a digital employee waiting for an approval may ring the person through the business's phone line.":
+    "Αν ένας ψηφιακός υπάλληλος που περιμένει έγκριση μπορεί να καλέσει τον άνθρωπο μέσω της τηλεφωνικής γραμμής της επιχείρησης.",
+  "Phone approval could not be switched.":
+    "Δεν ήταν δυνατή η αλλαγή της έγκρισης μέσω τηλεφώνου.",
+  "Phone approval could not be loaded.":
+    "Δεν ήταν δυνατή η φόρτωση της έγκρισης μέσω τηλεφώνου.",
   "Type your email address, {email}, to confirm":
     "Πληκτρολογήστε τη διεύθυνση email σας, {email}, για επιβεβαίωση",
   "Delete everything": "Διαγραφή όλων",
