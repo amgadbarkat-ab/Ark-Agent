@@ -43,8 +43,14 @@ on:
 permissions:
   contents: read
 
+# The newest push on a branch wins; main runs are kept. A call from publish-release.yml (the
+# release's installers) is grouped by its own run, not by ref: grouped by ref it queued behind the
+# Desktop run of the release commit itself (package.json changes), and the next merge to main that
+# touched desktop/ or package.json would have replaced it as the pending run and cancelled it, after
+# the release was already tagged. The same failure that cancelled v0.1.73's checks; see ci.yml.
+# tests/workflow-concurrency.test.ts holds the name and these cases.
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.workflow == 'Desktop' && github.ref || format('{0}-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:

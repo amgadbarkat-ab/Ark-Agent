@@ -13,8 +13,17 @@ permissions:
   contents: read
 
 # The newest push on a branch wins; main runs are retained for badge and release history.
+#
+# When publish-release.yml calls this file, `github` is the caller's context: the workflow is
+# "Publish release" and the ref is main. Grouped by ref alone, the release's checks joined the queue
+# of every ordinary push to main, and GitHub keeps one running and one pending run per group, so the
+# next merge replaced the release as the pending run and cancelled it. That ended the v0.1.73 publish
+# run (49785093794) as cancelled on 16 Dec 2026, when PR 250 was merged behind it. So only this
+# workflow's own runs (name: CI) share a group by ref; a call from another workflow gets a group of
+# its own run, which nothing else joins, so it is never replaced and never waits.
+# tests/workflow-concurrency.test.ts holds the name and these cases.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow == 'CI' && github.ref || format('{0}-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
