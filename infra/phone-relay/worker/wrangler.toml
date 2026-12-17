@@ -19,44 +19,36 @@ main = "main.ts"
 compatibility_date = "2025-09-01"
 # The address Twilio is given: https://blackark-phone.blackark.workers.dev
 workers_dev = true
+# A plain setting added in the dashboard is kept by a deploy, not wiped.
+keep_vars = true
 
 [vars]
+# Only what is the same for every deployment. A deploy replaces each of these with the file's value,
+# so an account's own settings are NEVER written here, not even empty: on 17 Dec 2026 a placeholder
+# TWILIO_ACCOUNT_SID here overwrote the live one on deploy, and Twilio's routes answered 503 for a
+# minute. Those are set once with `wrangler secret put NAME`, which a deploy never touches (they are
+# not secret, but that is where they survive). `config.test.ts` fails a file that breaks this.
+#
+#   Twilio:      TWILIO_ACCOUNT_SID (AC…; unset: only /twilio/… answers 503)
+#   Alert email: ALERT_SMTP_USER, ALERT_FROM, ALERT_TO (unset: the alert is only recorded)
+#   SignalWire:  SIGNALWIRE_SPACE (e.g. blackark.signalwire.com), SIGNALWIRE_PROJECT_ID (a UUID),
+#                optional SIGNALWIRE_SAY_VOICE (a Greek voice from SignalWire's TTS list)
+#   Telnyx:      TELNYX_PUBLIC_KEY (webhook public key, base64), TELNYX_CONNECTION_ID (Call Control app id)
+#   Plivo:       PLIVO_AUTH_ID (MA…), optional PLIVO_AUDIO_URL (https folder of the Greek recordings)
+#   Vonage:      VONAGE_API_KEY, VONAGE_APPLICATION_ID
+#
+# Each carrier's routes answer 503 until its settings are set; Twilio lines are unaffected.
+
 # Exactly the address in the Twilio console; Twilio signs this URL, so it must match to the letter.
 PUBLIC_BASE_URL = "https://blackark-phone.blackark.workers.dev"
-# Not a secret. COO fills it in before the first deploy (Twilio console → Account info).
-TWILIO_ACCOUNT_SID = "AC________________________________"
-# Vonage (#109), not secrets; empty: the /vonage/ routes answer 503 and no line takes Vonage calls.
-# COO fills them in from the Vonage dashboard (API settings; the Voice application).
-VONAGE_API_KEY = ""
-VONAGE_APPLICATION_ID = ""
 BILLING_URL = "https://blackark.uk/checkin/phone/"
 # BlackArk's internal alert when blackark.uk stops answering (SMTP, TLS from the first byte).
 ALERT_SMTP_HOST = "send.one.com"
 ALERT_SMTP_PORT = "465"
-# COO fills these in (BlackArk's own mailbox and addresses); empty: the alert is only recorded.
-ALERT_SMTP_USER = ""
-ALERT_FROM = ""
-ALERT_TO = ""
-# SignalWire (#109, 16 Dec 2026), for lines added with `--provider signalwire`. Not secrets. Empty: only
-# /signalwire/* answers 503; Twilio lines work as before. The secrets are SIGNALWIRE_API_TOKEN and
-# SIGNALWIRE_SIGNING_KEY (`wrangler secret put`).
-SIGNALWIRE_SPACE = ""        # e.g. blackark.signalwire.com
-SIGNALWIRE_PROJECT_ID = ""   # the Project ID, a UUID
-SIGNALWIRE_SAY_VOICE = ""    # optional: a Greek voice from SignalWire's TTS list, for the Greek sentences
-# Telnyx (#109, README "Telnyx"). Not secrets; COO fills them in. Empty: only /telnyx/… answers 503.
-# The account's webhook public key, base64, as Mission Control shows it (portal.telnyx.com → API Keys → Public Key).
-TELNYX_PUBLIC_KEY = ""
-# BlackArk's Call Control app id (shown on the app in the portal; Telnyx calls it connection_id).
-TELNYX_CONNECTION_ID = ""
 # "true" once COO's first real Telnyx call shows the media upgrade is signed (README "Telnyx"): an
 # unsigned media socket is then refused. Until then "false": a signature that is sent must hold.
+# Changed only by a reviewed commit here, as it is the same for every deployment.
 TELNYX_REQUIRE_MEDIA_SIGNATURE = "false"
-# Plivo (#109, 16 Dec 2026; see ../README.md, "Plivo"). Not a secret: the auth id (MA…) from Plivo's
-# console. Empty: Plivo's routes (/plivo/…) answer 503 and Plivo lines dial nothing.
-PLIVO_AUTH_ID = ""
-# Where BlackArk hosts the Greek recordings Plivo plays (sorry.mp3, time-up.mp3, out-time-up.mp3),
-# https only. Empty: those calls end without a sentence (Plivo's <Speak> has no Greek).
-PLIVO_AUDIO_URL = ""
 
 [[durable_objects.bindings]]
 name = "LINE"
