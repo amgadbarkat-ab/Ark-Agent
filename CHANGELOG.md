@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
+
+- **"Buy phone answering"** (Settings, then Connect your Data) opens the payment page for the add-on and the first €23.40 of talk time, at BlackArk's own prices only. If the payment cannot be started (for example a price switched off at BlackArk), ArkAgent now says so, says nothing was charged, and offers Help & support, instead of opening a bare error page. The old copy-and-send request and its supplier-cost sentences are gone, in Greek too.
+- **Phone approval has a real switch: Admin, then Phone approval.** It needs the phone answering add-on and a phone line set up; until then the switch shows off, with what it needs. Every change is in Admin, then Audit. Settings, then Phone approval now tells an administrator where the switch is, and tells anyone else which administrators can turn it on.
+- **Every digital employee knows the phone add-on:** incoming calls, outgoing calls, how to buy it, that an administrator allows outgoing calls under Settings, then Connect your Data, then Phone line, and that each call waits for the person's approval in Requests. Refusals about outgoing calls and the phone balance name that same place, not "Settings, then Phone line", which never existed.
+
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 
 Only BlackArk's phone service changes; the app does not, and needs no update.
