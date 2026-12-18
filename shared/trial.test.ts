@@ -184,10 +184,21 @@ describe("the key this release trusts (#109)", () => {
   });
 });
 
-describe("the licence keys this release trusts (#109, v0.1.46)", () => {
-  test("are BlackArk's posted licence key, then the trial key, each an Ed25519 public key", async () => {
-    const { LICENSE_PUBLIC_KEYS } = await import("./license-public-key");
+describe("the licence keys this release trusts (#109, v0.1.46; Move 1, v0.1.75)", () => {
+  test("are the licence signer's key, BlackArk's old licence key, then the trial key, each an Ed25519 public key", async () => {
+    const {
+      LICENSE_PUBLIC_KEYS,
+      LICENSE_SIGNER_PUBLIC_KEY,
+      SIGNER_KEY_PLACEHOLDER,
+    } = await import("./license-public-key");
+    // Until COO pastes the signer's key in, it is left out (and tests/first-run/release-keys.test.ts
+    // stops the release); once pasted, it comes first.
+    const signer =
+      LICENSE_SIGNER_PUBLIC_KEY === SIGNER_KEY_PLACEHOLDER
+        ? []
+        : [LICENSE_SIGNER_PUBLIC_KEY];
     expect(LICENSE_PUBLIC_KEYS).toEqual([
+      ...signer,
       "QRXNjz0m4Ovz0o//7g9+ty4ss6gplI4b3Hq7/vFHoEY=",
       "+sUZUOflN+rBn01lZ1gTFr/Q2hL/OqhJqJ1XizQ9+9o=",
     ]);

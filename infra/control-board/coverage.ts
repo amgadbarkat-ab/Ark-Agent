@@ -149,6 +149,10 @@ export const TABLES: Record<string, Covered> = {
   meter_events: {
     internal: "Phone minutes waiting to be sent to Stripe's meters.",
   },
+  signer_grants: {
+    internal:
+      "Each install's latest confirmation and add-on grant from the licence signer, re-sent for an hour (5 minutes for a grant) so renew/ does not ask the signer every few minutes.",
+  },
 };
 
 /** The kinds of order the buy page opens (`'kind' => '…'` in its checkouts). */
@@ -291,5 +295,44 @@ export const ADDONS: Record<string, Covered> = {
       "blackark.phone.credit",
       "blackark.phone.autotopup",
     ],
+  },
+};
+
+/**
+ * BlackArk's licence signer (Move 1, 17 Dec 2026; infra/licence-signer): its tables (its Durable
+ * Object's SQLite) and its endpoints. Every licence it signs or refuses, with who asked for one
+ * signed by hand, and each customer's confirmations and add-on grants of the last 24 hours, are on
+ * the Services page and the customer's page (GET /board/signings, read-only, its own token), with
+ * the count of active installs still on the old licence key. Nothing is managed there: a licence is
+ * signed or changed with the customer's licence actions, which blackark.uk asks the signer for.
+ */
+const SIGNER_RECORD: Covered = {
+  page: "services",
+  manage: [
+    "blackark.licence.issue",
+    "blackark.licence.extend",
+    "blackark.licence.release",
+  ],
+  note: "Every licence signed or refused (checked with Stripe, or by hand with who asked and why), and each customer's confirmations and add-on grants; on the Services page and the customer's page, with the count of active installs still on the old key.",
+};
+export const SIGNER_TABLES: Record<string, Covered> = {
+  signings: SIGNER_RECORD,
+  caller_nonces: {
+    internal: "Replay protection for requests from blackark.uk's check-in.",
+  },
+  stripe_cache: {
+    internal:
+      "Stripe's answer on a subscription, kept 10 minutes for confirmations and add-on grants.",
+  },
+};
+export const SIGNER_ENDPOINTS: Record<string, Covered> = {
+  "POST /sign": SIGNER_RECORD,
+  "GET /board/signings": {
+    internal: "This board's source for the signer's record.",
+  },
+  "GET /health": {
+    page: "services",
+    manage: [],
+    note: "Whether the signer can sign, and its public key; the Services page shows the record it answers with.",
   },
 };

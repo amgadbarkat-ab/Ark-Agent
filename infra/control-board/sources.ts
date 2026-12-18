@@ -6,6 +6,8 @@
  *  - check-ins, licences and phone balances: blackark.uk/checkin/export/ (signed both ways);
  *  - the phone relay: its public GET /health, and its lines (GET /board/lines, with its read-only
  *    board token, once one is given);
+ *  - the licence signer: its record of signings (GET /board/signings, with its read-only board
+ *    token, once one is given);
  *  - GitHub issues and PRs: the REST API, only once a read-only token is given;
  *  - Stripe: an interface only, until a restricted read-only key is given.
  */
@@ -33,6 +35,11 @@ export type Install = {
   conversations7d?: number | null;
   phoneLine?: boolean | null;
   os?: "windows" | "macos" | "linux" | null;
+  /**
+   * Which key signed the licence the install last proved itself with (17 Dec 2026): "old"
+   * (blackark.uk's, from v0.1.46) or "new" (the licence signer's); null or absent: not a licence.
+   */
+  licenceKey?: "old" | "new" | null;
 };
 
 export type Licence = {
@@ -169,6 +176,49 @@ export const CARRIERS: Record<string, string> = {
   vonage: "Vonage",
 };
 
+/**
+ * A licence the licence signer signed or refused (Move 1, 17 Dec 2026), as its GET /board/signings
+ * answers: never the key, its signature or an install id.
+ */
+export type Signing = {
+  at: string;
+  /** "stripe": checked with Stripe; "admin": signed by hand with the admin token. */
+  path: string;
+  customer: string;
+  subscription: string | null;
+  plan: string | null;
+  seats: number | null;
+  maxAgents: number | null;
+  addons: string[];
+  validUntil: string | null;
+  /** Who asked, for one signed by hand (e.g. "board:amgad"). */
+  actor: string | null;
+  reason: string | null;
+  /** signed, refused, limited (over the rate limit), error (Stripe unreachable), pending. */
+  outcome: string;
+  why: string | null;
+};
+
+/** Confirmations and add-on grants for one customer in the last 24 hours. */
+export type RoutineSignings = {
+  customer: string;
+  kind: string;
+  signed: number;
+  refused: number;
+  lastAt: string;
+};
+
+export type SignerRecord = {
+  publicKey: string | null;
+  licences: Signing[];
+  routine: RoutineSignings[];
+};
+
+export interface SignerSource {
+  /** Null: not connected (no address or token yet). Throws on any answer it cannot read. */
+  list(): Promise<SignerRecord | null>;
+}
+
 /** Stripe, read-only: stripe.ts. */
 export type { BillingSource } from "./stripe";
 
@@ -178,6 +228,8 @@ export type Sources = {
   relay: HealthSource;
   /** Every line on the phone relay, with its carrier. */
   relayLines: RelayLinesSource;
+  /** What the licence signer signed (Move 1). */
+  signings: SignerSource;
   issues: IssueSource;
   billing: BillingSource;
 };
@@ -346,6 +398,125 @@ export function relayLines(options: {
       if (lines.some((line) => line === null))
         throw new Error("The relay's lines hold a line the board cannot read.");
       return lines as RelayLine[];
+    },
+  };
+}
+
+// ---- The licence signer's record: GET /board/signings --------------------------------------------
+
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+const countOrNull = (value: unknown): value is number | null =>
+  value === null || count(value);
+
+function signingOf(value: unknown): Signing | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (
+    !shortText(row.at) ||
+    !shortText(row.path) ||
+    !shortText(row.customer) ||
+    !orNull(row.subscription) ||
+    !orNull(row.plan) ||
+    !countOrNull(row.seats) ||
+    !countOrNull(row.maxAgents) ||
+    !Array.isArray(row.addons) ||
+    !row.addons.every(shortText) ||
+    !orNull(row.validUntil) ||
+    !orNull(row.actor) ||
+    !orNull(row.reason) ||
+    !shortText(row.outcome) ||
+    !orNull(row.why)
+  )
+    return null;
+  return {
+    at: row.at,
+    path: row.path,
+    customer: row.customer,
+    subscription: row.subscription,
+    plan: row.plan,
+    seats: row.seats,
+    maxAgents: row.maxAgents,
+    addons: row.addons as string[],
+    validUntil: row.validUntil,
+    actor: row.actor,
+    reason: row.reason,
+    outcome: row.outcome,
+    why: row.why,
+  };
+}
+
+function routineOf(value: unknown): RoutineSignings | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (
+    !shortText(row.customer) ||
+    !shortText(row.kind) ||
+    !count(row.signed) ||
+    !count(row.refused) ||
+    !shortText(row.lastAt)
+  )
+    return null;
+  return {
+    customer: row.customer,
+    kind: row.kind,
+    signed: row.signed,
+    refused: row.refused,
+    lastAt: row.lastAt,
+  };
+}
+
+/**
+ * The signer's record, read with its board token (BOARD_TOKEN on the signer, SIGNER_BOARD_TOKEN
+ * here), which opens only this read-only list: it can never sign. Without the address or the token
+ * it is "not connected" and sends nothing.
+ */
+export function signerSignings(options: {
+  url?: string;
+  token?: string;
+  fetch?: typeof fetch;
+}): SignerSource {
+  const send = options.fetch ?? fetch;
+  return {
+    async list() {
+      if (!options.url || !options.token) return null;
+      if (!options.url.startsWith("https://"))
+        throw new Error("SIGNER_SIGNINGS_URL must be an https address.");
+      const response = await send(options.url, {
+        method: "GET",
+        headers: { authorization: `Bearer ${options.token}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok)
+        throw new Error(`The licence signer answered ${response.status}.`);
+      let data: Record<string, unknown>;
+      try {
+        data = (await response.json()) as Record<string, unknown>;
+      } catch {
+        throw new Error("The licence signer's record is not JSON.");
+      }
+      if (
+        data?.v !== 1 ||
+        !orNull(data.publicKey) ||
+        !Array.isArray(data.licences) ||
+        !Array.isArray(data.routine)
+      )
+        throw new Error("The licence signer's record is not version 1.");
+      const licences = data.licences.map(signingOf);
+      const routine = data.routine.map(routineOf);
+      if (
+        licences.some((row) => row === null) ||
+        routine.some((row) => row === null)
+      )
+        throw new Error(
+          "The licence signer's record holds a row the board cannot read.",
+        );
+      return {
+        publicKey: data.publicKey,
+        licences: licences as Signing[],
+        routine: routine as RoutineSignings[],
+      };
     },
   };
 }

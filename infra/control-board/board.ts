@@ -58,7 +58,13 @@ import { type Lang, t } from "./i18n";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
 import { readSnapshot, type Snapshot } from "./snapshots";
-import type { CheckinExport, Health, RelayLine, WorkItem } from "./sources";
+import type {
+  CheckinExport,
+  Health,
+  RelayLine,
+  SignerRecord,
+  WorkItem,
+} from "./sources";
 import type { Sql } from "./sql";
 import { ROLES } from "./store";
 import type { BillingSnapshot } from "./stripe";
@@ -244,13 +250,15 @@ export function createBoard(options: BoardOptions) {
     );
 
   async function services(): Promise<pages.ServiceRow[]> {
-    const [checkin, relay, relayLines, issues, billing] = await Promise.all([
-      readSnapshot<CheckinExport>(sql, "checkins"),
-      readSnapshot<Health>(sql, "relay"),
-      readSnapshot<RelayLine[] | null>(sql, "relay-lines"),
-      readSnapshot<WorkItem[] | null>(sql, "issues"),
-      readSnapshot<BillingSnapshot | null>(sql, "billing"),
-    ]);
+    const [checkin, relay, relayLines, signings, issues, billing] =
+      await Promise.all([
+        readSnapshot<CheckinExport>(sql, "checkins"),
+        readSnapshot<Health>(sql, "relay"),
+        readSnapshot<RelayLine[] | null>(sql, "relay-lines"),
+        readSnapshot<SignerRecord | null>(sql, "signings"),
+        readSnapshot<WorkItem[] | null>(sql, "issues"),
+        readSnapshot<BillingSnapshot | null>(sql, "billing"),
+      ]);
     const health = (snap: Snapshot<unknown>, connected: boolean): Health =>
       snap.checkedAt === null
         ? { up: null, detail: "not checked yet" }
@@ -278,6 +286,11 @@ export function createBoard(options: BoardOptions) {
         name: "Phone relay lines",
         health: health(relayLines, relayLines.value !== null),
         updatedAt: relayLines.value === null ? null : relayLines.fetchedAt,
+      },
+      {
+        name: "Licence signer",
+        health: health(signings, signings.value !== null),
+        updatedAt: signings.value === null ? null : signings.fetchedAt,
       },
       {
         name: "GitHub",
@@ -792,6 +805,23 @@ export function createBoard(options: BoardOptions) {
       // The customer's lines on the phone relay, with their carrier (#109).
       const lines = await context.snapshot<RelayLine[] | null>("relay-lines");
       const theirs = lines.value?.filter((line) => line.billed === id) ?? [];
+      // What the licence signer signed for them, and which key their installs' licences are on.
+      const signings = await context.snapshot<SignerRecord | null>("signings");
+      if (
+        signings.value?.licences.some((row) => row.customer === id) ||
+        data.value?.installs.some(
+          (one) => one.customerId === id && one.licenceKey,
+        )
+      )
+        sections.push(
+          pages.signerSection(
+            lang,
+            signings,
+            data.value?.installs ?? [],
+            now(),
+            { known: new Set([id]), customer: id },
+          ),
+        );
       if (theirs.length > 0)
         sections.unshift(
           pages.relayLinesSection(
@@ -821,7 +851,26 @@ export function createBoard(options: BoardOptions) {
 
     if (method === "GET" && path === "/services") {
       await context.audit("view", "services");
-      return respond(pages.servicesPage(frame, await services()));
+      const [checkins, signings] = await Promise.all([
+        context.snapshot<CheckinExport>("checkins"),
+        context.snapshot<SignerRecord | null>("signings"),
+      ]);
+      const known = new Set(
+        checkins.value
+          ? customerRows(checkins.value, now()).map((row) => row.customerId)
+          : [],
+      );
+      return respond(
+        pages.servicesPage(frame, await services(), [
+          pages.signerSection(
+            frame.lang,
+            signings,
+            checkins.value?.installs ?? [],
+            now(),
+            { known, customer: null },
+          ),
+        ]),
+      );
     }
 
     if (method === "GET" && path === "/issues") {

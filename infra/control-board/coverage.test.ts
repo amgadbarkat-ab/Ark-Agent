@@ -13,6 +13,8 @@ import {
   PHONE_PROVIDERS,
   PLANS,
   PRICES,
+  SIGNER_ENDPOINTS,
+  SIGNER_TABLES,
   TABLES,
 } from "./coverage";
 import { ACTION_HANDLERS } from "./manage";
@@ -110,6 +112,29 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
       expect(CARRIERS[provider], `carrier ${provider}`).toBe(
         PROVIDER_NAMES[provider],
       );
+  });
+
+  test("every table and endpoint of the licence signer (Move 1)", () => {
+    const signer = join(import.meta.dir, "..", "licence-signer");
+    const code = readdirSync(signer)
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .map((name) => readFileSync(join(signer, name), "utf8"))
+      .join("\n");
+    const tables = [
+      ...new Set(
+        [...code.matchAll(/CREATE TABLE IF NOT EXISTS ([a-z_]+)/g)].map(
+          (match) => match[1] as string,
+        ),
+      ),
+    ].sort();
+    expect(tables).toContain("signings");
+    check("signer table", tables, SIGNER_TABLES);
+    const routes = /const ROUTES = new Set\(\[([^\]]*)\]/.exec(code)?.[1] ?? "";
+    const endpoints = [...routes.matchAll(/"([A-Z]+ \/[^"]*)"/g)].map(
+      (match) => match[1] as string,
+    );
+    expect(endpoints).toContain("POST /sign");
+    check("signer endpoint", endpoints, SIGNER_ENDPOINTS);
   });
 
   test("every page is served, and every action has a handler", () => {

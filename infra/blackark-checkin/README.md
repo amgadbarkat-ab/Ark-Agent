@@ -246,6 +246,14 @@ itself.
 - `…/checkin/renew/`: where the app asks once a day. It answers `{"key": …}` when a longer-lasting
   key exists for that customer, and `{}` otherwise.
 
+**From v0.1.75 the licence signer signs, not this server** (Move 1, `infra/licence-signer/README.md`):
+with `signer_url`, `signer_secret`, `signer_public_key` and `signer_admin_token` set in `config.php`,
+every licence, re-signing, confirmation and add-on grant is asked of it, and nothing is signed here.
+When it cannot be reached, nothing is signed and the key on file works until its end. Once it is set,
+delete `license_secret_key` from `config.php` and keep `license_public_key`: old-key licences stay
+accepted as an install's proof, so such an install renews under the new key. Step 1 below is how the
+old key was made; it is not repeated.
+
 **Setup, once.** Upload only after Amgad's yes on this exact build, as before.
 1. **On Amgad's PC**, run `bun scripts/ark-trial.ts license-keygen`.
    - It writes `~/.arklicense/license-config.php.txt`, and prints only the public key.

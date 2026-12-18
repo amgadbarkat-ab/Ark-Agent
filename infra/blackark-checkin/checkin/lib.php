@@ -73,7 +73,10 @@ function ark_db(): PDO
     $pdo->exec('CREATE INDEX IF NOT EXISTS installs_customer ON installs (customer_id)');
     // Counts from v0.1.49 (#149): added to an existing file once, empty for older installs.
     $columns = array_column($pdo->query('PRAGMA table_info(installs)')->fetchAll(), 'name');
-    foreach (['people' => 'INTEGER', 'active_people_7d' => 'INTEGER', 'conversations_7d' => 'INTEGER', 'phone_line' => 'INTEGER', 'os' => 'TEXT'] as $column => $type) {
+    // `licence_key` (17 Dec 2026): which key signed the licence the install last proved itself with,
+    // 'old' (blackark.uk's, from v0.1.46) or 'new' (the licence signer's), so the board counts the
+    // installs still on the old key before an app release stops trusting it.
+    foreach (['people' => 'INTEGER', 'active_people_7d' => 'INTEGER', 'conversations_7d' => 'INTEGER', 'phone_line' => 'INTEGER', 'os' => 'TEXT', 'licence_key' => 'TEXT'] as $column => $type) {
         if (!in_array($column, $columns, true)) {
             $pdo->exec("ALTER TABLE installs ADD COLUMN $column $type");
         }
@@ -119,7 +122,9 @@ function ark_db(): PDO
     // Stripe customer already pays for; no key is signed until BlackArk releases it (admin page).
     // `session_at` (v0.1.57): when Stripe said the checkout was paid, so the key page stops showing
     // the key after ARK_KEY_PAGE_SECONDS; the app fetches its key itself.
-    foreach (['max_agents' => 'INTEGER', 'stripe_customer' => 'TEXT', 'held' => 'INTEGER NOT NULL DEFAULT 0', 'session_at' => 'INTEGER'] as $column => $type) {
+    // `signer` (17 Dec 2026): 'worker' once the licence signer signed the row's key, empty for a key
+    // signed here before it; `signer_retry_at`: when renew/ may next ask the signer to re-sign it.
+    foreach (['max_agents' => 'INTEGER', 'stripe_customer' => 'TEXT', 'held' => 'INTEGER NOT NULL DEFAULT 0', 'session_at' => 'INTEGER', 'signer' => 'TEXT', 'signer_retry_at' => 'INTEGER'] as $column => $type) {
         if (!in_array($column, $licenceColumns, true)) {
             $pdo->exec("ALTER TABLE licenses ADD COLUMN $column $type");
         }
@@ -249,9 +254,8 @@ function ark_code_ok($proof, string $customerId): ?bool
     if ($action !== 'license' && $action !== 'trial') {
         return false;
     }
-    $keys = $action === 'license'
-        ? [(string) ark_config('license_public_key', '')]
-        : (array) ark_config('trial_public_keys', []);
+    // A licence key: the old key's or the signer's, both for good (Amgad, 17 Dec 2026).
+    $keys = $action === 'license' ? ark_licence_public_keys() : (array) ark_config('trial_public_keys', []);
     foreach ($keys as $encoded) {
         $key = base64_decode((string) $encoded, true);
         if ($key !== false && strlen($key) === 32 && sodium_crypto_sign_verify_detached($signature, $proof['payload'], $key)) {
@@ -647,16 +651,191 @@ function ark_base64url(string $bytes): string
     return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
 }
 
+// ---- The licence signer (Move 1; Amgad's yes on 16 Dec 2026, #149) ---------------------------------
+//
+// From v0.1.75 licences are signed by BlackArk's licence signer, a Cloudflare Worker
+// (infra/licence-signer) that holds the new licence key and checks every licence with Stripe itself.
+// With `signer_url` set, nothing here signs: each licence, re-signing, confirmation and add-on grant
+// is asked of the signer. When the signer cannot be reached or refuses, NOTHING IS SIGNED (fail
+// closed): the key already on file stays as it is and works until its own end, and an install's
+// last confirmation keeps counting its 3 days. Without `signer_url`, this server signs with
+// `license_secret_key` as before (until the signer is live; then that key is deleted from config.php).
+//
+// Licences signed with the old key (license_public_key) are accepted as proof here for good, so an
+// install that comes back holding one, even after the app stops trusting that key, is renewed under
+// the new key (Amgad, 17 Dec 2026).
+
+/** How long renew/ re-sends one install's confirmation from the signer before asking again. */
+const ARK_SIGNER_CONFIRM_KEEP = 3600;
+/** An add-on grant must be at most 10 minutes old when the app reads it: asked again after 5. */
+const ARK_SIGNER_ADDONS_KEEP = 300;
+
+function ark_signer_on(): bool
+{
+    return trim((string) ark_config('signer_url', '')) !== '';
+}
+
+/**
+ * The public keys a BlackArk licence key may be signed with: blackark.uk's own from v0.1.46
+ * (`license_public_key`), the signer's (`signer_public_key`), and any in `license_public_keys`.
+ */
+function ark_licence_public_keys(): array
+{
+    $keys = [(string) ark_config('license_public_key', ''), (string) ark_config('signer_public_key', '')];
+    foreach ((array) ark_config('license_public_keys', []) as $key) {
+        $keys[] = (string) $key;
+    }
+    return array_values(array_unique(array_filter($keys, fn ($key) => $key !== '')));
+}
+
+/** Which key signed this text: 'new' (the signer's), 'old' (another licence key), or null (none). */
+function ark_licence_key_kind(string $payload, string $signature): ?string
+{
+    if (!function_exists('sodium_crypto_sign_verify_detached')) {
+        return null;
+    }
+    $bytes = ark_base64url_decode($signature);
+    if ($bytes === false || strlen($bytes) !== 64) {
+        return null;
+    }
+    $signer = (string) ark_config('signer_public_key', '');
+    foreach (ark_licence_public_keys() as $encoded) {
+        $key = base64_decode($encoded, true);
+        if ($key !== false && strlen($key) === 32 && sodium_crypto_sign_verify_detached($bytes, $payload, $key)) {
+            return $encoded === $signer ? 'new' : 'old';
+        }
+    }
+    return null;
+}
+
+/** The decoded payload of "<payload>.<signature>" when the signer's key signed it; null otherwise. */
+function ark_signer_signed(string $text): ?array
+{
+    $parts = explode('.', $text);
+    if (count($parts) !== 2 || ark_licence_key_kind($parts[0], $parts[1]) !== 'new') {
+        return null;
+    }
+    $json = ark_base64url_decode($parts[0]);
+    $data = $json === false ? null : json_decode($json, true);
+    return is_array($data) ? $data : null;
+}
+
+/**
+ * Asks the signer (POST <signer_url>/sign), signed as the export is: HMAC-SHA256 of
+ * "<time>.<nonce>.<body>" with `signer_secret`. With `$admin`, also the admin token, for a licence
+ * no Stripe payment stands behind. Its JSON answer on 200; null on anything else, logged.
+ */
+function ark_signer_call(string $kind, array $request, bool $admin = false): ?array
+{
+    $request = ['kind' => $kind] + $request;
+    $url = rtrim(trim((string) ark_config('signer_url', '')), '/');
+    $secret = (string) ark_config('signer_secret', '');
+    if ($url === '' || strlen($secret) < 32 || (string) ark_config('signer_public_key', '') === '') {
+        error_log('ark-signer: signer_url is set but signer_secret or signer_public_key is not: nothing is signed.');
+        return null;
+    }
+    $body = (string) json_encode($request, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $time = (string) time();
+    $nonce = ark_base64url(random_bytes(18));
+    $headers = "Content-Type: application/json\r\nX-Ark-Time: $time\r\nX-Ark-Nonce: $nonce\r\n"
+        . 'X-Ark-Signature: ' . hash_hmac('sha256', "$time.$nonce.$body", $secret) . "\r\n";
+    if ($admin) {
+        $token = (string) ark_config('signer_admin_token', '');
+        if (strlen($token) < 32) {
+            error_log('ark-signer: no signer_admin_token, so a licence signed by hand cannot be asked for.');
+            return null;
+        }
+        $headers .= "Authorization: Bearer $token\r\n";
+    }
+    $context = stream_context_create(['http' => [
+        'method' => 'POST',
+        'header' => $headers,
+        'content' => $body,
+        'timeout' => 10,
+        'ignore_errors' => true,
+        'follow_location' => 0,
+    ]]);
+    $raw = @file_get_contents($url . '/sign', false, $context);
+    $status = 0;
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $match) === 1) {
+            $status = (int) $match[1];
+        }
+    }
+    $answer = is_string($raw) ? json_decode($raw, true) : null;
+    if ($status !== 200 || !is_array($answer)) {
+        $why = is_array($answer) && is_string($answer['error'] ?? null) ? $answer['error'] : 'no answer';
+        error_log('ark-signer: ' . ($request['kind'] ?? '?') . ' for ' . ($request['customer'] ?? '?') . " not signed ($status): $why");
+        return null;
+    }
+    return $answer;
+}
+
+/**
+ * What the signer needs to check a licence row itself: its Stripe subscription and checkout, and the
+ * phone add-on's own subscription when the key carries the add-on bought in the app. A row with no
+ * Stripe subscription (one the board granted), or `$actor` set (an action on the board), goes by the
+ * admin path, recorded at the signer with who asked and why.
+ */
+function ark_licence_evidence(PDO $db, array $row, ?string $actor = null, string $reason = ''): array
+{
+    $subscription = (string) ($row['subscription_id'] ?? '');
+    if ($actor !== null || strpos($subscription, 'sub_') !== 0) {
+        return ['subscriptionId' => $subscription, 'admin' => [
+            'actor' => $actor ?? 'blackark.uk',
+            'reason' => $reason !== '' ? $reason : 'A licence BlackArk granted without a Stripe payment.',
+        ]];
+    }
+    $evidence = ['subscriptionId' => $subscription];
+    if (is_string($row['session_id'] ?? null) && $row['session_id'] !== '') {
+        $evidence['sessionId'] = $row['session_id'];
+    }
+    ark_phone_addons_table($db);
+    $other = $db->prepare('SELECT subscription_id FROM phone_addons WHERE customer_id = ? AND subscription_id IS NOT NULL AND subscription_id != ?');
+    $other->execute([(string) ($row['customer_id'] ?? ''), $subscription]);
+    $more = array_values(array_filter($other->fetchAll(PDO::FETCH_COLUMN), 'is_string'));
+    if ($more) {
+        $evidence['addonSubscriptions'] = $more;
+    }
+    return $evidence;
+}
+
 /**
  * A paid licence key (v0.1.44), the same `ARK1-` format the app reads (shared/activation.ts):
- * base64url JSON, a dot, and the Ed25519 signature over exactly that base64url text, made with the
- * licence secret key in config.php. Null when this server has no licence key or no sodium.
+ * base64url JSON, a dot, and the Ed25519 signature over exactly that base64url text. Signed by the
+ * licence signer when `signer_url` is set (with `$evidence` from ark_licence_evidence), otherwise
+ * here with `license_secret_key`. ['key', 'valid_until', 'signer'] ('worker' or null), or null when
+ * nothing could be signed: the caller then keeps the key it has.
  */
-function ark_sign_license(string $customerId, string $plan, int $seats, array $addons, int $periodEnd, ?int $maxAgents = null): ?array
+function ark_sign_license(string $customerId, string $plan, int $seats, array $addons, int $periodEnd, ?int $maxAgents = null, array $evidence = []): ?array
 {
     // Ark Team's tier (v0.1.49): 5, 10 or 20 digital employees per seat, signed with the rest. Any
     // other number is left out, and the app then counts the key as 5.
     $maxAgents = in_array($maxAgents, ARK_AGENT_TIERS, true) ? $maxAgents : null;
+    if (ark_signer_on()) {
+        $request = [
+            'customer' => $customerId,
+            'plan' => $plan,
+            'seats' => $seats,
+            'maxAgents' => $maxAgents,
+            'addons' => array_values(array_unique($addons)),
+            'periodEnd' => $periodEnd,
+        ];
+        foreach (['subscriptionId', 'sessionId', 'addonSubscriptions', 'admin'] as $field) {
+            if (isset($evidence[$field])) {
+                $request[$field] = $evidence[$field];
+            }
+        }
+        $answer = ark_signer_call('licence', $request, isset($evidence['admin']));
+        $key = is_array($answer) && is_string($answer['key'] ?? null) ? $answer['key'] : '';
+        $payload = strpos($key, 'ARK1-') === 0 ? ark_signer_signed(substr($key, 5)) : null;
+        // Only a key the signer's own key signed, for exactly what was asked.
+        if ($payload === null || ($payload['action'] ?? '') !== 'license' || ($payload['customer'] ?? '') !== $customerId
+            || ($payload['plan'] ?? '') !== $plan || ($payload['seats'] ?? 0) !== $seats || !is_string($payload['validUntil'] ?? null)) {
+            return null;
+        }
+        return ['key' => $key, 'valid_until' => $payload['validUntil'], 'signer' => 'worker'];
+    }
     $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
     if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
         return null;
@@ -684,17 +863,98 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
     }
     $encoded = ark_base64url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     $signature = ark_base64url(sodium_crypto_sign_detached($encoded, $secret));
-    return ['key' => 'ARK1-' . $encoded . '.' . $signature, 'valid_until' => $validUntil];
+    return ['key' => 'ARK1-' . $encoded . '.' . $signature, 'valid_until' => $validUntil, 'signer' => null];
+}
+
+/**
+ * Re-signs a licence row's key under the signer's key, from what the row says: same customer, plan,
+ * seats, tier, add-ons and end, so it grants nothing new (17 Dec 2026). renew/ does this for a row
+ * whose key blackark.uk signed before the signer, so every install renews onto the new key before
+ * the app stops trusting the old one. Checked with Stripe where a subscription stands behind it; a
+ * row Stripe does not confirm (one BlackArk granted or extended by hand) goes by the admin path,
+ * recorded at the signer. When neither signs, asked again an hour later. Returns the row as it now is.
+ */
+function ark_signer_resign(PDO $db, array $row): array
+{
+    if (!ark_signer_on() || ($row['signer'] ?? null) === 'worker' || !is_string($row['license_key'] ?? null)
+        || ($row['status'] ?? '') !== 'active' || !$row['plan'] || !$row['period_end']
+        || (int) ($row['signer_retry_at'] ?? 0) > time()) {
+        return $row;
+    }
+    $addons = $row['addons'] ? explode(',', (string) $row['addons']) : [];
+    $maxAgents = $row['max_agents'] === null ? null : (int) $row['max_agents'];
+    $sign = fn (array $evidence) => ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $maxAgents, $evidence);
+    $signed = $sign(ark_licence_evidence($db, $row));
+    if ($signed === null && strpos((string) $row['subscription_id'], 'sub_') === 0) {
+        $signed = $sign(ark_licence_evidence($db, $row, 'blackark.uk renew/', 'Re-signed under the new key: the same licence blackark.uk signed before.'));
+    }
+    if ($signed === null) {
+        $db->prepare('UPDATE licenses SET signer_retry_at = ? WHERE subscription_id = ?')->execute([time() + 3600, $row['subscription_id']]);
+        return $row;
+    }
+    $db->prepare("UPDATE licenses SET license_key = ?, valid_until = ?, signer = 'worker', signer_retry_at = NULL, updated_at = ? WHERE subscription_id = ?")
+        ->execute([$signed['key'], $signed['valid_until'], ark_now(), $row['subscription_id']]);
+    return ['license_key' => $signed['key'], 'valid_until' => $signed['valid_until'], 'signer' => 'worker'] + $row;
+}
+
+/**
+ * One install's confirmation or add-on grant from the signer, re-sent for `$keep` seconds before it
+ * is asked for again (kept in signer_grants), so the app's asking every few minutes does not reach
+ * the signer each time. Only a text the signer's key signed for this customer and install is kept.
+ */
+function ark_signer_grant(string $installId, string $kind, string $customerId, int $keep, array $request): ?string
+{
+    $db = ark_db();
+    $db->exec('CREATE TABLE IF NOT EXISTS signer_grants (
+        install_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        customer_id TEXT NOT NULL,
+        signed TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (install_id, kind)
+    )');
+    $find = $db->prepare('SELECT signed FROM signer_grants WHERE install_id = ? AND kind = ? AND customer_id = ? AND at > ?');
+    $find->execute([$installId, $kind, $customerId, time() - $keep]);
+    $kept = $find->fetchColumn();
+    if (is_string($kept)) {
+        return $kept;
+    }
+    $answer = ark_signer_call($kind, $request);
+    $text = is_array($answer) && is_string($answer['signed'] ?? null) ? $answer['signed'] : '';
+    $payload = ark_signer_signed($text);
+    if ($payload === null || ($payload['action'] ?? '') !== $kind || ($payload['customer'] ?? '') !== $customerId
+        || ($payload['installId'] ?? '') !== $installId) {
+        return null;
+    }
+    $db->prepare('INSERT INTO signer_grants (install_id, kind, customer_id, signed, at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (install_id, kind) DO UPDATE SET customer_id = excluded.customer_id, signed = excluded.signed, at = excluded.at')
+        ->execute([$installId, $kind, $customerId, $text, time()]);
+    return $text;
 }
 
 /**
  * BlackArk's confirmation that a customer's licence is current, for one install, now (Amgad, 8 Dec
  * 2026). The app counts a licence that renews as paid only within 3 days of the latest one, so an
  * install that stops reaching blackark.uk, or whose subscription ended, stops within 3 days.
- * Signed with the licence key, like the key itself. Null when this server cannot sign.
+ * From the signer when `signer_url` is set, for the licence row `$licence` (its key, subscription and
+ * checkout, which the signer checks); otherwise signed here with the licence key. Null when nothing
+ * could be signed.
  */
-function ark_sign_confirmation(string $customerId, string $installId): ?string
+function ark_sign_confirmation(string $customerId, string $installId, ?array $licence = null): ?string
 {
+    if (ark_signer_on()) {
+        if (!is_array($licence) || !is_string($licence['license_key'] ?? null)) {
+            return null;
+        }
+        $request = ['customer' => $customerId, 'installId' => $installId, 'licence' => $licence['license_key']];
+        if (strpos((string) ($licence['subscription_id'] ?? ''), 'sub_') === 0) {
+            $request['subscriptionId'] = $licence['subscription_id'];
+        }
+        if (is_string($licence['session_id'] ?? null) && $licence['session_id'] !== '') {
+            $request['sessionId'] = $licence['session_id'];
+        }
+        return ark_signer_grant($installId, 'confirm', $customerId, ARK_SIGNER_CONFIRM_KEEP, $request);
+    }
     $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
     if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
         return null;
@@ -1358,10 +1618,22 @@ function ark_phone_addon_cents(): ?int
  * add-on with a subscription of its own, which no licence key carries: payload base64url JSON
  * {v, action "addons", customer, installId, addons, at}, a dot, and the Ed25519 signature with the
  * licence key, like the confirmation. The app trusts it for that install only, and only for a few
- * days, so it lapses by itself once renew/ stops sending it. Null when this server cannot sign.
+ * days, so it lapses by itself once renew/ stops sending it. From the signer when `signer_url` is
+ * set, which checks `$subscriptionId` with Stripe. Null when nothing could be signed.
  */
-function ark_sign_addons(string $customerId, string $installId, array $addons): ?string
+function ark_sign_addons(string $customerId, string $installId, array $addons, ?string $subscriptionId = null): ?string
 {
+    if (ark_signer_on()) {
+        if ($subscriptionId === null || strpos($subscriptionId, 'sub_') !== 0) {
+            return null;
+        }
+        return ark_signer_grant($installId, 'addons', $customerId, ARK_SIGNER_ADDONS_KEEP, [
+            'customer' => $customerId,
+            'installId' => $installId,
+            'addons' => array_values($addons),
+            'subscriptionId' => $subscriptionId,
+        ]);
+    }
     $secret = base64_decode((string) ark_config('license_secret_key', ''), true);
     if ($secret === false || strlen($secret) !== 64 || !function_exists('sodium_crypto_sign_detached')) {
         return null;
@@ -1376,6 +1648,27 @@ function ark_sign_addons(string $customerId, string $installId, array $addons): 
     ];
     $encoded = ark_base64url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     return $encoded . '.' . ark_base64url(sodium_crypto_sign_detached($encoded, $secret));
+}
+
+/**
+ * Records which key signed the licence an install proved itself with (17 Dec 2026): 'old' or 'new',
+ * on its row in `installs`, for the board's count of installs still on the old key. Nothing for a
+ * proof that is not a licence key.
+ */
+function ark_note_licence_key(PDO $db, string $installId, $proof): void
+{
+    if (!is_array($proof) || ($proof['kind'] ?? '') !== 'code' || !is_string($proof['payload'] ?? null) || !is_string($proof['signature'] ?? null)) {
+        return;
+    }
+    $json = ark_base64url_decode($proof['payload']);
+    $code = $json === false ? null : json_decode($json, true);
+    if (!is_array($code) || ($code['action'] ?? '') !== 'license') {
+        return;
+    }
+    $kind = ark_licence_key_kind($proof['payload'], $proof['signature']);
+    if ($kind !== null) {
+        $db->prepare('UPDATE installs SET licence_key = ? WHERE install_id = ?')->execute([$kind, $installId]);
+    }
 }
 
 /**
