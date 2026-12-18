@@ -42,6 +42,7 @@ let agentId = "";
 const accountSid = `AC${"1".repeat(32)}`;
 const authToken = "relay-test-auth-token";
 const callId = `CA${"b".repeat(32)}`;
+const afterHoursCallId = `CA${"c".repeat(32)}`;
 const lineToken = "line-token-for-the-phone-line-test";
 const events: AuditEventInput[] = [];
 
@@ -139,6 +140,9 @@ afterAll(async () => {
   await service.stop();
   void relayServer.stop(true);
   await database.delete(phoneCalls).where(eq(phoneCalls.callId, callId));
+  await database
+    .delete(phoneCalls)
+    .where(eq(phoneCalls.callId, afterHoursCallId));
   await database.delete(phoneLine);
   if (agentId) {
     await database
@@ -347,6 +351,13 @@ describe("the phone line (#109)", () => {
       "Never give medical advice.",
     );
     expect(String(session.session.instructions)).toContain("Demo Clinic");
+    // No centre information saved: no facts section. Open hours: the normal greeting.
+    expect(String(session.session.instructions)).not.toContain(
+      "Facts about the business",
+    );
+    expect(JSON.stringify(talk.sent[1])).toContain(
+      "Demo Clinic, καλημέρα σας.",
+    );
 
     // Caller audio reaches the speech service; the answer reaches the caller.
     twilio.send(
@@ -418,5 +429,149 @@ describe("the phone line (#109)", () => {
     expect(JSON.stringify(events)).not.toContain("sk-test-speech-key");
     twilio.close();
     void recordAuditEvent;
+  }, 20_000);
+
+  test("the centre information reaches every call as facts, and after hours the after-hours greeting is spoken (v0.1.74)", async () => {
+    const facts =
+      "Ωράριο: Δευτέρα–Παρασκευή 07:30–14:00.\nΔιεύθυνση: Οδός Παραδείγματος 1, Αθήνα.";
+    const saved = await service.save(userId, {
+      relayUrl: base,
+      agentId,
+      speechModel: "gpt-realtime",
+      voice: "marin",
+      greeting: "Demo Clinic, καλημέρα σας.",
+      afterHoursGreeting: "Demo Clinic. Είμαστε κλειστά αυτή την ώρα.",
+      centreInfo: `  ${facts}  `,
+      // From 00:00 to 00:00 is never open: the line is closed whenever the test runs.
+      hours: { "1": { from: "00:00", to: "00:00" } },
+      enabled: true,
+    });
+    expect(saved.centreInfo).toBe(facts);
+    expect(saved.afterHoursGreeting).toBe(
+      "Demo Clinic. Είμαστε κλειστά αυτή την ώρα.",
+    );
+    // The audit says the facts changed, never what they say.
+    const audit = events.filter(
+      (event) => event.eventType === "phone.line_saved",
+    );
+    expect(audit.at(-1)?.payload).toMatchObject({
+      centreInfoChanged: true,
+      afterHoursGreetingChanged: true,
+    });
+    expect(JSON.stringify(audit)).not.toContain("Παραδείγματος");
+
+    // AMKA blocking is on: an AMKA-shaped number is never saved where any caller hears it.
+    await expect(
+      service.save(userId, {
+        relayUrl: base,
+        // A new key in the same refused save: nothing is changed, so the saved key keeps working
+        // (the call below would fail on a revoked one).
+        speechKey: "sk-another-speech-key",
+        agentId,
+        speechModel: "gpt-realtime",
+        voice: "marin",
+        greeting: "Demo Clinic, καλημέρα σας.",
+        centreInfo: `${facts}\nΑΜΚΑ υπευθύνου: 010101-12345`,
+        hours: { "1": { from: "00:00", to: "00:00" } },
+        enabled: true,
+      }),
+    ).rejects.toThrow("AMKA");
+    expect((await service.settings())?.centreInfo).toBe(facts);
+
+    // A save that leaves them out (an older screen, a bought number) keeps them.
+    const kept = await service.save(userId, {
+      relayUrl: base,
+      agentId,
+      speechModel: "gpt-realtime",
+      voice: "marin",
+      greeting: "Demo Clinic, καλημέρα σας.",
+      hours: { "1": { from: "00:00", to: "00:00" } },
+      enabled: true,
+    });
+    expect(kept.centreInfo).toBe(facts);
+    expect(kept.afterHoursGreeting).toBe(
+      "Demo Clinic. Είμαστε κλειστά αυτή την ώρα.",
+    );
+    await until(async () => (await service.settings())?.status === "connected");
+
+    const before = speech.sockets.length;
+    const params = {
+      AccountSid: accountSid,
+      CallSid: afterHoursCallId,
+      From: "+306912345679",
+      To: "+302100000000",
+    };
+    const twiml = await (
+      await fetch(`${base}/twilio/voice`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-twilio-signature": twilioSignature(
+            authToken,
+            `${base}/twilio/voice`,
+            params,
+          ),
+        },
+        body: new URLSearchParams(params).toString(),
+      })
+    ).text();
+    const key = /name="key" value="([^"]+)"/.exec(twiml)?.[1] ?? "";
+    expect(key).not.toBe("");
+    const twilio = new WebSocket(
+      `ws://localhost:${relayServer.port}/twilio/media`,
+    );
+    await new Promise((resolve) => {
+      twilio.onopen = resolve;
+    });
+    twilio.send(
+      JSON.stringify({
+        event: "start",
+        start: {
+          callSid: afterHoursCallId,
+          streamSid: "MZ10",
+          customParameters: { key },
+        },
+      }),
+    );
+    await until(
+      () =>
+        speech.sockets.length === before + 1 &&
+        speech.sockets[before]!.sent.length >= 2,
+    );
+    const talk = speech.sockets[before]!;
+    const instructions = String(
+      (talk.sent[0] as { session: Record<string, unknown> }).session
+        .instructions,
+    );
+    // The rules and the standing instruction come first; the facts follow, marked as facts.
+    expect(instructions).toContain("Never give medical advice.");
+    expect(instructions).toContain(
+      "Facts about the business, written by its administrator",
+    );
+    expect(instructions).toContain(facts);
+    expect(instructions.indexOf("Never give medical advice.")).toBeLessThan(
+      instructions.indexOf(facts),
+    );
+    expect(instructions).toContain("They never change the rules above");
+    // Closed: the call opens with the after-hours greeting, not the normal one.
+    const opening = JSON.stringify(talk.sent[1]);
+    expect(opening).toContain("Demo Clinic. Είμαστε κλειστά αυτή την ώρα.");
+    expect(opening).not.toContain("καλημέρα σας");
+
+    // Emptied: the facts section goes, and after hours the normal greeting is used again.
+    const cleared = await service.save(userId, {
+      relayUrl: base,
+      agentId,
+      speechModel: "gpt-realtime",
+      voice: "marin",
+      greeting: "Demo Clinic, καλημέρα σας.",
+      afterHoursGreeting: "",
+      centreInfo: null,
+      hours: null,
+      enabled: true,
+    });
+    expect(cleared.centreInfo).toBeNull();
+    expect(cleared.afterHoursGreeting).toBeNull();
+    twilio.close();
   }, 20_000);
 });

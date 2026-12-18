@@ -14,6 +14,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Phone approval has a real switch: Admin, then Phone approval.** It needs the phone answering add-on and a phone line set up; until then the switch shows off, with what it needs. Every change is in Admin, then Audit. Settings, then Phone approval now tells an administrator where the switch is, and tells anyone else which administrators can turn it on.
 - **Every digital employee knows the phone add-on:** incoming calls, outgoing calls, how to buy it, that an administrator allows outgoing calls under Settings, then Connect your Data, then Phone line, and that each call waits for the person's approval in Requests. Refusals about outgoing calls and the phone balance name that same place, not "Settings, then Phone line", which never existed.
 
+## 0.1.74
+
+### The phone agents know the centre (Amgad, 18 Dec 2026, #149)
+
+In Settings, then Connect your Data, then Phone line, for each number:
+
+- **Centre information**, up to 4,000 characters: branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to the usual questions. Only an administrator can save it. The phone agents get it on every call, after their rules and standing instruction, marked as facts for answering callers that never change those rules. It is a setting on this computer, not part of a signed trial file, so it can be kept up to date without re-signing. Write only what any caller may hear. The audit log records that it changed, never what it says.
+- **After-hours greeting**, up to 300 characters. Outside the opening hours set on the number, the call opens with it. Left empty, the normal greeting is used, as before.
+- Hidden control and formatting characters (direction marks, zero-width and tag characters) are refused in both greetings and the centre information, so what the administrator reads back is what the agent gets.
+- While AMKA blocking is on, an AMKA-shaped number is refused in the greetings and the centre information, since any caller can hear them.
+
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 
 Only BlackArk's phone service changes; the app does not, and needs no update.

@@ -18,6 +18,9 @@ export type PhoneLine = {
   speechModel: string;
   voice: string;
   greeting: string;
+  /** Missing on servers before v0.1.74. */
+  afterHoursGreeting?: string | null;
+  centreInfo?: string | null;
   hours: PhoneLineHours | null;
   enabled: boolean;
   status: "connected" | "connecting" | "off" | "refused";

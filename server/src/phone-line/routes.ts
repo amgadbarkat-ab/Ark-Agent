@@ -11,6 +11,7 @@ import { z } from "zod";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import { PhoneNumberNotReadyError, type PhoneNumberService } from "./numbers";
 import {
+  CENTRE_INFO_MAX,
   isLineId,
   MAX_ANSWERING,
   PhoneLineRefusedError,
@@ -21,6 +22,21 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const day = z
   .strictObject({ from: time, to: time })
   .refine((d) => d.from < d.to);
+
+const CENTRE_INFO_TOO_LONG =
+  "The centre information is at most 4,000 characters.";
+const AFTER_HOURS_TOO_LONG =
+  "The after-hours greeting is at most 300 characters.";
+const HIDDEN_CHARACTERS =
+  "Remove the hidden characters from the greeting, the after-hours greeting or the centre information.";
+/**
+ * Text a person typed: no control characters but tab and new lines, and no invisible formatting
+ * (Unicode Cf: direction marks, zero-width characters, tag characters, the soft hyphen) or line and
+ * paragraph separators, any of which could hide words from the administrator reading it back.
+ */
+function plainText(value: string): boolean {
+  return !/[\p{Cf}\p{Zl}\p{Zp}]|(?![\t\n\r])\p{Cc}/u.test(value);
+}
 
 const body = z.strictObject({
   relayUrl: z.string().trim().url().max(300),
@@ -37,7 +53,26 @@ const body = z.strictObject({
     .string()
     .trim()
     .regex(/^[A-Za-z0-9_-]{1,40}$/),
-  greeting: z.string().trim().min(1).max(300),
+  greeting: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine(plainText, HIDDEN_CHARACTERS),
+  afterHoursGreeting: z
+    .string()
+    .trim()
+    .max(300, AFTER_HOURS_TOO_LONG)
+    .refine(plainText, HIDDEN_CHARACTERS)
+    .nullable()
+    .optional(),
+  centreInfo: z
+    .string()
+    .trim()
+    .max(CENTRE_INFO_MAX, CENTRE_INFO_TOO_LONG)
+    .refine(plainText, HIDDEN_CHARACTERS)
+    .nullable()
+    .optional(),
   hours: z
     .strictObject({
       "0": day.optional(),
@@ -99,6 +134,18 @@ export function createPhoneLineRoutes(options: {
   const INVALID =
     "Check the relay address, the employee, the voice, the greeting and the hours.";
 
+  /** The two free-text fields say what is wrong with them; anything else gets the general line. */
+  const invalid = (error: z.ZodError) => {
+    const own = error.issues.find(
+      (issue) =>
+        (issue.path[0] === "centreInfo" ||
+          issue.path[0] === "afterHoursGreeting" ||
+          (issue.path[0] === "greeting" && issue.code === "custom")) &&
+        issue.code !== "invalid_type",
+    );
+    return own ? own.message : INVALID;
+  };
+
   /** Saves one line from the request, or answers why not. */
   async function saveFrom(
     context: Context<{ Variables: AppVariables }>,
@@ -107,7 +154,8 @@ export function createPhoneLineRoutes(options: {
     ) => ReturnType<PhoneLineService["save"]>,
   ) {
     const parsed = body.safeParse(await context.req.json().catch(() => null));
-    if (!parsed.success) return context.json({ error: INVALID }, 400);
+    if (!parsed.success)
+      return context.json({ error: invalid(parsed.error) }, 400);
     try {
       return context.json({ line: await write(parsed.data) });
     } catch (error) {
@@ -201,7 +249,8 @@ export function createPhoneLineRoutes(options: {
     const parsed = body
       .omit({ lineToken: true })
       .safeParse(await context.req.json().catch(() => null));
-    if (!parsed.success) return context.json({ error: INVALID }, 400);
+    if (!parsed.success)
+      return context.json({ error: invalid(parsed.error) }, 400);
     try {
       return context.json({
         line: await numbers.setUp(context.var.actor.id, id, parsed.data),
