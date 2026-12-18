@@ -130,6 +130,13 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η αλλαγή για τις εξερχόμενες κλήσεις.",
   "Not answered": "Δεν απάντησε",
   "Outgoing call": "Εξερχόμενη κλήση",
+  // Refusals an employee passes on as they are (#53)
+  'Outgoing calls are not allowed here. An administrator allows them with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line.':
+    "Οι εξερχόμενες κλήσεις δεν επιτρέπονται εδώ. Τις επιτρέπει ένας διαχειριστής με το «Να επιτρέπονται εξερχόμενες κλήσεις» στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  'Outgoing calls are switched off. An administrator allows them with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line.':
+    "Οι εξερχόμενες κλήσεις είναι απενεργοποιημένες. Τις επιτρέπει ένας διαχειριστής με το «Να επιτρέπονται εξερχόμενες κλήσεις» στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  "The phone balance cannot pay for a call. An administrator adds phone time under Settings, then Connect your Data, then Phone line.":
+    "Το υπόλοιπο τηλεφώνου δεν επαρκεί για κλήση. Ένας διαχειριστής προσθέτει χρόνο ομιλίας στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
   // v0.1.74 (Amgad 18 Dec 2026): the centre information and the after-hours greeting.
   "After-hours greeting": "Χαιρετισμός εκτός ωραρίου",
   "Leave empty to use the greeting above":

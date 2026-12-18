@@ -10,6 +10,7 @@ import {
   IconKey,
   IconLayoutGrid,
   IconListDetails,
+  IconPhoneCall,
   IconPuzzle,
   IconShieldCheck,
   IconUsers,
@@ -84,6 +85,11 @@ const GROUPS: {
         title: tNow("UI Components"),
         icon: IconLayoutGrid,
         linkOptions: { to: "/admin/components" },
+      },
+      {
+        title: tNow("Phone approval"),
+        icon: IconPhoneCall,
+        linkOptions: { to: "/admin/phone-approval" },
       },
       {
         title: tNow("Playground"),
