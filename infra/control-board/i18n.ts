@@ -14,8 +14,8 @@ export const EL: Record<string, string> = {
     "Ενεργές εγκαταστάσεις (εμφανίστηκαν τις τελευταίες 7 ημέρες) ακόμη με το παλιό κλειδί άδειας: {count}",
   "Active installs on the new licence key: {count}":
     "Ενεργές εγκαταστάσεις με το νέο κλειδί άδειας: {count}",
-  "The app stops trusting the old key in v0.1.75 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.":
-    "Η εφαρμογή παύει να εμπιστεύεται το παλιό κλειδί στην έκδοση v0.1.75 (29 Δεκ 2026). Μια εγκατάσταση που το έχει ακόμη ανανεώνεται τότε με το νέο κλειδί μόλις συνδεθεί ξανά με το blackark.uk.",
+  "The app stops trusting the old key in v0.1.76 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.":
+    "Η εφαρμογή παύει να εμπιστεύεται το παλιό κλειδί στην έκδοση v0.1.76 (29 Δεκ 2026). Μια εγκατάσταση που το έχει ακόμη ανανεώνεται τότε με το νέο κλειδί μόλις συνδεθεί ξανά με το blackark.uk.",
   How: "Πώς",
   Seats: "Θέσεις",
   "Add-ons": "Πρόσθετα",

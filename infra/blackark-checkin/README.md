@@ -246,7 +246,7 @@ itself.
 - `…/checkin/renew/`: where the app asks once a day. It answers `{"key": …}` when a longer-lasting
   key exists for that customer, and `{}` otherwise.
 
-**From v0.1.74 the licence signer signs, not this server** (Move 1, `infra/licence-signer/README.md`):
+**From v0.1.75 the licence signer signs, not this server** (Move 1, `infra/licence-signer/README.md`):
 with `signer_url`, `signer_secret`, `signer_public_key` and `signer_admin_token` set in `config.php`,
 every licence, re-signing, confirmation and add-on grant is asked of it, and nothing is signed here.
 When it cannot be reached, nothing is signed and the key on file works until its end. Once it is set,

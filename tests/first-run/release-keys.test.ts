@@ -1,7 +1,7 @@
 /**
  * A release must trust the licence signer's public key (Move 1; Amgad, 16-17 Dec 2026).
  *
- * From v0.1.74 every licence, renewal and confirmation is signed by BlackArk's licence signer, with a
+ * From v0.1.75 every licence, renewal and confirmation is signed by BlackArk's licence signer, with a
  * key COO makes (infra/licence-signer/new-key.ts). Until its public key is pasted into
  * shared/license-public-key.ts, a placeholder stands there, and an app built with it would refuse
  * every licence the signer signs: every paying customer would be locked out at their next renewal.

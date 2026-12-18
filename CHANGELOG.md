@@ -10,12 +10,23 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Licences are signed by BlackArk's licence signer, with a new key (Move 1; Amgad, 16-17 Dec 2026)
 
-- **The app trusts the licence signer's new key, next to the old one** (v0.1.74). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.
+- **The app trusts the licence signer's new key, next to the old one** (v0.1.75). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.
 - **Every install moves to the new key by itself.** At its next renewal (every few minutes while it runs) an install gets the same licence, with the same end, signed with the new key. Nothing to type, and nothing changes for the customer.
-- **The old key is dropped in v0.1.75 (29 Dec 2026).** An install that is still on an old-key licence after that is renewed onto the new key the next time it reaches BlackArk: its old licence is still accepted as proof of who it is.
+- **The old key is dropped in v0.1.76 (29 Dec 2026).** An install that is still on an old-key licence after that is renewed onto the new key the next time it reaches BlackArk: its old licence is still accepted as proof of who it is.
 - **If the signer cannot be reached, nothing is signed and nothing stops at once:** the licence on file works until its own end, and the last confirmation keeps counting its 3 days.
 - **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
 - **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
+
+## 0.1.74
+
+### The phone agents know the centre (Amgad, 18 Dec 2026, #149)
+
+In Settings, then Connect your Data, then Phone line, for each number:
+
+- **Centre information**, up to 4,000 characters: branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to the usual questions. Only an administrator can save it. The phone agents get it on every call, after their rules and standing instruction, marked as facts for answering callers that never change those rules. It is a setting on this computer, not part of a signed trial file, so it can be kept up to date without re-signing. Write only what any caller may hear. The audit log records that it changed, never what it says.
+- **After-hours greeting**, up to 300 characters. Outside the opening hours set on the number, the call opens with it. Left empty, the normal greeting is used, as before.
+- Hidden control and formatting characters (direction marks, zero-width and tag characters) are refused in both greetings and the centre information, so what the administrator reads back is what the agent gets.
+- While AMKA blocking is on, an AMKA-shaped number is refused in the greetings and the centre information, since any caller can hear them.
 
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 
