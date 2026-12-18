@@ -464,6 +464,9 @@ describe("the phone line (#109)", () => {
     await expect(
       service.save(userId, {
         relayUrl: base,
+        // A new key in the same refused save: nothing is changed, so the saved key keeps working
+        // (the call below would fail on a revoked one).
+        speechKey: "sk-another-speech-key",
         agentId,
         speechModel: "gpt-realtime",
         voice: "marin",

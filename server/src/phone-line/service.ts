@@ -471,6 +471,37 @@ export function createPhoneLineService(
         "Enter the line token and the speech key.",
       );
     }
+    /** Left out keeps what is saved; empty clears it. */
+    const optionalText = (
+      given: string | null | undefined,
+      saved: string | null | undefined,
+      max: number,
+    ) =>
+      given === undefined
+        ? (saved ?? null)
+        : given?.trim()
+          ? given.trim().slice(0, max)
+          : null;
+    const afterHoursGreeting = optionalText(
+      input.afterHoursGreeting,
+      existing?.afterHoursGreeting,
+      300,
+    );
+    const centreInfo = optionalText(
+      input.centreInfo,
+      existing?.centreInfo,
+      CENTRE_INFO_MAX,
+    );
+    // Checked before any key is stored, so a refused save changes nothing.
+    // Everything here is spoken to any caller: no AMKA in it while AMKA blocking is on.
+    if (
+      [input.greeting, afterHoursGreeting, centreInfo].some(
+        (text) => text && looksLikeAmka(text),
+      ) &&
+      (await dependencies.blockAmka())
+    ) {
+      throw new PhoneLineRefusedError(AMKA_IN_TEXT);
+    }
     const lineCredentialId = input.lineToken
       ? await storeSecret(lineId, "line-token", input.lineToken)
       : (existing?.lineCredentialId as string);
@@ -494,36 +525,6 @@ export function createPhoneLineService(
         "speech-key",
         await secret(other.speechCredentialId),
       );
-    }
-    /** Left out keeps what is saved; empty clears it. */
-    const optionalText = (
-      given: string | null | undefined,
-      saved: string | null | undefined,
-      max: number,
-    ) =>
-      given === undefined
-        ? (saved ?? null)
-        : given?.trim()
-          ? given.trim().slice(0, max)
-          : null;
-    const afterHoursGreeting = optionalText(
-      input.afterHoursGreeting,
-      existing?.afterHoursGreeting,
-      300,
-    );
-    const centreInfo = optionalText(
-      input.centreInfo,
-      existing?.centreInfo,
-      CENTRE_INFO_MAX,
-    );
-    // Everything here is spoken to any caller: no AMKA in it while AMKA blocking is on.
-    if (
-      [input.greeting, afterHoursGreeting, centreInfo].some(
-        (text) => text && looksLikeAmka(text),
-      ) &&
-      (await dependencies.blockAmka())
-    ) {
-      throw new PhoneLineRefusedError(AMKA_IN_TEXT);
     }
     const values = {
       id: lineId,
