@@ -690,7 +690,7 @@ function LineCard({
             />
             <p className="text-muted-foreground text-xs">
               {t(
-                "The phone agents read this on every call, as facts for answering callers. Write only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.",
+                "The phone agents read this on every call, as facts for answering callers. Write facts and answers, not orders, and only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.",
                 {
                   count: form.centreInfo.length.toLocaleString(dateLocale()),
                   max: CENTRE_INFO_MAX.toLocaleString(dateLocale()),

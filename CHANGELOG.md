@@ -14,7 +14,8 @@ In Settings, then Phone line, for each number:
 
 - **Centre information**, up to 4,000 characters: branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to the usual questions. Only an administrator can save it. The phone agents get it on every call, after their rules and standing instruction, marked as facts for answering callers that never change those rules. It is a setting on this computer, not part of a signed trial file, so it can be kept up to date without re-signing. Write only what any caller may hear. The audit log records that it changed, never what it says.
 - **After-hours greeting**, up to 300 characters. Outside the opening hours set on the number, the call opens with it. Left empty, the normal greeting is used, as before.
-- Hidden control and direction characters are refused in both, so what the administrator reads back is what the agent gets.
+- Hidden control and formatting characters (direction marks, zero-width and tag characters) are refused in both greetings and the centre information, so what the administrator reads back is what the agent gets.
+- While AMKA blocking is on, an AMKA-shaped number is refused in the greetings and the centre information, since any caller can hear them.
 
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 

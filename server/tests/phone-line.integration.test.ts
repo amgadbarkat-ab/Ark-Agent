@@ -460,6 +460,21 @@ describe("the phone line (#109)", () => {
     });
     expect(JSON.stringify(audit)).not.toContain("Παραδείγματος");
 
+    // AMKA blocking is on: an AMKA-shaped number is never saved where any caller hears it.
+    await expect(
+      service.save(userId, {
+        relayUrl: base,
+        agentId,
+        speechModel: "gpt-realtime",
+        voice: "marin",
+        greeting: "Demo Clinic, καλημέρα σας.",
+        centreInfo: `${facts}\nΑΜΚΑ υπευθύνου: 010101-12345`,
+        hours: { "1": { from: "00:00", to: "00:00" } },
+        enabled: true,
+      }),
+    ).rejects.toThrow("AMKA");
+    expect((await service.settings())?.centreInfo).toBe(facts);
+
     // A save that leaves them out (an older screen, a bought number) keeps them.
     const kept = await service.save(userId, {
       relayUrl: base,

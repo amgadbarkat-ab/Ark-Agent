@@ -46,6 +46,7 @@ import {
   startCallBridge,
   startScriptedCall,
 } from "./bridge";
+import { looksLikeAmka } from "../plugins/mailbox";
 import type { DialOutcome, OutgoingDial } from "./call-tool";
 
 /** The administrator's switches (v0.1.72). */
@@ -83,6 +84,8 @@ export const NOT_ORDERED =
 const LOCK_KEY = 7_109_000_001;
 /** The centre information's limit (v0.1.74): about two pages, read on every call. */
 export const CENTRE_INFO_MAX = 4000;
+const AMKA_IN_TEXT =
+  "Remove the AMKA-like number: the greetings and the centre information are read to any caller.";
 
 export type PhoneLineInput = {
   relayUrl: string;
@@ -513,6 +516,15 @@ export function createPhoneLineService(
       existing?.centreInfo,
       CENTRE_INFO_MAX,
     );
+    // Everything here is spoken to any caller: no AMKA in it while AMKA blocking is on.
+    if (
+      [input.greeting, afterHoursGreeting, centreInfo].some(
+        (text) => text && looksLikeAmka(text),
+      ) &&
+      (await dependencies.blockAmka())
+    ) {
+      throw new PhoneLineRefusedError(AMKA_IN_TEXT);
+    }
     const values = {
       id: lineId,
       name: (input.name ?? existing?.name ?? "").trim().slice(0, 60),

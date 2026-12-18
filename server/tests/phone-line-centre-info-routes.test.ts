@@ -89,6 +89,25 @@ describe("the centre information and the after-hours greeting", () => {
     );
     expect((await put({ centreInfo: "Γραμμή\u0000κρυφή" })).status).toBe(400);
     expect((await put({ centreInfo: "Γραμμή\u202Eκρυφή" })).status).toBe(400);
+    // Every invisible formatting character, not a hand-made list (Security Engineer, v0.1.74 Low 1).
+    for (const hidden of [
+      "\u{E0041}", // a tag character
+      "\u061C", // Arabic letter mark
+      "\u2060", // word joiner
+      "\u00AD", // soft hyphen
+      "\u0085", // a C1 control
+      "\u2028", // line separator
+    ]) {
+      const response = await put({ centreInfo: `Γραμμή${hidden}κρυφή` });
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { error: string }).error).toContain(
+        "hidden characters",
+      );
+    }
+    expect((await put({ afterHoursGreeting: "Κλειστά\u2060." })).status).toBe(
+      400,
+    );
+    expect((await put({ greeting: "Καλημέρα\u202Eσας." })).status).toBe(400);
     expect(saved).toHaveLength(1);
   });
 

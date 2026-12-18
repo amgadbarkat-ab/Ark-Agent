@@ -137,12 +137,14 @@ export const EL_PHONE_LINE: Record<string, string> = {
   "Centre information": "Πληροφορίες κέντρου",
   "Branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to usual questions.":
     "Καταστήματα και διευθύνσεις, ωράριο, πώς παραλαμβάνονται τα αποτελέσματα, προετοιμασία για τις συνηθισμένες εξετάσεις, εγκεκριμένες απαντήσεις στις συνηθισμένες ερωτήσεις.",
-  "The phone agents read this on every call, as facts for answering callers. Write only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.":
-    "Οι τηλεφωνικοί υπάλληλοι τα διαβάζουν σε κάθε κλήση, ως στοιχεία για να απαντούν στους καλούντες. Γράψτε μόνο ό,τι μπορεί να ακούσει οποιοσδήποτε καλών: χωρίς προσωπικά στοιχεία, κωδικούς ή κλειδιά. {count} από {max} χαρακτήρες.",
+  "The phone agents read this on every call, as facts for answering callers. Write facts and answers, not orders, and only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.":
+    "Οι τηλεφωνικοί υπάλληλοι τα διαβάζουν σε κάθε κλήση, ως στοιχεία για να απαντούν στους καλούντες. Γράψτε στοιχεία και απαντήσεις, όχι εντολές, και μόνο ό,τι μπορεί να ακούσει οποιοσδήποτε καλών: χωρίς προσωπικά στοιχεία, κωδικούς ή κλειδιά. {count} από {max} χαρακτήρες.",
   "The centre information is at most 4,000 characters.":
     "Οι πληροφορίες κέντρου είναι έως 4.000 χαρακτήρες.",
   "The after-hours greeting is at most 300 characters.":
     "Ο χαιρετισμός εκτός ωραρίου είναι έως 300 χαρακτήρες.",
-  "Remove the hidden characters from the centre information or the after-hours greeting.":
-    "Αφαιρέστε τους κρυφούς χαρακτήρες από τις πληροφορίες κέντρου ή τον χαιρετισμό εκτός ωραρίου.",
+  "Remove the hidden characters from the greeting, the after-hours greeting or the centre information.":
+    "Αφαιρέστε τους κρυφούς χαρακτήρες από τον χαιρετισμό, τον χαιρετισμό εκτός ωραρίου ή τις πληροφορίες κέντρου.",
+  "Remove the AMKA-like number: the greetings and the centre information are read to any caller.":
+    "Αφαιρέστε τον αριθμό που μοιάζει με ΑΜΚΑ: οι χαιρετισμοί και οι πληροφορίες κέντρου διαβάζονται σε οποιονδήποτε καλεί.",
 };

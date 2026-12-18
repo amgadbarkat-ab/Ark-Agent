@@ -28,25 +28,14 @@ const CENTRE_INFO_TOO_LONG =
 const AFTER_HOURS_TOO_LONG =
   "The after-hours greeting is at most 300 characters.";
 const HIDDEN_CHARACTERS =
-  "Remove the hidden characters from the centre information or the after-hours greeting.";
+  "Remove the hidden characters from the greeting, the after-hours greeting or the centre information.";
 /**
- * Text a person typed: no control characters but new lines and tabs, and no invisible direction or
- * zero-width marks that could hide words from the administrator reading it back.
+ * Text a person typed: no control characters but tab and new lines, and no invisible formatting
+ * (Unicode Cf: direction marks, zero-width characters, tag characters, the soft hyphen) or line and
+ * paragraph separators, any of which could hide words from the administrator reading it back.
  */
 function plainText(value: string): boolean {
-  for (const character of value) {
-    const code = character.codePointAt(0) ?? 0;
-    const control =
-      (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
-      code === 0x7f;
-    const invisible =
-      (code >= 0x200b && code <= 0x200f) ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069) ||
-      code === 0xfeff;
-    if (control || invisible) return false;
-  }
-  return true;
+  return !/[\p{Cf}\p{Zl}\p{Zp}]|(?![\t\n\r])\p{Cc}/u.test(value);
 }
 
 const body = z.strictObject({
@@ -64,7 +53,12 @@ const body = z.strictObject({
     .string()
     .trim()
     .regex(/^[A-Za-z0-9_-]{1,40}$/),
-  greeting: z.string().trim().min(1).max(300),
+  greeting: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine(plainText, HIDDEN_CHARACTERS),
   afterHoursGreeting: z
     .string()
     .trim()
@@ -145,7 +139,8 @@ export function createPhoneLineRoutes(options: {
     const own = error.issues.find(
       (issue) =>
         (issue.path[0] === "centreInfo" ||
-          issue.path[0] === "afterHoursGreeting") &&
+          issue.path[0] === "afterHoursGreeting" ||
+          (issue.path[0] === "greeting" && issue.code === "custom")) &&
         issue.code !== "invalid_type",
     );
     return own ? own.message : INVALID;
