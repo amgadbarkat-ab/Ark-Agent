@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { formatEur } from "@/lib/account/queries";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { openInBrowser } from "@/lib/external-links";
@@ -48,12 +49,17 @@ type Form = {
   speechModel: string;
   voice: string;
   greeting: string;
+  afterHoursGreeting: string;
+  centreInfo: string;
   weekdayFrom: string;
   weekdayTo: string;
   saturdayFrom: string;
   saturdayTo: string;
   enabled: boolean;
 };
+
+/** The centre information's limit, as the server holds it (v0.1.74). */
+const CENTRE_INFO_MAX = 4000;
 
 /** BlackArk's phone relay on Cloudflare Workers (19 Nov), where a new line connects by default. */
 export const BLACKARK_RELAY_URL = "https://blackark-phone.blackark.workers.dev";
@@ -67,6 +73,8 @@ const EMPTY: Form = {
   speechModel: "gpt-realtime",
   voice: "marin",
   greeting: "",
+  afterHoursGreeting: "",
+  centreInfo: "",
   weekdayFrom: "",
   weekdayTo: "",
   saturdayFrom: "",
@@ -85,6 +93,8 @@ function formFrom(line: PhoneLine): Form {
     speechModel: line.speechModel,
     voice: line.voice,
     greeting: line.greeting,
+    afterHoursGreeting: line.afterHoursGreeting ?? "",
+    centreInfo: line.centreInfo ?? "",
     weekdayFrom: weekday?.from ?? "",
     weekdayTo: weekday?.to ?? "",
     saturdayFrom: saturday?.from ?? "",
@@ -547,6 +557,8 @@ function LineCard({
               speechModel: form.speechModel.trim(),
               voice: form.voice.trim(),
               greeting: form.greeting.trim(),
+              afterHoursGreeting: form.afterHoursGreeting.trim(),
+              centreInfo: form.centreInfo.trim(),
               hours: hoursFrom(form),
               enabled: form.enabled,
             };
@@ -571,6 +583,8 @@ function LineCard({
                   speechModel: form.speechModel.trim(),
                   voice: form.voice.trim(),
                   greeting: form.greeting.trim(),
+                  afterHoursGreeting: form.afterHoursGreeting.trim(),
+                  centreInfo: form.centreInfo.trim(),
                   hours: hoursFrom(form),
                   enabled: form.enabled,
                 },
@@ -655,6 +669,35 @@ function LineCard({
           })}
           {text("saturdayFrom", t("Saturday, from"), { placeholder: "" })}
           {text("saturdayTo", t("Saturday, until"), { placeholder: "" })}
+          <div className="@min-[36rem]:col-span-2">
+            {text("afterHoursGreeting", t("After-hours greeting"), {
+              placeholder: t("Leave empty to use the greeting above"),
+            })}
+          </div>
+          <div className="flex flex-col gap-1 @min-[36rem]:col-span-2">
+            <Label htmlFor={`${id}-centreInfo`}>
+              {t("Centre information")}
+            </Label>
+            <Textarea
+              id={`${id}-centreInfo`}
+              maxLength={CENTRE_INFO_MAX}
+              onChange={(event) => set("centreInfo")(event.target.value)}
+              placeholder={t(
+                "Branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to usual questions.",
+              )}
+              rows={6}
+              value={form.centreInfo}
+            />
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "The phone agents read this on every call, as facts for answering callers. Write facts and answers, not orders, and only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.",
+                {
+                  count: form.centreInfo.length.toLocaleString(dateLocale()),
+                  max: CENTRE_INFO_MAX.toLocaleString(dateLocale()),
+                },
+              )}
+            </p>
+          </div>
           <label className="flex items-center gap-2 text-sm @min-[36rem]:col-span-2">
             <input
               checked={form.enabled}
@@ -687,7 +730,7 @@ function LineCard({
           </div>
           <p className="text-muted-foreground text-xs @min-[36rem]:col-span-2">
             {t(
-              "Outside the hours, the employee says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.",
+              "Outside the hours, the employee opens with the after-hours greeting, says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.",
             )}
           </p>
           {save.error || setUp.error ? (

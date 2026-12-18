@@ -61,6 +61,16 @@ export const phoneLine = pgTable("phone_line", {
   greeting: text("greeting").notNull(),
   /** Null: always open. */
   hours: jsonb("hours").$type<PhoneLineHours>(),
+  /**
+   * The greeting outside the opening hours (v0.1.74, Amgad 18 Dec 2026). Null: the normal greeting.
+   */
+  afterHoursGreeting: text("after_hours_greeting"),
+  /**
+   * Facts about the business for answering callers (v0.1.74, Amgad 18 Dec 2026): branches,
+   * addresses, hours notes, approved answers. Written by an administrator, at most 4,000 characters,
+   * and given to the phone agent on every call as information, never as instructions.
+   */
+  centreInfo: text("centre_info"),
   enabled: boolean("enabled").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()

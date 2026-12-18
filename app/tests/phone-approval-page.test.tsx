@@ -13,7 +13,7 @@ import { Route } from "@/routes/_authed/settings/phone-approval";
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
 afterEach(() => queryClient.clear());
-// The tests turn retrying off on the app's one client; it is put back so no other file inherits that.
+// The query client is shared by every test file in the run: give back its defaults.
 const originalDefaults = queryClient.getDefaultOptions();
 afterAll(() => queryClient.setDefaultOptions(originalDefaults));
 afterAll(async () => {

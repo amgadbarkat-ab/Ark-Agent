@@ -14,6 +14,10 @@ export type PhoneLineForm = {
   speechModel: string;
   voice: string;
   greeting: string;
+  /** Empty: the normal greeting is used after hours too (v0.1.74). */
+  afterHoursGreeting: string;
+  /** Facts the phone agents get on every call (v0.1.74). Empty: none. */
+  centreInfo: string;
   hours: PhoneLineHours | null;
   enabled: boolean;
 };
