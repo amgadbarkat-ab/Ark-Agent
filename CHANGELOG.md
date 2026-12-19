@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The Control Board shows an install's new version as soon as it is updated (Amgad, 19 Dec 2026)
+
+- **An updated app tells BlackArk its version on its first start.** The check-in to blackark.uk ran once a day, and a restart after an update did not count, so the Control Board could show the old version (0.1.74 for an install already on 0.1.76) for up to a day. Every start of the app now checks in once, then once a day as before. Nothing else is sent.
+
 ### A large attachment no longer holds up everybody else's requests (18 Dec 2026)
 
 - **Opening a large image or file in a chat no longer pauses the server for everyone.** The server used to read an attachment out of the database in one go, and decoding an 8 MB file held up every other request on that server for 13–60ms, each time anyone opened it. It now reads and sends the file in 512 KB pieces, and the longest pause is about 3ms.

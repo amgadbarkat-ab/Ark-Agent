@@ -893,6 +893,13 @@ export function createActivationService(
   }
 
   /** Once a day, and hourly after a failure; never with nothing to report. */
+  /**
+   * Whether this run of the app has reported yet. The first check-in of every run is due at once,
+   * so an install that has just been updated tells blackark.uk its new version straight away
+   * rather than up to a day later (the Control Board showed 0.1.74 for an install on 0.1.76).
+   */
+  let reportedThisRun = false;
+
   async function checkInDue(): Promise<boolean> {
     const row = await checkInRow();
     if (!row) return false;
@@ -902,6 +909,7 @@ export function createActivationService(
         now().getTime() - row.updatedAt.getTime() >= 60 * MINUTE
       );
     }
+    if (!reportedThisRun) return true;
     const last = row.lastCheckInAt?.getTime() ?? 0;
     return now().getTime() - last >= DAY - 5 * MINUTE;
   }
@@ -957,6 +965,7 @@ export function createActivationService(
           : { lastCheckInAt: now(), lastCheckInError: null },
       )
       .where(eq(activationState.id, row.id));
+    if (!error) reportedThisRun = true;
     return error ? "failed" : "sent";
   }
 

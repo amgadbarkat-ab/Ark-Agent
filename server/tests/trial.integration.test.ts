@@ -342,6 +342,21 @@ describe("a customer trial on this install (#109)", () => {
     );
   });
 
+  test("after an update, the restarted app's trial check-in is due at once, then once a day (Amgad, 19 Dec)", async () => {
+    const before = harness();
+    await before.service.importProfile(profileFile());
+    expect(await before.service.checkInDue()).toBe(true);
+    expect(await before.service.checkIn()).toBe("sent");
+    expect(await before.service.checkInDue()).toBe(false);
+    // An hour later the app restarts on the new version: a new process, the same database.
+    const after = harness("2026-11-17T10:00:00Z");
+    expect(await after.service.checkInDue()).toBe(true);
+    expect(await after.service.checkIn()).toBe("sent");
+    expect(await after.service.checkInDue()).toBe(false);
+    after.setClock("2026-11-18T10:00:00Z");
+    expect(await after.service.checkInDue()).toBe(true);
+  });
+
   test("a check-in says status and days left, never names, and BlackArk's server keeps one row per install", async () => {
     const { service, sent } = harness();
     await service.importProfile(profileFile());
