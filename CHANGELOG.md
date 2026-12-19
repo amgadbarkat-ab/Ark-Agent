@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.76
+
 ### A support request can always be written (Amgad, 19 Dec 2026)
 
 - **"See what will be sent" no longer stays greyed out.** It needed at least 3 characters in the subject and 10 in "What happened", and said nothing, so a short request could not be sent. Any subject and any words will do now. If one is empty, or the email address before activation is not an address, the button says which, in Greek too.
