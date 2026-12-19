@@ -17,6 +17,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
 - **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
 
+## 0.1.76
+
+### A support request can always be written (Amgad, 19 Dec 2026)
+
+- **"See what will be sent" no longer stays greyed out.** It needed at least 3 characters in the subject and 10 in "What happened", and said nothing, so a short request could not be sent. Any subject and any words will do now. If one is empty, or the email address before activation is not an address, the button says which, in Greek too.
+
 ## 0.1.75
 
 ### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
