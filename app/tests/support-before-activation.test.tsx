@@ -121,18 +121,20 @@ test("asks for an optional email, shows the request as unverified, and sends exa
     screen.getByText(/BlackArk cannot tell whose it is/, { exact: false }),
   ).toBeTruthy();
 
-  // Not an address: nothing can be previewed until it is one, or empty.
+  // Not an address: nothing can be previewed until it is one, or empty, and the button says so
+  // rather than staying greyed out (Amgad, 19 Dec 2026).
   await user.type(
     screen.getByLabelText("Your email (optional)"),
     "maria at shop",
   );
+  await user.click(
+    screen.getByRole("button", { name: "See what will be sent" }),
+  );
   expect(
-    (
-      screen.getByRole("button", {
-        name: "See what will be sent",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+    await screen.findByText("Check the email address, or leave it empty."),
+  ).toBeTruthy();
+  expect(screen.queryByText("This is what will be sent")).toBeNull();
+  expect(calls.some((call) => call.url.endsWith("/preview"))).toBe(false);
   await user.clear(screen.getByLabelText("Your email (optional)"));
   await user.type(
     screen.getByLabelText("Your email (optional)"),

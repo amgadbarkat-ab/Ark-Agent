@@ -1,9 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { ApprovalRecord, ApprovalStore } from "../src/approvals/store";
 import { createDatabase } from "../src/db/client";
-import { phoneApprovalSettings, users } from "../src/db/schema";
+import {
+  phoneApprovalSettings,
+  revokedAccess,
+  userRoles,
+  users,
+} from "../src/db/schema";
 import {
   type PhoneProvider,
   relayPhoneProvider,
@@ -219,5 +224,40 @@ describe("approving by phone, end to end on the simulated provider (P2 idea 10)"
     });
     await provider.place({ id: "call_x", userId, to: "+306912345678" });
     expect(rung).toEqual([{ to: "+306912345678", callId: "call_x" }]);
+  });
+});
+
+describe("who can turn phone approval on (Amgad's test, 15 Dec 2026, #56)", () => {
+  test("the administrators by name, and nobody else", async () => {
+    const admin = `phone-admin-${randomUUID()}`;
+    const staff = `phone-staff-${randomUUID()}`;
+    const removed = `phone-removed-${randomUUID()}`;
+    await database.insert(users).values([
+      { id: admin, email: `${admin}@example.test`, name: "Maria Papadopoulou" },
+      { id: staff, email: `${staff}@example.test`, name: "Nikos Staff" },
+      { id: removed, email: `${removed}@Example.test`, name: "Gone Admin" },
+    ]);
+    await database.insert(userRoles).values([
+      { userId: admin, role: "admin" },
+      { userId: staff, role: "user" },
+      { userId: removed, role: "admin" },
+    ]);
+    await database
+      .insert(revokedAccess)
+      .values({ email: `${removed}@example.test`, revokedBy: admin });
+    try {
+      const names = await harness([]).phone.administrators();
+      expect(names).toContain("Maria Papadopoulou");
+      expect(names).not.toContain("Nikos Staff");
+      // An administrator whose access was removed can turn nothing on.
+      expect(names).not.toContain("Gone Admin");
+    } finally {
+      await database
+        .delete(revokedAccess)
+        .where(eq(revokedAccess.email, `${removed}@example.test`));
+      await database
+        .delete(users)
+        .where(inArray(users.id, [admin, staff, removed]));
+    }
   });
 });

@@ -56,7 +56,9 @@ describe("ArkAgent's own features before anything else (Amgad's test, 15 Dec 202
   test("asked for phone calls, an employee offers ArkAgent's phone answering, and names no outside provider", () => {
     expect(SELF_DESCRIPTION_GUIDANCE).toContain(ARKAGENT_FEATURES_GUIDANCE);
     expect(ARKAGENT_FEATURES_GUIDANCE).toContain("phone answering add-on");
-    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("Settings, then Phone line");
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "Settings, then Connect your Data, then Phone line",
+    );
     expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
       "never name or recommend an outside product, service or company",
     );
@@ -71,10 +73,47 @@ describe("ArkAgent's own features before anything else (Amgad's test, 15 Dec 202
     expect(ARKAGENT_FEATURES_GUIDANCE).not.toContain(
       "does not make outgoing calls yet",
     );
-    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
-      "makes outgoing calls once an administrator allows them in Settings, then Phone line, and each call only after the person approves it",
-    );
     expect(ARKAGENT_FEATURES_GUIDANCE).toContain("Greek landlines and mobiles");
+  });
+});
+
+describe("every employee knows ArkAgent's phone add-on, with the real menu paths (Amgad's test, 15 Dec 2026, #53)", () => {
+  test("what it does: incoming and outgoing calls", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "answers incoming calls on the business's own number",
+    );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "takes callbacks and puts the caller through to a person",
+    );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("makes outgoing calls");
+  });
+
+  test("how a company gets it: the Buy phone answering button, where it really is", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      'an administrator presses "Buy phone answering" under Settings, then Connect your Data, then Phone answering (paid add-on)',
+    );
+  });
+
+  test("outgoing calls: an administrator allows them, and a person approves each call, and where", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      'An administrator allows outgoing calls with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line',
+    );
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "each call is placed only after the person it is for approves it in Requests",
+    );
+  });
+
+  test("phone approval, and the line itself", () => {
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain("Admin, then Phone approval");
+    expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
+      "Settings, then Phone approval",
+    );
+  });
+
+  test("never an invented screen: the paths named are the app's own", () => {
+    // The old guidance named "Settings, then Phone line", a page the app does not have.
+    expect(ARKAGENT_FEATURES_GUIDANCE).not.toMatch(/Settings, then Phone line/);
+    expect(ARKAGENT_FEATURES_GUIDANCE).not.toContain("Add phone answering");
   });
 });
 

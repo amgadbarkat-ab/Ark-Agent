@@ -308,9 +308,10 @@ export function activationRoutes(
   });
 
   /*
-   * "Add phone answering" (Amgad's test, 15 Dec 2026): blackark.uk's signed payment page for the
-   * phone add-on, for an administrator. blackark.uk charges and switches it on; the install then asks
-   * every 20 seconds for half an hour, so Phone line settings open by themselves once it is paid.
+   * "Buy phone answering" (Amgad's test, 15 Dec 2026, #55): the payment page blackark.uk opens for
+   * the phone add-on, for an administrator. blackark.uk charges and switches it on; the install then
+   * asks every 20 seconds for half an hour, so Phone line settings open by themselves once it is
+   * paid. 502 when blackark.uk could not start the payment, 503 when it could not be reached.
    */
   app.post("/phone-addon", async (context) => {
     const denied = requireAdmin(context);
