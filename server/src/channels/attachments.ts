@@ -1319,6 +1319,91 @@ function attachmentHeaders(
   };
 }
 
+/**
+ * How much of a file one statement reads when it is served: 512 KiB.
+ *
+ * THE DRIVER DECODES A `bytea` IN ONE SYNCHRONOUS STEP, and while it does this process answers
+ * nobody. Read in one statement, an 8 MiB file at {@link MAX_IMAGE_BYTES} held the event loop for
+ * 13-20ms on a developer's machine and 58ms on a CI runner (18 Dec 2026), for every fetch, for
+ * everybody else's request on the process too. Read a slice at a time, the longest pause was about
+ * 3ms whatever the slice size between 256 KiB and 1 MiB, measured over 20 fetches each.
+ *
+ * 512 KiB because the slices also cost round trips, and a compressible file is decompressed up to
+ * each slice's start by Postgres: 8 MiB of zeros took ~59ms whole at 512 KiB against ~50ms in one
+ * statement and ~86ms at 256 KiB, while 8 MiB of incompressible bytes (a photo) took ~49ms either
+ * way. Sixteen statements for a file at the ceiling, one for anything up to this size.
+ */
+export const ATTACHMENT_SLICE_BYTES = 512 * 1024;
+
+/**
+ * A view over the driver's `Buffer`, never a copy and never `Uint8Array.from` over it: see the
+ * comment where the route serves its first slice for why, and for what the cast does and does not
+ * do.
+ */
+function viewOf(buffer: Buffer): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(
+    buffer.buffer as ArrayBuffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
+}
+
+/**
+ * The rest of a file after its first slice, read one {@link ATTACHMENT_SLICE_BYTES} slice per
+ * statement, each only when the client has taken the one before.
+ *
+ * BY ID ALONE, BECAUSE THE DECISION HAS BEEN MADE. The statement that read the first slice was the
+ * access check, and this is the body of the answer it gave, already begun; and an attachment's bytes
+ * never change once stored (the route's ETag rests on the same fact), so slices cut by later
+ * statements are slices of the same file.
+ *
+ * WHAT CAN CHANGE IS WHETHER IT IS THERE: its uploader can withdraw an unsent draft mid-download.
+ * Then a slice finds no row, and the stream ends in an error rather than closing, so the connection
+ * is cut short of the `Content-Length` the route announced and the client knows it did not get the
+ * file. A database that fails mid-download ends it the same way, and says so in the log.
+ */
+function streamAttachment(
+  database: Database,
+  id: string,
+  size: number,
+  head: Uint8Array<ArrayBuffer>,
+  actorId: string,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+  let sent = head.byteLength;
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      controller.enqueue(head);
+    },
+    async pull(controller) {
+      if (sent >= size) {
+        controller.close();
+        return;
+      }
+      try {
+        const [slice] = await database
+          .select({
+            bytes: sql<Buffer>`substring(${attachments.bytes} from ${sent + 1} for ${ATTACHMENT_SLICE_BYTES})`,
+          })
+          .from(attachments)
+          .where(eq(attachments.id, id));
+        if (!slice || slice.bytes.byteLength === 0) {
+          throw new Error(
+            `Attachment ${id} was gone ${sent} of ${size} bytes into its download.`,
+          );
+        }
+        controller.enqueue(viewOf(slice.bytes));
+        sent += slice.bytes.byteLength;
+      } catch (error) {
+        console.error(
+          `Could not finish sending attachment ${id} to ${actorId}.`,
+          error,
+        );
+        controller.error(error);
+      }
+    },
+  });
+}
+
 type AttachmentContext = Context<{ Variables: AppVariables }>;
 
 /**
@@ -1594,13 +1679,22 @@ export function createAttachmentRoutes(
      * Postgres fetch and de-TOAST the whole file into this process. The branch above measured
      * 8,388,608 bytes read per 304 while this column was in every read's select list; the rule that
      * keeps it out is that only the answer carrying a body may ask for it.
+     *
+     * AND EVEN THIS ONE ASKS FOR ONE SLICE, not the file: see {@link ATTACHMENT_SLICE_BYTES}. The
+     * access decision and the first slice still come back in one statement, so a file that fits in a
+     * slice — most of them — is served from this read alone, and a larger one is streamed from here
+     * by {@link streamAttachment}. `octet_length` rather than `size_bytes`, so the length announced
+     * is the length of the column the slices are cut from, by definition; on a TOASTed value Postgres
+     * answers it from the TOAST pointer without reading the file.
      */
     const rows = await readOrNull(
       database
         .select({
           name: attachments.name,
           mimeType: attachments.mimeType,
-          bytes: attachments.bytes,
+          size: sql<number>`octet_length(${attachments.bytes})::integer`,
+          // `bytes` still: it is the file being read, one slice of it, and only this read names it.
+          bytes: sql<Buffer>`substring(${attachments.bytes} from 1 for ${ATTACHMENT_SLICE_BYTES})`,
         })
         .from(attachments)
         .where(visibleToActor(database, actor.id, id)),
@@ -1643,14 +1737,23 @@ export function createAttachmentRoutes(
      * `SharedArrayBuffer`, and a database driver decoding a `bytea` off a socket does not allocate
      * one. It is a type-level narrowing with no run-time step, which is the whole point — the
      * expression it replaced was a run-time conversion standing in for a compile-time one.
+     *
+     * Every slice {@link streamAttachment} reads after this one goes through the same view.
      */
-    const bytes = new Uint8Array(
-      row.bytes.buffer as ArrayBuffer,
-      row.bytes.byteOffset,
-      row.bytes.byteLength,
-    );
+    const head = viewOf(row.bytes);
+    const headers = {
+      ...attachmentHeaders(row, etag),
+      "Content-Length": String(row.size),
+    };
 
-    return context.body(bytes, 200, attachmentHeaders(row, etag));
+    if (row.size <= head.byteLength) {
+      return context.body(head, 200, headers);
+    }
+    return context.body(
+      streamAttachment(database, id, row.size, head, actor.id),
+      200,
+      headers,
+    );
   });
 
   routes.delete("/:id", requireUser, async (context) => {

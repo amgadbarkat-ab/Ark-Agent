@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### A large attachment no longer holds up everybody else's requests (18 Dec 2026)
+
+- **Opening a large image or file in a chat no longer pauses the server for everyone.** The server used to read an attachment out of the database in one go, and decoding an 8 MB file held up every other request on that server for 13–60ms, each time anyone opened it. It now reads and sends the file in 512 KB pieces, and the longest pause is about 3ms.
+- Files of up to 512 KB are served exactly as before, from one read. A larger file now arrives as a stream with its size announced, so if it is withdrawn while it is downloading, the download stops with an error instead of delivering part of the file.
+
 ### A trial file left in the import folder goes in again (Eurodiagnosi, 18 Dec 2026)
 
 - **The signed trial file BlackArk staff leave in ArkAgent's `import` folder is taken in once the administrator signs in.** Since sign-in per person (v0.1.54) the desktop sent it with no sign-in, the server refused it, and the import log said "unreachable" at every start, on every install. Now the app hands it to the server with the administrator's own sign-in. The trial activates the install, so the Activate screen does not appear, and the trial's employees are set up.

@@ -17,6 +17,7 @@ import { createApp, UPLOAD_BODY_LIMIT_BYTES } from "../src/app";
 import type { AppVariables } from "../src/auth/guards";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
+  ATTACHMENT_SLICE_BYTES,
   contentDispositionFilename,
   createAttachmentRoutes,
   createChannelAttachmentRoutes,
@@ -264,6 +265,55 @@ function databaseRecordingSelections(
           fields,
         );
       };
+    },
+  }) as Database;
+}
+
+/**
+ * The same database, recording the size of every `Buffer` each awaited `select` hands back, in
+ * bytes: what one statement made the driver decode in one go.
+ *
+ * Only the builder `select` returns is wrapped, and only `from`, `where` and `then` on it, so a
+ * subquery built by the route (never awaited on its own) passes through as drizzle built it.
+ */
+function databaseRecordingReturnedBytes(
+  db: Database,
+  sizes: number[],
+): Database {
+  const record = (rows: unknown) => {
+    for (const row of Array.isArray(rows) ? rows : [])
+      for (const value of Object.values(row as Record<string, unknown>))
+        if (Buffer.isBuffer(value)) sizes.push(value.byteLength);
+    return rows;
+  };
+  const wrap = (builder: object): object =>
+    new Proxy(builder, {
+      get(target, property) {
+        const value = Reflect.get(target, property) as unknown;
+        if (typeof value !== "function") return value;
+        if (property === "then")
+          return (
+            onFulfilled?: (rows: unknown) => unknown,
+            onRejected?: (error: unknown) => unknown,
+          ) =>
+            (value as PromiseLike<unknown>["then"])
+              .call(target, record)
+              .then(onFulfilled, onRejected);
+        if (property === "from" || property === "where")
+          return (...called: unknown[]) =>
+            wrap(
+              (value as (...args: unknown[]) => object).apply(target, called),
+            );
+        return value;
+      },
+    });
+  return new Proxy(db, {
+    get(target, property) {
+      const value = Reflect.get(target, property) as unknown;
+      if (typeof value !== "function") return value;
+      if (property !== "select") return value.bind(target);
+      return (fields?: Record<string, unknown>) =>
+        wrap((value as (...called: unknown[]) => object).call(target, fields));
     },
   }) as Database;
 }
@@ -1493,6 +1543,107 @@ describe("GET /:id", () => {
     expect(
       longestPause < 40 ? "under 40ms" : `${Math.round(longestPause)}ms`,
     ).toBe("under 40ms");
+  }, 30_000);
+
+  /*
+   * NOR DOES READING IT OUT OF POSTGRES, WHICH THE TEST ABOVE NEVER SEPARATED FROM THE REST.
+   *
+   * The driver turns a `bytea` into a `Buffer` in one synchronous step when the row arrives, so a
+   * file read in one statement held the event loop for as long as decoding all of it took: 13-20ms
+   * here for 8 MiB, and 58ms on a CI runner on 18 Dec 2026, which is what pushed the test above over
+   * its 40ms. That was most of the "36-38ms" its comment measured for the whole fetch.
+   *
+   * Asserted on what each statement hands back rather than on a stopwatch, because the fault IS a
+   * statement handing back the whole file, and because a stopwatch on a shared machine measures the
+   * machine: a ratio against the same read in the same run was tried and still failed whenever the
+   * operating system set the process aside. The size of the largest value a statement returned does
+   * not depend on how busy anything is.
+   */
+  test("no statement serving an attachment at the size ceiling hands back more than one slice of it", async () => {
+    const { database: db, channelId, memberId, member } = await harness();
+    const id = await uploadBytes(db, {
+      channelId,
+      uploadedBy: memberId,
+      name: "huge.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array(MAX_IMAGE_BYTES),
+    });
+    const returned: number[] = [];
+    const app = attachmentApp(
+      databaseRecordingReturnedBytes(db, returned),
+      member,
+    );
+
+    const response = await app.request(`http://test/${id}`);
+
+    expect(response.status).toBe(200);
+    expect((await response.arrayBuffer()).byteLength).toBe(MAX_IMAGE_BYTES);
+    // Every byte served came back from a statement, so the recorder saw the whole file go past...
+    expect(returned.reduce((sum, size) => sum + size, 0)).toBe(MAX_IMAGE_BYTES);
+    // ...and no single statement carried more than a slice of it.
+    expect(Math.max(...returned)).toBeLessThanOrEqual(ATTACHMENT_SLICE_BYTES);
+  });
+
+  test("a file larger than one slice comes back byte-for-byte, its length announced", async () => {
+    const { database: db, channelId, memberId, member } = await harness();
+    // Every position distinguishable from its neighbours, so a slice served twice, out of order or
+    // one byte off changes the body.
+    const bytes = new Uint8Array(MAX_IMAGE_BYTES);
+    for (let index = 0; index < bytes.length; index++)
+      bytes[index] = (index * 31 + (index >> 16)) & 0xff;
+    const id = await uploadBytes(db, {
+      channelId,
+      uploadedBy: memberId,
+      name: "slices.bin",
+      mimeType: "application/octet-stream",
+      bytes,
+    });
+
+    const response = await attachmentApp(db, member).request(
+      `http://test/${id}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Length")).toBe(String(bytes.length));
+    const body = Buffer.from(await response.arrayBuffer());
+    expect(Buffer.compare(body, Buffer.from(bytes))).toBe(0);
+  }, 30_000);
+
+  test("a file withdrawn while it is being sent ends the download in an error, never a short file", async () => {
+    const { database: db, channelId, memberId, member } = await harness();
+    const id = await uploadBytes(db, {
+      channelId,
+      uploadedBy: memberId,
+      name: "withdrawn.bin",
+      mimeType: "application/octet-stream",
+      bytes: new Uint8Array(MAX_IMAGE_BYTES),
+    });
+    const app = attachmentApp(db, member);
+
+    const response = await app.request(`http://test/${id}`);
+    expect(response.status).toBe(200);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    // The uploader withdraws the unsent draft from their composer while the fetch is under way.
+    expect(
+      (await app.request(`http://test/${id}`, { method: "DELETE" })).status,
+    ).toBe(204);
+
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let received = first.value?.byteLength ?? 0;
+      const drain = async () => {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) return received;
+          received += next.value.byteLength;
+        }
+      };
+      await expect(drain()).rejects.toThrow();
+    } finally {
+      quiet.mockRestore();
+    }
   }, 30_000);
 
   /*
