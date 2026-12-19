@@ -17,6 +17,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
 - **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
 
+## 0.1.75
+
+### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
+
+- **"Buy phone answering"** (Settings, then Connect your Data) opens the payment page for the add-on and the first €23.40 of talk time, at BlackArk's own prices only. If the payment cannot be started (for example a price switched off at BlackArk), ArkAgent now says so, says nothing was charged, and offers Help & support, instead of opening a bare error page. The old copy-and-send request and its supplier-cost sentences are gone, in Greek too.
+- **Phone approval has a real switch: Admin, then Phone approval.** It needs the phone answering add-on and a phone line set up; until then the switch shows off, with what it needs. Every change is in Admin, then Audit. Settings, then Phone approval now tells an administrator where the switch is, and tells anyone else which administrators can turn it on.
+- **Every digital employee knows the phone add-on:** incoming calls, outgoing calls, how to buy it, that an administrator allows outgoing calls under Settings, then Connect your Data, then Phone line, and that each call waits for the person's approval in Requests. Refusals about outgoing calls and the phone balance name that same place, not "Settings, then Phone line", which never existed.
+
 ### A trial file left in the import folder goes in again (Eurodiagnosi, 18 Dec 2026)
 
 - **The signed trial file BlackArk staff leave in ArkAgent's `import` folder is taken in once the administrator signs in.** Since sign-in per person (v0.1.54) the desktop sent it with no sign-in, the server refused it, and the import log said "unreachable" at every start, on every install. Now the app hands it to the server with the administrator's own sign-in. The trial activates the install, so the Activate screen does not appear, and the trial's employees are set up.

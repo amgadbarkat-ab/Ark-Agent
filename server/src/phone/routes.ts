@@ -13,15 +13,18 @@ import {
  * Approving by phone (P2 idea 10).
  *
  * Offered where the business's phone line is set up (v0.1.72): an administrator switches approval
- * calls on (`/switch`), and they then ring through the line. `PHONE_APPROVAL_ENABLED=true` still
- * mounts the simulated phone, which rings inside the app, where there is no line or it is off.
- * Where neither applies, `/settings` answers 404 and the Settings entry is not listed.
+ * calls on (`/switch`, shown under Admin, then Phone approval: Amgad's test, 15 Dec 2026, #56), and
+ * they then ring through the line. "On" needs the phone add-on, a line set up and switched on, and
+ * the administrator's switch. `PHONE_APPROVAL_ENABLED=true` still mounts the simulated phone, which
+ * rings inside the app, where there is no line or it is off. Where neither a line nor the simulated
+ * phone is there, `/settings` answers 404 and the Settings entry is not listed; while the line is
+ * there and the switch off, everyone is told it is off and who can turn it on.
  *
  * `/settings` is the person's own number, PIN and employees. `/call/:approvalId` rings them about
  * one request. `/calls` and the three call actions are the simulated phone.
  */
 const REFUSALS: Record<PhoneRefusal, string> = {
-  off: "Phone approval is off. An administrator turns it on under Settings, then Phone approval.",
+  off: "Phone approval is off. An administrator turns it on under Admin, then Phone approval.",
   "not-placed":
     "The call could not be placed through the phone line. Approve it in the app.",
   "device-control":
@@ -81,29 +84,41 @@ export function createPhoneRoutes(options: {
         : null;
   const NOT_HERE = { error: "Phone approval is not offered here." };
 
+  const lineReady = async () =>
+    Boolean(await approvalCalls?.ready().catch(() => false));
+
   routes.get("/settings", requireUser, async (context) => {
     const ringing = await mode();
-    const admin = context.var.actor.role === "admin";
-    const switchable =
-      admin && Boolean(await approvalCalls?.ready().catch(() => false));
-    if (!ringing && !switchable) return context.json(NOT_HERE, 404);
+    if (!ringing && !(await lineReady())) return context.json(NOT_HERE, 404);
+    const canSwitch = context.var.actor.role === "admin";
     return context.json({
       provider: ringing ?? "off",
-      approvalCalls: switchable
-        ? { on: Boolean(await approvalCalls?.on()) }
-        : null,
+      canSwitch,
+      // Who can turn it on, for everyone else while it is off.
+      administrators: ringing || canSwitch ? [] : await phone.administrators(),
       ...(await phone.settings(context.var.actor.id)),
+    });
+  });
+
+  /** The administrator's switch (Admin, then Phone approval): whether it is on, and whether it can be. */
+  routes.get("/switch", requireUser, async (context) => {
+    const denied = requireAdmin(context);
+    if (denied) return denied;
+    const ready = await lineReady();
+    return context.json({
+      on: ready && Boolean(await approvalCalls?.on().catch(() => false)),
+      ready,
     });
   });
 
   routes.put("/switch", requireUser, async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-    if (!approvalCalls || !(await approvalCalls.ready()))
+    if (!approvalCalls || !(await lineReady()))
       return context.json(
         {
           error:
-            "Set up the phone line under Settings, then Phone line, first.",
+            "Phone approval rings through the business's phone line. Buy phone answering and set up the line under Settings, then Connect your Data, then Phone line, first.",
         },
         409,
       );

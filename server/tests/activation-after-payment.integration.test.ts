@@ -178,7 +178,9 @@ return [
     mkdirSync(join(work, path), { recursive: true });
     writeFileSync(
       join(work, path, "index.php"),
-      `<?php file_put_contents(__DIR__ . '/sent.log', file_get_contents('php://input') . "\\n", FILE_APPEND); header('Content-Type: application/json'); echo '${answer}';`,
+      // A price switched off in Stripe (Amgad's test, 15 Dec 2026: the talk-time price was
+      // inactive): Stripe refuses the checkout of one customer, as it would every customer's.
+      `<?php $in = file_get_contents('php://input'); file_put_contents(__DIR__ . '/sent.log', $in . "\\n", FILE_APPEND); header('Content-Type: application/json'); if (strpos($in, 'demo-phonebroken') !== false) { http_response_code(400); echo '{"error":{"message":"The price specified is inactive."}}'; exit; } echo '${answer}';`,
     );
   }
   server = spawn("php", ["-S", `127.0.0.1:${port}`, "-t", work], {
@@ -744,19 +746,17 @@ describe.skipIf(!havePhp)(
       expect(await install.activation.addonEnabled("phone")).toBe(false);
       const opened = await install.addPhone();
       expect(opened.status).toBe(200);
-      expect(String(opened.body.buyUrl)).toMatch(
-        new RegExp(
-          `^${base.replace(/[.]/g, "\\.")}/buy/\\?customer=demo-phonetrial&e=\\d+&t=[A-Za-z0-9_-]{43}&addphone=1$`,
+      // blackark.uk opened the checkout for this customer on its signed link, and the app opens
+      // that checkout itself, so it knows when the payment page could not be made (#55).
+      expect(String(opened.body.buyUrl)).toBe(
+        "https://checkout.stripe.com/c/pay/cs_test_fake",
+      );
+      expect(
+        readFileSync(
+          join(work, "fakestripe/v1/checkout/sessions/sent.log"),
+          "utf8",
         ),
-      );
-      // blackark.uk opens the checkout for this customer with that link.
-      const page = await fetch(String(opened.body.buyUrl), {
-        redirect: "manual",
-      });
-      expect(page.status).toBe(303);
-      expect(page.headers.get("location")).toStartWith(
-        "https://checkout.stripe.com/",
-      );
+      ).toContain("client_reference_id=demo-phonetrial");
       const stop = install.activation.startKeyFetch();
       try {
         expect(await addonPaid("demo-phonetrial", "subscription")).toBe(200);
@@ -791,7 +791,9 @@ describe.skipIf(!havePhp)(
       expect(await install.activation.fetchKey()).toBe("activated");
       expect(await install.activation.addonEnabled("phone")).toBe(false);
       const opened = await install.addPhone();
-      expect(String(opened.body.buyUrl)).toContain("&addphone=1");
+      expect(String(opened.body.buyUrl)).toStartWith(
+        "https://checkout.stripe.com/",
+      );
       // A re-signed key replaces the one on file only when issued later, to the second: in life the
       // add-on is bought minutes after the plan, here within the same second.
       await Bun.sleep(1_100);
@@ -813,6 +815,23 @@ describe.skipIf(!havePhp)(
         source: "license",
         addons: ["phone"],
       });
+    });
+
+    test("when the payment cannot be started (a price switched off in Stripe), it says so plainly, points to Help & support, and opens nothing (#55)", async () => {
+      const install = desktop(new Date().toISOString());
+      await install.trial.importProfile(
+        profileFile(
+          "demo-phonebroken",
+          trialKey.privateKey,
+          "2099-01-01T00:00:00Z",
+        ),
+      );
+      const opened = await install.addPhone();
+      expect(opened.status).toBe(502);
+      expect(opened.body.error).toBe(
+        "The payment page could not be opened: BlackArk could not start the payment, and nothing was charged. Try again later, or write to us in Help & support.",
+      );
+      expect(opened.body.buyUrl).toBeUndefined();
     });
 
     test("when BlackArk cannot be reached, it says so plainly and opens nothing", async () => {

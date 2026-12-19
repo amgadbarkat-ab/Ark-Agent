@@ -1,14 +1,31 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render as draw, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PhoneEstimator } from "@/components/settings/phone-estimator";
 import { queryClient } from "@/query-client";
+import { EL } from "../../shared/i18n/el";
 
-const wrap = (node: React.ReactNode) => (
-  <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
-);
+/** On a screen of the app, so its links (Help & support) are the app's own. */
+async function render(node: React.ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => node }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  return draw(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
 
 /**
  * The phone add-on's price, before anyone buys it. It shows what the customer pays and nothing else
@@ -22,7 +39,7 @@ afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
 test("the add-on and the calls at the customer's own prices, with a total excluding VAT", async () => {
-  const screen = render(wrap(<PhoneEstimator />));
+  const screen = await render(<PhoneEstimator />);
   const country = screen.getByLabelText("Country") as HTMLSelectElement;
   expect(country.options).toHaveLength(33);
   expect(country.value).toBe("GR");
@@ -54,8 +71,7 @@ test("the add-on and the calls at the customer's own prices, with a total exclud
   );
 });
 
-const PAY =
-  "https://blackark.uk/checkin/buy/?customer=demo-shop&e=1&t=abc&addphone=1";
+const PAY = "https://checkout.stripe.com/c/pay/cs_live_abc";
 const sent: { url: string; method: string }[] = [];
 const opened: string[] = [];
 
@@ -73,16 +89,16 @@ function stub(answer: () => Response) {
   }) as typeof window.open;
 }
 
-test("Add phone answering opens BlackArk's payment page for this install, then waits for the payment (Amgad's test, 15 Dec 2026)", async () => {
+test("Buy phone answering opens BlackArk's payment page for this install, then waits for the payment (Amgad's test, 15 Dec 2026, #55)", async () => {
   stub(() => Response.json({ buyUrl: PAY }));
   const user = userEvent.setup({ document });
-  const screen = render(wrap(<PhoneEstimator />));
+  const screen = await render(<PhoneEstimator />);
   // Nothing to copy and send any more.
   expect(
     screen.queryByRole("button", { name: "Request activation" }),
   ).toBeNull();
   expect(screen.container.querySelector("textarea")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Add phone answering" }));
+  await user.click(screen.getByRole("button", { name: "Buy phone answering" }));
   await waitFor(() => expect(opened).toEqual([PAY]));
   expect(sent[0]).toEqual({
     url: "/api/activation/phone-addon",
@@ -101,6 +117,30 @@ test("Add phone answering opens BlackArk's payment page for this install, then w
   expect(screen.container.textContent ?? "").not.toContain("Stripe");
 });
 
+test("when the payment cannot be started, it says so plainly, offers Help & support, and opens nothing (#55)", async () => {
+  stub(() =>
+    Response.json(
+      {
+        error:
+          "The payment page could not be opened: BlackArk could not start the payment, and nothing was charged. Try again later, or write to us in Help & support.",
+      },
+      { status: 502 },
+    ),
+  );
+  const user = userEvent.setup({ document });
+  const screen = await render(<PhoneEstimator />);
+  await user.click(screen.getByRole("button", { name: "Buy phone answering" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The payment page could not be opened: BlackArk could not start the payment, and nothing was charged. Try again later, or write to us in Help & support.",
+    ),
+  );
+  // The app's own Help & support, where the person writes to BlackArk.
+  const help = screen.getByText("Help & support").closest("a");
+  expect(help?.getAttribute("href")).toBe("/settings/help");
+  expect(opened).toEqual([]);
+});
+
 test("when the payment page cannot be made, it says so plainly and opens nothing", async () => {
   stub(() =>
     Response.json(
@@ -112,12 +152,26 @@ test("when the payment page cannot be made, it says so plainly and opens nothing
     ),
   );
   const user = userEvent.setup({ document });
-  const screen = render(wrap(<PhoneEstimator />));
-  await user.click(screen.getByRole("button", { name: "Add phone answering" }));
+  const screen = await render(<PhoneEstimator />);
+  await user.click(screen.getByRole("button", { name: "Buy phone answering" }));
   await waitFor(() =>
     expect(screen.getByRole("alert").textContent).toBe(
       "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
     ),
   );
   expect(opened).toEqual([]);
+});
+
+test("the copy-paste request and BlackArk's supplier costs are gone, in Greek too (#55)", () => {
+  for (const gone of [
+    "Request activation",
+    "Phone answering add-on: request for activation",
+    "Send this to BlackArk. Nothing has been sent or paid. BlackArk switches the add-on on once it is paid for.",
+    "Live audio stream",
+    "Speech, a month",
+    "not published: ask BlackArk for a quote",
+    "Rates as of {date}; 1 EUR = {rate} USD (ECB, {fxDate}).",
+  ]) {
+    expect(EL[gone]).toBeUndefined();
+  }
 });
