@@ -461,6 +461,9 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
 - `RELAY_HEALTH_URL`, `BOARD_HOLIDAYS` (e.g. `2026-12-25,2027-01-01,2027-01-06`).
 - `RELAY_LINES_URL`: the relay's read-only list of lines, `https://blackark-phone.blackark.workers.dev/board/lines`.
   It needs the secret `RELAY_BOARD_TOKEN` too; with either unset, the Phone numbers page says the lines are not connected.
+- `SIGNER_SIGNINGS_URL`: the licence signer's read-only record (Move 1), `https://blackark-signer.<subdomain>.workers.dev/board/signings`.
+  It needs the secret `SIGNER_BOARD_TOKEN` too; with either unset, the Services page says the signer is not connected
+  (the count of installs still on the old licence key comes from the check-ins and shows either way).
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
 - `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
@@ -483,6 +486,7 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `BOARD_SECRET` | 32+ random characters, a different one, for managing customers | `board_secret` in `config.php` |
 | `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
 | `RELAY_BOARD_TOKEN` | 32+ random characters (`openssl rand -hex 32`), a different one; it opens only the relay's read-only `GET /board/lines`, never an admin action. Never the relay's `ADMIN_TOKEN` (the relay refuses that) | the phone relay's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/phone-relay/worker`) |
+| `SIGNER_BOARD_TOKEN` | 32+ random characters, a different one; it opens only the licence signer's read-only `GET /board/signings`. Never the signer's `ADMIN_TOKEN` or `CALLER_SECRET` (the signer refuses both) | the licence signer's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/licence-signer`) |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
 

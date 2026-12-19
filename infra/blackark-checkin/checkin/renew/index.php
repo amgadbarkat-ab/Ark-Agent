@@ -88,21 +88,35 @@ if ($ok !== true) {
     renew_answer(403);
 }
 
-$find = $db->prepare("SELECT license_key, valid_until FROM licenses WHERE customer_id = ? AND status = 'active' AND license_key IS NOT NULL ORDER BY valid_until DESC LIMIT 1");
+// Which key signed the licence this install holds, for the board's count of those still on the old one.
+ark_note_licence_key($db, $install, $proof);
+
+$find = $db->prepare("SELECT * FROM licenses WHERE customer_id = ? AND status = 'active' AND license_key IS NOT NULL ORDER BY valid_until DESC LIMIT 1");
 $find->execute([$customer]);
 $row = $find->fetch();
+// A key blackark.uk signed before the licence signer is re-signed under the signer's key, for the same
+// licence (17 Dec 2026): the install takes it below as a renewal with the same end, so every install
+// is on the new key before the app stops trusting the old one. An install whose licence is still the
+// old key's is answered too: its old key proved it above, and old keys are accepted here for good.
+if ($row) {
+    $row = ark_signer_resign($db, $row);
+}
 // While the subscription is active, every answer also carries BlackArk's signed confirmation for
 // this install (8 Dec 2026): the app stops a licence that renews 3 days after the last one.
 // Also while Stripe retries a failed payment (past_due): the key's own grace days still apply then,
 // as before 8 Dec 2026 (v0.1.70 review, M2). A cancelled subscription gets none.
-$standing = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due') AND license_key IS NOT NULL LIMIT 1");
+$standing = $db->prepare("SELECT * FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due') AND license_key IS NOT NULL ORDER BY status = 'active' DESC, valid_until DESC LIMIT 1");
 $standing->execute([$customer]);
-$confirmed = $standing->fetchColumn() ? ark_sign_confirmation($customer, $install) : null;
+$current = $standing->fetch();
+// The licence signer checks the licence and its subscription itself (17 Dec 2026).
+$confirmed = $current ? ark_sign_confirmation($customer, $install, $current) : null;
 $extra = $confirmed !== null ? ['confirmed' => $confirmed] : [];
 // The phone add-on bought in the app on its own subscription (15 Dec 2026), which no key carries:
 // BlackArk's signed word to this install that it is on, sent with every answer while it is.
 if (ark_phone_addon_active($db, $customer)) {
-    $grant = ark_sign_addons($customer, $install, ['phone']);
+    $paying = $db->prepare('SELECT subscription_id FROM phone_addons WHERE customer_id = ?');
+    $paying->execute([$customer]);
+    $grant = ark_sign_addons($customer, $install, ['phone'], ($paying->fetchColumn() ?: null));
     if ($grant !== null) {
         $extra['addons'] = $grant;
     }

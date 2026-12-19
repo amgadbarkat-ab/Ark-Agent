@@ -1,0 +1,44 @@
+# BlackArk licence signer (Move 1, #149) on Cloudflare Workers + one SQLite-backed Durable Object.
+# Deploy steps: README.md. NOT DEPLOYED until Amgad's yes; COO deploys.
+#
+# Written by hand: wrangler is not a dependency of this repository. COO runs it pinned, from this
+# directory:  npx --yes wrangler@4.20.0 deploy
+#
+# Secrets are never written here: `wrangler secret put NAME` (hidden prompt) for LICENCE_SIGNING_KEY
+# (from new-key.ts, piped), STRIPE_KEY (a restricted rk_live_ key, read-only), CALLER_SECRET (the
+# same as blackark.uk's `signer_secret`), ADMIN_TOKEN, BOARD_TOKEN (the Control Board's
+# SIGNER_BOARD_TOKEN), and STRIPE_PRICES (blackark.uk's `stripe_prices` as JSON: not secret, but each
+# deployment's own, and a deploy never touches a secret).
+#
+# No D1, KV or R2: a SQLite-backed Durable Object only, which needs no other product.
+
+name = "blackark-signer"
+main = "main.ts"
+compatibility_date = "2025-09-01"
+workers_dev = true
+# A plain setting added in the dashboard is kept by a deploy, not wiped (phone relay, 17 Dec 2026).
+keep_vars = true
+
+[vars]
+# Only what is the same for every deployment. `config.test.ts` fails an empty value, a placeholder
+# or an account's own setting here.
+# The address signed into every licence: where the app asks for its renewed key.
+RENEW_URL = "https://blackark.uk/checkin/renew/"
+# Days a licence runs after its paid period: the same as blackark.uk's license_grace_days.
+GRACE_DAYS = "7"
+# Licences signed by blackark.uk before this Worker (the key from v0.1.46). Still accepted for a
+# confirmation, for good, so an install that comes back holding one is renewed under the new key.
+LEGACY_PUBLIC_KEYS = "QRXNjz0m4Ovz0o//7g9+ty4ss6gplI4b3Hq7/vFHoEY="
+LIMIT_LICENCE_PER_HOUR = "20"
+LIMIT_ROUTINE_PER_HOUR = "600"
+LIMIT_ADMIN_PER_DAY = "20"
+ADMIN_MAX_DAYS = "400"
+STRIPE_API = "https://api.stripe.com"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "SignerLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignerLedger"]
