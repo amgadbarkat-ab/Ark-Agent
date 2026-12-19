@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The Control Board shows an install's new version as soon as it is updated (Amgad, 19 Dec 2026)
+
+- **An updated app tells BlackArk its version on its first start.** The check-in to blackark.uk ran once a day, and a restart after an update did not count, so the Control Board could show the old version (0.1.74 for an install already on 0.1.76) for up to a day. Every start of the app now checks in once, then once a day as before. Nothing else is sent.
+
 ### Licences are signed by BlackArk's licence signer, with a new key (Move 1; Amgad, 16-17 Dec 2026)
 
 - **The app trusts the licence signer's new key, next to the old one** (v0.1.77). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.

@@ -759,6 +759,26 @@ describe("every activated install checks in once a day (v0.1.72)", () => {
     expect(await activation.checkInDue()).toBe(true);
   });
 
+  test("after an update, the restarted app reports its new version at once, not up to a day later (Amgad, 19 Dec)", async () => {
+    // The Control Board showed 0.1.74 for an install already running 0.1.76: the daily check-in
+    // was not due yet, so the updated app said nothing until the next day.
+    const before = harness();
+    await before.activation.apply(license());
+    before.answerWith(() => new Response(null, { status: 204 }));
+    expect(await before.activation.checkIn()).toBe("sent");
+    // An hour later the app restarts on the new version: a new process, the same database.
+    const after = harness(true, "2026-11-17T10:00:00Z");
+    expect(await after.activation.checkInDue()).toBe(true);
+    after.answerWith(() => new Response(null, { status: 204 }));
+    expect(await after.activation.checkIn()).toBe("sent");
+    // Then the daily rhythm again.
+    expect(await after.activation.checkInDue()).toBe(false);
+    after.setClock("2026-11-18T09:00:00Z");
+    expect(await after.activation.checkInDue()).toBe(false);
+    after.setClock("2026-11-18T10:00:00Z");
+    expect(await after.activation.checkInDue()).toBe(true);
+  });
+
   test("goes next to the licence address when that is set (ARK_LICENSE_URL)", async () => {
     const sent: string[] = [];
     const trial = createTrialService(database, {
