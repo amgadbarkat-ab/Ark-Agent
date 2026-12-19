@@ -1,13 +1,17 @@
 /**
- * TEST ONLY: trust the licence key made for a first-run test, and nothing else.
+ * TEST ONLY: trust the keys made for a first-run test, and nothing else.
  *
  * An install trusts only the keys built into the release (Amgad, 8 Dec 2026): no setting adds one.
  * The first-run test still has to activate, so it starts the server with `--preload` pointing here,
- * which adds this run's public key (FIRST_RUN_LICENSE_KEY) to the built-in list before the server
- * reads it. Nothing in an install starts the server with this file, and the variable alone does
- * nothing.
+ * which adds this run's public keys to the built-in lists before the server reads them: the licence
+ * key (FIRST_RUN_LICENSE_KEY) and the trial key a waiting trial file is signed with
+ * (FIRST_RUN_TRIAL_KEY). Nothing in an install starts the server with this file, and the variables
+ * alone do nothing.
  */
 import { LICENSE_PUBLIC_KEYS } from "../../shared/license-public-key";
+import { TRIAL_PUBLIC_KEYS } from "../../shared/trial-public-key";
 
 const key = process.env.FIRST_RUN_LICENSE_KEY?.trim();
 if (key) (LICENSE_PUBLIC_KEYS as string[]).push(key);
+const trialKey = process.env.FIRST_RUN_TRIAL_KEY?.trim();
+if (trialKey) (TRIAL_PUBLIC_KEYS as string[]).push(trialKey);
