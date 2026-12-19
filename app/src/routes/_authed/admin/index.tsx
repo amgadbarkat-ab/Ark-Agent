@@ -11,6 +11,7 @@ import {
   IconKey,
   IconLayoutGrid,
   IconListDetails,
+  IconPhoneCall,
   IconPuzzle,
   IconShieldCheck,
   IconUsers,
@@ -114,6 +115,14 @@ const SECTIONS: {
         ),
         icon: IconLayoutGrid,
         linkOptions: { to: "/admin/components" },
+      },
+      {
+        title: tNow("Phone approval"),
+        description: tNow(
+          "Whether a digital employee waiting for an approval may ring the person through the business's phone line.",
+        ),
+        icon: IconPhoneCall,
+        linkOptions: { to: "/admin/phone-approval" },
       },
       {
         title: tNow("Playground"),

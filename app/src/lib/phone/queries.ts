@@ -12,8 +12,10 @@ import { client, tryClient } from "@/lib/client";
 export type PhoneSettings = {
   /** How calls ring now: through the phone line, inside the app, or not yet (an admin's switch). */
   provider: "phone-line" | "simulated" | "off" | string;
-  /** The administrator's switch, where it can be offered; null for anyone else. */
-  approvalCalls?: { on: boolean } | null;
+  /** This person is an administrator, whose switch is under Admin, then Phone approval (#56). */
+  canSwitch: boolean;
+  /** Who can turn it on, by name, for anyone else while it is off. */
+  administrators: string[];
   phone: string | null;
   hasPin: boolean;
   agentIds: string[];
@@ -28,9 +30,17 @@ export type PhoneCall = {
   startedAt: string;
 };
 
+/**
+ * The administrator's switch (Admin, then Phone approval; #56): whether approval calls ring through
+ * the phone line, and whether they can yet (the phone add-on, with a line set up and switched on).
+ */
+export type ApprovalSwitch = { on: boolean; ready: boolean };
+
 export const phoneKeys = {
+  all: ["phone-approval"] as const,
   settings: ["phone-approval", "settings"] as const,
   calls: ["phone-approval", "calls"] as const,
+  switch: ["phone-approval", "switch"] as const,
 };
 
 /** The person's settings, or null when this deployment does not offer phone approval. */
@@ -45,6 +55,19 @@ export function phoneSettingsQueryOptions() {
       return (await response.json()) as PhoneSettings;
     },
     retry: false,
+  });
+}
+
+/** The administrator's switch, for Admin, then Phone approval. */
+export function approvalSwitchQueryOptions() {
+  return queryOptions({
+    queryKey: phoneKeys.switch,
+    queryFn: async (): Promise<ApprovalSwitch> =>
+      (
+        await client("/api/phone-approval/switch", {
+          fallback: "Phone approval could not be loaded.",
+        })
+      ).json(),
   });
 }
 
@@ -76,8 +99,7 @@ export function setApprovalCallsMutationOptions(queryClient: QueryClient) {
         fallback: "Phone approval could not be switched.",
       });
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: phoneKeys.settings }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: phoneKeys.all }),
   });
 }
 

@@ -164,8 +164,6 @@ export const EL_SCREENS: Record<string, string> = {
   "A digital employee waiting for your approval can ring you. You answer with your PIN and the keypad.":
     "Ένας ψηφιακός υπάλληλος που περιμένει την έγκρισή σας μπορεί να σας τηλεφωνήσει. Απαντάτε με το PIN σας και το πληκτρολόγιο.",
   "Phone approval": "Έγκριση μέσω τηλεφώνου",
-  "Phone approval is off for this deployment. An administrator turns it on.":
-    "Η έγκριση μέσω τηλεφώνου είναι ανενεργή σε αυτή την εγκατάσταση. Την ενεργοποιεί ο διαχειριστής.",
   "How to reach you": "Πώς να σας βρούμε",
   "Phone number": "Αριθμός τηλεφώνου",
   "4 to 8 digits": "4 έως 8 ψηφία",
