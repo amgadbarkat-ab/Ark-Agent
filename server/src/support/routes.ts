@@ -33,19 +33,25 @@ const body = z.strictObject({
 });
 const sendBody = body.extend({ previewId: z.string().uuid().optional() });
 
-/** Says which of the two is missing; anything else keeps the general sentence. */
+/** Says what is wrong in the request, in one of a few fixed sentences; never echoes what was sent. */
 function refusal(error: z.ZodError): string {
-  const missing = new Set(
-    error.issues
-      .filter((issue) => issue.code === "too_small")
-      .map((issue) => issue.path[0]),
+  const field = (issue: z.core.$ZodIssue) => issue.path[0];
+  const tooShort = new Set(
+    error.issues.filter((issue) => issue.code === "too_small").map(field),
   );
-  if (missing.has("subject") && missing.has("message")) {
+  if (tooShort.has("subject") && tooShort.has("message")) {
     return "Write a subject and what happened.";
   }
-  if (missing.has("subject")) return "Write a subject.";
-  if (missing.has("message")) return "Write what happened.";
-  return "Write a subject and what happened.";
+  if (tooShort.has("subject")) return "Write a subject.";
+  if (tooShort.has("message")) return "Write what happened.";
+  const fields = new Set(error.issues.map(field));
+  if (fields.has("contactEmail")) {
+    return "Check the email address, or leave it empty.";
+  }
+  if (error.issues.some((issue) => issue.code === "too_big")) {
+    return "The subject is at most 200 characters and what happened at most 8,000.";
+  }
+  return "The request could not be read. Write it again.";
 }
 
 export function supportRoutes(

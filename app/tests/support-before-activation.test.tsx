@@ -134,6 +134,7 @@ test("asks for an optional email, shows the request as unverified, and sends exa
     await screen.findByText("Check the email address, or leave it empty."),
   ).toBeTruthy();
   expect(screen.queryByText("This is what will be sent")).toBeNull();
+  expect(calls.some((call) => call.url.endsWith("/preview"))).toBe(false);
   await user.clear(screen.getByLabelText("Your email (optional)"));
   await user.type(
     screen.getByLabelText("Your email (optional)"),

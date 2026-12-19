@@ -227,6 +227,10 @@ describe("Help & support (#149)", () => {
     expect(((await noMessage.json()) as { error: string }).error).toBe(
       "Write what happened.",
     );
+    const tooLong = await ask({ subject: "x".repeat(201) });
+    expect(((await tooLong.json()) as { error: string }).error).toBe(
+      "The subject is at most 200 characters and what happened at most 8,000.",
+    );
     const noSubject = await ask({ subject: "", message: "It hangs." });
     expect(noSubject.status).toBe(400);
     expect(((await noSubject.json()) as { error: string }).error).toBe(

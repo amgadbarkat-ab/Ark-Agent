@@ -93,4 +93,8 @@ export const EL_SUPPORT: Record<string, string> = {
   "Write what happened.": "Γράψτε τι έγινε.",
   "Check the email address, or leave it empty.":
     "Ελέγξτε τη διεύθυνση email ή αφήστε την κενή.",
+  "The subject is at most 200 characters and what happened at most 8,000.":
+    "Το θέμα έως 200 χαρακτήρες και η περιγραφή έως 8.000.",
+  "The request could not be read. Write it again.":
+    "Το αίτημα δεν διαβάστηκε. Γράψτε το ξανά.",
 };
