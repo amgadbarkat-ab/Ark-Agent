@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.75
+
 ### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
 
 - **"Buy phone answering"** (Settings, then Connect your Data) opens the payment page for the add-on and the first €23.40 of talk time, at BlackArk's own prices only. If the payment cannot be started (for example a price switched off at BlackArk), ArkAgent now says so, says nothing was charged, and offers Help & support, instead of opening a bare error page. The old copy-and-send request and its supplier-cost sentences are gone, in Greek too.
