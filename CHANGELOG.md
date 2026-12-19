@@ -10,12 +10,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Licences are signed by BlackArk's licence signer, with a new key (Move 1; Amgad, 16-17 Dec 2026)
 
-- **The app trusts the licence signer's new key, next to the old one** (v0.1.75). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.
+- **The app trusts the licence signer's new key, next to the old one** (v0.1.76). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.
 - **Every install moves to the new key by itself.** At its next renewal (every few minutes while it runs) an install gets the same licence, with the same end, signed with the new key. Nothing to type, and nothing changes for the customer.
-- **The old key is dropped in v0.1.76 (29 Dec 2026).** An install that is still on an old-key licence after that is renewed onto the new key the next time it reaches BlackArk: its old licence is still accepted as proof of who it is.
+- **The old key is dropped in v0.1.77 (29 Dec 2026).** An install that is still on an old-key licence after that is renewed onto the new key the next time it reaches BlackArk: its old licence is still accepted as proof of who it is.
 - **If the signer cannot be reached, nothing is signed and nothing stops at once:** the licence on file works until its own end, and the last confirmation keeps counting its 3 days.
 - **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
 - **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
+
+### A trial file left in the import folder goes in again (Eurodiagnosi, 18 Dec 2026)
+
+- **The signed trial file BlackArk staff leave in ArkAgent's `import` folder is taken in once the administrator signs in.** Since sign-in per person (v0.1.54) the desktop sent it with no sign-in, the server refused it, and the import log said "unreachable" at every start, on every install. Now the app hands it to the server with the administrator's own sign-in. The trial activates the install, so the Activate screen does not appear, and the trial's employees are set up.
+- The server checks BlackArk's signature exactly as before. A file it refuses goes to `import\refused` with the reason in `import.log`, as before. While nobody is signed in, the log now says the file is waiting for an administrator.
 
 ## 0.1.74
 
