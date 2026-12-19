@@ -15,6 +15,9 @@
  * 2. A REINSTALL OVER A SURVIVING DATABASE (Amgad's PC, 8 Dec): the administrator already exists, the
  *    window has no set-up secret, and nothing is activated. Sign in, welcome, Activate, home.
  * 3. A RESTART WHILE SIGNED IN: the same window reloaded mid-way opens on the step still to do.
+ * 4. A TRIAL FILE IN THE IMPORT FOLDER (Eurodiagnosi, 18 Dec 2026): staff left the customer's signed
+ *    trial file for the desktop; the administrator signs in, and the trial activates the install
+ *    with no Activate screen.
  *
  * Every screen change is checked for the error page ("Something went wrong", "Too many redirects"),
  * and each step must arrive within a time limit, so a loop or a dead button fails here instead of on
@@ -31,7 +34,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { testDatabaseUrl } from "../../server/tests/support/database";
-import { CODE_PREFIX, encodeBase64Url } from "../../shared/trial";
+import {
+  CODE_PREFIX,
+  encodeBase64Url,
+  PROFILE_FORMAT,
+} from "../../shared/trial";
 import { publicKeyToBase64, signText } from "../../shared/trial-sign";
 
 const ENABLED = process.env.OPENBOT_FIRST_RUN === "1";
@@ -84,12 +91,60 @@ function licenceKey() {
   };
 }
 
+/**
+ * A trial file as BlackArk signs it (scripts/ark-trial.ts sign-profile), with a key made for this
+ * run that the server is told to trust: a 30-day Ark Team trial with two employees.
+ */
+function trialFile() {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const profile = encodeBase64Url(
+    JSON.stringify({
+      v: 1,
+      customer: { id: "first-run-clinic", name: "First Run Clinic" },
+      issuedAt: new Date().toISOString(),
+      startsAt: new Date(Date.now() - 3_600_000).toISOString(),
+      endsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      plan: "team",
+      createBlocked: true,
+      roster: [
+        {
+          key: "front-desk",
+          name: "Front Desk",
+          title: "Front Desk",
+          roleDescription: "Answers enquiries and takes messages.",
+          instructions: "You are the front desk of First Run Clinic.",
+          basedOn: "front-desk",
+          lead: true,
+        },
+        {
+          key: "accountant",
+          name: "Accountant",
+          title: "Accounting",
+          roleDescription: "Prepares invoice drafts.",
+          instructions: "You prepare accounting drafts for First Run Clinic.",
+          basedOn: "accounting",
+        },
+      ],
+    }),
+  );
+  return {
+    text: JSON.stringify({
+      format: PROFILE_FORMAT,
+      profile,
+      signature: signText(privateKey, profile),
+    }),
+    publicKey: publicKeyToBase64(publicKey),
+  };
+}
+
 type Install = {
   appUrl: string;
   /** The public half of this run's licence key. */
   licenceKey: string;
   setupToken: string;
   licence: string;
+  /** A signed trial file the server trusts, as staff leave it in the desktop's import folder. */
+  trialFile: string;
   serverLog: string;
   stop: () => Promise<void>;
 };
@@ -128,6 +183,7 @@ async function startInstall(
   const [serverPort, appPort] = [await freePort(), await freePort()];
   const setupToken = randomBytes(32).toString("hex");
   const { code, publicKey } = licenceKey();
+  const trial = trialFile();
   const serverLog = join(
     "/tmp",
     `ark-first-run-${randomUUID().slice(0, 8)}.log`,
@@ -170,6 +226,7 @@ async function startInstall(
         ARK_ACTIVATION_REQUIRED: "true",
         // Read only by the test-only preload; an install has no use for it.
         FIRST_RUN_LICENSE_KEY: publicKey,
+        FIRST_RUN_TRIAL_KEY: trial.publicKey,
         ...options.env,
       },
       stdout: "ignore",
@@ -216,6 +273,7 @@ async function startInstall(
     licenceKey: publicKey,
     setupToken,
     licence: code,
+    trialFile: trial.text,
     serverLog,
     stop: async () => {
       server.kill();
@@ -341,6 +399,83 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       // Opened again after a restart: straight in, nothing asked twice.
       await page.goto(install.appUrl);
       await arriveHome(page);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(install.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await install.stop();
+    }
+  }, 180_000);
+
+  /*
+   * Eurodiagnosi, 18 Dec 2026: BlackArk staff left the customer's signed trial file in the desktop's
+   * import folder, and it never went in. Since sign-in per person (v0.1.54) the desktop sent it with
+   * no session and the server answered 401, every time. Now the app hands it over with the
+   * administrator's own session, once they are signed in, and the trial file activates the install:
+   * no Activate screen, and the trial's employees are there.
+   *
+   * The desktop's two commands are played by the page here, as the desktop answers them
+   * (desktop/src-tauri/src/trial_profile.rs: `waiting`, `answered`).
+   */
+  test("a trial file in the import folder reaches the server once the administrator signs in", async () => {
+    const install = await startInstall();
+    const context = await browser.newContext();
+    await context.addInitScript((file: string) => {
+      const answers: unknown[] = [];
+      let waiting = [{ file: "first-run-clinic.arktrial", text: file }];
+      (window as unknown as Record<string, unknown>).__arkTrialAnswers =
+        answers;
+      (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+        invoke: async (command: string, args?: Record<string, unknown>) => {
+          if (command === "plugin:ark-trial|waiting_trial_files")
+            return waiting;
+          if (command === "plugin:ark-trial|trial_file_answered") {
+            answers.push(args);
+            if (Number(args?.status) >= 200 && Number(args?.status) < 300)
+              waiting = [];
+            return null;
+          }
+          throw new Error(`not in this test: ${command}`);
+        },
+      };
+    }, install.trialFile);
+    const page = await context.newPage();
+    try {
+      await page.goto(`${install.appUrl}/#ark-setup=${install.setupToken}`);
+      await arriveAt(page, "Make the administrator's account");
+      await page.getByLabel("Your name").fill(ADMIN.name);
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+      await page.getByLabel("The password again").fill(ADMIN.password);
+      await page
+        .getByRole("button", { name: "Make the account and sign in" })
+        .click();
+
+      await acceptTerms(page);
+      await finishOnboarding(page);
+      // No Activate screen: the trial file activated this install.
+      await arriveHome(page);
+
+      const answers = (await page.evaluate(
+        () =>
+          (window as unknown as { __arkTrialAnswers: unknown[] })
+            .__arkTrialAnswers,
+      )) as { file: string; status: number }[];
+      expect(answers[0]).toMatchObject({
+        file: "first-run-clinic.arktrial",
+        status: 200,
+      });
+      const trial = await page.evaluate(async () => {
+        const answer = await fetch("/api/trial");
+        return answer.ok ? await answer.json() : { status: answer.status };
+      });
+      expect(JSON.stringify(trial)).toContain("first-run-clinic");
     } catch (error) {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(

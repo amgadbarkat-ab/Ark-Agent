@@ -34,9 +34,19 @@ fn main() {
     // own (`ark-save:allow-save-download`) and no default. Granted at run time to the main window
     // while it shows the app's own loopback origin (main.rs, allow_save_as). The app's other
     // commands are untouched: an inlined plugin adds no app ACL manifest.
-    tauri_build::try_build(tauri_build::Attributes::new().plugin(
-        "ark-save",
-        tauri_build::InlinedPlugin::new().commands(&["save_download"]),
-    ))
+    // The trial import folder (Eurodiagnosi, 18 Dec 2026): the same, for the two commands the app
+    // uses to hand a waiting trial file to the server with the administrator's session.
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .plugin(
+                "ark-save",
+                tauri_build::InlinedPlugin::new().commands(&["save_download"]),
+            )
+            .plugin(
+                "ark-trial",
+                tauri_build::InlinedPlugin::new()
+                    .commands(&["waiting_trial_files", "trial_file_answered"]),
+            ),
+    )
     .expect("tauri-build could not prepare the app")
 }
