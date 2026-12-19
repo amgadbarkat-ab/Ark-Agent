@@ -191,14 +191,10 @@ describe("the licence keys this release trusts (#109, v0.1.46; Move 1, v0.1.77)"
       LICENSE_SIGNER_PUBLIC_KEY,
       SIGNER_KEY_PLACEHOLDER,
     } = await import("./license-public-key");
-    // Until COO pastes the signer's key in, it is left out (and tests/first-run/release-keys.test.ts
-    // stops the release); once pasted, it comes first.
-    const signer =
-      LICENSE_SIGNER_PUBLIC_KEY === SIGNER_KEY_PLACEHOLDER
-        ? []
-        : [LICENSE_SIGNER_PUBLIC_KEY];
+    // The signer's key (posted by COO on 19 Dec 2026) comes first.
+    expect(LICENSE_SIGNER_PUBLIC_KEY).not.toBe(SIGNER_KEY_PLACEHOLDER);
     expect(LICENSE_PUBLIC_KEYS).toEqual([
-      ...signer,
+      "2F6/z17N8OjICwqDo0g5u892T+wkJpzvoWZAwKGYAhE=",
       "QRXNjz0m4Ovz0o//7g9+ty4ss6gplI4b3Hq7/vFHoEY=",
       "+sUZUOflN+rBn01lZ1gTFr/Q2hL/OqhJqJ1XizQ9+9o=",
     ]);

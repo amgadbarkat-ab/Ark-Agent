@@ -22,13 +22,14 @@ export const SIGNER_KEY_PLACEHOLDER =
   "PASTE-THE-LICENCE-SIGNER-PUBLIC-KEY-HERE";
 
 /**
- * COO: run, on your own computer, from the repository,
+ * The licence signer's public key. COO made the pair on 19 Dec 2026 with
  *   bun infra/licence-signer/new-key.ts | npx --yes wrangler@4.20.0 secret put LICENCE_SIGNING_KEY
- * (in infra/licence-signer, with the Worker already created), and paste the public key it shows
- * here, in place of SIGNER_KEY_PLACEHOLDER. tests/first-run/release-keys.test.ts fails every
- * release build until it is.
+ * and posted this public half on the private FY2027 board (issue #2). The signer Worker's own
+ * /health answers with the same key. tests/first-run/release-keys.test.ts fails a release build
+ * that carries SIGNER_KEY_PLACEHOLDER here instead.
  */
-export const LICENSE_SIGNER_PUBLIC_KEY: string = SIGNER_KEY_PLACEHOLDER;
+export const LICENSE_SIGNER_PUBLIC_KEY: string =
+  "2F6/z17N8OjICwqDo0g5u892T+wkJpzvoWZAwKGYAhE=";
 
 /** The old licence key (v0.1.46): trusted until v0.1.78. */
 export const LICENSE_SIGNING_PUBLIC_KEY =

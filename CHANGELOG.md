@@ -17,6 +17,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
 - **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
 
+### A large attachment no longer holds up everybody else's requests (18 Dec 2026)
+
+- **Opening a large image or file in a chat no longer pauses the server for everyone.** The server used to read an attachment out of the database in one go, and decoding an 8 MB file held up every other request on that server for 13–60ms, each time anyone opened it. It now reads and sends the file in 512 KB pieces, and the longest pause is about 3ms.
+- Files of up to 512 KB are served exactly as before, from one read. A larger file now arrives as a stream with its size announced, so if it is withdrawn while it is downloading, the download stops with an error instead of delivering part of the file.
+
 ## 0.1.76
 
 ### A support request can always be written (Amgad, 19 Dec 2026)
