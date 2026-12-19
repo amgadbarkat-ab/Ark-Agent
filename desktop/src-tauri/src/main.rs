@@ -2831,6 +2831,7 @@ fn show_openbot_on<R: tauri::Runtime>(
     .and_then(|found| found.get("ARK_SETUP_TOKEN").cloned());
     let destination = with_setup_token(destination, setup_token.as_deref());
     allow_save_as(&app, &destination);
+    allow_trial_import(&app, &destination);
     let outcome = window
         .navigate(
             destination
@@ -3930,6 +3931,7 @@ fn restore_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openb
             .is_ok_and(|current| same_window_app(&current, &destination));
         if !already_showing {
             allow_save_as(app, destination.as_str());
+            allow_trial_import(app, destination.as_str());
             let _ = window.navigate(destination);
         }
     }
@@ -4199,7 +4201,7 @@ fn save_as_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 /// The waiting trial files (Eurodiagnosi, 18 Dec 2026), for the app to hand to the server with the
 /// signed-in administrator's session. Reachable only as `plugin:ark-trial|waiting_trial_files`,
-/// granted with Save As to the main window on the app's own origin.
+/// granted by `allow_trial_import` to the main window on this install's own app origin.
 #[tauri::command]
 fn waiting_trial_files<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -4229,7 +4231,7 @@ fn trial_file_answered<R: tauri::Runtime>(
 /// Present once the trial import plugin is registered, as Save As is.
 struct TrialImportRegistered;
 
-/// The trial import plugin: two commands, and no permission until `allow_save_as` grants them.
+/// The trial import plugin: two commands, and no permission until `allow_trial_import` grants them.
 fn trial_import_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("ark-trial")
         .invoke_handler(tauri::generate_handler![
@@ -4263,22 +4265,49 @@ fn allow_save_as<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &str
     if granted.contains(&origin) {
         return;
     }
-    let mut capability = tauri::ipc::CapabilityBuilder::new(format!("save-as-{}", granted.len()))
+    let capability = tauri::ipc::CapabilityBuilder::new(format!("save-as-{}", granted.len()))
         .window("main")
         .remote(origin.clone())
         .permission("ark-save:allow-save-download");
-    // The waiting trial files go with it, to the same origin and nowhere else (Eurodiagnosi,
-    // 18 Dec 2026): the app hands them to the server with the administrator's own session.
-    if app.try_state::<TrialImportRegistered>().is_some() {
-        capability = capability
-            .permission("ark-trial:allow-waiting-trial-files")
-            .permission("ark-trial:allow-trial-file-answered");
-    }
     match app.add_capability(capability) {
         Ok(()) => {
             granted.insert(origin);
         }
         Err(error) => eprintln!("[save-as] not granted: {error}"),
+    }
+}
+
+/// Grants the trial import commands to the main window for exactly this app origin, once per origin
+/// (Eurodiagnosi, 18 Dec 2026). Only for this install's own server: never on a staff computer's
+/// join relay, whose pages are the company computer's (security review of PR 260, L2).
+fn allow_trial_import<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &str) {
+    use openbot_desktop_lib::downloads;
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static GRANTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    if app.try_state::<TrialImportRegistered>().is_none() {
+        return;
+    }
+    let Some(origin) = downloads::save_as_origin(destination) else {
+        return;
+    };
+    let mut granted = GRANTED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if granted.contains(&origin) {
+        return;
+    }
+    let capability = tauri::ipc::CapabilityBuilder::new(format!("trial-import-{}", granted.len()))
+        .window("main")
+        .remote(origin.clone())
+        .permission("ark-trial:allow-waiting-trial-files")
+        .permission("ark-trial:allow-trial-file-answered");
+    match app.add_capability(capability) {
+        Ok(()) => {
+            granted.insert(origin);
+        }
+        Err(error) => eprintln!("[trial-import] not granted: {error}"),
     }
 }
 
@@ -4742,7 +4771,15 @@ mod save_as_permission_tests {
             answered,
             nothing.clone(),
         ));
+        // Save As alone (as on a staff computer's join relay) grants none of them.
         allow_save_as(app.handle(), "http://127.0.0.1:3020/?lang=el");
+        refused(trial_call_from(
+            &window,
+            "http://127.0.0.1:3020/",
+            waiting,
+            serde_json::json!({}),
+        ));
+        allow_trial_import(app.handle(), "http://127.0.0.1:3020/?lang=el");
         assert!(trial_call_from(
             &window,
             "http://127.0.0.1:3020/",

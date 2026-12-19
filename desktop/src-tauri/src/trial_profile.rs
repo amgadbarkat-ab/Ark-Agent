@@ -188,19 +188,18 @@ pub fn waiting(config: &Path) -> Vec<Waiting> {
 /// folder, nothing that is not waiting there.
 pub fn answered(config: &Path, file: &str, status: u16, answer: &str) -> Result<Outcome, String> {
     let folder = import_dir(config);
-    let plain = !file.is_empty()
-        && !file.contains(['/', '\\'])
-        && file != "."
-        && file != ".."
-        && Path::new(file)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION));
-    let path = folder.join(file);
-    if !plain || !path.is_file() {
+    // Only a name the import folder's own listing has: never joined onto the folder as given, so a
+    // drive letter (`D:x.arktrial`), a stream (`a:b.arktrial`) or a path cannot point anywhere else
+    // (security review of PR 260, L1).
+    if file.is_empty() || file.contains(['/', '\\', ':']) {
         return Err("No such file waiting in the import folder.".into());
     }
-    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
-    let digest = hex(&Sha256::digest(&bytes));
+    let Some((path, _, digest, _)) = candidates(config)
+        .into_iter()
+        .find(|(_, name, _, _)| name == file)
+    else {
+        return Err("No such file waiting in the import folder.".into());
+    };
     let outcome = outcome_of(status, answer);
     let now = now_secs();
     match &outcome {
@@ -571,6 +570,11 @@ mod tests {
             "ok.txt",
             "missing.arktrial",
             "",
+            "C:x.arktrial",
+            "D:outside.arktrial",
+            "ok.arktrial:hidden.arktrial",
+            "\\\\?\\C:\\outside.arktrial",
+            "\\\\server\\share\\outside.arktrial",
         ] {
             assert!(answered(&config, name, 200, "{}").is_err(), "{name}");
         }
