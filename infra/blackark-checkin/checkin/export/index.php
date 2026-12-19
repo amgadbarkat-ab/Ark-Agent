@@ -16,7 +16,8 @@
  *   installs  per install: customer id, random install id, version, trial/ended/paid, days left,
  *             end date, the trial employee count, whether the proof was verified, first and last
  *             check-in, the number of check-ins, and (from v0.1.49) the counts: people, people
- *             active in 7 days, conversations in 7 days, phone line yes/no, and the system;
+ *             active in 7 days, conversations in 7 days, phone line yes/no, and the system; and
+ *             (17 Dec 2026) which licence key, old or new, signed the licence it proved itself with;
  *   licences  per subscription: customer id, plan, seats, add-ons, active/canceled, period end,
  *             valid until, updated;
  *   phone     per customer: the balance in mils, its state (ok/low/empty), whether automatic
@@ -85,7 +86,7 @@ if ($take->rowCount() === 0) {
 }
 
 $installs = [];
-foreach ($db->query('SELECT customer_id, install_id, version, status, days_left, ends_at, employees, verified, first_seen, last_seen, checkins, people, active_people_7d, conversations_7d, phone_line, os FROM installs ORDER BY customer_id, last_seen DESC LIMIT 5000') as $row) {
+foreach ($db->query('SELECT customer_id, install_id, version, status, days_left, ends_at, employees, verified, first_seen, last_seen, checkins, people, active_people_7d, conversations_7d, phone_line, os, licence_key FROM installs ORDER BY customer_id, last_seen DESC LIMIT 5000') as $row) {
     $installs[] = [
         'customerId' => (string) $row['customer_id'],
         'installId' => (string) $row['install_id'],
@@ -103,6 +104,8 @@ foreach ($db->query('SELECT customer_id, install_id, version, status, days_left,
         'conversations7d' => $row['conversations_7d'] === null ? null : (int) $row['conversations_7d'],
         'phoneLine' => $row['phone_line'] === null ? null : (int) $row['phone_line'] === 1,
         'os' => $row['os'] === null ? null : (string) $row['os'],
+        // 17 Dec 2026: 'old' or 'new', the key that signed the licence it last proved itself with.
+        'licenceKey' => in_array($row['licence_key'], ['old', 'new'], true) ? $row['licence_key'] : null,
     ];
 }
 

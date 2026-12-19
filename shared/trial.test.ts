@@ -184,10 +184,17 @@ describe("the key this release trusts (#109)", () => {
   });
 });
 
-describe("the licence keys this release trusts (#109, v0.1.46)", () => {
-  test("are BlackArk's posted licence key, then the trial key, each an Ed25519 public key", async () => {
-    const { LICENSE_PUBLIC_KEYS } = await import("./license-public-key");
+describe("the licence keys this release trusts (#109, v0.1.46; Move 1, v0.1.77)", () => {
+  test("are the licence signer's key, BlackArk's old licence key, then the trial key, each an Ed25519 public key", async () => {
+    const {
+      LICENSE_PUBLIC_KEYS,
+      LICENSE_SIGNER_PUBLIC_KEY,
+      SIGNER_KEY_PLACEHOLDER,
+    } = await import("./license-public-key");
+    // The signer's key (posted by COO on 19 Dec 2026) comes first.
+    expect(LICENSE_SIGNER_PUBLIC_KEY).not.toBe(SIGNER_KEY_PLACEHOLDER);
     expect(LICENSE_PUBLIC_KEYS).toEqual([
+      "2F6/z17N8OjICwqDo0g5u892T+wkJpzvoWZAwKGYAhE=",
       "QRXNjz0m4Ovz0o//7g9+ty4ss6gplI4b3Hq7/vFHoEY=",
       "+sUZUOflN+rBn01lZ1gTFr/Q2hL/OqhJqJ1XizQ9+9o=",
     ]);

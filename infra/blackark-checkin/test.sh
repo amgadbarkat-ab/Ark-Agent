@@ -1677,5 +1677,104 @@ invoices="$(grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log")"
 [[ -n "$invoices" ]] && ! grep -qv 'automatic_tax%5Benabled%5D=true' <<<"$invoices" \
   && { pass=$((pass+1)); echo "ok   an automatic phone top-up's invoice adds VAT the same way"; } || { fail=$((fail+1)); echo "FAIL top-up invoice tax: $invoices"; }
 
+# ---- The licence signer (Move 1; Amgad, 16-17 Dec 2026) ------------------------------------------
+# The real signer's code (infra/licence-signer, on a local port with a Stripe stand-in read from a
+# file), with blackark.uk's old key on file first and then `signer_url` set and the old private key
+# deleted from config.php, as COO does on Monday. Nothing here signs once the signer is configured.
+signer_pair="$(php -r '$k = sodium_crypto_sign_keypair(); echo base64_encode(substr(sodium_crypto_sign_secretkey($k), 0, 32)), " ", base64_encode(sodium_crypto_sign_publickey($k));')"
+signer_seed="${signer_pair% *}"; signer_public="${signer_pair#* }"
+signer_secret="signer-caller-secret-for-tests-0123456789"
+signer_admin="signer-admin-token-for-tests-0123456789ab"
+signer_board="signer-board-token-for-tests-0123456789ab"
+mkdir -p "$work/signer"
+se=$(( $(date +%s) + 20*86400 ))
+write_subs() { # status period-end
+  printf '{"sub_sig1":{"status":"%s","customer":"cus_sig","metadata":{"customer_id":"demo-signer"},"items":[{"price":"price_team","quantity":1,"current_period_end":%s}]}}' "$1" "$2" > "$work/signer/subscriptions.json"
+}
+write_subs active "$se"
+LICENCE_SIGNING_KEY="$signer_seed" CALLER_SECRET="$signer_secret" ADMIN_TOKEN="$signer_admin" BOARD_TOKEN="$signer_board" \
+  STRIPE_PRICES="$(php -r '$c = require $argv[1]; echo json_encode($c["stripe_prices"]);' "$work/checkin/config.php")" \
+  RENEW_URL='https://blackark.example/checkin/renew/' LEGACY_PUBLIC_KEYS="$license_public" \
+  bun "$repo/infra/licence-signer/local.ts" 18768 "$work/signer" > "$work/signer/out.log" 2>&1 & signer_pid=$!
+trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18768/health" -o /dev/null && break; sleep 0.1; done
+sig_key() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT license_key FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1"; }
+sig_col() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT " . $argv[3] . " FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1" "$2"; }
+signed_with() { # "<payload>.<signature>" public-key -> yes/no
+  php -r '[$p, $s] = explode(".", $argv[1]) + ["", ""]; $b = base64_decode(strtr($s, "-_", "+/")); echo $b !== false && strlen($b) === 64 && sodium_crypto_sign_verify_detached($b, $p, base64_decode($argv[2])) ? "yes" : "no";' "$1" "$2"
+}
+until_in() { php -r '$p = explode(".", substr($argv[1], 5))[0]; echo json_decode(base64_decode(strtr($p, "-_", "+/")), true)["validUntil"] ?? "";' "$1"; }
+held_key() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT licence_key FROM installs WHERE install_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn() ?: "none";' "$db" "$1"; }
+from_renew() { php -r '$d = json_decode(file_get_contents($argv[1]), true); echo is_string($d[$argv[2]] ?? null) ? $d[$argv[2]] : "";' "$work/renew.out" "$1"; }
+signer_asks() { grep -c "^$1 " "$work/signer/signer.log" 2>/dev/null || true; }
+
+send_event '{"id":"evt_sig1","type":"checkout.session.completed","data":{"object":{"metadata":{"proven":"1"},"id":"cs_test_signer000001","client_reference_id":"demo-signer","customer":"cus_sig","subscription":"sub_sig1"}}}' >/dev/null
+send_event '{"id":"evt_sig2","type":"invoice.paid","data":{"object":{"subscription":"sub_sig1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$se"'}}]}}}}' >/dev/null
+old_key="$(sig_key sub_sig1)"
+[[ "$(signed_with "${old_key#ARK1-}" "$license_public")" == yes ]] \
+  && { pass=$((pass+1)); echo "ok   before the signer: blackark.uk's old key signs the licence"; } || { fail=$((fail+1)); echo "FAIL old-key licence: $old_key"; }
+
+# COO's Monday: signer_url set, and the old private key deleted from config.php.
+php -r '$c = require $argv[1]; unset($c["license_secret_key"]); $c["signer_url"] = "http://127.0.0.1:18768"; $c["signer_secret"] = $argv[2]; $c["signer_public_key"] = $argv[3]; $c["signer_admin_token"] = $argv[4]; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' \
+  "$work/checkin/config.php" "$signer_secret" "$signer_public" "$signer_admin"
+si=5e6f7a8b-0000-4000-8000-0000000000a1
+[[ "$(post "{\"customerId\":\"demo-signer\",\"installId\":\"$si\",\"version\":\"0.1.74\",\"status\":\"paid\",\"daysLeft\":20,\"proof\":$(key_proof "$old_key")}")" == 204 && "$(held_key "$si")" == old ]] \
+  && { pass=$((pass+1)); echo "ok   an install proving itself with an old-key licence is accepted, and noted as still on the old key"; } || { fail=$((fail+1)); echo "FAIL old-key check-in: $(held_key "$si")"; }
+
+# An install that holds an old-key licence asks renew/: it gets the same licence signed with the new key.
+old_body="{\"customerId\":\"demo-signer\",\"installId\":\"$si\",\"version\":\"0.1.74\",\"validUntil\":\"$(until_in "$old_key")\",\"nonce\":\"$(key_nonce "$old_key")\",\"proof\":$(key_proof "$old_key")}"
+renewed_status="$(ask_renew "$old_body")"
+new_key="$(from_renew key)"
+[[ "$renewed_status" == 200 && "$(signed_with "${new_key#ARK1-}" "$signer_public")" == yes && "$(signed_with "${new_key#ARK1-}" "$license_public")" == no \
+   && "$(until_in "$new_key")" == "$(until_in "$old_key")" && "$(key_nonce "$new_key")" != "$(key_nonce "$old_key")" && "$(sig_col sub_sig1 signer)" == worker ]] \
+  && { pass=$((pass+1)); echo "ok   an old-key licence presented for renewal gets the same licence signed with the new key"; } || { fail=$((fail+1)); echo "FAIL renew onto the new key ($renewed_status): $(cat "$work/renew.out")"; }
+[[ "$(signed_with "$(from_renew confirmed)" "$signer_public")" == yes ]] \
+  && { pass=$((pass+1)); echo "ok   and the install's confirmation comes from the signer, with the new key"; } || { fail=$((fail+1)); echo "FAIL confirmation from the signer: $(cat "$work/renew.out")"; }
+new_body="{\"customerId\":\"demo-signer\",\"installId\":\"$si\",\"version\":\"0.1.74\",\"validUntil\":\"$(until_in "$new_key")\",\"nonce\":\"$(key_nonce "$new_key")\",\"proof\":$(key_proof "$new_key")}"
+ask_renew "$new_body" >/dev/null
+[[ "$(held_key "$si")" == new && "$(signer_asks confirm)" == 1 && -n "$(from_renew confirmed)" && -z "$(from_renew key)" ]] \
+  && { pass=$((pass+1)); echo "ok   asking again with the new key: noted as on the new key, the confirmation re-sent without asking the signer again"; } || { fail=$((fail+1)); echo "FAIL second renew: $(held_key "$si") confirms=$(signer_asks confirm) $(cat "$work/renew.out")"; }
+
+# Stripe's next payment: the webhook's key comes from the signer, which checked it with Stripe.
+se2=$(( se + 30*86400 ))
+write_subs active "$se2"
+send_event '{"id":"evt_sig3","type":"invoice.paid","data":{"object":{"subscription":"sub_sig1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$se2"'}}]}}}}' >/dev/null
+k2="$(sig_key sub_sig1)"
+[[ "$(signed_with "${k2#ARK1-}" "$signer_public")" == yes && "$(until_in "$k2")" == "$(date -u -d "@$(( se2 + 7*86400 ))" +%Y-%m-%dT%H:%M:%SZ)" ]] \
+  && { pass=$((pass+1)); echo "ok   a paid invoice's key is signed by the signer, to the new period's end and the grace"; } || { fail=$((fail+1)); echo "FAIL webhook through the signer: $(until_in "$k2")"; }
+
+# Fail closed: Stripe tells the signer the subscription ended, or the signer cannot be reached.
+se3=$(( se2 + 30*86400 ))
+write_subs canceled "$se3"
+send_event '{"id":"evt_sig4","type":"invoice.paid","data":{"object":{"subscription":"sub_sig1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$se3"'}}]}}}}' >/dev/null
+[[ "$(sig_key sub_sig1)" == "$k2" ]] \
+  && { pass=$((pass+1)); echo "ok   when Stripe does not confirm it, the signer refuses and the key on file stays as it is"; } || { fail=$((fail+1)); echo "FAIL a refused licence changed the key"; }
+write_subs active "$se3"
+cp "$work/checkin/config.php" "$work/config.signer"
+sed -i "s#http://127.0.0.1:18768#http://127.0.0.1:18769#" "$work/checkin/config.php"
+send_event '{"id":"evt_sig5","type":"invoice.paid","data":{"object":{"subscription":"sub_sig1","lines":{"data":[{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$se3"'}}]}}}}' >/dev/null
+si2=5e6f7a8b-0000-4000-8000-0000000000a2
+unreachable_status="$(ask_renew "{\"customerId\":\"demo-signer\",\"installId\":\"$si2\",\"version\":\"0.1.74\",\"validUntil\":\"$(until_in "$k2")\",\"nonce\":\"$(key_nonce "$k2")\",\"proof\":$(key_proof "$k2")}")"
+refused="$(board_call '{"action":"licence.issue","actor":"amgad","customerId":"demo-signer-board","plan":"team","seats":2,"maxAgents":10,"addons":[],"until":"'"$(date -u -d '+60 days' +%Y-%m-%dT%H:%M:%SZ)"'"}')"
+[[ "$(sig_key sub_sig1)" == "$k2" && "$unreachable_status" == 200 && -z "$(from_renew confirmed)" ]] && grep -q 'could not sign' <<<"$refused" \
+  && { pass=$((pass+1)); echo "ok   the signer unreachable: nothing is signed here (no key, no confirmation, no board grant), and the key on file still works"; } || { fail=$((fail+1)); echo "FAIL signer unreachable: $unreachable_status $(cat "$work/renew.out") / $refused"; }
+cp "$work/config.signer" "$work/checkin/config.php"
+
+# A licence granted on the board goes by the signer's admin path, recorded there with who asked.
+granted="$(board_call '{"action":"licence.issue","actor":"amgad","customerId":"demo-signer-board","plan":"team","seats":2,"maxAgents":10,"addons":[],"until":"'"$(date -u -d '+60 days' +%Y-%m-%dT%H:%M:%SZ)"'"}')"
+gsub="$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT subscription_id FROM licenses WHERE customer_id = '"'"'demo-signer-board'"'"' AND license_key IS NOT NULL")->fetchColumn();' "$db")"
+gkey="$(sig_key "$gsub")"
+ledger="$(curl -s -H "Authorization: Bearer $signer_board" "http://127.0.0.1:18768/board/signings")"
+[[ -n "$gsub" && "$(signed_with "${gkey#ARK1-}" "$signer_public")" == yes ]] \
+  && php -r '$d = json_decode($argv[1], true); foreach ($d["licences"] ?? [] as $r) { if ($r["customer"] === "demo-signer-board" && $r["path"] === "admin" && $r["actor"] === "board:amgad" && $r["outcome"] === "signed") exit(0); } exit(1);' "$ledger" \
+  && { pass=$((pass+1)); echo "ok   a licence granted on the board is signed by the signer's admin path, recorded with the board's actor"; } || { fail=$((fail+1)); echo "FAIL board grant through the signer: $granted / $ledger"; }
+
+# The board's count: the export says which key each install's licence was signed with.
+expo="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
+php -r '$d = json_decode($argv[1], true); foreach ($d["installs"] ?? [] as $i) { if ($i["installId"] === $argv[2]) exit($i["licenceKey"] === "new" ? 0 : 1); } exit(1);' "$expo" "$si" \
+  && { pass=$((pass+1)); echo "ok   the export tells the board which key each install's licence is signed with"; } || { fail=$((fail+1)); echo "FAIL export licenceKey: ${expo:0:300}"; }
+! grep -q "$signer_secret\|$signer_admin\|$signer_seed" "$work/signer/signer.log" "$work/renew.out" \
+  && { pass=$((pass+1)); echo "ok   no secret or key in what the signer logged or renew/ answered"; } || { fail=$((fail+1)); echo "FAIL a secret leaked"; }
+
 echo; echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]

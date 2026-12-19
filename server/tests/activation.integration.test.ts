@@ -28,6 +28,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const trialKey = generateKeyPairSync("ed25519");
 const licenseKey = generateKeyPairSync("ed25519");
+/** The licence signer's new key (Move 1, v0.1.77); `licenseKey` stands for blackark.uk's old one. */
+const signerKey = generateKeyPairSync("ed25519");
 const stranger = generateKeyPairSync("ed25519");
 
 async function clear() {
@@ -111,7 +113,11 @@ function profileFile(over: Record<string, unknown> = {}) {
   });
 }
 
-function harness(required = true, start = "2026-11-17T09:00:00Z") {
+function harness(
+  required = true,
+  start = "2026-11-17T09:00:00Z",
+  licenseKeys: KeyObject[] = [licenseKey.publicKey],
+) {
   let clock = new Date(start);
   const sent: { url: string; body: Record<string, unknown> }[] = [];
   let answer: () => Response = () => Response.json({});
@@ -128,7 +134,7 @@ function harness(required = true, start = "2026-11-17T09:00:00Z") {
   const activation = createActivationService(database, {
     required,
     trialKeys: [trialKey.publicKey],
-    licenseKeys: [licenseKey.publicKey],
+    licenseKeys,
     trial,
     version: "0.1.42",
     now: () => clock,
@@ -834,5 +840,64 @@ describe("when the app asks for its key (#109, v0.1.49)", () => {
     expect(keyFetchDue({ ...paid, now: at(20_000) })).toBe(true);
     const late = { ...paid, lastAttemptAt: at(30 * 60_000) };
     expect(keyFetchDue({ ...late, now: at(30 * 60_000 + 20_000) })).toBe(false);
+  });
+});
+
+describe("the move to the licence signer's key (Move 1: v0.1.77 trusts both, v0.1.78 only the new)", () => {
+  const both = () => [signerKey.publicKey, licenseKey.publicKey];
+  const oldKeyLicence = () => license({ maxAgents: 10 });
+  /** The same licence, re-signed by the signer: same end, issued later, another nonce. */
+  const reSigned = () =>
+    license(
+      { maxAgents: 10, issuedAt: "2026-11-17T09:30:00Z" },
+      signerKey.privateKey,
+    );
+
+  test("trusting both keys, an old-key licence is renewed to the same licence under the new key", async () => {
+    const { activation, answerWith } = harness(true, undefined, both());
+    expect((await activation.apply(oldKeyLicence())).changed).toBe(true);
+    answerWith(() => Response.json({ key: reSigned() }));
+    expect(await activation.fetchKey()).toBe("renewed");
+    expect(await activation.current()).toMatchObject({
+      state: "paid",
+      until: "2026-12-24T00:00:00.000Z",
+    });
+    // What is on file now is the new key's: a release that trusts only the new key keeps it.
+    const later = harness(true, undefined, [signerKey.publicKey]);
+    expect(await later.activation.current()).toMatchObject({
+      allowed: true,
+      state: "paid",
+    });
+  });
+
+  test("once the old key is dropped, an install still holding an old-key licence proves itself with it and is renewed onto the new key", async () => {
+    const held = oldKeyLicence();
+    await harness(true, undefined, both()).activation.apply(held);
+    const { activation, sent, answerWith } = harness(true, undefined, [
+      signerKey.publicKey,
+    ]);
+    // Not trusted any more: it does not count as paid on its own.
+    expect((await activation.current()).allowed).toBe(false);
+    answerWith(() => Response.json({ key: reSigned() }));
+    expect(await activation.fetchKey()).toBe("activated");
+    // It asked with the old licence as its proof; blackark.uk accepts old-key proofs for good.
+    const [payload, signature] = held.slice(CODE_PREFIX.length).split(".");
+    expect(sent.at(-1)?.body.proof).toEqual({
+      kind: "code",
+      payload,
+      signature,
+    });
+    expect(await activation.current()).toMatchObject({
+      allowed: true,
+      state: "paid",
+      until: "2026-12-24T00:00:00.000Z",
+    });
+  });
+
+  test("a licence signed by any other key is still refused", async () => {
+    const { activation } = harness(true, undefined, both());
+    await expect(
+      activation.apply(license({}, stranger.privateKey)),
+    ).rejects.toThrow();
   });
 });

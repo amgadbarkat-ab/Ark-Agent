@@ -100,6 +100,7 @@ if (!$valid) {
 $installId = strtolower($installId);
 
 $verified = 0;
+$licenceProof = null;
 $signedProfileText = null;
 $signedCodeText = null;
 if (array_key_exists('proof', $body)) {
@@ -112,6 +113,7 @@ if (array_key_exists('proof', $body)) {
         ark_refuse(403, 'The proof is not BlackArk\'s for this customer.');
     }
     $verified = $ok === true ? 1 : 0;
+    $licenceProof = $ok === true ? $proof : null;
     // The trial profile whose signature was checked, and only that one: a licence key or trial code
     // proves the install, but says nothing about a balance.
     $isProfile = !(is_array($proof) && array_key_exists('kind', $proof)) || $proof['kind'] === 'profile';
@@ -162,6 +164,8 @@ try {
 
 if ($signedCodeText !== null) {
     try {
+        // Which key signed it, old or new, for the board's count before the old key is dropped.
+        ark_note_licence_key($db, $installId, $licenceProof);
         ark_licence_seen($db, $customerId, $signedCodeText);
     } catch (Throwable $error) {
         error_log('ark-checkin: licence seen not stored: ' . $error->getMessage());
