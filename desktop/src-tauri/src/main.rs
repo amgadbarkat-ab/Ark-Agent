@@ -2808,7 +2808,9 @@ fn show_openbot_on<R: tauri::Runtime>(
     restore_adopted_relays(&shell, &root, ports)?;
     // A signed trial profile BlackArk staff dropped in the import folder during the setup session
     // goes to the server now that it runs (#109, v0.1.50). The outcome is in the import folder's log
-    // and this app's log, never in the window: the customer did not start it.
+    // and this app's log, never in the window: the customer did not start it. With nobody signed in
+    // the server says 401 and the file waits; the app hands it over once an administrator signs in
+    // (Eurodiagnosi, 18 Dec 2026; `waiting_trial_files`).
     if let Ok(config) = app.path().app_config_dir() {
         let _ = openbot_desktop_lib::trial_profile::pick_up(&config, ports.server);
     }
@@ -4195,6 +4197,52 @@ fn save_as_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// The waiting trial files (Eurodiagnosi, 18 Dec 2026), for the app to hand to the server with the
+/// signed-in administrator's session. Reachable only as `plugin:ark-trial|waiting_trial_files`,
+/// granted with Save As to the main window on the app's own origin.
+#[tauri::command]
+fn waiting_trial_files<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Vec<openbot_desktop_lib::trial_profile::Waiting> {
+    app.path()
+        .app_config_dir()
+        .map(|config| openbot_desktop_lib::trial_profile::waiting(&config))
+        .unwrap_or_default()
+}
+
+/// What the server answered the app for one waiting trial file: moved and logged by the desktop.
+#[tauri::command]
+fn trial_file_answered<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    file: String,
+    status: u16,
+    answer: String,
+) -> Result<(), String> {
+    let config = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?;
+    let answer: String = answer.chars().take(4_000).collect();
+    openbot_desktop_lib::trial_profile::answered(&config, &file, status, &answer).map(|_| ())
+}
+
+/// Present once the trial import plugin is registered, as Save As is.
+struct TrialImportRegistered;
+
+/// The trial import plugin: two commands, and no permission until `allow_save_as` grants them.
+fn trial_import_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("ark-trial")
+        .invoke_handler(tauri::generate_handler![
+            waiting_trial_files,
+            trial_file_answered
+        ])
+        .setup(|app, _api| {
+            app.manage(TrialImportRegistered);
+            Ok(())
+        })
+        .build()
+}
+
 /// Grants Save As to the main window for exactly this app origin (`downloads::save_as_origin`),
 /// once per origin. Nothing for any other address.
 fn allow_save_as<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &str) {
@@ -4215,10 +4263,17 @@ fn allow_save_as<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &str
     if granted.contains(&origin) {
         return;
     }
-    let capability = tauri::ipc::CapabilityBuilder::new(format!("save-as-{}", granted.len()))
+    let mut capability = tauri::ipc::CapabilityBuilder::new(format!("save-as-{}", granted.len()))
         .window("main")
         .remote(origin.clone())
         .permission("ark-save:allow-save-download");
+    // The waiting trial files go with it, to the same origin and nowhere else (Eurodiagnosi,
+    // 18 Dec 2026): the app hands them to the server with the administrator's own session.
+    if app.try_state::<TrialImportRegistered>().is_some() {
+        capability = capability
+            .permission("ark-trial:allow-waiting-trial-files")
+            .permission("ark-trial:allow-trial-file-answered");
+    }
     match app.add_capability(capability) {
         Ok(()) => {
             granted.insert(origin);
@@ -4302,6 +4357,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Save As for files the app makes (v0.1.49); no permission until allow_save_as grants it.
         .plugin(save_as_plugin())
+        // The waiting trial files for the app to hand over (Eurodiagnosi, 18 Dec 2026); likewise.
+        .plugin(trial_import_plugin())
         .manage(Shell::default())
         .invoke_handler(tauri::generate_handler![
             detect_engine,
@@ -4627,6 +4684,88 @@ mod save_as_permission_tests {
         // An address that is not the app's own grants nothing.
         allow_save_as(app.handle(), "https://example.com/");
         refused(call_from(&window, "https://example.com/", big()));
+    }
+
+    /// Calls a trial import command as a page at `url` in the main window would.
+    fn trial_call_from(
+        window: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+        url: &str,
+        cmd: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        tauri::test::get_ipc_response(
+            window,
+            tauri::webview::InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: url.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+    }
+
+    #[test]
+    fn the_trial_import_commands_are_callable_only_from_the_app_origin_they_were_granted_to() {
+        // Its own port: the grant is remembered per origin for the whole process (allow_save_as).
+        let app = tauri::test::mock_builder()
+            .plugin(save_as_plugin())
+            .plugin(trial_import_plugin())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let waiting = "plugin:ark-trial|waiting_trial_files";
+        // A name that is not waiting: a call that gets through is answered by the command itself.
+        let answered = "plugin:ark-trial|trial_file_answered";
+        let nothing = serde_json::json!({ "file": "../x.arktrial", "status": 200, "answer": "{}" });
+        let refused = |result: Result<serde_json::Value, serde_json::Value>| {
+            let error = result.expect_err("refused");
+            assert!(
+                error.to_string().contains("not allowed"),
+                "reached the command: {error}"
+            );
+        };
+        refused(trial_call_from(
+            &window,
+            "http://127.0.0.1:3020/",
+            waiting,
+            serde_json::json!({}),
+        ));
+        refused(trial_call_from(
+            &window,
+            "http://127.0.0.1:3020/",
+            answered,
+            nothing.clone(),
+        ));
+        allow_save_as(app.handle(), "http://127.0.0.1:3020/?lang=el");
+        assert!(trial_call_from(
+            &window,
+            "http://127.0.0.1:3020/",
+            waiting,
+            serde_json::json!({})
+        )
+        .expect("granted")
+        .is_array());
+        let error = trial_call_from(&window, "http://127.0.0.1:3020/", answered, nothing.clone())
+            .expect_err("no such file");
+        assert!(error.to_string().contains("No such file"), "{error}");
+        refused(trial_call_from(
+            &window,
+            "http://127.0.0.1:3021/",
+            waiting,
+            serde_json::json!({}),
+        ));
+        refused(trial_call_from(
+            &window,
+            "http://evil.example:3020/",
+            answered,
+            nothing,
+        ));
     }
 }
 
