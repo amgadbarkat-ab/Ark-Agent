@@ -43,7 +43,7 @@ return [
     'license_secret_key' => '',
     'license_public_key' => '',
 
-    // ---- The licence signer (Move 1, from v0.1.76; infra/licence-signer/README.md) --------------
+    // ---- The licence signer (Move 1, from v0.1.77; infra/licence-signer/README.md) --------------
     // With signer_url set, NOTHING here signs a licence, a confirmation or an add-on grant: each is
     // asked of BlackArk's signer, which checks it with Stripe itself. When the signer cannot be
     // reached or refuses, nothing is signed, and the key on file works until its own end.

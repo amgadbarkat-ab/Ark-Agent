@@ -3,7 +3,7 @@
 Move 1 of taking BlackArk's paid steps off one.com (Amgad's yes on 16 Dec 2026, #149; built 17 Dec).
 A Cloudflare Worker with one SQLite-backed Durable Object. It holds the **new licence key** and is the
 only thing that signs ArkAgent licences, renewals, install confirmations and add-on grants from
-v0.1.76. blackark.uk's check-in (`infra/blackark-checkin`) asks it for each one and signs nothing
+v0.1.77. blackark.uk's check-in (`infra/blackark-checkin`) asks it for each one and signs nothing
 itself once `signer_url` is set.
 
 **NOT DEPLOYED until Amgad's yes. COO deploys.** wrangler is not a dependency of this repository:
@@ -22,7 +22,7 @@ bun new-key.ts | $W secret put LICENCE_SIGNING_KEY   # the private key goes stra
 shows only the **public** key: `Public key (paste into shared/license-public-key.ts): …`.
 
 1. Paste that public key into `shared/license-public-key.ts`, in place of `SIGNER_KEY_PLACEHOLDER`
-   (`export const LICENSE_SIGNER_PUBLIC_KEY: string = "<the key>";`), on the v0.1.76 release branch.
+   (`export const LICENSE_SIGNER_PUBLIC_KEY: string = "<the key>";`), on the v0.1.77 release branch.
    Until it is there, `tests/first-run/release-keys.test.ts` fails the first-run job, so no release
    reaches signing with the placeholder.
 2. Post the public key on #149 (it is public: it can only check a signature).
@@ -92,7 +92,7 @@ Secrets, each with `$W secret put NAME` (hidden prompt), never in the repo or a 
 
 1. **Before the release:** deploy, the six secrets, the key (above). `curl https://blackark-signer.<subdomain>.workers.dev/health`
    answers `{"ok":true,"publicKey":"<the pasted key>"}`.
-2. **v0.1.76 is released** with the public key pasted (first-run passes; Security Engineer; signing).
+2. **v0.1.77 is released** with the public key pasted (first-run passes; Security Engineer; signing).
    Installs update themselves within 4 hours of running (10 seconds after starting).
 3. **Then blackark.uk:** upload the check-in from this commit (`infra/blackark-checkin/package.sh`), and
    in `config.php` set `signer_url` (the Worker's address), `signer_secret` (= `CALLER_SECRET`),
@@ -107,7 +107,7 @@ Secrets, each with `$W secret put NAME` (hidden prompt), never in the repo or a 
    board's signer row. An install on v0.1.73 ignores the new key's confirmations until it updates
    (within hours); its last old-key confirmation covers 3 days.
 
-Not before step 2: an app older than v0.1.76 does not trust the new key, so switching blackark.uk to
+Not before step 2: an app older than v0.1.77 does not trust the new key, so switching blackark.uk to
 the signer first would leave its confirmations unread.
 
 ## How every install moves to the new key, and the old key is retired
@@ -118,14 +118,14 @@ the signer first would leave its confirmations unread.
   extended by hand), recorded at the signer. The install takes it at its next renewal (every few
   minutes), as a key re-signed for the same period. Each install's held key is noted at check-in and
   renewal; the board counts the active ones still on the old key.
-- **Tue 29 Dec 2026, v0.1.77** drops the old public key from `LICENSE_PUBLIC_KEYS` in
+- **Tue 29 Dec 2026, v0.1.78** drops the old public key from `LICENSE_PUBLIC_KEYS` in
   `shared/license-public-key.ts` (keep the `LICENSE_SIGNING_PUBLIC_KEY` constant: this Worker's
   `config.test.ts` reads it). Check the board's count first; it should be 0. An install still holding
   an old-key licence after that is not locked out for good: it proves itself with it (blackark.uk and
   this Worker accept old-key proofs indefinitely, by `license_public_key` and `LEGACY_PUBLIC_KEYS`)
   and renews onto the new key the next time it reaches blackark.uk.
 - The old **private** key is gone from one.com from step 4. Delete any other copy (Amgad's
-  `~/.arklicense/`) once v0.1.77 is out.
+  `~/.arklicense/`) once v0.1.78 is out.
 
 ## Open
 

@@ -184,7 +184,7 @@ describe("the key this release trusts (#109)", () => {
   });
 });
 
-describe("the licence keys this release trusts (#109, v0.1.46; Move 1, v0.1.76)", () => {
+describe("the licence keys this release trusts (#109, v0.1.46; Move 1, v0.1.77)", () => {
   test("are the licence signer's key, BlackArk's old licence key, then the trial key, each an Ed25519 public key", async () => {
     const {
       LICENSE_PUBLIC_KEYS,
