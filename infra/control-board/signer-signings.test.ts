@@ -8,7 +8,7 @@ import { type TestBoard, testBoard } from "./test-helpers";
  * The licence signer on the board (Move 1, 17 Dec 2026; Amgad, 4 Dec: every function reflected on
  * the board). The signer answers GET /board/signings; the cron keeps it as the "signings" snapshot;
  * the Services page shows every licence it signed or refused and how many active installs still hold
- * an old-key licence, which the release that drops the old key (v0.1.76, 29 Dec) is checked against;
+ * an old-key licence, which the release that drops the old key (v0.1.77, 29 Dec) is checked against;
  * a customer's page shows theirs. Read-only.
  */
 let current: TestBoard | null = null;

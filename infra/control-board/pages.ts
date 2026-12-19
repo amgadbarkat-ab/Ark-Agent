@@ -553,7 +553,7 @@ const ACTIVE_INSTALL_MS = 7 * 24 * 3_600_000;
 /**
  * Installs seen in the last 7 days, by the key that signed the licence each one holds (the
  * check-in export's `licenceKey`): the number on the old key is what the release that drops it
- * (v0.1.76, 29 Dec 2026) is checked against.
+ * (v0.1.77, 29 Dec 2026) is checked against.
  */
 export function licenceKeyCounts(
   installs: readonly Install[],
@@ -608,7 +608,7 @@ export function signerSection(
     : installs;
   const keys = licenceKeyCounts(mine, now);
   const counts = html`<p>${t(l, "Active installs (seen in 7 days) still on the old licence key: {count}", { count: keys.old })}<br>${t(l, "Active installs on the new licence key: {count}", { count: keys.new })}</p>
-${options.customer ? "" : html`<p class="muted">${t(l, "The app stops trusting the old key in v0.1.76 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.")}</p>`}`;
+${options.customer ? "" : html`<p class="muted">${t(l, "The app stops trusting the old key in v0.1.77 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.")}</p>`}`;
   const customer = (id: string) =>
     options.known.has(id)
       ? html`<a href="/customers/${encodeURIComponent(id)}">${id}</a>`

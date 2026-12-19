@@ -653,7 +653,7 @@ function ark_base64url(string $bytes): string
 
 // ---- The licence signer (Move 1; Amgad's yes on 16 Dec 2026, #149) ---------------------------------
 //
-// From v0.1.75 licences are signed by BlackArk's licence signer, a Cloudflare Worker
+// From v0.1.76 licences are signed by BlackArk's licence signer, a Cloudflare Worker
 // (infra/licence-signer) that holds the new licence key and checks every licence with Stripe itself.
 // With `signer_url` set, nothing here signs: each licence, re-signing, confirmation and add-on grant
 // is asked of the signer. When the signer cannot be reached or refuses, NOTHING IS SIGNED (fail

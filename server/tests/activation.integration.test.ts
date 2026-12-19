@@ -28,7 +28,7 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const trialKey = generateKeyPairSync("ed25519");
 const licenseKey = generateKeyPairSync("ed25519");
-/** The licence signer's new key (Move 1, v0.1.75); `licenseKey` stands for blackark.uk's old one. */
+/** The licence signer's new key (Move 1, v0.1.76); `licenseKey` stands for blackark.uk's old one. */
 const signerKey = generateKeyPairSync("ed25519");
 const stranger = generateKeyPairSync("ed25519");
 
@@ -843,7 +843,7 @@ describe("when the app asks for its key (#109, v0.1.49)", () => {
   });
 });
 
-describe("the move to the licence signer's key (Move 1: v0.1.75 trusts both, v0.1.76 only the new)", () => {
+describe("the move to the licence signer's key (Move 1: v0.1.76 trusts both, v0.1.77 only the new)", () => {
   const both = () => [signerKey.publicKey, licenseKey.publicKey];
   const oldKeyLicence = () => license({ maxAgents: 10 });
   /** The same licence, re-signed by the signer: same end, issued later, another nonce. */
