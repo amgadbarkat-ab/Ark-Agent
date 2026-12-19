@@ -7,13 +7,15 @@
  * `phone_rates_mils` on blackark.uk). Never BlackArk's own supplier costs, a speech model or a
  * currency rate.
  *
- * "Add phone answering" (Amgad's test, 15 Dec 2026) opens BlackArk's payment page for this install in
- * the person's own browser: nothing to copy and send. BlackArk charges and switches the add-on on;
- * this screen reads the phone line again every few seconds meanwhile, so Phone line settings take
- * its place by themselves once it is paid.
+ * "Buy phone answering" (Amgad's test, 15 Dec 2026, #55) opens BlackArk's payment page for this
+ * install in the person's own browser: nothing to copy and send. BlackArk charges and switches the
+ * add-on on; this screen reads the phone line again every few seconds meanwhile, so Phone line
+ * settings take its place by themselves once it is paid. When the payment page cannot be made, it
+ * says so here and offers Help & support.
  */
-import { IconCreditCard, IconPhone } from "@tabler/icons-react";
+import { IconCreditCard, IconLifebuoy, IconPhone } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -218,13 +220,23 @@ export function PhoneEstimator() {
                   size="sm"
                 >
                   <IconCreditCard aria-hidden="true" className="size-4" />
-                  {t("Add phone answering")}
+                  {t("Buy phone answering")}
                 </Button>
               </div>
               {buy.error ? (
-                <p className="text-destructive text-sm" role="alert">
-                  {t(buy.error.message)}
-                </p>
+                <div className="flex flex-col items-start gap-2">
+                  <p className="text-destructive text-sm" role="alert">
+                    {t(buy.error.message)}
+                  </p>
+                  <Button
+                    render={<Link to="/settings/help" />}
+                    size="sm"
+                    variant="outline"
+                  >
+                    <IconLifebuoy aria-hidden="true" className="size-4" />
+                    {t("Help & support")}
+                  </Button>
+                </div>
               ) : watching ? (
                 <p className="text-muted-foreground text-xs">
                   {t(

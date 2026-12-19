@@ -129,6 +129,8 @@ export type ActivationView = {
 export const DEFAULT_LICENSE_URL = "https://blackark.uk/checkin/renew/";
 /** BlackArk's buy page (infra/blackark-checkin/checkin/buy/), opened with the customer id. */
 export const DEFAULT_BUY_URL = "https://blackark.uk/checkin/buy/";
+/** The only page the phone add-on's buy link may send the browser to: the payment processor's. */
+const CHECKOUT_PAGE = "https://checkout.stripe.com/";
 
 /** After the buy page opens, ask this often for this long (Amgad, 19 Nov: no manual step). */
 const FAST_EVERY = 20 * 1000;
@@ -1230,13 +1232,17 @@ export function createActivationService(
     },
 
     /**
-     * "Add phone answering" (Amgad's test, 15 Dec 2026): blackark.uk's signed payment page for the
-     * phone add-on, for this install's customer, and from now the install asks every 20 seconds for
+     * "Buy phone answering" (Amgad's test, 15 Dec 2026, #55): the payment page blackark.uk opens for
+     * this install's customer on its signed link, and from now the install asks every 20 seconds for
      * 30 minutes, so the add-on unlocks moments after it is paid. blackark.uk charges and switches it
      * on; this only asks.
+     *
+     * This server follows the signed link itself, so it knows when the payment page could not be
+     * made (a price switched off, buying not set up): the person is told so here, with Help & support,
+     * instead of a bare error page in the browser. Only a checkout page is handed to the browser.
      */
     async buyPhoneAddon(): Promise<
-      { buyUrl: string } | { status: 409 | 503; error: string }
+      { buyUrl: string } | { status: 409 | 502 | 503; error: string }
     > {
       const view = await current();
       if (
@@ -1251,14 +1257,45 @@ export function createActivationService(
       if (await this.addonEnabled("phone"))
         return { status: 409, error: "Phone answering is already on." };
       fetching.addonFastUntil = new Date(now().getTime() + FAST_FOR);
+      const unreachable = {
+        status: 503,
+        error:
+          "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
+      } as const;
       const url = await signedBuyUrl(view.customerId, "", true);
-      if (!url)
-        return {
-          status: 503,
-          error:
-            "The payment page could not be opened: BlackArk could not be reached. Check the internet connection and try again.",
-        };
-      return { buyUrl: url };
+      if (!url) return unreachable;
+      let page: Response;
+      try {
+        page = await send(url, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(30_000),
+        });
+      } catch {
+        return unreachable;
+      }
+      await page.body?.cancel().catch(() => undefined);
+      const checkout = page.headers.get("location") ?? "";
+      if (
+        page.status === 303 &&
+        checkout.length <= 2_000 &&
+        checkout.startsWith(CHECKOUT_PAGE)
+      )
+        return { buyUrl: checkout };
+      // The only page blackark.uk answers 200 on a signed add-on link: it is already on there.
+      if (page.status === 200)
+        return { status: 409, error: "Phone answering is already on." };
+      console.error(
+        JSON.stringify({
+          type: "phone-addon-checkout-refused",
+          status: page.status,
+        }),
+      );
+      return {
+        status: 502,
+        error:
+          "The payment page could not be opened: BlackArk could not start the payment, and nothing was charged. Try again later, or write to us in Help & support.",
+      };
     },
 
     /**

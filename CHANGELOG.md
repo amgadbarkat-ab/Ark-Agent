@@ -8,6 +8,36 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.76
+
+### A support request can always be written (Amgad, 19 Dec 2026)
+
+- **"See what will be sent" no longer stays greyed out.** It needed at least 3 characters in the subject and 10 in "What happened", and said nothing, so a short request could not be sent. Any subject and any words will do now. If one is empty, or the email address before activation is not an address, the button says which, in Greek too.
+
+## 0.1.75
+
+### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
+
+- **"Buy phone answering"** (Settings, then Connect your Data) opens the payment page for the add-on and the first €23.40 of talk time, at BlackArk's own prices only. If the payment cannot be started (for example a price switched off at BlackArk), ArkAgent now says so, says nothing was charged, and offers Help & support, instead of opening a bare error page. The old copy-and-send request and its supplier-cost sentences are gone, in Greek too.
+- **Phone approval has a real switch: Admin, then Phone approval.** It needs the phone answering add-on and a phone line set up; until then the switch shows off, with what it needs. Every change is in Admin, then Audit. Settings, then Phone approval now tells an administrator where the switch is, and tells anyone else which administrators can turn it on.
+- **Every digital employee knows the phone add-on:** incoming calls, outgoing calls, how to buy it, that an administrator allows outgoing calls under Settings, then Connect your Data, then Phone line, and that each call waits for the person's approval in Requests. Refusals about outgoing calls and the phone balance name that same place, not "Settings, then Phone line", which never existed.
+
+### A trial file left in the import folder goes in again (Eurodiagnosi, 18 Dec 2026)
+
+- **The signed trial file BlackArk staff leave in ArkAgent's `import` folder is taken in once the administrator signs in.** Since sign-in per person (v0.1.54) the desktop sent it with no sign-in, the server refused it, and the import log said "unreachable" at every start, on every install. Now the app hands it to the server with the administrator's own sign-in. The trial activates the install, so the Activate screen does not appear, and the trial's employees are set up.
+- The server checks BlackArk's signature exactly as before. A file it refuses goes to `import\refused` with the reason in `import.log`, as before. While nobody is signed in, the log now says the file is waiting for an administrator.
+
+## 0.1.74
+
+### The phone agents know the centre (Amgad, 18 Dec 2026, #149)
+
+In Settings, then Connect your Data, then Phone line, for each number:
+
+- **Centre information**, up to 4,000 characters: branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to the usual questions. Only an administrator can save it. The phone agents get it on every call, after their rules and standing instruction, marked as facts for answering callers that never change those rules. It is a setting on this computer, not part of a signed trial file, so it can be kept up to date without re-signing. Write only what any caller may hear. The audit log records that it changed, never what it says.
+- **After-hours greeting**, up to 300 characters. Outside the opening hours set on the number, the call opens with it. Left empty, the normal greeting is used, as before.
+- Hidden control and formatting characters (direction marks, zero-width and tag characters) are refused in both greetings and the centre information, so what the administrator reads back is what the agent gets.
+- While AMKA blocking is on, an AMKA-shaped number is refused in the greetings and the centre information, since any caller can hear them.
+
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 
 Only BlackArk's phone service changes; the app does not, and needs no update.

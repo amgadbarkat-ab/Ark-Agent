@@ -190,6 +190,7 @@ import { createTermsStore } from "./people/terms";
 import { relayPhoneProvider, simulatedPhoneProvider } from "./phone/provider";
 import { createPhoneApprovals } from "./phone/service";
 import {
+  OUTGOING_NOT_ALLOWED,
   PHONE_CALL_KIND,
   PHONE_TOOL_PREFIX,
   phoneCallExecutor,
@@ -2095,7 +2096,7 @@ const app = createApp(
       ).find((candidate) => candidate.name === name);
       if (!tool) {
         return {
-          text: `${REFUSAL_MARKER} Outgoing calls are not allowed here. An administrator allows them under Settings, then Phone line.`,
+          text: `${REFUSAL_MARKER} ${OUTGOING_NOT_ALLOWED}`,
           isError: true,
         };
       }

@@ -410,6 +410,15 @@ describe("outgoing calls through the phone line (v0.1.72)", () => {
     });
     await service.setFeatures(userId, { approvalCalls: true });
     expect(await service.approvalCallsOn()).toBe(true);
+    // The administrator's switch under Admin, then Phone approval leaves an audit row (#56).
+    expect(
+      events.some(
+        (e) =>
+          e.eventType === "phone.features_changed" &&
+          e.actorUserId === userId &&
+          (e.payload as { approvalCalls?: boolean }).approvalCalls === true,
+      ),
+    ).toBe(true);
     const outcome = await service.ringForApproval({
       to: "+306912345678",
       callId: "call_approval_1",

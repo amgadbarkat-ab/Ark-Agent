@@ -86,6 +86,8 @@ function serve() {
     if (url === "/api/phone-line/numbers/0123456789abcdef/set-up")
       return Response.json({ line: { ...reception, id: "line-0000abcd" } });
     if (url === "/api/agents") return Response.json({ agents: employees });
+    if (url === "/api/phone-line/lines/line" && method === "PUT")
+      return Response.json({ line: { ...reception, ...(body as object) } });
     if (url === "/api/phone-line/lines" && method === "POST")
       return Response.json({ line: { ...reception, id: "line-0000abcd" } });
     return Response.json({ error: "no" }, { status: 404 });
@@ -215,3 +217,47 @@ test("an administrator allows outgoing calls (v0.1.72): off by default, each cal
     ).toBe(true),
   );
 });
+
+test("an administrator writes the centre information and an after-hours greeting (v0.1.74), and both are sent with the line", async () => {
+  const sent = serve();
+  const user = userEvent.setup({ document });
+  const screen = renderSection();
+  const card = await screen.findByRole("group", { name: "Reception" }, SLOW);
+  await user.click(within(card).getByRole("button", { name: "Change" }));
+  const form = await within(card).findByRole(
+    "form",
+    { name: "Reception" },
+    SLOW,
+  );
+  const info = within(form).getByLabelText("Centre information");
+  expect(info.getAttribute("maxlength")).toBe("4000");
+  expect(
+    within(form).getByText(/0 of 4,000 characters\./, { exact: false }),
+  ).toBeTruthy();
+  await user.type(info, "Ωράριο: 07:30–14:00.");
+  expect(
+    within(form).getByText(/20 of 4,000 characters\./, { exact: false }),
+  ).toBeTruthy();
+  await user.type(
+    within(form).getByLabelText("After-hours greeting"),
+    "Είμαστε κλειστά.",
+  );
+  await user.click(within(form).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(
+      sent.some(
+        (one) =>
+          one.method === "PUT" && one.url === "/api/phone-line/lines/line",
+      ),
+    ).toBe(true),
+  );
+  expect(
+    sent.find(
+      (one) => one.method === "PUT" && one.url === "/api/phone-line/lines/line",
+    )?.body,
+  ).toMatchObject({
+    centreInfo: "Ωράριο: 07:30–14:00.",
+    afterHoursGreeting: "Είμαστε κλειστά.",
+    greeting: "Καλημέρα σας.",
+  });
+}, 15_000);

@@ -88,4 +88,13 @@ export const EL_SUPPORT: Record<string, string> = {
   "Order 24/7 support": "Παραγγελία υποστήριξης 24/7",
   "Activate ArkAgent first to order 24/7 Priority Support.":
     "Ενεργοποιήστε πρώτα το ArkAgent για να παραγγείλετε υποστήριξη προτεραιότητας 24/7.",
+  // Amgad, 19 Dec 2026: the button says what is missing instead of staying greyed out.
+  "Write a subject.": "Γράψτε θέμα.",
+  "Write what happened.": "Γράψτε τι έγινε.",
+  "Check the email address, or leave it empty.":
+    "Ελέγξτε τη διεύθυνση email ή αφήστε την κενή.",
+  "The subject is at most 200 characters and what happened at most 8,000.":
+    "Το θέμα έως 200 χαρακτήρες και η περιγραφή έως 8.000.",
+  "The request could not be read. Write it again.":
+    "Το αίτημα δεν διαβάστηκε. Γράψτε το ξανά.",
 };
