@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.77
+
 ### The Control Board shows an install's new version as soon as it is updated (Amgad, 19 Dec 2026)
 
 - **An updated app tells BlackArk its version on its first start.** The check-in to blackark.uk ran once a day, and a restart after an update did not count, so the Control Board could show the old version (0.1.74 for an install already on 0.1.76) for up to a day. Every start of the app now checks in once, then once a day as before. Nothing else is sent.
