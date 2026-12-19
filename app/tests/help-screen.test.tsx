@@ -189,3 +189,49 @@ test("lists the person's requests with their case number, or that they wait to b
     screen.getByText("BlackArk could not be reached. It will be sent again."),
   ).toBeTruthy();
 });
+
+/*
+ * Amgad, 19 Dec 2026, on his own PC and on Eurodiagnosi's: a subject and a few words in "What
+ * happened", and "See what will be sent" stayed greyed out with no reason given. It wanted at least
+ * 3 and 10 characters and said nothing. A short request can be sent, and the button never stays
+ * dead without saying why.
+ */
+test("a short request can be previewed: the button is not greyed out for a few words", async () => {
+  const calls = serve({ available: true, requests: [] });
+  const screen = renderHelp();
+  const user = userEvent.setup({ document });
+  await user.click(await screen.findByText("Write to BlackArk", {}, SLOW));
+  await user.type(screen.getByLabelText("Subject"), "Bug");
+  await user.type(screen.getByLabelText("What happened"), "It hangs.");
+  const button = screen.getByRole("button", { name: "See what will be sent" });
+  expect(button.hasAttribute("disabled")).toBe(false);
+  await user.click(button);
+  expect(
+    await screen.findByText("This is what will be sent", {}, SLOW),
+  ).toBeTruthy();
+  expect(
+    calls.find((call) => call.url.endsWith("/preview"))?.body,
+  ).toMatchObject({
+    subject: "Bug",
+    message: "It hangs.",
+  });
+});
+
+test("with a field left empty, the button says what is missing instead of doing nothing", async () => {
+  const calls = serve({ available: true, requests: [] });
+  const screen = renderHelp();
+  const user = userEvent.setup({ document });
+  await user.click(await screen.findByText("Write to BlackArk", {}, SLOW));
+  const button = screen.getByRole("button", { name: "See what will be sent" });
+  expect(button.hasAttribute("disabled")).toBe(false);
+  await user.click(button);
+  expect(
+    await screen.findByText("Write a subject and what happened.", {}, SLOW),
+  ).toBeTruthy();
+  await user.type(screen.getByLabelText("Subject"), "Mail");
+  await user.click(button);
+  expect(
+    await screen.findByText("Write what happened.", {}, SLOW),
+  ).toBeTruthy();
+  expect(calls.some((call) => call.url.endsWith("/preview"))).toBe(false);
+});

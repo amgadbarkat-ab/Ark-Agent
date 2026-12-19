@@ -16,9 +16,13 @@ import { type SupportService, SupportUnavailableError } from "./service";
 
 type Middleware = MiddlewareHandler<{ Variables: AppVariables }>;
 
+/*
+ * Any subject and any words in "What happened" (Amgad, 19 Dec 2026): a minimum of 3 and 10
+ * characters left "See what will be sent" greyed out for a short request, with no reason given.
+ */
 const body = z.strictObject({
-  subject: z.string().trim().min(3).max(200),
-  message: z.string().trim().min(10).max(8000),
+  subject: z.string().trim().min(1, "Write a subject.").max(200),
+  message: z.string().trim().min(1, "Write what happened.").max(8000),
   urgent: z.boolean(),
   includeDiagnostics: z.boolean(),
   language: z.enum(["el", "en"]),
@@ -28,6 +32,21 @@ const body = z.strictObject({
     .optional(),
 });
 const sendBody = body.extend({ previewId: z.string().uuid().optional() });
+
+/** Says which of the two is missing; anything else keeps the general sentence. */
+function refusal(error: z.ZodError): string {
+  const missing = new Set(
+    error.issues
+      .filter((issue) => issue.code === "too_small")
+      .map((issue) => issue.path[0]),
+  );
+  if (missing.has("subject") && missing.has("message")) {
+    return "Write a subject and what happened.";
+  }
+  if (missing.has("subject")) return "Write a subject.";
+  if (missing.has("message")) return "Write what happened.";
+  return "Write a subject and what happened.";
+}
 
 export function supportRoutes(
   requireUser: Middleware,
@@ -71,7 +90,7 @@ export function supportRoutes(
   app.post("/preview", async (context) => {
     const parsed = await read(await context.req.json().catch(() => null));
     if (!parsed.success)
-      return context.json({ error: "Write a subject and what happened." }, 400);
+      return context.json({ error: refusal(parsed.error) }, 400);
     try {
       return context.json({
         payload: await service.preview(context.var.actor.id, {
@@ -91,7 +110,7 @@ export function supportRoutes(
       await context.req.json().catch(() => null),
     );
     if (!parsed.success)
-      return context.json({ error: "Write a subject and what happened." }, 400);
+      return context.json({ error: refusal(parsed.error) }, 400);
     const { previewId: _previewId, ...input } = parsed.data;
     try {
       return context.json(
