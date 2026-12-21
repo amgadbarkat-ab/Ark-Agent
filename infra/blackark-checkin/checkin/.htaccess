@@ -13,8 +13,9 @@ DirectoryIndex index.php
   </IfModule>
 </FilesMatch>
 
-# Copies and backups of any file here are refused too, whatever they are called.
-<FilesMatch "(^(lib|config|phone-emails|servers-catalogue)[^/]*\.|\.(bak|old|orig|save|swp|tmp|zip|gz|tar|sql|log|ini|env)([.~_-]|$)|~$)">
+# Copies, backups and archives of the files here are refused too: any name that starts as one of the
+# private files does, with or without an ending, and the usual endings of copies, archives and data.
+<FilesMatch "(?i)(^[.#]*(lib|config|phone-emails|servers-catalogue)|\.(bak|old|orig|save|sw[a-z]|tmp|copy|dist|zip|gz|tgz|bz2|xz|7z|rar|tar|sql|sqlite|db|log|ini|env|json|ya?ml)[0-9]*([ .~_#-]|$)|[~#]$)">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

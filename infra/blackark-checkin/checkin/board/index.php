@@ -123,13 +123,17 @@ function board_until($value): ?int
     return $time === false || $time <= time() ? null : $time;
 }
 
+const BOARD_DAILY_LIMIT = 'The licence signer signs a few licences by hand a day, and that limit is reached. Try again tomorrow, or raise LIMIT_ADMIN_PER_DAY on the signer.';
+
 /**
  * Signs a key again for a licence row, from what the row says; the app fetches it on renewal. With
  * the licence signer (17 Dec 2026), a grant or an extension by the board is asked by the admin path
- * with the board's actor (`$actor`), and a released purchase is checked with Stripe (null).
+ * with the board's actor (`$actor`), and a released purchase is checked with Stripe (null). `$refusal`
+ * is the signer's own code when it refused with one.
  */
-function board_resign(PDO $db, string $subscription, ?string $actor = null, string $reason = ''): bool
+function board_resign(PDO $db, string $subscription, ?string $actor = null, string $reason = '', ?string &$refusal = null): bool
 {
+    $refusal = null;
     $read = $db->prepare('SELECT * FROM licenses WHERE subscription_id = ?');
     $read->execute([$subscription]);
     $row = $read->fetch();
@@ -138,7 +142,7 @@ function board_resign(PDO $db, string $subscription, ?string $actor = null, stri
     }
     $addons = $row['addons'] ? explode(',', (string) $row['addons']) : [];
     $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $row['max_agents'] === null ? null : (int) $row['max_agents'],
-        ark_licence_evidence($db, $row, $actor === null ? null : "board:$actor", $reason));
+        ark_licence_evidence($db, $row, $actor === null ? null : "board:$actor", $reason), $refusal);
     if (!$signed) {
         return false;
     }
@@ -296,7 +300,12 @@ switch ($action) {
         $id = 'board_' . bin2hex(random_bytes(8));
         $db->prepare("INSERT INTO licenses (subscription_id, customer_id, plan, seats, addons, period_end, status, max_agents, held, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, 0, ?)")
             ->execute([$id, $customer, $plan, $seats, implode(',', $addons), $until, $plan === 'team' ? $max : null, ark_now()]);
-        if (!board_resign($db, $id, $actor, 'Granted on the Control Board.')) {
+        if (!board_resign($db, $id, $actor, 'Granted on the Control Board.', $refusal)) {
+            // Nothing was signed, so nothing is granted: no row without a key stays behind.
+            $db->prepare('DELETE FROM licenses WHERE subscription_id = ? AND license_key IS NULL')->execute([$id]);
+            if ($refusal === 'daily_limit') {
+                board_refuse(BOARD_DAILY_LIMIT, $nonce, $secret);
+            }
             board_refuse('blackark.uk could not sign the key: check the licence signer (or license_secret_key before it).', $nonce, $secret);
         }
         board_done($db, $actor, $action, "licence:$id", ['customerId' => $customer, 'plan' => $plan, 'seats' => $seats, 'maxAgents' => $max, 'addons' => $addons, 'until' => gmdate('c', $until)], $nonce, $secret);
@@ -308,8 +317,12 @@ switch ($action) {
         }
         $update = $db->prepare("UPDATE licenses SET period_end = ?, updated_at = ? WHERE subscription_id = ? AND status = 'active'");
         $update->execute([$until, ark_now(), $subscription]);
-        if ($update->rowCount() !== 1 || !board_resign($db, $subscription, $actor, 'Extended on the Control Board.')) {
+        if ($update->rowCount() !== 1) {
             board_refuse('No such active licence.', $nonce, $secret);
+        }
+        if (!board_resign($db, $subscription, $actor, 'Extended on the Control Board.', $refusal)) {
+            board_refuse($refusal === 'daily_limit' ? BOARD_DAILY_LIMIT
+                : 'The new end is saved, but the key could not be signed: check the licence signer, then extend it again.', $nonce, $secret);
         }
         board_done($db, $actor, $action, "licence:$subscription", ['until' => gmdate('c', $until)], $nonce, $secret);
 

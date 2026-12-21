@@ -10,12 +10,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
 
-- **The app starts only the container images of its own release.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.
+- **The app starts ArkAgent's own container images only as its release published them.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.
 - **BlackArk's licence signer checks who is asking before anything else,** answers its health check without touching its records, and counts licences signed by hand apart from those re-signed automatically, with lower daily limits.
 - **A licence that was re-signed automatically follows its subscription:** once the subscription ends, it is neither signed again nor confirmed.
-- **Licences signed with the old key** still prove an install and renew it onto the new key: for good when blackark.uk issued them, and until 15 January 2027 when they were signed by hand.
-- **blackark.uk** refuses copies and backups of its own files whatever they are called, checks every part of what the signer returns, and answers a repeated check-in sooner.
-- **For BlackArk:** deploy the licence signer first, then upload the check-in.
+- **Licences signed with the old key** keep renewing onto the new key.
+- **blackark.uk** refuses copies, backups and archives of its own files, checks every part of what the signer returns, and answers a repeated check-in sooner.
+- **A release's files cannot be replaced once its installers are out:** running the whole release again now stops instead, because those installers accept only the files they were built with.
+- **For BlackArk:** deploy the licence signer first, then upload the check-in the same day.
 
 ## 0.1.77
 

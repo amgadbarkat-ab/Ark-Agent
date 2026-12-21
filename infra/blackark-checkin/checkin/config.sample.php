@@ -49,8 +49,8 @@ return [
     // reached or refuses, nothing is signed, and the key on file works until its own end.
     // The Worker's address, e.g. 'https://blackark-signer.<account-subdomain>.workers.dev'.
     'signer_url' => '',
-    // An old-key licence signed by hand is in no record here: accepted as proof until this moment
-    // (v0.1.78). Leave it out for 15 January 2027.
+    // Moves the end of the change-over from the old key (lib.php, ARK_OLD_KEY_OPEN_UNTIL). Normally
+    // left out.
     // 'old_key_open_until' => '2027-01-15T00:00:00Z',
     // The Worker's CALLER_SECRET: at least 32 random characters, made on your own computer.
     'signer_secret' => '',

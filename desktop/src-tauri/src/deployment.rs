@@ -278,8 +278,8 @@ fn published_by(registry: &str, reference: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, 'a'..='f'))
 }
 
-/// The list beside the deployment, checked every time it is read, because every image this app
-/// starts is named by it.
+/// The list beside the deployment, checked every time it is read, because every ArkAgent image this
+/// app starts is named by it.
 fn read_images(root: &Path) -> Result<Images, String> {
     let body = std::fs::read(images_path(root))
         .map_err(|error| format!("could not read {}: {error}", images_path(root).display()))?;

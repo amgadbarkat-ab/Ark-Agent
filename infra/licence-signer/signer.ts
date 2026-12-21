@@ -59,6 +59,8 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 /** How long Stripe's word on a subscription is kept for a confirmation or an add-on grant. */
 const STRIPE_CACHE_MS = 10 * 60_000;
+/** When every licence of the old key has had time to be signed again: the check-in's own date. */
+const OLD_KEY_SETTLED = Date.UTC(2027, 0, 15);
 /** Confirmations and add-on grants are kept in the record this long; licences for good. */
 const ROUTINE_KEPT_MS = 90 * DAY;
 
@@ -77,6 +79,13 @@ function json(status: number, body: unknown): Response {
 function count(text: string | undefined, fallback: number): number {
   const value = Number.parseInt(text ?? "", 10);
   return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function refusal(error: Refused): Response {
+  return json(error.status, {
+    error: error.message,
+    ...(error.code ? { code: error.code } : {}),
+  });
 }
 
 type Row = {
@@ -98,7 +107,7 @@ class Refused extends Error {
     readonly status: number,
     message: string,
     /** For blackark.uk to tell refusals apart; most need none. */
-    readonly code?: "no_subscription" | "no_plan",
+    readonly code?: "no_subscription" | "no_plan" | "daily_limit",
   ) {
     super(message);
   }
@@ -227,6 +236,12 @@ export function createSigner(options: {
       sql.exec(
         "DELETE FROM signings WHERE kind != 'licence' AND at < ?",
         at - ROUTINE_KEPT_MS,
+      );
+    if (over && row.path === "admin")
+      throw new Refused(
+        429,
+        "The day's limit of licences signed by hand is reached.",
+        "daily_limit",
       );
     if (over) throw new Refused(429, "Too many requests for this customer.");
     return id;
@@ -558,9 +573,10 @@ export function createSigner(options: {
             body.sessionId,
             true,
           );
-      } else if (!ours && !held.own)
-        // An old key's licence that nothing here or at Stripe stands behind: blackark.uk re-signs it
-        // first (renew/), and the confirmation is for that one.
+      } else if (!ours && !held.own && now() >= OLD_KEY_SETTLED)
+        // An old key's licence with no record here and no subscription: blackark.uk re-signs it first
+        // (renew/), and the confirmation is for that one. While the change-over runs, one that is
+        // still waiting its turn keeps its confirmations.
         throw new Refused(
           403,
           "This old licence has to be signed again first.",
@@ -637,10 +653,7 @@ export function createSigner(options: {
         finish(id, error.status >= 500 ? "error" : "refused", {
           why: error.message,
         });
-        return json(error.status, {
-          error: error.message,
-          ...(error.code ? { code: error.code } : {}),
-        });
+        return refusal(error);
       }
       if (error instanceof StripeUnreachable) {
         finish(id, "error", { why: error.message });
@@ -708,8 +721,7 @@ export function createSigner(options: {
       if (parsed.kind === "addons") return await addons(parsed);
       return json(400, { error: "Unknown kind." });
     } catch (error) {
-      if (error instanceof Refused)
-        return json(error.status, { error: error.message });
+      if (error instanceof Refused) return refusal(error);
       throw error;
     }
   }

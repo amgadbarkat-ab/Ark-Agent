@@ -38,7 +38,7 @@ service checks the payment itself before it signs.
 |---|---|
 | `licence` | Stripe (with this Worker's own read-only key) says the subscription is **active** and this customer's (the buy page's `customer_id` in its metadata, or the checkout's `client_reference_id`, or for a purchase with neither, `stripe-<its Stripe customer id>`), for exactly the plan, seats, tier and add-ons asked (from `STRIPE_PRICES`), and its paid period reaches the end asked (one hour's leeway). An add-on on a subscription of its own (the phone add-on bought in the app) is checked the same way (active or retrying). The licence runs to that end plus `GRACE_DAYS`, with `RENEW_URL` in it. |
 | `licence` with the admin token | A trial, or a licence BlackArk grants or extends by hand (the Control Board's licence actions), or one Stripe does not stand behind that blackark.uk re-signs under the new key. A known plan (ArkAgent, Ark Team, Enterprise), at most 500 seats, ending at most `ADMIN_MAX_DAYS` (400) ahead, and recorded with who asked (`actor`) and why. At most `LIMIT_ADMIN_PER_DAY` (5) a day for the board's people, and `LIMIT_RESIGN_PER_DAY` (10) for what blackark.uk re-signs by itself. |
-| `confirm` | The install's licence is signed by this key or an old one (`LEGACY_PUBLIC_KEYS`), for this customer, and has not ended; and where a Stripe subscription stands behind it (this Worker's own record for a licence it signed, one blackark.uk re-signed by itself included), Stripe says it is active or a payment is being retried. A licence a person granted on the board stands on that. An old key's licence with neither a record here nor a subscription is refused: blackark.uk re-signs it first. |
+| `confirm` | The install's licence is signed by this key or an old one (`LEGACY_PUBLIC_KEYS`), for this customer, and has not ended; and where a Stripe subscription stands behind it (this Worker's own record for a licence it signed, one blackark.uk re-signed by itself included), Stripe says it is active or a payment is being retried. A licence a person granted on the board stands on that. An old key's licence with neither a record here nor a subscription is confirmed only while the change-over runs; after it, blackark.uk re-signs it first. |
 | `addons` | Stripe says the subscription that pays for the add-on is active (or retrying) and this customer's. |
 
 Formats are exactly the ones blackark.uk signed and the app reads (`ARK1-<base64url JSON>.<Ed25519>`;
@@ -117,26 +117,26 @@ the signer first would leave its confirmations unread.
 
 - **From step 3**, renew/ re-signs each licence row that blackark.uk signed with the old key: the same
   licence (customer, plan, seats, tier, add-ons, end), new nonce, under the new key; checked with
-  Stripe, or by the admin path for one Stripe does not stand behind (a licence BlackArk granted or
-  extended by hand), recorded at the signer. The install takes it at its next renewal (every few
+  Stripe, or by the admin path for one with no Stripe subscription (a licence BlackArk granted on the
+  board), recorded at the signer. A licence extended on the board past its paid period is signed again
+  by extending it there once more, or by its next paid invoice. The install takes it at its next renewal (every few
   minutes), as a key re-signed for the same period. Each install's held key is noted at check-in and
   renewal; the board counts the active ones still on the old key.
 - **Tue 29 Dec 2026, v0.1.78** drops the old public key from `LICENSE_PUBLIC_KEYS` in
   `shared/license-public-key.ts` (keep the `LICENSE_SIGNING_PUBLIC_KEY` constant: this Worker's
   `config.test.ts` reads it). Check the board's count first; it should be 0. An install still holding
   an old-key licence after that is not locked out for good: it proves itself with it and renews onto the
-  new key the next time it reaches blackark.uk. That holds for good for a licence blackark.uk issued
-  (`licenses_issued`), and until 15 January 2027 for one signed by hand, which blackark.uk has no
-  record of (`old_key_open_until` in `config.php` moves that date).
+  new key the next time it reaches blackark.uk. That needs a licence row there. **A licence signed on
+  a PC has none and does not move by itself:** grant it again on the board before the old key is
+  dropped. Before dropping it, also clear every `licenses` row that is active or past due and not yet
+  signed by the signer; the board's count covers only installs seen recently.
 - The old **private** key is gone from one.com from step 4. Delete any other copy (Amgad's
   `~/.arklicense/`) once v0.1.78 is out.
 
 ## Open
 
-- The admin token lives in one.com's `config.php` for the board's grants and for re-signing rows
-  Stripe does not stand behind. A one.com compromise could therefore ask for licences signed by hand,
-  within the two daily limits above, each on the board with its actor. It moves off one.com with the Worker port of
-  the check-in (the next move), or when the board asks the signer directly.
+- The board's grants and extensions move to a direct link between the board and this Worker with the
+  Worker port of the check-in (the next move).
 - Self-serve trial codes are still signed on one.com with their own key (`selfserve_trial_secret_key`),
   which the app trusts only for a 7-day Ark Team trial. Not part of this move.
 
@@ -144,7 +144,9 @@ the signer first would leave its confirmations unread.
 
 Deploy this Worker first, then upload the check-in: the check-in re-signs by the admin path only when
 the signer's refusal carries the code `no_subscription` or `no_plan`, which an older signer does not
-send. In between, such a row waits an hour and is asked again; nothing stops.
+send. Do both the same day: until the signer is updated, such a row waits and gets no confirmation, and
+an install stops 3 days after its last one. Check that `license_grace_days` in `config.php` equals the
+Worker's `GRACE_DAYS` (7) first.
 
 ## Tests
 

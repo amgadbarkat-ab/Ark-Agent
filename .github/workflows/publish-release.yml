@@ -543,6 +543,18 @@ jobs:
           jq -n --arg tag "$VERSION" '{tag_name: $tag}' > latest.json
 
           if gh release view "$VERSION" >/dev/null 2>&1; then
+            # Installers already on the release accept only the two files they were built with, so
+            # those are never replaced by others (Security Engineer, 22 Dec 2026).
+            if gh release view "$VERSION" --json assets --jq '.assets[].name' | grep -qE '\.(exe|dmg|AppImage|deb|rpm)$'; then
+              mkdir -p published
+              gh release download "$VERSION" --dir published --pattern container-images.json --pattern source.tar.gz
+              for file in container-images.json source.tar.gz; do
+                if ! cmp -s "$file" "published/$file"; then
+                  echo "::error::$VERSION already has installers built for another $file. Release a new version, or re-run only the failed jobs."
+                  exit 1
+                fi
+              done
+            fi
             gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md
             gh release upload "$VERSION" container-images.json source.tar.gz latest.json --clobber
           else

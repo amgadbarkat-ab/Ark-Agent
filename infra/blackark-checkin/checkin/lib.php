@@ -274,9 +274,9 @@ function ark_code_ok($proof, string $customerId): ?bool
 
 /**
  * Whether an old key's licence is proof (v0.1.78). Always, when it is one blackark.uk issued to this
- * customer (`licenses_issued` keeps every one). One signed by hand is in no record here: accepted
- * until ARK_OLD_KEY_OPEN_UNTIL (or `old_key_open_until` in config.php), by when every running install
- * has renewed onto the signer's key. Without the signer, the old key is still the only one.
+ * customer (`licenses_issued` keeps every one); otherwise until the change-over to the signer's key
+ * is settled (`old_key_open_until` in config.php moves that moment). Without the signer, the old key
+ * is still the only one.
  */
 const ARK_OLD_KEY_OPEN_UNTIL = '2027-01-15T00:00:00Z';
 
@@ -866,6 +866,7 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
             || ($payload['plan'] ?? '') !== $plan || ($payload['seats'] ?? 0) !== $seats || !is_string($payload['validUntil'] ?? null)
             || ($payload['maxAgents'] ?? null) !== $maxAgents || $got !== $asked
             || strtotime($payload['validUntil']) > $periodEnd + 86400 * ((int) ark_config('license_grace_days', 7) + 1)) {
+            error_log("ark-signer: the licence it returned for $customerId is not what was asked, so it is not kept.");
             return null;
         }
         return ['key' => $key, 'valid_until' => $payload['validUntil'], 'signer' => 'worker'];
@@ -906,7 +907,9 @@ function ark_sign_license(string $customerId, string $plan, int $seats, array $a
  * whose key blackark.uk signed before the signer, so every install renews onto the new key before
  * the app stops trusting the old one. Checked with Stripe where a subscription stands behind it. Only
  * when Stripe has no such subscription, or it pays for no plan in the price table, does the row go by
- * the admin path, recorded at the signer; a subscription that has ended is not signed again. When neither signs, asked again an hour later. Returns the row as it now is.
+ * the admin path, recorded at the signer; a subscription that has ended is not signed again. A row
+ * Stripe refuses for another reason (one BlackArk extended by hand past its paid period, say) keeps
+ * its old key and its confirmations until it is extended again on the board or its next paid invoice. When neither signs, asked again an hour later. Returns the row as it now is.
  */
 function ark_signer_resign(PDO $db, array $row): array
 {
