@@ -37,8 +37,8 @@ service checks the payment itself before it signs.
 | Request (`kind`) | Signed only when |
 |---|---|
 | `licence` | Stripe (with this Worker's own read-only key) says the subscription is **active** and this customer's (the buy page's `customer_id` in its metadata, or the checkout's `client_reference_id`, or for a purchase with neither, `stripe-<its Stripe customer id>`), for exactly the plan, seats, tier and add-ons asked (from `STRIPE_PRICES`), and its paid period reaches the end asked (one hour's leeway). An add-on on a subscription of its own (the phone add-on bought in the app) is checked the same way (active or retrying). The licence runs to that end plus `GRACE_DAYS`, with `RENEW_URL` in it. |
-| `licence` with the admin token | A trial, or a licence BlackArk grants or extends by hand (the Control Board's licence actions), or one Stripe does not stand behind that blackark.uk re-signs under the new key. A known plan (ArkAgent, Ark Team, Enterprise), at most 500 seats, ending at most `ADMIN_MAX_DAYS` (400) ahead, at most `LIMIT_ADMIN_PER_DAY` (20) a day, and recorded with who asked (`actor`) and why. |
-| `confirm` | The install's licence is signed by this key or an old one (`LEGACY_PUBLIC_KEYS`), for this customer, and has not ended; and where a Stripe subscription stands behind it (this Worker's own record for a licence it signed), Stripe says it is active or a payment is being retried. |
+| `licence` with the admin token | A trial, or a licence BlackArk grants or extends by hand (the Control Board's licence actions), or one Stripe does not stand behind that blackark.uk re-signs under the new key. A known plan (ArkAgent, Ark Team, Enterprise), at most 500 seats, ending at most `ADMIN_MAX_DAYS` (400) ahead, and recorded with who asked (`actor`) and why. At most `LIMIT_ADMIN_PER_DAY` (5) a day for the board's people, and `LIMIT_RESIGN_PER_DAY` (10) for what blackark.uk re-signs by itself. |
+| `confirm` | The install's licence is signed by this key or an old one (`LEGACY_PUBLIC_KEYS`), for this customer, and has not ended; and where a Stripe subscription stands behind it (this Worker's own record for a licence it signed, one blackark.uk re-signed by itself included), Stripe says it is active or a payment is being retried. A licence a person granted on the board stands on that. An old key's licence with neither a record here nor a subscription is refused: blackark.uk re-signs it first. |
 | `addons` | Stripe says the subscription that pays for the add-on is active (or retrying) and this customer's. |
 
 Formats are exactly the ones blackark.uk signed and the app reads (`ARK1-<base64url JSON>.<Ed25519>`;
@@ -50,6 +50,9 @@ and `X-Ark-Signature`, the HMAC-SHA256 of `<time>.<nonce>.<body>` with `CALLER_S
 check-in's export is asked. Every request is rate-limited per customer (`LIMIT_LICENCE_PER_HOUR` 20
 licences, `LIMIT_ROUTINE_PER_HOUR` 600 confirmations and grants) and recorded in the `signings` table,
 signed or not, with the reason for a refusal.
+
+The Worker checks that signature and its time (`caller.ts`) before the Durable Object is reached, and
+answers `/health` itself, so only blackark.uk and the board use the object.
 
 `GET /health` says whether it can sign and its public key (check it equals the pasted one).
 `GET /board/signings` (with `BOARD_TOKEN` only) is the Control Board's read-only view.
@@ -98,8 +101,8 @@ Secrets, each with `$W secret put NAME` (hidden prompt), never in the repo or a 
    in `config.php` set `signer_url` (the Worker's address), `signer_secret` (= `CALLER_SECRET`),
    `signer_public_key` (the pasted public key) and `signer_admin_token` (= `ADMIN_TOKEN`).
 4. **Delete `license_secret_key` from `config.php` at once:** nothing signs with the old private key
-   after step 3. **Keep `license_public_key`:** old-key licences stay accepted as an install's proof,
-   for good, so an install that comes back holding one is renewed under the new key.
+   after step 3. **Keep `license_public_key`:** old-key licences blackark.uk issued stay accepted as an
+   install's proof, for good, so an install that comes back holding one is renewed under the new key.
 5. **The Control Board:** `SIGNER_SIGNINGS_URL` in its `wrangler.toml` (`…/board/signings`) and the
    secret `SIGNER_BOARD_TOKEN` (= this Worker's `BOARD_TOKEN`), then deploy it. Its Services page shows
    the signer, every licence signed or refused, and the active installs still on the old key.
@@ -121,9 +124,10 @@ the signer first would leave its confirmations unread.
 - **Tue 29 Dec 2026, v0.1.78** drops the old public key from `LICENSE_PUBLIC_KEYS` in
   `shared/license-public-key.ts` (keep the `LICENSE_SIGNING_PUBLIC_KEY` constant: this Worker's
   `config.test.ts` reads it). Check the board's count first; it should be 0. An install still holding
-  an old-key licence after that is not locked out for good: it proves itself with it (blackark.uk and
-  this Worker accept old-key proofs indefinitely, by `license_public_key` and `LEGACY_PUBLIC_KEYS`)
-  and renews onto the new key the next time it reaches blackark.uk.
+  an old-key licence after that is not locked out for good: it proves itself with it and renews onto the
+  new key the next time it reaches blackark.uk. That holds for good for a licence blackark.uk issued
+  (`licenses_issued`), and until 15 January 2027 for one signed by hand, which blackark.uk has no
+  record of (`old_key_open_until` in `config.php` moves that date).
 - The old **private** key is gone from one.com from step 4. Delete any other copy (Amgad's
   `~/.arklicense/`) once v0.1.78 is out.
 
@@ -131,10 +135,16 @@ the signer first would leave its confirmations unread.
 
 - The admin token lives in one.com's `config.php` for the board's grants and for re-signing rows
   Stripe does not stand behind. A one.com compromise could therefore ask for licences signed by hand,
-  at most 20 a day, each on the board with its actor. It moves off one.com with the Worker port of
+  within the two daily limits above, each on the board with its actor. It moves off one.com with the Worker port of
   the check-in (the next move), or when the board asks the signer directly.
 - Self-serve trial codes are still signed on one.com with their own key (`selfserve_trial_secret_key`),
   which the app trusts only for a 7-day Ark Team trial. Not part of this move.
+
+## Updating both (v0.1.78)
+
+Deploy this Worker first, then upload the check-in: the check-in re-signs by the admin path only when
+the signer's refusal carries the code `no_subscription` or `no_plan`, which an older signer does not
+send. In between, such a row waits an hour and is asked again; nothing stops.
 
 ## Tests
 

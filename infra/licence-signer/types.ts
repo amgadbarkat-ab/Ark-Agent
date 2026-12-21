@@ -59,7 +59,10 @@ export type Env = {
   LEGACY_PUBLIC_KEYS?: string;
   LIMIT_LICENCE_PER_HOUR?: string;
   LIMIT_ROUTINE_PER_HOUR?: string;
+  /** Licences the board's people have signed by hand, a day. */
   LIMIT_ADMIN_PER_DAY?: string;
+  /** Licences the check-in re-signs by itself by the admin path, a day. */
+  LIMIT_RESIGN_PER_DAY?: string;
   ADMIN_MAX_DAYS?: string;
 };
 

@@ -37,9 +37,9 @@ return [
     // From `bun scripts/ark-trial.ts license-keygen` on Amgad's PC: paste the two lines from
     // ~/.arklicense/license-config.php.txt here. The secret never goes anywhere else.
     // ONCE THE LICENCE SIGNER IS LIVE (below; Mon 21 Dec 2026) DELETE license_secret_key: nothing
-    // here signs with it any more. KEEP license_public_key for good: licences signed with it are
-    // still accepted as an install's proof, so an install that comes back holding one is renewed
-    // under the new key (Amgad, 17 Dec 2026).
+    // here signs with it any more. KEEP license_public_key for good: licences this server issued with
+    // it are still accepted as an install's proof, so an install that comes back holding one is
+    // renewed under the new key (Amgad, 17 Dec 2026).
     'license_secret_key' => '',
     'license_public_key' => '',
 
@@ -49,6 +49,9 @@ return [
     // reached or refuses, nothing is signed, and the key on file works until its own end.
     // The Worker's address, e.g. 'https://blackark-signer.<account-subdomain>.workers.dev'.
     'signer_url' => '',
+    // An old-key licence signed by hand is in no record here: accepted as proof until this moment
+    // (v0.1.78). Leave it out for 15 January 2027.
+    // 'old_key_open_until' => '2027-01-15T00:00:00Z',
     // The Worker's CALLER_SECRET: at least 32 random characters, made on your own computer.
     'signer_secret' => '',
     // The signer's PUBLIC key (from new-key.ts; the same as LICENSE_SIGNER_PUBLIC_KEY in the app).

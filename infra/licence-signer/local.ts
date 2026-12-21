@@ -73,7 +73,8 @@ const env: Env = {
   RENEW_URL: process.env.RENEW_URL,
   GRACE_DAYS: "7",
   LEGACY_PUBLIC_KEYS: process.env.LEGACY_PUBLIC_KEYS,
-  LIMIT_ADMIN_PER_DAY: "20",
+  LIMIT_ADMIN_PER_DAY: "5",
+  LIMIT_RESIGN_PER_DAY: "10",
   ADMIN_MAX_DAYS: "400",
 };
 const worker = createWorker();

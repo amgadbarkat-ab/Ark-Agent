@@ -13,6 +13,17 @@ DirectoryIndex index.php
   </IfModule>
 </FilesMatch>
 
+# Copies and backups of any file here are refused too, whatever they are called.
+<FilesMatch "(^(lib|config|phone-emails|servers-catalogue)[^/]*\.|\.(bak|old|orig|save|swp|tmp|zip|gz|tar|sql|log|ini|env)([.~_-]|$)|~$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
 <FilesMatch "\.(sqlite|sqlite-journal|sqlite-wal|sqlite-shm|md|txt|sh)$">
   <IfModule mod_authz_core.c>
     Require all denied

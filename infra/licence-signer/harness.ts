@@ -173,11 +173,12 @@ export function setup(overrides: Partial<Env> = {}) {
     LEGACY_PUBLIC_KEYS: legacy.publicKey,
     LIMIT_LICENCE_PER_HOUR: "20",
     LIMIT_ROUTINE_PER_HOUR: "600",
-    LIMIT_ADMIN_PER_DAY: "20",
+    LIMIT_ADMIN_PER_DAY: "5",
+    LIMIT_RESIGN_PER_DAY: "10",
     ADMIN_MAX_DAYS: "400",
     ...overrides,
   };
-  const worker = createWorker();
+  const worker = createWorker(() => clock.now);
 
   /** A request as blackark.uk's check-in sends it: HMAC of "<time>.<nonce>.<body>". */
   async function sign(

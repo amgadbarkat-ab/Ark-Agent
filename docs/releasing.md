@@ -71,6 +71,8 @@ Then, in order:
 
 ## Deploying a release
 
+The desktop apps carry this file's SHA-256 (and `source.tar.gz`'s), so never edit or rebuild either after a release: the installers would refuse it.
+
 `container-images.json` pins a digest for every image the release published. Deploy those, not tags:
 
 ```sh

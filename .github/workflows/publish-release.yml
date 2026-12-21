@@ -425,6 +425,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       source_sha256: ${{ steps.publish.outputs.source_sha256 }}
+      images_sha256: ${{ steps.publish.outputs.images_sha256 }}
     permissions:
       contents: write
     steps:
@@ -534,6 +535,8 @@ jobs:
           # Its fingerprint goes into the desktop apps built next, which run only this file
           # (desktop/src-tauri/src/source_lock.rs; Amgad, 8 Dec 2026).
           echo "source_sha256=$(sha256sum source.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # And the image list's, for the same reason: the apps start only the images it names.
+          echo "images_sha256=$(sha256sum container-images.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar tzf source.tar.gz > source-listing.txt
           grep -qx "ark-${VERSION}/app/dist/index.html" source-listing.txt
           grep -qx "ark-${VERSION}/app/dist/.openbot-prebuilt" source-listing.txt
@@ -561,6 +564,7 @@ jobs:
       channel: release
       # The release's own source.tar.gz: the apps run only that file (source_lock.rs).
       source_sha256: ${{ needs.github-release.outputs.source_sha256 }}
+      images_sha256: ${{ needs.github-release.outputs.images_sha256 }}
     permissions:
       contents: read
     secrets:

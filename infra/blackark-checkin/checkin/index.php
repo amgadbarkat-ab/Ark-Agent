@@ -99,6 +99,17 @@ if (!$valid) {
 }
 $installId = strtolower($installId);
 
+// An install that was here moments ago is answered before its proof is checked (v0.1.78); checked
+// again below, in the step that stores it.
+$minimumGap = (int) ark_config('rate_limit_seconds', 300);
+$recent = ark_db()->prepare('SELECT last_seen FROM installs WHERE install_id = ?');
+$recent->execute([$installId]);
+$seenAt = $recent->fetchColumn();
+if (is_string($seenAt) && (time() - (int) strtotime($seenAt)) < $minimumGap) {
+    header('Retry-After: ' . $minimumGap);
+    ark_refuse(429, 'This install checked in a moment ago.');
+}
+
 $verified = 0;
 $licenceProof = null;
 $signedProfileText = null;
@@ -131,7 +142,6 @@ try {
     $find->execute([$installId]);
     $existing = $find->fetch();
     $now = ark_now();
-    $minimumGap = (int) ark_config('rate_limit_seconds', 300);
     if ($existing && (time() - (int) strtotime($existing['last_seen'])) < $minimumGap) {
         $db->rollBack();
         header('Retry-After: ' . $minimumGap);
