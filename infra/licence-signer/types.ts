@@ -57,6 +57,8 @@ export type Env = {
   GRACE_DAYS?: string;
   /** The public keys of licences signed before this Worker (blackark.uk's old key), space-separated. */
   LEGACY_PUBLIC_KEYS?: string;
+  /** The end of the change-over from the old key: the same moment as config.php's `old_key_open_until`. */
+  OLD_KEY_OPEN_UNTIL?: string;
   LIMIT_LICENCE_PER_HOUR?: string;
   LIMIT_ROUTINE_PER_HOUR?: string;
   /** Licences the board's people have signed by hand, a day. */

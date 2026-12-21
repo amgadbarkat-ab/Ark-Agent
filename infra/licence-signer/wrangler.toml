@@ -29,6 +29,9 @@ GRACE_DAYS = "7"
 # Licences signed by blackark.uk before this Worker (the key from v0.1.46). Still accepted for a
 # confirmation, for good, so an install that comes back holding one is renewed under the new key.
 LEGACY_PUBLIC_KEYS = "QRXNjz0m4Ovz0o//7g9+ty4ss6gplI4b3Hq7/vFHoEY="
+# The end of the change-over from the old key. To move it, change it here and set the same moment as
+# `old_key_open_until` in blackark.uk's config.php (its own default is this one).
+OLD_KEY_OPEN_UNTIL = "2027-01-15T00:00:00Z"
 LIMIT_LICENCE_PER_HOUR = "20"
 LIMIT_ROUTINE_PER_HOUR = "600"
 LIMIT_ADMIN_PER_DAY = "5"

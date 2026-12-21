@@ -50,7 +50,7 @@ return [
     // The Worker's address, e.g. 'https://blackark-signer.<account-subdomain>.workers.dev'.
     'signer_url' => '',
     // Moves the end of the change-over from the old key (lib.php, ARK_OLD_KEY_OPEN_UNTIL). Normally
-    // left out.
+    // left out. Set the signer's OLD_KEY_OPEN_UNTIL (wrangler.toml) to the same moment.
     // 'old_key_open_until' => '2027-01-15T00:00:00Z',
     // The Worker's CALLER_SECRET: at least 32 random characters, made on your own computer.
     'signer_secret' => '',

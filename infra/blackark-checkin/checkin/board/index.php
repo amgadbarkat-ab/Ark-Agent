@@ -315,14 +315,20 @@ switch ($action) {
         if (!$subscriptionOk || $until === null) {
             board_refuse('Give the licence and an end date in the future.', $nonce, $secret);
         }
+        $read = $db->prepare('SELECT period_end FROM licenses WHERE subscription_id = ?');
+        $read->execute([$subscription]);
+        $before = $read->fetchColumn();
         $update = $db->prepare("UPDATE licenses SET period_end = ?, updated_at = ? WHERE subscription_id = ? AND status = 'active'");
         $update->execute([$until, ark_now(), $subscription]);
         if ($update->rowCount() !== 1) {
             board_refuse('No such active licence.', $nonce, $secret);
         }
         if (!board_resign($db, $subscription, $actor, 'Extended on the Control Board.', $refusal)) {
+            // Not signed, so not extended: the row goes back to the end it had.
+            $db->prepare('UPDATE licenses SET period_end = ? WHERE subscription_id = ? AND period_end = ?')
+                ->execute([$before === false ? null : $before, $subscription, $until]);
             board_refuse($refusal === 'daily_limit' ? BOARD_DAILY_LIMIT
-                : 'The new end is saved, but the key could not be signed: check the licence signer, then extend it again.', $nonce, $secret);
+                : 'Nothing was changed: the key could not be signed. Check the licence signer, then extend it again.', $nonce, $secret);
         }
         board_done($db, $actor, $action, "licence:$subscription", ['until' => gmdate('c', $until)], $nonce, $secret);
 

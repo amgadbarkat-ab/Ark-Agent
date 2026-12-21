@@ -59,7 +59,7 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 /** How long Stripe's word on a subscription is kept for a confirmation or an add-on grant. */
 const STRIPE_CACHE_MS = 10 * 60_000;
-/** When every licence of the old key has had time to be signed again: the check-in's own date. */
+/** When every licence of the old key has had time to be signed again, unless OLD_KEY_OPEN_UNTIL says. */
 const OLD_KEY_SETTLED = Date.UTC(2027, 0, 15);
 /** Confirmations and add-on grants are kept in the record this long; licences for good. */
 const ROUTINE_KEPT_MS = 90 * DAY;
@@ -164,6 +164,9 @@ export function createSigner(options: {
     signingKey ??= signingKeyFrom(env.LICENCE_SIGNING_KEY);
     return signingKey;
   };
+
+  const settled = Date.parse(env.OLD_KEY_OPEN_UNTIL ?? "");
+  const oldKeySettled = Number.isFinite(settled) ? settled : OLD_KEY_SETTLED;
 
   const legacyKeys = (env.LEGACY_PUBLIC_KEYS ?? "")
     .split(/[\s,]+/)
@@ -573,7 +576,7 @@ export function createSigner(options: {
             body.sessionId,
             true,
           );
-      } else if (!ours && !held.own && now() >= OLD_KEY_SETTLED)
+      } else if (!ours && !held.own && now() >= oldKeySettled)
         // An old key's licence with no record here and no subscription: blackark.uk re-signs it first
         // (renew/), and the confirmation is for that one. While the change-over runs, one that is
         // still waiting its turn keeps its confirmations.
