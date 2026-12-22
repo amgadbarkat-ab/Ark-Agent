@@ -31,7 +31,7 @@ export const TRAINING_AGREEMENT_VERSION = "2026-12-22";
 export function maskCounts(masked: string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const [label] of masked.matchAll(
-    /\[(?:key|link|email|iban|card|number|amka|tax number|phone|ip)\]/g,
+    /\[(?:key|link|long text|email|iban|card|number|amka|tax number|id|phone|ip)\]/g,
   ))
     counts[label] = (counts[label] ?? 0) + 1;
   return counts;

@@ -41,6 +41,7 @@ async function setup(
   withBucket = true,
 ) {
   const objects = new Map<string, string>();
+  const state = { down: false };
   const bucket: R2Bucket | null = withBucket
     ? {
         put: async (key, value) => void objects.set(key, value),
@@ -48,7 +49,15 @@ async function setup(
           const found = objects.get(key);
           return found === undefined ? null : { text: async () => found };
         },
-        delete: async (key) => void objects.delete(key),
+        delete: async (key) => {
+          if (state.down) throw new Error("no answer");
+          objects.delete(key);
+        },
+        list: async ({ prefix }) => ({
+          objects: [...objects.keys()]
+            .filter((key) => key.startsWith(prefix))
+            .map((key) => ({ key })),
+        }),
       }
     : null;
   const t = await testBoard((sql, clock) => {
@@ -86,7 +95,14 @@ async function setup(
   const send = (more: Record<string, unknown> = {}, secret = SECRET) =>
     signed(
       "/intake/training",
-      { ...ORDER, package: PACKAGE, sha256: sha(PACKAGE), ...more },
+      {
+        ...ORDER,
+        package: PACKAGE,
+        sha256: sha(PACKAGE),
+        agreedVersion: "2026-12-22",
+        agreedAt: "2026-11-18T07:59:00Z",
+        ...more,
+      },
       secret,
     );
   const row = () =>
@@ -102,7 +118,7 @@ async function setup(
       ...fields,
     });
   };
-  return { ...t, bucket, objects, browser, order, send, row, act };
+  return { ...t, bucket, objects, state, browser, order, send, row, act };
 }
 
 describe("an order", () => {
@@ -159,6 +175,8 @@ describe("a package", () => {
     const t = await setup();
     expect(await t.send({}, "x".repeat(40))).toBe(403);
     expect(await t.send({ sha256: sha("other") })).toBe(400);
+    // Fewer paid than are in it.
+    expect(await t.send({ agents: 1 })).toBe(400);
     expect(t.objects.size).toBe(0);
     expect(await t.send()).toBe(200);
     expect(await t.send()).toBe(200);
@@ -170,6 +188,8 @@ describe("a package", () => {
       stage: "received",
       goal: "Answer <b>faster</b>",
       months: 3,
+      agreed_version: "2026-12-22",
+      agreed_at: "2026-11-18T07:59:00Z",
     });
   });
 
@@ -256,5 +276,22 @@ describe("managing", () => {
     await sweepTraining(t.sql, t.bucket, t.clock.now + 8 * DAY);
     expect(t.objects.size).toBe(0);
     expect(await t.row()).toMatchObject({ goal: null, payment: "ended" });
+  });
+
+  test("it goes too when the end was never heard of, with every file of the order, and a failure holds up nobody", async () => {
+    const t = await setup();
+    await t.send();
+    t.objects.set(`training/${SUB}/stray.json`, "x");
+    t.objects.set("training/sub_other/kept.json", "x");
+    const paidUntil = Date.parse(ORDER.paidUntil);
+    await sweepTraining(t.sql, t.bucket, paidUntil + 59 * DAY);
+    expect(t.objects.size).toBe(3);
+    t.state.down = true;
+    await sweepTraining(t.sql, t.bucket, paidUntil + 61 * DAY);
+    expect(await t.row()).toMatchObject({ deleted_at: null });
+    t.state.down = false;
+    await sweepTraining(t.sql, t.bucket, paidUntil + 62 * DAY);
+    expect([...t.objects.keys()]).toEqual(["training/sub_other/kept.json"]);
+    expect((await t.row())?.goal).toBeNull();
   });
 });

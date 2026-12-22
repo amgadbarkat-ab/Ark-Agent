@@ -329,7 +329,10 @@ stands (`POST /intake/order`, kind `training`) and passes on the package of a pa
   Owner and admin set the stage, download the package and delete it; support and read-only read the
   order and its goal. Every download is in the audit log. Cancel and refund are on the customer's manage
   page.
-- **To switch it on,** in this order, after Amgad's yes:
+- **A package is a customer's words.** Never give one to an agent that can deploy, pay or reach the board,
+  nor to an AI service the data processing agreement does not name. Delete downloaded copies the day the
+  original goes.
+- **To switch it on,** in this order, after Amgad's yes, and only once the check-in has moved for good:
   1. `$W r2 bucket create blackark-training --jurisdiction eu`. Leave public access off and add no custom
      domain. Uncomment its `[[r2_buckets]]` block in `wrangler.toml`.
   2. Run the schema step again (it only adds `training_orders`), then deploy the board.

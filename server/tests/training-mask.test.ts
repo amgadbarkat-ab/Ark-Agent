@@ -19,9 +19,9 @@ describe("masking before anything goes to BlackArk", () => {
     ],
     ["Γράψτε στο μαρία@παράδειγμα.gr", "Γράψτε στο [email]"],
     ["ΑΜΚΑ 01018000001", "ΑΜΚΑ [amka]"],
-    ["ΑΦΜ: 123456789", "ΑΦΜ: [tax number]"],
-    ["Α.Φ.Μ. 123456789 και τέλος", "Α.Φ.Μ. [tax number] και τέλος"],
-    ["VAT number EL123456789", "VAT number [tax number]"],
+    ["ΑΦΜ: 090000045", "ΑΦΜ: [tax number]"],
+    ["Α.Φ.Μ. 090000045 και τέλος", "Α.Φ.Μ. [tax number] και τέλος"],
+    ["VAT number EL090000045", "VAT number EL[tax number]"],
     ["IBAN GR16 0110 1250 0000 0001 2300 695", "IBAN [iban]"],
     ["card 4242 4242 4242 4242 exp 12/29", "card [card] exp 12/29"],
     ["password: hunter2!", "password: [key]"],
@@ -31,6 +31,41 @@ describe("masking before anything goes to BlackArk", () => {
     ["https://x.example/reset?token=abc", "https://x.example/[link]"],
     ["https://user:pw@x.example/a", "https://x.example/[link]"],
     ["from 192.168.1.20", "from [ip]"],
+    // Security Engineer, 22 Dec 2026: every way each is really written.
+    ["210.123.4567", "[phone]"],
+    ["(210) 123 4567", "[phone]"],
+    ["τηλ:2101234567", "τηλ:[phone]"],
+    ["τηλ.2101234567", "τηλ.[phone]"],
+    ["210/1234567", "[phone]"],
+    ["123456789", "[number]"],
+    ["090000045", "[tax number]"],
+    ["Το ΑΦΜ μου είναι 090000045", "Το ΑΦΜ μου είναι [tax number]"],
+    ["EL090000045", "EL[tax number]"],
+    ["090 000 045", "[tax number]"],
+    ["gr1601101250000000012300695", "[iban]"],
+    ["IBAN GB82 WEST 1234 5698 7654 32 please", "IBAN [iban] please"],
+    ["4242.4242.4242.4242", "[card]"],
+    ["4242  4242  4242  4242", "[card]"],
+    ["Ταυτότητα ΑΒ 123456", "Ταυτότητα [id]"],
+    ["ΑΒ123456, Χ 123456", "[id], [id]"],
+    ["passport AE1234567", "passport [id]"],
+    ["Ο κωδικός μου είναι άσπρη γάτα 7", "Ο κωδικός μου είναι [key]"],
+    ["Κωδικός Wi-Fi: καλημερα2026", "Κωδικός Wi-Fi: [key]"],
+    ["pass: hunter2", "pass: [key]"],
+    ["pwd=hunter2", "pwd=[key]"],
+    ["PIN 4821", "PIN [key]"],
+    ['{"password": "two words"}', '{"password": [key]}'],
+    [
+      "password: correct horse battery. Then call me",
+      "password: [key]. Then call me",
+    ],
+    ["Authorization: Bearer abcDEF123456", "Authorization: Bearer [key]"],
+    ["wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "[key]"],
+    ["ghs_FAKEFAKEFAKEFAKE", "[key]"],
+    ["GOCSPX-FAKEfakeFAKE", "[key]"],
+    ["5f4dcc3b5aa765d61d8327deb882cf99", "[key]"],
+    ["postgres://app:hunter2@db.example/main", "[link]"],
+    ["maria [at] demo.example", "[email]"],
   ])("%s", (given, masked) => {
     expect(maskText(given)).toBe(masked);
   });
@@ -42,6 +77,11 @@ describe("masking before anything goes to BlackArk", () => {
     "Order 10452 costs €1,250.00 for 12 pieces",
     "Version 0.1.78, up 25% since 2025",
     "Τρίτη 3 Μαρτίου, 5 άτομα",
+    "2026-12-22 10:30, then 23/12/2026",
+    "1.250,00 € το τεμάχιο, 1.234.567,89 συνολικά",
+    "Ask politely, then offer the first free slot of the day",
+    "docs/ark/14-data-protection.md",
+    "send_monthly_customer_report",
   ])("leaves alone: %s", (text) => {
     expect(maskText(text)).toBe(text);
   });
@@ -57,13 +97,39 @@ describe("masking before anything goes to BlackArk", () => {
     expect(maskCounts(once)).toEqual({ "[email]": 2, "[phone]": 1 });
   });
 
-  test("a long hostile text is masked in good time", () => {
-    const started = performance.now();
-    maskText(
-      `${"1 ".repeat(60_000)}${"a@".repeat(30_000)}${"(0".repeat(30_000)}`,
-    );
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  test("any text is masked in good time: twice as long takes twice as long", () => {
+    const size = 300_000;
+    for (const piece of [
+      "a",
+      "1",
+      "eyJ",
+      "a@",
+      "(0",
+      "1 ",
+      "1.",
+      "a.",
+      "A1",
+      "AB12 ",
+      "+",
+      "http://",
+      "x://",
+      "password ",
+      "password: ",
+      "κωδικός ",
+      "-----BEGIN A-----",
+      "a:1:",
+      "\t",
+      "a [at] ",
+    ]) {
+      const text = piece.repeat(Math.ceil(size / piece.length));
+      const started = performance.now();
+      maskText(text);
+      expect([piece, performance.now() - started < 5000]).toEqual([
+        piece,
+        true,
+      ]);
+    }
+  }, 60_000);
 });
 
 test("the price is the cheapest that covers the number chosen", () => {

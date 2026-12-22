@@ -5,6 +5,10 @@ CREATE TABLE IF NOT EXISTS training_orders (
   customer_id TEXT NOT NULL,
   request_id TEXT NOT NULL,
   agents INTEGER NOT NULL,
+  -- The one package this payment is for, and the hash of the word that cancels it: both were signed into
+  -- the payment page's address, so nobody chose them afterwards.
+  package_sha256 TEXT NOT NULL,
+  cancel_hash TEXT NOT NULL,
   status TEXT NOT NULL,
   session_id TEXT NOT NULL,
   ordered_at INTEGER NOT NULL,

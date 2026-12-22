@@ -110,6 +110,14 @@ export type CustomerDetail = {
     freeSetHere: { count: number; until: string | null } | null;
   };
   boundInstall: { installId: string; since: string | null } | null;
+  /** "Train your agents"; absent from blackark.uk before v0.1.78. */
+  training?: {
+    subscriptionId: string;
+    agents: number;
+    status: string;
+    orderedAt: string | null;
+    paidUntil: string | null;
+  }[];
   /** The phone add-on bought in the app (15 Dec 2026); absent from blackark.uk before v0.1.72. */
   phoneAddon?: {
     mode: string;
@@ -760,6 +768,7 @@ function subscriptionsOf(detail: CustomerDetail): Set<string> {
       ...detail.numbers.map((one) => one.subscriptionId),
       ...detail.servers.map((one) => one.subscriptionId),
       ...detail.support.map((one) => one.subscriptionId),
+      ...(detail.training ?? []).map((one) => one.subscriptionId),
       detail.subprofiles.subscriptionId ?? "",
       detail.phoneAddon?.subscriptionId ?? "",
     ].filter((id) => /^sub_[A-Za-z0-9_]+$/.test(id)),
@@ -1175,6 +1184,8 @@ ${detail.servers.map(
 <div class="actions">${act("blackark.subprofiles.free")}${detail.boundInstall ? act("blackark.team.unbind") : ""}</div>
 ${detail.subprofiles.subscriptionId ? stripeActions(detail.subprofiles.subscriptionId) : ""}
 ${detail.support.map((one) => html`<p>${t(l, "24/7 support")}: ${one.status} · ${t(l, "Paid until")} ${one.paidUntil ? when(l, one.paidUntil) : "–"}</p>${stripeActions(one.subscriptionId)}`)}
+${(detail.training ?? []).filter((one) => one.status !== "ended").length > 1 ? html`<p><span class="tag warn">${t(l, "Two trainings are being paid at once: cancel one and refund it.")}</span></p>` : ""}
+${(detail.training ?? []).map((one) => html`<p>${t(l, "Training")}: ${t(l, "Digital employees")} ${one.agents} · ${one.status} · ${t(l, "Paid until")} ${one.paidUntil ? when(l, one.paidUntil) : "–"} · <a href="/training/${one.subscriptionId}">${t(l, "Open")}</a></p>${one.status === "ended" ? "" : stripeActions(one.subscriptionId)}`)}
 ${detail.trials.length ? html`<h3>${t(l, "Self-serve trials")}</h3><ul>${detail.trials.map((one) => html`<li>${one.installId} · ${one.until ? when(l, one.until) : ""}</li>`)}</ul>` : ""}`;
 
   return pages.layout(

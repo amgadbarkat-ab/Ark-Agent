@@ -177,7 +177,7 @@ test("an employee's set-up goes, masked, with its skills, tool names and memorie
       {
         name: "Front Desk",
         title: "Reception",
-        instructions: "Answer politely. The password: [key]",
+        instructions: "Answer politely. The password: [key].",
         skills: [
           {
             name: "Book a visit",

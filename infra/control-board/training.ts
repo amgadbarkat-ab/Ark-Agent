@@ -9,7 +9,8 @@
  *   names are kept beside the order, to work from.
  * - The Training page: every order, its payment, its stage. Owner and admin download the package, set
  *   the stage and delete the package. Payments are cancelled and refunded on the customer's page.
- * - A week after the subscription ends, the package and what came out of it are deleted.
+ * - A week after the subscription ends, the package and what came out of it are deleted. So are they when
+ *   nothing was paid for so long that the message of its end must have been lost.
  *
  * What is in a package is the customer's: shown as text, never in the audit log.
  */
@@ -32,6 +33,8 @@ import type { Sql } from "./sql";
 import type { R2Bucket } from "./workers";
 
 const KEEP_ENDED_MS = 7 * 86_400_000;
+/** Stripe gives up on a failed payment long before this: past it, the subscription is over. */
+const LOST_END_MS = 60 * 86_400_000;
 /** As much as blackark.uk passes on. */
 const MAX_PACKAGE_BODY = 4_300_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -74,6 +77,9 @@ export type TrainingOrder = {
   package_key: string | null;
   package_bytes: number | null;
   received_at: string | null;
+  /** Which wording the customer agreed to, and when, as their app says. */
+  agreed_version: string | null;
+  agreed_at: string | null;
   deleted_at: string | null;
   case_number: number | null;
   updated_at: string;
@@ -237,7 +243,12 @@ async function takePackage(
   now: number,
 ): Promise<Response> {
   const told = readTold(value);
-  const { package: body, sha256 } = (value ?? {}) as Record<string, unknown>;
+  const {
+    package: body,
+    sha256,
+    agreedVersion,
+    agreedAt,
+  } = (value ?? {}) as Record<string, unknown>;
   if (
     !told ||
     typeof body !== "string" ||
@@ -250,7 +261,11 @@ async function takePackage(
   } catch {
     return json(400, { error: "Not a training package." });
   }
-  if (inside?.format !== 1 || !Array.isArray(inside.agents))
+  if (
+    inside?.format !== 1 ||
+    !Array.isArray(inside.agents) ||
+    inside.agents.length !== told.agents
+  )
     return json(400, { error: "Not a training package." });
   if (!bucket) return json(503, { error: "No place to keep it yet." });
   const order = await saveOrder(sql, told, now);
@@ -267,7 +282,7 @@ async function takePackage(
   const at = new Date(now).toISOString();
   await sql.run(
     `UPDATE training_orders SET stage = CASE stage WHEN 'ordered' THEN 'received' ELSE stage END, goal = ?, context = ?, months = ?,
-       agent_names = ?, package_key = ?, package_bytes = ?, received_at = ?, updated_at = ?
+       agent_names = ?, package_key = ?, package_bytes = ?, received_at = ?, agreed_version = ?, agreed_at = ?, updated_at = ?
      WHERE subscription_id = ? AND received_at IS NULL`,
     short(inside.goal, 4000),
     short(inside.context, 16_000),
@@ -280,6 +295,8 @@ async function takePackage(
     key,
     Buffer.byteLength(body),
     at,
+    short(agreedVersion, 40) || null,
+    date(agreedAt),
     at,
     order.subscription_id,
   );
@@ -305,9 +322,13 @@ async function forgetPackage(
   by: string,
   now: number,
 ): Promise<boolean> {
-  if (order.package_key) {
+  // Everything under the order's name, so a file nothing points to goes too.
+  if (order.received_at) {
     if (!bucket) return false;
-    await bucket.delete(order.package_key);
+    const { objects } = await bucket.list({
+      prefix: `training/${order.subscription_id}/`,
+    });
+    for (const { key } of objects) await bucket.delete(key);
   }
   const at = new Date(now).toISOString();
   await sql.run(
@@ -337,11 +358,29 @@ export async function sweepTraining(
   now: number,
 ): Promise<void> {
   const due = await sql.all<TrainingOrder>(
-    "SELECT * FROM training_orders WHERE payment = 'ended' AND ended_at < ? AND deleted_at IS NULL LIMIT 50",
+    `SELECT * FROM training_orders WHERE deleted_at IS NULL
+       AND ((payment = 'ended' AND ended_at < ?) OR COALESCE(paid_until, ordered_at) < ?) LIMIT 50`,
     new Date(now - KEEP_ENDED_MS).toISOString(),
+    new Date(now - LOST_END_MS).toISOString(),
   );
-  for (const order of due)
-    await forgetPackage(sql, bucket, order, "nightly", now);
+  for (const order of due) {
+    try {
+      if (await forgetPackage(sql, bucket, order, "nightly", now)) continue;
+    } catch {
+      // Said below, and tried again the next night; the rest go on.
+    }
+    await appendAudit(
+      sql,
+      {
+        actor: "nightly",
+        action: "training.delete",
+        target: `training:${order.subscription_id}`,
+        outcome: "refused",
+        detail: "the package store could not be reached",
+      },
+      now,
+    );
+  }
 }
 
 // ---- Pages -------------------------------------------------------------------------------------
@@ -410,6 +449,7 @@ function orderPage(
 <dt>${t(l, "Ordered")}</dt><dd>${when(l, row.ordered_at)}</dd>
 <dt>${t(l, "Paid until")}</dt><dd>${row.paid_until ? when(l, row.paid_until) : "–"}</dd>
 <dt>${t(l, "Target date")}</dt><dd>${by ? when(l, by) : "–"}</dd>
+<dt>${t(l, "Agreed to")}</dt><dd>${row.agreed_at ? html`${when(l, row.agreed_at)} (${t(l, "wording")} ${row.agreed_version ?? "?"})` : "–"}</dd>
 <dt>${t(l, "Case")}</dt><dd>${row.case_number ? html`<a href="/cases/${row.case_number}">#${row.case_number}</a>` : "–"}</dd>
 </dl>
 ${
@@ -422,7 +462,7 @@ ${
   !mayManage
     ? html`<p class="muted">${t(l, "Only an owner or admin can download the package or change the order.")}</p>`
     : html`<h2>${t(l, "Manage")}</h2>
-${row.package_key ? html`<p><a href="${here}/package">${t(l, "Download the package")}</a> (${Math.ceil((row.package_bytes ?? 0) / 1024)} KB). ${t(l, "Each download is in the audit log. Personal details were masked on the customer's computer, but names can remain.")}</p>` : ""}
+${row.package_key ? html`<p><a href="${here}/package">${t(l, "Download the package")}</a> (${Math.ceil((row.package_bytes ?? 0) / 1024)} KB). ${t(l, "Each download is in the audit log. Names can remain in it. Delete your copy when the training ends, and never give it to an agent that can reach our systems.")}</p>` : ""}
 <form method="post" action="${here}" class="stack">
   ${hidden("stage")}
   <label>${t(l, "Stage")}<select name="stage">${STAGES.map((stage) => html`<option value="${stage}"${stage === row.stage ? html` selected` : ""}>${t(l, STAGE_WORDS[stage])}</option>`)}</select></label>

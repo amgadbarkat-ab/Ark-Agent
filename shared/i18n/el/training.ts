@@ -62,8 +62,7 @@ export const EL_TRAINING: Record<string, string> = {
   "Names of its tools: {count}": "Ονόματα εργαλείων: {count}",
   "What it remembers: {count}": "Όσα θυμάται: {count}",
   "Your chats with it: {count}": "Οι συνομιλίες σας μαζί του: {count}",
-  "The other {count} are in the file below.":
-    "Οι υπόλοιπες {count} βρίσκονται στο αρχείο παρακάτω.",
+  "Show more: {count} left": "Περισσότερες: απομένουν {count}",
   "{count} personal details were covered, such as [phone] or [email]. Names can remain: open each part and check.":
     "Καλύφθηκαν {count} προσωπικά στοιχεία, όπως [phone] ή [email]. Μπορεί να έχουν μείνει ονόματα: ανοίξτε κάθε μέρος και ελέγξτε.",
   "No phone numbers, addresses or keys were found to cover. Names can remain: open each part and check.":

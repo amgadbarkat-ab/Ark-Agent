@@ -5,12 +5,13 @@
  * 1. `prepare` makes the package here and keeps it. Nothing has left the computer.
  * 2. `order` records that the administrator agreed, and gives BlackArk's payment page for this request.
  * 3. `sync` asks blackark.uk about the orders, with this install's own proof, and sends the package of a
- *    paid one there. blackark.uk looks at its own record of the payment before it takes the package:
- *    whether it is paid is decided there, never here. Then the copy kept here is emptied.
+ *    paid one there. blackark.uk looks at its own record of the payment before it takes the package, and
+ *    takes only the one that was paid for: that is decided there, never here. Once it says it has that
+ *    very package, the copy kept here is emptied.
  *
  * What is sent is the text the administrator could read, byte for byte: it is made once, in `prepare`.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
 import {
   MAX_TRAINING_AGENTS,
@@ -38,7 +39,8 @@ export type TrainingOrder = {
   status: TrainingOrderStatus;
   orderedAt: string;
   paidUntil: string | null;
-  /** Whether BlackArk has the package. */
+  /** The package that was paid for, by its hash, and whether BlackArk has it. */
+  sha256: string;
   received: boolean;
 };
 export type TrainingTierView = {
@@ -66,6 +68,8 @@ export class TrainingError extends Error {
 
 const UNREACHABLE =
   "BlackArk could not be reached. Try again in a few minutes.";
+const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
 const text = (value: unknown, max: number) =>
   typeof value === "string" && value.length <= max ? value : null;
 const count = (value: unknown) =>
@@ -103,6 +107,7 @@ export function readTrainingAnswer(raw: unknown): Answer | null {
       !request ||
       !agents ||
       !orderedAt ||
+      typeof item?.sha256 !== "string" ||
       (status !== "active" && status !== "ending" && status !== "ended")
     )
       return null;
@@ -112,13 +117,14 @@ export function readTrainingAnswer(raw: unknown): Answer | null {
       status,
       orderedAt,
       paidUntil: text(item?.paidUntil, 40),
-      received: item?.received === true,
+      sha256: item.sha256,
+      received: item.received === true,
     });
   }
   return {
     open: body.open,
     tiers,
-    buyUrl: https(body.buyUrl, 600),
+    buyUrl: https(body.buyUrl, 1000),
     orders,
   };
 }
@@ -136,7 +142,7 @@ export type TrainingRequestView = {
   createdAt: string;
   sentAt: string | null;
   /** BlackArk's order for it, once paid. */
-  order: Omit<TrainingOrder, "request" | "received"> | null;
+  order: Omit<TrainingOrder, "request" | "received" | "sha256"> | null;
 };
 
 export type TrainingView = {
@@ -248,10 +254,20 @@ export function createTrainingService(
   async function deliver(row: Row): Promise<string | null> {
     if (row.package === null) return null;
     const answer = await ask({
-      upload: { request: row.id, sha256: row.sha256, package: row.package },
+      upload: {
+        request: row.id,
+        package: row.package,
+        agreedVersion: row.agreedVersion ?? "",
+        agreedAt: row.agreedAt?.toISOString() ?? "",
+      },
     });
     if (typeof answer === "string") return answer;
-    if (!answer.orders.some((one) => one.request === row.id && one.received))
+    if (
+      !answer.orders.some(
+        (one) =>
+          one.request === row.id && one.received && one.sha256 === row.sha256,
+      )
+    )
       return UNREACHABLE;
     const [sent] = await database
       .update(trainingRequests)
@@ -369,7 +385,8 @@ export function createTrainingService(
           agentNames: made.agents.map((agent) => agent.name),
           package: body,
           bytes: Buffer.byteLength(body),
-          sha256: createHash("sha256").update(body).digest("hex"),
+          sha256: sha256(body),
+          cancelSecret: randomBytes(32).toString("base64url"),
           createdAt: new Date(now()),
         })
         .returning();
@@ -396,7 +413,14 @@ export function createTrainingService(
       const row = await own(actor, id);
       if (row.status === "sent" || row.package === null)
         throw new TrainingError("BlackArk already has this one.");
-      const answer = await ask();
+      const answer = await ask({
+        order: {
+          request: row.id,
+          agents: row.agentNames.length,
+          sha256: row.sha256,
+          cancelHash: sha256(row.cancelSecret),
+        },
+      });
       if (typeof answer === "string") throw new TrainingError(answer, 502);
       if (!answer.open || !answer.buyUrl)
         throw new TrainingError("Training cannot be ordered at the moment.");
@@ -419,9 +443,7 @@ export function createTrainingService(
         agents: row.agentNames.length,
         includeChats: row.includeChats,
       });
-      return {
-        buyUrl: `${answer.buyUrl}${row.agentNames.length}&request=${row.id}`,
-      };
+      return { buyUrl: answer.buyUrl };
     },
 
     /** Deletes one that BlackArk does not have. */
@@ -445,10 +467,15 @@ export function createTrainingService(
     /** Ends the subscription at the end of the paid month. */
     async cancel(actor: AgentActor, id: string): Promise<void> {
       const row = await own(actor, id);
-      const answer = await ask({ cancel: row.id });
+      const answer = await ask({
+        cancel: { request: row.id, secret: row.cancelSecret },
+      });
       if (typeof answer === "string") throw new TrainingError(answer, 502);
-      const order = answer.orders.find((one) => one.request === row.id);
-      if (order?.status === "active")
+      if (
+        answer.orders.some(
+          (one) => one.request === row.id && one.status === "active",
+        )
+      )
         throw new TrainingError(
           "BlackArk could not cancel it now. Try again in a few minutes.",
           502,

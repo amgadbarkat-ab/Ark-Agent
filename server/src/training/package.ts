@@ -168,6 +168,7 @@ async function toolNames(
   const titles = new Map(servers.map((server) => [server.id, server.title]));
   return refs.map((ref) => {
     const [server = "", ...tool] = ref.split("/");
-    return `${titles.get(server) ?? server}: ${tool.join("/")}`;
+    // An administrator may have typed anything as a server's title.
+    return maskText(`${titles.get(server) ?? server}: ${tool.join("/")}`);
   });
 }

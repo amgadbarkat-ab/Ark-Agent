@@ -17,10 +17,14 @@ import {
   trainingTextQueryOptions,
 } from "@/lib/training/queries";
 import { queryClient } from "@/query-client";
-import { maskCounts, type TrainingPackage } from "../../../../shared/training";
+import {
+  maskCounts,
+  type TrainingLine,
+  type TrainingPackage,
+} from "../../../../shared/training";
 
-/** Chats are long; this many of each are on the page, and all of them in the file. */
-const SHOWN_CHATS = 5;
+/** Chats are long: so many are put on the page at a time, until all of them are there. */
+const CHATS_AT_ONCE = 10;
 
 /** A part of what is sent, closed until it is opened. */
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -31,6 +35,38 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </div>
     </details>
+  );
+}
+
+/** Every chat that goes, a few more at each press. */
+function Chats({ chats, name }: { chats: TrainingLine[][]; name: string }) {
+  const t = useT();
+  const [shown, setShown] = useState(CHATS_AT_ONCE);
+  return (
+    <>
+      {chats
+        .slice(0, shown)
+        .map((chat) =>
+          chat
+            .map(
+              (line) =>
+                `${line.who === "person" ? t("You") : name}: ${line.text}`,
+            )
+            .join("\n"),
+        )
+        .join("\n\n———\n\n")}
+      {chats.length > shown ? (
+        <div className="mt-3">
+          <Button
+            onClick={() => setShown((now) => now + CHATS_AT_ONCE)}
+            size="sm"
+            variant="outline"
+          >
+            {t("Show more: {count} left", { count: chats.length - shown })}
+          </Button>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -59,24 +95,7 @@ function AgentParts({ agent }: { agent: TrainingPackage["agents"][number] }) {
   if (agent.conversations?.length)
     parts.push([
       t("Your chats with it: {count}", { count: agent.conversations.length }),
-      <>
-        {agent.conversations
-          .slice(0, SHOWN_CHATS)
-          .map((chat) =>
-            chat
-              .map(
-                (line) =>
-                  `${line.who === "person" ? t("You") : agent.name}: ${line.text}`,
-              )
-              .join("\n"),
-          )
-          .join("\n\n———\n\n")}
-        {agent.conversations.length > SHOWN_CHATS
-          ? `\n\n${t("The other {count} are in the file below.", {
-              count: agent.conversations.length - SHOWN_CHATS,
-            })}`
-          : null}
-      </>,
+      <Chats chats={agent.conversations} key="chats" name={agent.name} />,
     ]);
   return (
     <PageRows>

@@ -29,7 +29,7 @@ Toolkit: Matt Pocock `/tdd`. A paid service by BlackArk's development team, aske
 
 ## Masking, on the customer's computer, before the preview
 
-AMKA and AFM numbers, phone numbers, email addresses, IBANs, card numbers, web addresses with a token in them, keys. Each becomes a label: `[phone]`, `[email]`. Masking finds patterns, so names and what is told about a person can remain. **The screen says so plainly**, and the consent sentence covers it.
+AMKA, AFM and identity-card numbers, phone numbers, email addresses, IBANs, card numbers, web addresses with a token in them, keys. Each becomes a label: `[phone]`, `[email]`. Masking finds patterns, so names and what is told about a person can remain. **The screen says so plainly**, and the consent sentence covers it.
 
 A business that handles health data (a clinic, a laboratory) is told to leave chat history off, unless it has checked with its own data protection adviser.
 
@@ -47,3 +47,7 @@ A business that handles health data (a clinic, a laboratory) is told to leave ch
 ## Only on the new check-in
 
 The old check-in at one.com retires on 30 December, so it does not get this feature. Until everything is passed on (Move 2, 27 Dec) it answers "not offered", and tells Stripe to send a training payment again later instead of reading it as a licence.
+
+## What the payment is tied to (Security Engineer's review, 22 Dec 2026)
+
+The payment page's address is signed for one package: its SHA-256, its request, the number of employees in it, and the hash of a word that only the ordering app knows. All four go into the payment and into blackark.uk's own record. So blackark.uk takes only that package, only with as many employees as were paid for, and only the ordering app can cancel. A request paid twice is cancelled whole.

@@ -248,6 +248,8 @@ export const SCHEMA: string[] = [
     package_key TEXT,
     package_bytes INTEGER,
     received_at TEXT,
+    agreed_version TEXT,
+    agreed_at TEXT,
     deleted_at TEXT,
     case_number INTEGER REFERENCES cases (number),
     updated_at TEXT NOT NULL

@@ -32,7 +32,7 @@ import {
   rawurlencode,
   str,
 } from "../php";
-import { REQUEST_ID, runningTraining, trainingPrice } from "../training";
+import { runningTraining, trainingFromLink, trainingPrice } from "../training";
 
 const HEADERS = {
   ...SECURITY_HEADERS,
@@ -154,7 +154,13 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
   }
   const base = ctx.base();
   const cancelUrl = ctx.text("buy_cancel_url", "https://blackark.uk/");
-  const proven = await buyTokenOk(ctx, customer, get("e"), get("t"));
+  // A training link is signed for one package, not only for the customer (training.ts).
+  const training = has(query, "training")
+    ? await trainingFromLink(ctx, customer, query)
+    : null;
+  const proven = has(query, "training")
+    ? training !== null
+    : await buyTokenOk(ctx, customer, get("e"), get("t"));
   const topupOnly =
     has(query, "topup") &&
     !has(query, "support") &&
@@ -208,8 +214,8 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
   }
 
   if (has(query, "training")) {
-    // Only from the app's own link: what is trained is the package that install made.
-    if (!proven) {
+    // Only from the app's own link, whatever `buy_requires_token` says.
+    if (training === null) {
       return page(
         403,
         "ArkAgent",
@@ -217,10 +223,6 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
         'This buy link has run out or did not come from ArkAgent. Open "Train your agents" in ArkAgent again.',
       );
     }
-    const agentsText = get("training") ?? "";
-    const wanted = get("request") ?? "";
-    if (!/^[1-9][0-9]?$/.test(agentsText) || !REQUEST_ID.test(wanted))
-      return notAvailable();
     if (await runningTraining(ctx, customer)) {
       return page(
         200,
@@ -229,15 +231,15 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
         "A training is already running for this ArkAgent. Nothing more to buy.",
       );
     }
-    const agents = Number(agentsText);
-    if (agents > 20) return notAvailable();
-    const found = await trainingPrice(ctx, agents);
+    const found = await trainingPrice(ctx, training.agents);
     if (found === null) return notYet();
     const meta = {
       kind: "training",
       customer_id: customer,
-      request_id: wanted,
-      agents: agentsText,
+      request_id: training.request,
+      agents: String(training.agents),
+      package_sha256: training.sha256,
+      cancel_hash: training.cancelHash,
       proven: "1",
     };
     return checkout(

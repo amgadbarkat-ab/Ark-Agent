@@ -7,12 +7,21 @@ import {
   type TrainingTier,
   trainingTier,
 } from "../../shared/training";
+import { base64url, hashEquals, hmac } from "./crypto";
 import type { Ctx } from "./ctx";
-import { boardSend, intOf, listOf, stripeGet } from "./lib";
-import { field, isArray, isoZ, type Row, str } from "./php";
+import {
+  ARK_BUY_LINK_SECONDS,
+  boardSend,
+  buyLinkSecret,
+  intOf,
+  listOf,
+  stripeGet,
+} from "./lib";
+import { field, isArray, isoZ, type Row, rawurlencode, str } from "./php";
 
 export const REQUEST_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const HASH = /^[0-9a-f]{64}$/;
 const PRICE = /^price_[A-Za-z0-9]{1,80}$/;
 
 const priceIds = (ctx: Ctx): Row => {
@@ -68,6 +77,84 @@ export async function paidUntilAtStripe(
   );
   return end > 0 ? end : null;
 }
+
+/** What a payment is for: one package, by its hash, with so many employees in it. */
+export type TrainingOrderFor = {
+  request: string;
+  agents: number;
+  sha256: string;
+  cancelHash: string;
+};
+
+const trainingToken = async (
+  ctx: Ctx,
+  customer: string,
+  expires: number,
+  what: TrainingOrderFor,
+): Promise<string | null> => {
+  const secret = buyLinkSecret(ctx);
+  return secret === null
+    ? null
+    : base64url(
+        await hmac(
+          secret,
+          `training|${customer}|${expires}|${what.request}|${what.agents}|${what.sha256}|${what.cancelHash}`,
+        ),
+      );
+};
+
+/** The payment page for this one package. Every part of it is signed: a changed one opens nothing. */
+export async function trainingBuyUrl(
+  ctx: Ctx,
+  customer: string,
+  what: TrainingOrderFor,
+): Promise<string | null> {
+  const expires = ctx.time() + ARK_BUY_LINK_SECONDS;
+  const token = await trainingToken(ctx, customer, expires, what);
+  return token === null
+    ? null
+    : `${ctx.base()}/buy/?customer=${rawurlencode(customer)}&e=${expires}&t=${token}&training=${what.agents}&request=${what.request}&package=${what.sha256}&cancel=${what.cancelHash}`;
+}
+
+/** What a payment page's address is for, when blackark.uk signed exactly that and it has not run out. */
+export async function trainingFromLink(
+  ctx: Ctx,
+  customer: string,
+  query: URLSearchParams,
+): Promise<TrainingOrderFor | null> {
+  const get = (name: string) => query.get(name) ?? "";
+  const expires = get("e");
+  const what = {
+    request: get("request"),
+    agents: Number(get("training")),
+    sha256: get("package"),
+    cancelHash: get("cancel"),
+  };
+  if (
+    !/^[0-9]{1,12}$/.test(expires) ||
+    !/^[1-9][0-9]?$/.test(get("training")) ||
+    !orderForOk(what) ||
+    Number(expires) < ctx.time() ||
+    Number(expires) > ctx.time() + ARK_BUY_LINK_SECONDS + 300
+  )
+    return null;
+  const want = await trainingToken(ctx, customer, Number(expires), what);
+  return want !== null && hashEquals(want, get("t")) ? what : null;
+}
+
+export const orderForOk = (
+  what: {
+    [part in keyof TrainingOrderFor]: unknown;
+  },
+): what is TrainingOrderFor =>
+  typeof what.request === "string" &&
+  REQUEST_ID.test(what.request) &&
+  typeof what.agents === "number" &&
+  trainingTier(what.agents) !== null &&
+  typeof what.sha256 === "string" &&
+  HASH.test(what.sha256) &&
+  typeof what.cancelHash === "string" &&
+  HASH.test(what.cancelHash);
 
 /** This customer's training that has not ended. */
 export const runningTraining = (ctx: Ctx, customer: string) =>

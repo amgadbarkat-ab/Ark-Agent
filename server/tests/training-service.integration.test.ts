@@ -43,14 +43,21 @@ let down = false;
 let boardDown = false;
 let clock = Date.parse("2026-12-22T10:00:00Z");
 const events: string[] = [];
+const orders = new Map<string, Record<string, unknown>>();
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 const send = (async (_url: string, init: RequestInit) => {
   if (down) throw new Error("no network");
   const body = JSON.parse(String(init.body));
   asked.push(body);
+  if (body.order) orders.set(body.order.request, body.order);
   if (body.cancel)
     for (const order of paid)
-      if (order.request === body.cancel) order.status = "ending";
+      if (
+        order.request === body.cancel.request &&
+        sha(body.cancel.secret) === orders.get(body.cancel.request)?.cancelHash
+      )
+        order.status = "ending";
   const wanted = paid.find((order) => order.request === body.upload?.request);
   if (wanted && !boardDown) {
     received.push(body.upload);
@@ -59,7 +66,9 @@ const send = (async (_url: string, init: RequestInit) => {
   return Response.json({
     open: true,
     tiers: TIERS,
-    buyUrl: "https://blackark.uk/checkin/buy/?customer=demo-shop&training=",
+    buyUrl: body.order
+      ? `https://blackark.uk/checkin/buy/?for=${body.order.request}`
+      : null,
     orders: paid,
   });
 }) as unknown as typeof fetch;
@@ -126,6 +135,8 @@ const pay = (request: string) =>
     status: "active",
     orderedAt: "2026-12-22T10:05:00Z",
     paidUntil: "2027-01-22T10:05:00Z",
+    sha256: orders.get(request)?.sha256 ?? "",
+    received: false,
   });
 
 beforeEach(async () => {
@@ -209,10 +220,10 @@ test("ordering needs the agreement, and gives the payment page for this request"
   const id = await prepare();
   expect((await call("POST", `/requests/${id}/order`, {})).status).toBe(400);
   const { json } = await call("POST", `/requests/${id}/order`, { agree: true });
-  expect(json.order.buyUrl).toBe(
-    `https://blackark.uk/checkin/buy/?customer=demo-shop&training=1&request=${id}`,
-  );
+  expect(json.order.buyUrl).toBe(`https://blackark.uk/checkin/buy/?for=${id}`);
   expect(events).toEqual(["training.ordered"]);
+  // The word that cancels it stays on the server.
+  expect(JSON.stringify(json)).not.toContain("ecret");
   // Not paid: BlackArk is asked, and the package stays here.
   const { json: list } = await call("GET", "?fresh=1");
   expect(list.training.requests[0].status).toBe("ordered");
@@ -231,8 +242,20 @@ test("once paid, exactly what was read goes, once, and no copy stays here", asyn
     status: "sent",
     order: { status: "active", agents: 1 },
   });
-  const sha256 = createHash("sha256").update(read.text).digest("hex");
-  expect(received).toEqual([{ request: id, sha256, package: read.text }]);
+  expect(orders.get(id)).toEqual({
+    request: id,
+    agents: 1,
+    sha256: sha(read.text),
+    cancelHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+  expect(received).toEqual([
+    {
+      request: id,
+      package: read.text,
+      agreedVersion: "2026-12-22",
+      agreedAt: expect.any(String),
+    },
+  ]);
   await service.sync();
   expect(received.length).toBe(1);
   expect((await call("GET", `/requests/${id}/text`)).status).toBe(404);
@@ -252,6 +275,20 @@ test("a package BlackArk could not take waits, and goes the next time", async ()
   expect(received.length).toBe(1);
 });
 
+test("a different package at BlackArk is not taken for this one", async () => {
+  const id = await prepare();
+  await call("POST", `/requests/${id}/order`, { agree: true });
+  pay(id);
+  (paid[0] as Record<string, unknown>).sha256 = sha("something else");
+  await call("GET", "?fresh=1");
+  const [row] = await database
+    .select()
+    .from(trainingRequests)
+    .where(eq(trainingRequests.id, id));
+  expect(row?.status).toBe("ordered");
+  expect(row?.package).not.toBeNull();
+});
+
 test("a second order is refused while one runs; cancelling ends it with the paid month", async () => {
   const first = await prepare();
   await call("POST", `/requests/${first}/order`, { agree: true });
@@ -262,7 +299,6 @@ test("a second order is refused while one runs; cancelling ends it with the paid
     (await call("POST", `/requests/${second}/order`, { agree: true })).status,
   ).toBe(409);
   expect((await call("POST", `/requests/${first}/cancel`)).status).toBe(200);
-  expect(asked.at(-1)?.cancel).toBe(first);
   const { json } = await call("GET", "");
   expect(
     json.training.requests.find((r: { id: string }) => r.id === first).order

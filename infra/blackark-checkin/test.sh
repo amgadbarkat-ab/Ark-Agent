@@ -1103,7 +1103,7 @@ training="http://127.0.0.1:$port/checkin/training/"
 expect "training refuses GET" 405 "$training"
 [[ "$(curl -s -X POST --data "$(srv_body demo-shop "$(profile_proof "$good")")" "$training")" == '{"open":false,"tiers":[],"buyUrl":null,"orders":[]}' ]] \
   && { pass=$((pass+1)); echo "ok   training is not offered until its prices are set"; } || { fail=$((fail+1)); echo "FAIL training offer"; }
-got="$(send_event '{"id":"evt_trn_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_training1","client_reference_id":"demo-shop","payment_status":"paid","customer":"cus_trn","subscription":"sub_trn_1","metadata":{"kind":"training","customer_id":"demo-shop","request_id":"11111111-2222-4333-8444-555555555555","agents":"3","proven":"1"}}}}')"
+got="$(send_event '{"id":"evt_trn_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_training1","client_reference_id":"demo-shop","payment_status":"paid","customer":"cus_trn","subscription":"sub_trn_1","metadata":{"kind":"training","customer_id":"demo-shop","request_id":"11111111-2222-4333-8444-555555555555","agents":"3","package_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cancel_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","proven":"1"}}}}')"
 want=200; [[ "${CHECKIN_TARGET:-php}" == php ]] && want=503
 [[ "$got" == "$want" && "$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT COUNT(*) FROM licenses WHERE subscription_id = '"'"'sub_trn_1'"'"'")->fetchColumn();' "$work/checkin/data/checkins.sqlite")" == 0 ]] \
   && { pass=$((pass+1)); echo "ok   a training payment is never read as a licence (before the move, Stripe sends it again)"; } || { fail=$((fail+1)); echo "FAIL training payment ($got)"; }

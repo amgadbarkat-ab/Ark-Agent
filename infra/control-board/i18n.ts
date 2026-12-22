@@ -31,8 +31,12 @@ export const EL: Record<string, string> = {
   "Only an owner or admin can download the package or change the order.":
     "Μόνο ιδιοκτήτης ή διαχειριστής μπορεί να κατεβάσει το πακέτο ή να αλλάξει την παραγγελία.",
   "Download the package": "Λήψη του πακέτου",
-  "Each download is in the audit log. Personal details were masked on the customer's computer, but names can remain.":
-    "Κάθε λήψη γράφεται στο αρχείο ενεργειών. Τα προσωπικά στοιχεία καλύφθηκαν στον υπολογιστή του πελάτη, αλλά μπορεί να μένουν ονόματα.",
+  "Each download is in the audit log. Names can remain in it. Delete your copy when the training ends, and never give it to an agent that can reach our systems.":
+    "Κάθε λήψη γράφεται στο αρχείο ενεργειών. Μπορεί να περιέχει ονόματα. Διαγράψτε το αντίγραφό σας όταν λήξει η εκπαίδευση και μην το δώσετε ποτέ σε βοηθό που έχει πρόσβαση στα συστήματά μας.",
+  "Agreed to": "Συμφωνήθηκε",
+  wording: "διατύπωση",
+  "Two trainings are being paid at once: cancel one and refund it.":
+    "Πληρώνονται δύο εκπαιδεύσεις ταυτόχρονα: ακυρώστε τη μία και επιστρέψτε τα χρήματα.",
   "Cancel or refund the subscription": "Ακύρωση ή επιστροφή χρημάτων",
   "Delete the package, the goal and the context for good":
     "Οριστική διαγραφή του πακέτου, του στόχου και των στοιχείων επιχείρησης",

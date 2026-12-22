@@ -159,9 +159,10 @@ the **model providers and apps that the Controller's staff connect** themselves.
 | **Masking** | Phone numbers, email addresses, tax, bank and card numbers, web links and keys are covered on the Controller's computer before anything is sent. Names, and what is said about a person, can remain; the Controller checks before sending |
 | **Special categories** | Not to be sent. A Controller that handles health data leaves chats out, unless its data protection adviser has agreed |
 | **Who may read it** | The Processor's staff who do the training, bound to confidentiality. Every download is logged |
-| **Kept** | While the order runs and for 1 week after it ends, then deleted. The Controller may ask for it to be deleted sooner |
+| **Kept** | While the order runs and for 1 week after it ends, then deleted, with every copy staff made to work on. The goal, the business context and the names stay in the database's own history for up to 30 days more. The Controller may ask for it to be deleted sooner |
 | **Where** | A private store at the sub-processor below, in the European Union |
 
 | Sub-processor | What it does | Where |
 | --- | --- | --- |
+| [the AI service BlackArk's staff use for the training, if any: name, country, region, no training on the data] | Reads the material while the staff work on it | [to confirm; without a name here, no AI service may be used on it] |
 | Cloudflare, Inc. [confirm the contracting entity] | Keeps the material sent for training, and the order | Stored in the European Union; a US company, under the standard contractual clauses |

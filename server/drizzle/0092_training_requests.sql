@@ -11,6 +11,7 @@ CREATE TABLE "training_requests" (
 	"sha256" text NOT NULL,
 	"agreed_at" timestamp with time zone,
 	"agreed_version" text,
+	"cancel_secret" text NOT NULL,
 	"sent_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );

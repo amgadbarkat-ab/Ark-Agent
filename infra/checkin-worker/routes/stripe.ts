@@ -6,7 +6,6 @@
  * further phone numbers, Ark Private Server orders, and the phone add-on bought in the app.
  */
 
-import { trainingTier } from "../../../shared/training";
 import { hashEquals, hmacHex } from "../crypto";
 import { answer, bodyRaw, type Ctx, JSON_HEADERS, type Param } from "../ctx";
 import {
@@ -37,7 +36,7 @@ import {
   type Row,
   str,
 } from "../php";
-import { paidUntilAtStripe, REQUEST_ID, tellBoard } from "../training";
+import { orderForOk, paidUntilAtStripe, tellBoard } from "../training";
 
 function reply(status: number, message = "ok"): Response {
   return answer(status, phpJson({ result: message }), JSON_HEADERS);
@@ -572,26 +571,31 @@ async function handle(
         const customer = phpTrim(
           str(object.client_reference_id ?? ""),
         ).toLowerCase();
-        const wanted = str(trainingMeta.request_id ?? "");
-        const agents = intOf(trainingMeta.agents);
+        const what = {
+          request: str(trainingMeta.request_id ?? ""),
+          agents: intOf(trainingMeta.agents),
+          sha256: str(trainingMeta.package_sha256 ?? ""),
+          cancelHash: str(trainingMeta.cancel_hash ?? ""),
+        };
         if (
           !paidStatus(object) ||
           !/^sub_[A-Za-z0-9_]+$/.test(subscription) ||
           !CUSTOMER_ID.test(customer) ||
           trainingMeta.customer_id !== customer ||
           trainingMeta.proven !== "1" ||
-          !REQUEST_ID.test(wanted) ||
-          trainingTier(agents) === null
+          !orderForOk(what)
         ) {
           return reply(200, "Training not paid yet, or not complete.");
         }
         // The invoice's own notice may have come first, when there was no order to write it on.
         await db.run(
-          "INSERT OR IGNORE INTO training_orders (subscription_id, customer_id, request_id, agents, status, session_id, ordered_at, paid_until, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO training_orders (subscription_id, customer_id, request_id, agents, package_sha256, cancel_hash, status, session_id, ordered_at, paid_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)",
           subscription,
           customer,
-          wanted,
-          agents,
+          what.request,
+          what.agents,
+          what.sha256,
+          what.cancelHash,
           str(object.id ?? ""),
           at,
           await paidUntilAtStripe(ctx, subscription),

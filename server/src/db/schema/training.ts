@@ -36,6 +36,8 @@ export const trainingRequests = pgTable(
     /** When the administrator agreed to it being sent, and to which wording. */
     agreedAt: timestamp("agreed_at", { withTimezone: true }),
     agreedVersion: text("agreed_version"),
+    /** Cancels it at BlackArk, which holds only its hash. Never shown. */
+    cancelSecret: text("cancel_secret").notNull(),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

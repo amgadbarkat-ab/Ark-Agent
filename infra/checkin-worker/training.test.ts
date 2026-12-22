@@ -8,9 +8,19 @@ import { createWorker, type Env } from "./worker";
 
 const WEBHOOK = "whsec_test";
 const INTAKE = "intake-secret-for-tests-0123456789abcdef";
+const BOARD = "board-secret-for-tests-0123456789abcdef0";
 const INSTALL = "5c6d7e8f-0000-4000-8000-0000000000e1";
 const REQUEST = "11111111-2222-4333-8444-555555555555";
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+const SECRET = "the-ordering-apps-own-word";
 const OTHER_REQUEST = "99999999-2222-4333-8444-555555555555";
+const packageOf = (agents: number, goal = "Απαντήσεις πιο γρήγορα") =>
+  JSON.stringify({
+    format: 1,
+    goal,
+    agents: Array.from({ length: agents }, (_, i) => ({ name: `A${i}` })),
+  });
+const PACKAGE = packageOf(3);
 const trialKeys = sodiumKeyPair();
 const PRICES: Record<string, number> = {
   price_one: 1500,
@@ -144,6 +154,8 @@ async function setUp(more: Record<string, unknown> = {}) {
     customer_id: "demo-shop",
     request_id: request,
     agents: "3",
+    package_sha256: hash(PACKAGE),
+    cancel_hash: hash(SECRET),
     proven: "1",
     ...over,
   });
@@ -160,6 +172,22 @@ async function setUp(more: Record<string, unknown> = {}) {
       metadata,
       ...over,
     });
+  const boardAsks = async (body: Record<string, unknown>) => {
+    const text = JSON.stringify(body);
+    const time = String(clock.now);
+    const nonce = "abcdefghijklmnopqrstuvwx";
+    const response = await call("/checkin/board/", {
+      method: "POST",
+      body: text,
+      headers: {
+        "x-ark-time": time,
+        "x-ark-nonce": nonce,
+        "x-ark-signature": await hmacHex(BOARD, `${time}.${nonce}.${text}`),
+      },
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: a test reads whatever came back.
+    return (await response.json()) as any;
+  };
   const sweep = () =>
     worker.scheduled(
       { cron: "17 3 * * *", scheduledTime: clock.now * 1000 },
@@ -177,20 +205,33 @@ async function setUp(more: Record<string, unknown> = {}) {
     meta,
     pay,
     sweep,
+    boardAsks,
   };
 }
 
-const PACKAGE = JSON.stringify({ format: 1, goal: "Απαντήσεις πιο γρήγορα" });
 const upload = (request = REQUEST, text = PACKAGE) => ({
   upload: {
     request,
     package: text,
-    sha256: createHash("sha256").update(text).digest("hex"),
+    agreedVersion: "2026-12-22",
+    agreedAt: "2027-01-15T08:00:00.000Z",
+  },
+});
+const cancel = (request = REQUEST, secret = SECRET) => ({
+  cancel: { request, secret },
+});
+const orderFor = (agents: number, more: Record<string, unknown> = {}) => ({
+  order: {
+    request: REQUEST,
+    agents,
+    sha256: hash(packageOf(agents)),
+    cancelHash: hash(SECRET),
+    ...more,
   },
 });
 
 describe("the offer", () => {
-  test("the prices and a signed link, only with this customer's proof", async () => {
+  test("the prices, only with this customer's proof", async () => {
     const t = await setUp();
     const { status, json } = await t.ask();
     expect(status).toBe(200);
@@ -201,7 +242,7 @@ describe("the offer", () => {
       { key: "ten", upTo: 10, monthlyCents: 5000 },
       { key: "twenty", upTo: 20, monthlyCents: 10000 },
     ]);
-    expect(json.buyUrl).toEndWith("&training=");
+    expect(json.buyUrl).toBeNull();
     expect((await t.ask({ proof: null })).status).toBe(403);
     expect((await t.ask({ customerId: "demo-clinic" })).status).toBe(403);
   });
@@ -218,53 +259,71 @@ describe("the offer", () => {
 });
 
 describe("the payment page", () => {
-  const link = async (t: Awaited<ReturnType<typeof setUp>>, end: string) => {
-    const { json } = await t.ask();
-    return t.call(
-      `${String(json.buyUrl).replace("https://blackark.example", "")}${end}`,
-    );
+  const link = async (
+    t: Awaited<ReturnType<typeof setUp>>,
+    agents: number,
+    change: (url: URL) => void = () => undefined,
+  ) => {
+    const { json } = await t.ask(orderFor(agents));
+    const url = new URL(String(json.buyUrl));
+    change(url);
+    return t.call(url.pathname + url.search);
   };
 
-  test("takes the cheapest tier that covers the number, and says whose package it is for", async () => {
+  test("takes the cheapest tier that covers the number, for that one package", async () => {
     for (const [agents, price] of [
-      ["1", "price_one"],
-      ["2", "price_five"],
-      ["5", "price_five"],
-      ["6", "price_ten"],
-      ["11", "price_twenty"],
-      ["20", "price_twenty"],
-    ]) {
+      [1, "price_one"],
+      [2, "price_five"],
+      [5, "price_five"],
+      [6, "price_ten"],
+      [11, "price_twenty"],
+      [20, "price_twenty"],
+    ] as const) {
       const t = await setUp();
-      const response = await link(t, `${agents}&request=${REQUEST}`);
+      const response = await link(t, agents);
       expect(response.status).toBe(303);
       const sent = new URLSearchParams(t.stripeAsked.at(-1)?.body);
-      expect(sent.get("line_items[0][price]")).toBe(price as string);
+      expect(sent.get("line_items[0][price]")).toBe(price);
       expect(sent.get("line_items[0][quantity]")).toBe("1");
-      expect(sent.get("subscription_data[metadata][request_id]")).toBe(REQUEST);
       expect(sent.get("metadata[kind]")).toBe("training");
+      expect(sent.get("subscription_data[metadata][request_id]")).toBe(REQUEST);
+      expect(sent.get("subscription_data[metadata][package_sha256]")).toBe(
+        hash(packageOf(agents)),
+      );
     }
   });
 
-  test("refuses a number or a request it does not know, an unsigned link, and a price that drifted", async () => {
+  test("a changed link opens nothing, whichever part was changed", async () => {
     const t = await setUp();
-    for (const end of ["0", "21", "3x", "-1"])
-      expect((await link(t, `${end}&request=${REQUEST}`)).status).toBe(400);
-    expect((await link(t, "3&request=x")).status).toBe(400);
+    for (const [name, value] of [
+      ["training", "1"],
+      ["request", OTHER_REQUEST],
+      ["package", hash("another")],
+      ["cancel", hash("another")],
+      ["customer", "demo-clinic"],
+      ["e", String(t.clock.now + 60)],
+    ] as const)
+      expect(
+        (await link(t, 20, (url) => url.searchParams.set(name, value))).status,
+      ).toBe(403);
     expect(
-      (
-        await t.call(
-          `/checkin/buy/?customer=demo-shop&training=3&request=${REQUEST}`,
-        )
-      ).status,
+      (await t.call("/checkin/buy/?customer=demo-shop&training=3")).status,
     ).toBe(403);
+    expect(t.stripeAsked).toEqual([]);
+  });
+
+  test("no link for a number or a package it cannot take, nor at a price that drifted", async () => {
+    const t = await setUp();
+    for (const bad of [{ agents: 0 }, { agents: 21 }, { sha256: "x" }])
+      expect((await t.ask(orderFor(3, bad))).status).toBe(400);
     t.state.amount = { ...PRICES, price_five: 100 };
-    expect((await link(t, `3&request=${REQUEST}`)).status).toBe(503);
+    expect((await link(t, 3)).status).toBe(503);
   });
 
   test("opens no second one while one runs", async () => {
     const t = await setUp();
     await t.pay();
-    const response = await link(t, `3&request=${OTHER_REQUEST}`);
+    const response = await link(t, 3);
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("already running");
   });
@@ -295,6 +354,7 @@ describe("the package", () => {
         status: "active",
         orderedAt: expect.any(String),
         paidUntil: expect.any(String),
+        sha256: hash(PACKAGE),
         received: true,
       },
     ]);
@@ -308,6 +368,8 @@ describe("the package", () => {
       requestId: REQUEST,
       agents: 3,
       package: PACKAGE,
+      agreedVersion: "2026-12-22",
+      agreedAt: "2027-01-15T08:00:00.000Z",
     });
     expect(
       JSON.stringify(t.db.query("SELECT * FROM training_orders").all()),
@@ -317,12 +379,31 @@ describe("the package", () => {
     });
   });
 
-  test("changed on the way is refused; one the board could not take is asked for again", async () => {
+  test("only the one that was paid for is taken, with as many employees as were paid", async () => {
     const t = await setUp();
     await t.pay();
-    const changed = upload();
-    changed.upload.package += " ";
-    expect((await t.ask(changed)).status).toBe(400);
+    for (const other of [`${PACKAGE} `, packageOf(3, "Something else")])
+      expect((await t.ask(upload(REQUEST, other))).status).toBe(409);
+    // Paid for one, with the hash of a package of twenty.
+    const twenty = packageOf(20);
+    await t.pay(
+      "sub_t2",
+      t.meta(OTHER_REQUEST, { agents: "1", package_sha256: hash(twenty) }),
+    );
+    expect((await t.ask(upload(OTHER_REQUEST, twenty))).status).toBe(409);
+    expect(t.board.filter((one) => one.path === "/intake/training")).toEqual(
+      [],
+    );
+    expect(
+      (await t.ask()).json.orders.map(
+        (one: { received: boolean }) => one.received,
+      ),
+    ).toEqual([false, false]);
+  });
+
+  test("one the board could not take is asked for again", async () => {
+    const t = await setUp();
+    await t.pay();
     t.state.boardStatus = 503;
     expect((await t.ask(upload())).status).toBe(502);
     expect((await t.ask()).json.orders[0].received).toBe(false);
@@ -344,6 +425,7 @@ describe("Stripe's notices", () => {
     await t.pay("sub_b", t.meta(REQUEST, { proven: "0" }));
     await t.pay("sub_c", t.meta(REQUEST, { customer_id: "demo-clinic" }));
     await t.pay("sub_d", t.meta(REQUEST, { agents: "21" }));
+    await t.pay("sub_e", t.meta(REQUEST, { package_sha256: "" }));
     expect(row(t)).toBeNull();
     // Nor does any of them become a licence.
     expect(t.db.query("SELECT COUNT(*) AS n FROM licenses").get()).toEqual({
@@ -388,9 +470,11 @@ describe("Stripe's notices", () => {
   test("cancelling ends it with the paid month, at Stripe first", async () => {
     const t = await setUp();
     await t.pay();
-    expect((await t.ask({ cancel: OTHER_REQUEST })).status).toBe(404);
-    expect((await t.ask({ cancel: REQUEST }, "demo-clinic")).status).toBe(404);
-    const { json } = await t.ask({ cancel: REQUEST });
+    expect((await t.ask(cancel(OTHER_REQUEST))).status).toBe(404);
+    expect((await t.ask(cancel(), "demo-clinic")).status).toBe(404);
+    // The proof is not enough: staff hold it too.
+    expect((await t.ask(cancel(REQUEST, "a guess"))).status).toBe(404);
+    const { json } = await t.ask(cancel());
     expect(json.orders[0].status).toBe("ending");
     expect(t.stripeAsked.at(-1)).toEqual({
       path: "/v1/subscriptions/sub_t1",
@@ -405,6 +489,33 @@ describe("Stripe's notices", () => {
       metadata: t.meta(),
     });
     expect(row(t)?.status).toBe("active");
+  });
+
+  test("one paid twice is cancelled whole, and the board can reach both", async () => {
+    const t = await setUp({ board_secret: BOARD });
+    await t.pay("sub_t1");
+    await t.pay("sub_t2");
+    const { json } = await t.ask(cancel());
+    expect(json.orders.map((one: { status: string }) => one.status)).toEqual([
+      "ending",
+      "ending",
+    ]);
+    expect(
+      t.stripeAsked
+        .filter((one) => one.method === "POST")
+        .map((one) => one.path)
+        .sort(),
+    ).toEqual(["/v1/subscriptions/sub_t1", "/v1/subscriptions/sub_t2"]);
+    const detail = await t.boardAsks({
+      action: "customer",
+      actor: "maria",
+      customerId: "demo-shop",
+    });
+    expect(
+      detail.training
+        .map((one: { subscriptionId: string }) => one.subscriptionId)
+        .sort(),
+    ).toEqual(["sub_t1", "sub_t2"]);
   });
 
   test("an ended one is forgotten after a week", async () => {

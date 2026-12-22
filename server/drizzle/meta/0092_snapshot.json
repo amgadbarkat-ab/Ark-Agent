@@ -1,5 +1,5 @@
 {
-  "id": "8ed57fe1-38de-4aeb-a9ea-983b0ad621cc",
+  "id": "007ffd13-bbc0-46ea-891f-9fe9a6667149",
   "prevId": "2345e6bf-f801-43e4-91fb-66ea882dc854",
   "version": "7",
   "dialect": "postgresql",
@@ -7630,6 +7630,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "cancel_secret": {
+          "name": "cancel_secret",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "sent_at": {
           "name": "sent_at",

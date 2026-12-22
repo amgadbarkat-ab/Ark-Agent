@@ -36,6 +36,8 @@ export interface R2Bucket {
   ): Promise<unknown>;
   get(key: string): Promise<{ text(): Promise<string> } | null>;
   delete(key: string): Promise<void>;
+  /** At most 1,000 at once: an order has one or two. */
+  list(options: { prefix: string }): Promise<{ objects: { key: string }[] }>;
 }
 
 export interface ScheduledController {
