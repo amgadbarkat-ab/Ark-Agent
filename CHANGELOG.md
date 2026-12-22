@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.78
+
 ### A new look, in light and in dark (v0.1.78)
 
 - **The app follows your computer's light or dark setting,** also when it changes during the day. Settings → Appearance has System, Light and Dark. If you had chosen Light before, it stays Light. If you had Dark, the app now follows the computer; choose Dark to keep it dark everywhere.
