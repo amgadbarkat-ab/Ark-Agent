@@ -17,6 +17,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again.
 - **For BlackArk:** one setting on one.com switches it on, and off again. The steps are with BlackArk's operations notes.
 
+### The phone line says "connected" only while it is
+
+- **Saving the phone settings reconnects the line, and the app now shows that** ("connecting" for a moment) instead of "connected" throughout. Two quick saves no longer leave two connections competing for the same number.
+
 ### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
 
 - **The app starts ArkAgent's own container images only as its release published them.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.

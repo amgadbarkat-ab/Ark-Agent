@@ -302,6 +302,8 @@ export function createPhoneLineService(
     problem: string | null;
     retry: ReturnType<typeof setTimeout> | null;
     backoff: number;
+    /** Counts the attempts to connect: only the newest one may open, or speak for, the line. */
+    turn: number;
   };
   const connections = new Map<string, Connection>();
   function connection(lineId: string): Connection {
@@ -313,6 +315,7 @@ export function createPhoneLineService(
         problem: null,
         retry: null,
         backoff: 1000,
+        turn: 0,
       };
       connections.set(lineId, found);
     }
@@ -1251,13 +1254,22 @@ export function createPhoneLineService(
   async function connect(lineId: string) {
     if (stopped) return;
     const state = connection(lineId);
+    state.turn += 1;
+    const turn = state.turn;
+    // Settings saved again meanwhile: the newer attempt has the newer settings.
+    const overtaken = () => state.turn !== turn;
     try {
       const row = await load(lineId);
-      if (!row?.enabled || !(await dependencies.allowed())) {
+      if (overtaken()) return;
+      const allowed = row?.enabled && (await dependencies.allowed());
+      if (overtaken()) return;
+      if (!row || !allowed) {
         state.status = "off";
         return;
       }
-      if (!(await takeLock())) {
+      const locked = await takeLock();
+      if (overtaken()) return;
+      if (!locked) {
         // Another process on this database holds the lines; check again later.
         state.status = "connecting";
         state.backoff = 30_000;
@@ -1270,11 +1282,13 @@ export function createPhoneLineService(
         return;
       }
       const token = await secret(row.lineCredentialId);
-      if (stopped || !connections.has(lineId)) return;
+      if (stopped || !connections.has(lineId) || overtaken()) return;
       state.status = "connecting";
       const opened = openSocket(url, token);
       state.socket = opened;
-      opened.onmessage = (event) => onRelayMessage(lineId, event.data);
+      opened.onmessage = (event) => {
+        if (state.socket === opened) onRelayMessage(lineId, event.data);
+      };
       opened.onclose = (event) => {
         if (state.socket !== opened) return;
         state.socket = null;
@@ -1298,6 +1312,7 @@ export function createPhoneLineService(
       };
       opened.onerror = () => undefined;
     } catch (error) {
+      if (overtaken()) return;
       state.status = "connecting";
       state.problem = "The relay could not be reached. Trying again.";
       console.error(
@@ -1315,6 +1330,8 @@ export function createPhoneLineService(
     state.socket = null;
     old?.close(1000);
     state.backoff = 1000;
+    // Not connected from here until the new connection says so.
+    if (state.status === "connected") state.status = "connecting";
     void connect(lineId);
   }
 
