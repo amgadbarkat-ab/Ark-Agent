@@ -45,7 +45,8 @@ const MAX_UNVERIFIED_PER_DAY = 50;
 const MAX_SHOWN = 200;
 const DAY_MS = 86_400_000;
 const QUIET_CLOSE_MS = 7 * DAY_MS;
-const KEEP_CLOSED_MS = 30 * DAY_MS;
+/** As the privacy notice says of support requests: 1 week after they are closed. */
+const KEEP_CLOSED_MS = 7 * DAY_MS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PERSON = /^[0-9a-f]{32,64}$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,40}$/;
@@ -325,7 +326,7 @@ export async function notifyWaiting(
   return told;
 }
 
-/** Nightly: quiet chats are closed, and closed ones are deleted 30 days after their last message. */
+/** Nightly: quiet chats are closed, and closed ones are deleted a week after. */
 export async function sweepChats(sql: Sql, now: number): Promise<void> {
   const quiet = new Date(now - QUIET_CLOSE_MS).toISOString();
   const old = new Date(now - KEEP_CLOSED_MS).toISOString();
@@ -334,7 +335,8 @@ export async function sweepChats(sql: Sql, now: number): Promise<void> {
     SELECT 1 FROM cases WHERE number = chats.case_number AND status NOT IN ('solved', 'closed'))`;
   await sql.batch([
     [
-      "UPDATE chats SET status = 'closed', waiting = 0 WHERE status = 'open' AND waiting = 0 AND updated_at < ?",
+      "UPDATE chats SET status = 'closed', updated_at = ? WHERE status = 'open' AND waiting = 0 AND updated_at < ?",
+      new Date(now).toISOString(),
       quiet,
     ],
     [`DELETE FROM chat_messages WHERE chat_id IN (${gone})`, old],

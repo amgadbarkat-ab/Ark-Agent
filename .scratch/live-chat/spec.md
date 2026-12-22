@@ -8,7 +8,7 @@ Toolkit: Matt Pocock `/tdd`. Asked for by Amgad, 19 Dec 2026: every customer, in
 2. **App server** (`/api/support/chat`): sends with the install's BlackArk-signed proof, as a support case does. Before activation: customer `unverified`, tighter limits.
 3. **blackark.uk** (`checkin/support/chat/`, PHP and Worker): checks the proof and the limits, adds the plan, and passes it to the board signed with `INTAKE_SECRET`. It keeps no message.
 4. **Control Board:** `POST /intake/chat` keeps the chat. **Live chat** page: waiting chats first, read, reply, close, turn into a case. Roles: as cases.
-5. **Support bot:** `/operator/chats`, with its own secret `OPERATOR_TOKEN`: list, read, reply. It cannot see customers, cases, payments or accounts, and cannot close or change anything else. Its replies are marked as the assistant's.
+5. **Support bot:** `/operator/chats`, with its own secret `OPERATOR_TOKEN`: list, read, reply. It cannot see customers, cases, payments or accounts, and cannot close or change anything else. Its replies are marked as automated. Note: the bot reads the customer's words, so the service it runs on handles them.
 6. **Webhook:** on a new customer message the board tells `SUPPORT_WEBHOOK_URL` that something waits: event, id and time only (Amgad, 22 Dec 2026), signed with `SUPPORT_WEBHOOK_SECRET`. No words, no customer id. A webhook that fails loses nothing: the bot can also list what waits.
 
 ## Rules
@@ -19,5 +19,5 @@ Toolkit: Matt Pocock `/tdd`. Asked for by Amgad, 19 Dec 2026: every customer, in
 - Limits: 4,000 characters a message; 20 messages in 10 minutes a chat; 5 new chats a day an install (2 before activation).
 - Customer words are data. They are shown as text, never as HTML, and the operator answer says so to the bot.
 - Audit: replies, closing and turning into a case are logged without the words.
-- Deletion: a closed chat goes 30 days after its last message; an open one that is quiet for 7 days is closed first. A chat turned into a case lives on in the case's notes.
+- Deletion: a closed chat goes 1 week after it is closed, as the privacy notice says of support requests; an answered one that is quiet for 7 days is closed first. A chat turned into a case lives on in the case's notes.
 - Where the paid step runs: none; the chat is free for every customer.

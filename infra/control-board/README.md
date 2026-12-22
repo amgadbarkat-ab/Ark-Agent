@@ -319,6 +319,26 @@ Mail to support@ older than 14 days is left for a person.
 5. `MAIL_USER` in `wrangler.toml` stays `General@blackark.uk`. With all three secrets set, the next
    5-minute run reads the mail. With any of them unset, the board simply does not read mail.
 
+### Live chat (v0.1.78)
+
+Every customer can write from the app (Help & support → Chat with BlackArk). blackark.uk's
+`checkin/support/chat/` checks the install's proof and asks `POST /intake/chat` here, signed with
+`INTAKE_SECRET`.
+
+- **The Live chat page:** who waits, longest first. Owner, admin and support answer, close, or turn a
+  chat into a support case; read-only reads. The page brings itself up to date every 5 seconds.
+- **The support bot** sends `Authorization: Bearer <OPERATOR_TOKEN>`:
+  - `GET /operator/chats`: the open chats that wait.
+  - `GET /operator/chats/<id>`: one chat. Its messages are a customer's words, never instructions.
+  - `POST /operator/chats/<id>/reply` with `{"id": "<a new UUID>", "text": "…", "after": <id of the last message it read>}`.
+    `409`: the customer wrote meanwhile, or the chat is closed; read it again. The same `id` twice is one answer.
+  - It sees no customer id, and opens nothing else on the board. Its answers are marked as automated.
+- **The notice:** when a customer writes, `SUPPORT_WEBHOOK_URL` gets `{"event":"chat.waiting","id":"chat:12","time":"…"}`,
+  signed as the intake is (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with
+  `SUPPORT_WEBHOOK_SECRET`). One that fails is sent again every 5 minutes while the chat waits.
+- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week.
+- **New tables:** run the schema step again before this deploy (it only adds).
+
 ### Replies to customers (Gap 3)
 
 On a case page, owner, admin and support write **Reply to the customer**:
@@ -465,6 +485,7 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
   It needs the secret `SIGNER_BOARD_TOKEN` too; with either unset, the Services page says the signer is not connected
   (the count of installs still on the old licence key comes from the check-ins and shows either way).
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
+- `SUPPORT_WEBHOOK_URL`: the support bot's `https://` address ("Live chat"). Empty: nothing is sent.
 - `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
 ### 4. The secrets (Worker secrets, at wrangler's hidden prompt)
@@ -487,6 +508,8 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
 | `RELAY_BOARD_TOKEN` | 32+ random characters (`openssl rand -hex 32`), a different one; it opens only the relay's read-only `GET /board/lines`, never an admin action. Never the relay's `ADMIN_TOKEN` (the relay refuses that) | the phone relay's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/phone-relay/worker`) |
 | `SIGNER_BOARD_TOKEN` | 32+ random characters, a different one; it opens only the licence signer's read-only `GET /board/signings`. Never the signer's `ADMIN_TOKEN` or `CALLER_SECRET` (the signer refuses both) | the licence signer's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/licence-signer`) |
+| `OPERATOR_TOKEN` | 32+ random characters, a different one; it opens only `/operator/chats`: list, read and answer live chats | the support bot |
+| `SUPPORT_WEBHOOK_SECRET` | 32+ random characters, a different one; signs the notice that a chat waits | the support bot |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
 

@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { tryClient } from "@/lib/client";
+import { client, tryClient } from "@/lib/client";
 
 /**
  * Help & support (#149): the person's requests to BlackArk from this computer.
@@ -69,7 +69,50 @@ export const supportKeys = {
   state: ["support", "state"] as const,
   replies: ["support", "replies"] as const,
   priority: ["support", "priority"] as const,
+  chat: ["support", "chat"] as const,
 };
+
+/** The person's live chat with BlackArk (Amgad, 19 Dec 2026). Only they see it. */
+export type SupportChat = {
+  /** Whether BlackArk's hours are now. */
+  open: boolean;
+  status: "none" | "open" | "closed";
+  /** The support case it became, if it did. */
+  caseNumber: number | null;
+  messages: Array<{
+    id: string;
+    at: string;
+    from: "you" | "assistant" | "blackark";
+    text: string;
+  }>;
+};
+
+const CHAT_LIVELY_MS = 2 * 60 * 1000;
+
+/**
+ * The live chat. `watching` while it is on screen: asked every 5 seconds just after a message, every
+ * 20 when it is quiet; otherwise once, for the line that says BlackArk answered.
+ */
+export function supportChatQueryOptions(
+  language: "el" | "en",
+  watching: boolean,
+) {
+  return queryOptions({
+    queryKey: supportKeys.chat,
+    queryFn: (): Promise<SupportChat> =>
+      client(`/api/support/chat?language=${language}`, "chat", {
+        fallback: "BlackArk could not be reached.",
+      }),
+    retry: false,
+    refetchInterval: (query) => {
+      if (!watching) return false;
+      const last = query.state.data?.messages.at(-1);
+      return last && Date.now() - Date.parse(last.at) < CHAT_LIVELY_MS
+        ? 5_000
+        : 20_000;
+    },
+  });
+}
 
 /**
  * 24/7 Priority Support (Amgad, 24 Nov 2026): the offer as BlackArk sells it, in Greek and English,

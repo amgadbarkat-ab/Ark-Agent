@@ -23,8 +23,13 @@
  * blackark.uk/checkin/support/replies/ takes this install's id and the same proof (none before
  * activation) and gives the replies to this install's cases. Nothing else is sent to ask, and the
  * replies are not kept here: each person sees only those to their own requests.
+ *
+ * LIVE CHAT (Amgad, 19 Dec 2026). blackark.uk/checkin/support/chat/ takes one message, or none to see
+ * what is new, with the same proof. What goes: the person's words, their language, the app version,
+ * the customer and install ids, and an id made here that keeps one person's chat from a colleague's
+ * and says nothing about them. The chat is kept by BlackArk's board, not on this computer.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { arch, release, type } from "node:os";
 import { and, desc, eq } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -102,6 +107,34 @@ export type SupportReplyCase = {
     english: string | null;
   }>;
 };
+
+/** One person's live chat with BlackArk, as the app shows it. */
+export type SupportChatView = {
+  /** Whether BlackArk's hours are now: Monday to Friday, 09:00 to 18:00 in Athens. */
+  open: boolean;
+  /** none: nothing written yet. */
+  status: "none" | "open" | "closed";
+  /** The support case it became, if it did. */
+  caseNumber: number | null;
+  messages: Array<{
+    id: string;
+    at: string;
+    from: "you" | "assistant" | "blackark";
+    text: string;
+  }>;
+};
+export type SupportChatMessage = { id: string; text: string };
+
+/** Why the chat has no answer now, in a sentence for the person. */
+export class SupportChatError extends Error {
+  constructor(
+    readonly status: 409 | 429 | 502,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SupportChatError";
+  }
+}
 
 const REPLIES_FRESH_MS = 2 * 60 * 1000;
 const PRIORITY_FRESH_MS = 60 * 1000;
@@ -232,6 +265,8 @@ export function createSupportService(
     repliesUrl?: string;
     /** Where 24/7 Priority Support is asked for; by default `url` with "priority/" after it. */
     priorityUrl?: string;
+    /** Where the live chat goes; by default `url` with "chat/" after it. */
+    chatUrl?: string;
     /**
      * A desktop install, where activation is required: with no trial or licence yet, a request
      * still goes, unverified. Elsewhere Help & support needs BlackArk's proof, as before.
@@ -249,6 +284,7 @@ export function createSupportService(
     options.repliesUrl ?? `${url.replace(/\/+$/, "")}/replies/`;
   const priorityUrl =
     options.priorityUrl ?? `${url.replace(/\/+$/, "")}/priority/`;
+  const chatUrl = options.chatUrl ?? `${url.replace(/\/+$/, "")}/chat/`;
   let priorityCache: {
     at: number;
     answer: Omit<PriorityView, "available" | "error">;
@@ -511,6 +547,62 @@ export function createSupportService(
       };
     },
 
+    /**
+     * The person's live chat; with a message, that message is sent first. Its id makes sending it
+     * again after a lost answer the same message.
+     */
+    async chat(
+      userId: string,
+      language: "el" | "en",
+      message: SupportChatMessage | null = null,
+    ): Promise<SupportChatView> {
+      const who = await installIdentity(database);
+      if (!who && !options.beforeActivation)
+        throw new SupportUnavailableError();
+      const installId = who?.installId ?? (await unverifiedInstallId());
+      let status = 0;
+      let answer: unknown = null;
+      try {
+        const response = await send(chatUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            customerId: who?.customerId ?? UNVERIFIED_CUSTOMER,
+            installId,
+            person: createHash("sha256")
+              .update(`chat:${installId}:${userId}`)
+              .digest("hex"),
+            language,
+            appVersion: options.version,
+            proof: who?.proof ?? null,
+            message,
+          }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        status = response.status;
+        answer = await response.json().catch(() => null);
+      } catch {
+        // Not reachable: said below.
+      }
+      if (status === 429)
+        throw new SupportChatError(
+          429,
+          "That is many messages in a short time. Wait a few minutes, then try again.",
+        );
+      if (status === 400 || status === 403)
+        throw new SupportChatError(
+          409,
+          "BlackArk did not accept this message. Use Write to BlackArk instead.",
+        );
+      const view = status === 200 ? readChatAnswer(answer) : null;
+      if (!view)
+        throw new SupportChatError(
+          502,
+          "BlackArk could not be reached. Check the internet connection and try again.",
+        );
+      return view;
+    },
+
     /** Sends every waiting request again. Returns how many were sent. */
     async retry(): Promise<number> {
       const waiting = await database
@@ -550,6 +642,38 @@ export function createSupportService(
         clearInterval(every);
       };
     },
+  };
+}
+
+/** Only a well-formed chat, whatever blackark.uk answered. */
+function readChatAnswer(raw: unknown): SupportChatView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const body = raw as Record<string, unknown>;
+  if (!Array.isArray(body.messages)) return null;
+  const chat = (body.chat ?? null) as Record<string, unknown> | null;
+  return {
+    open: body.open === true,
+    status:
+      chat === null ? "none" : chat.status === "closed" ? "closed" : "open",
+    caseNumber: typeof chat?.case === "number" ? chat.case : null,
+    messages: body.messages.slice(-200).flatMap((one) => {
+      const m = (one ?? {}) as Record<string, unknown>;
+      if (
+        typeof m.id !== "string" ||
+        m.id.length > 20 ||
+        typeof m.at !== "string" ||
+        Number.isNaN(Date.parse(m.at)) ||
+        typeof m.text !== "string" ||
+        m.text.length > 40_000 ||
+        (m.from !== "customer" &&
+          m.from !== "assistant" &&
+          m.from !== "blackark")
+      )
+        return [];
+      const from: SupportChatView["messages"][number]["from"] =
+        m.from === "customer" ? "you" : m.from;
+      return [{ id: m.id, at: m.at, from, text: m.text }];
+    }),
   };
 }
 

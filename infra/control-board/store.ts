@@ -199,7 +199,7 @@ export const SCHEMA: string[] = [
     updated_at TEXT NOT NULL
   )`,
   // Live support chats (livechat.ts): one open chat per person of an install, and its messages. The
-  // customer's words are deleted 30 days after a closed chat's last message.
+  // customer's words are deleted a week after the chat is closed.
   `CREATE TABLE IF NOT EXISTS chats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     install_id TEXT NOT NULL,

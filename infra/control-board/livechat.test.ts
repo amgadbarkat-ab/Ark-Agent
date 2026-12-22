@@ -418,7 +418,7 @@ describe("the notice that a chat waits", () => {
   });
 });
 
-test("quiet chats close after a week, and closed ones go 30 days after their last message", async () => {
+test("quiet chats close after a week, and closed ones go a week after that", async () => {
   const { t, app, write, act } = await setup();
   await write("Answered");
   await act(1, { action: "reply", body: "Done" });
@@ -427,7 +427,10 @@ test("quiet chats close after a week, and closed ones go 30 days after their las
   await sweepChats(t.sql, t.clock.now);
   expect((await app({})).body.chat?.status).toBe("closed");
   expect((await app({ person: BILL })).body.chat?.status).toBe("open");
-  t.clock.now += 23 * DAY;
+  t.clock.now += 6 * DAY;
+  await sweepChats(t.sql, t.clock.now);
+  expect((await app({})).body.chat?.status).toBe("closed");
+  t.clock.now += 2 * DAY;
   await sweepChats(t.sql, t.clock.now);
   expect((await app({})).body.chat).toBeNull();
   expect(await messagesOf(t.sql, 1)).toEqual([]);

@@ -553,3 +553,109 @@ describe("Help & support (#149)", () => {
     expect(down.offer).toBeNull();
   });
 });
+
+describe("live chat with BlackArk (19 Dec 2026)", () => {
+  const answer = {
+    open: true,
+    chat: { status: "open", case: 4 },
+    messages: [
+      { id: "m1", at: "2026-11-18T10:00:00Z", from: "customer", text: "Γεια" },
+      { id: "m2", at: "2026-11-18T10:01:00Z", from: "blackark", text: "Hi" },
+      { id: "m3", at: "not a time", from: "blackark", text: "dropped" },
+      { id: "m4", at: "2026-11-18T10:02:00Z", from: "staff", text: "dropped" },
+    ],
+  };
+  const message = {
+    id: "5e6f7a8b-0000-4000-8000-0000000000d1",
+    text: "Γεια σας",
+  };
+
+  test("sends the words with the install's proof and an id that says nothing about the person", async () => {
+    const trial = await importTrial();
+    const { service, sent } = harness([
+      { status: 200, body: answer },
+      { status: 200, body: answer },
+    ]);
+    const view = await service.chat("maria@shop.example", "el", message);
+    expect(view).toEqual({
+      open: true,
+      status: "open",
+      caseNumber: 4,
+      messages: [
+        { id: "m1", at: "2026-11-18T10:00:00Z", from: "you", text: "Γεια" },
+        { id: "m2", at: "2026-11-18T10:01:00Z", from: "blackark", text: "Hi" },
+      ],
+    });
+    expect(sent[0]?.url).toBe("https://blackark.example/checkin/support/chat/");
+    const { person, ...rest } = sent[0]?.body ?? {};
+    expect(rest).toEqual({
+      customerId: "demo-shop",
+      installId: trial.installId,
+      language: "el",
+      appVersion: "0.1.49",
+      proof: {
+        kind: "profile",
+        profile: trial.profile,
+        signature: trial.signature,
+      },
+      message,
+    });
+    expect(person).toMatch(/^[0-9a-f]{64}$/);
+    // A colleague on the same computer has a chat of their own; asking only looks.
+    await service.chat("nikos@shop.example", "el");
+    expect(sent[1]?.body.person).not.toBe(person);
+    expect(sent[1]?.body.message).toBeNull();
+  });
+
+  test("says why when there is no answer, and needs a trial or licence where that is the rule", async () => {
+    await expect(harness([]).service.chat("a", "en")).rejects.toThrow(
+      "activated",
+    );
+    const { service } = harness(
+      [
+        "unreachable",
+        { status: 502 },
+        { status: 200, body: { messages: "no" } },
+        { status: 429 },
+        { status: 403 },
+      ],
+      { beforeActivation: true },
+    );
+    for (const words of [
+      "could not be reached",
+      "could not be reached",
+      "could not be reached",
+      "many messages",
+      "did not accept",
+    ])
+      await expect(service.chat("a", "en", message)).rejects.toThrow(words);
+  });
+
+  test("over HTTP: only a proper message, for the signed-in person", async () => {
+    const { service, sent } = harness([{ status: 200, body: answer }], {
+      beforeActivation: true,
+    });
+    const app = supportRoutes(async (context, next) => {
+      context.set("actor", { id: "user-1" } as never);
+      await next();
+    }, service);
+    const post = (body: unknown) =>
+      app.request("/chat", { method: "POST", body: JSON.stringify(body) });
+    for (const bad of [
+      { ...message, language: "de" },
+      { ...message, language: "en", text: "  " },
+      { ...message, language: "en", text: "x".repeat(4001) },
+      { ...message, language: "en", id: "1" },
+      { ...message, language: "en", person: "someone else" },
+    ])
+      expect((await post(bad)).status).toBe(400);
+    expect(sent.length).toBe(0);
+    const good = await post({ ...message, language: "en" });
+    expect(good.status).toBe(200);
+    expect(
+      ((await good.json()) as { chat: { messages: unknown[] } }).chat.messages
+        .length,
+    ).toBe(2);
+    expect(sent[0]?.body).toMatchObject({ customerId: "unverified", message });
+  });
+});

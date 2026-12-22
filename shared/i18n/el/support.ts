@@ -97,4 +97,33 @@ export const EL_SUPPORT: Record<string, string> = {
     "Το θέμα έως 200 χαρακτήρες και η περιγραφή έως 8.000.",
   "The request could not be read. Write it again.":
     "Το αίτημα δεν διαβάστηκε. Γράψτε το ξανά.",
+  // Live chat (Amgad, 19 Dec 2026).
+  "Chat with BlackArk": "Συνομιλία με την BlackArk",
+  "Write and get the answer here, in the same place.":
+    "Γράψτε και λάβετε την απάντηση εδώ, στο ίδιο σημείο.",
+  "BlackArk answered. Open the chat to read it.":
+    "Η BlackArk απάντησε. Ανοίξτε τη συνομιλία για να τη διαβάσετε.",
+  "BlackArk answers Monday to Friday, 09:00 to 18:00, Athens time. Write now and read the answer here later.":
+    "Η BlackArk απαντά Δευτέρα έως Παρασκευή, 09:00 με 18:00, ώρα Αθήνας. Γράψτε τώρα και διαβάστε την απάντηση εδώ αργότερα.",
+  "BlackArk's automated assistant or a person answers here. You can close this window and come back.":
+    "Εδώ απαντά ο αυτόματος βοηθός της BlackArk ή κάποιος συνεργάτης. Μπορείτε να κλείσετε το παράθυρο και να επιστρέψετε.",
+  "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
+    "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
+  "This is now case #{number}. BlackArk answers it here.":
+    "Αυτή είναι πλέον η υπόθεση #{number}. Η BlackArk απαντά εδώ.",
+  "BlackArk closed this chat. Write again to start a new one.":
+    "Η BlackArk έκλεισε αυτή τη συνομιλία. Γράψτε ξανά για να ξεκινήσετε νέα.",
+  "Your message": "Το μήνυμά σας",
+  "Write a message. Never a password or a card number.":
+    "Γράψτε μήνυμα. Ποτέ κωδικό πρόσβασης ή αριθμό κάρτας.",
+  "BlackArk's automated assistant": "Αυτόματος βοηθός της BlackArk",
+  "BlackArk could not be reached.": "Η BlackArk δεν ήταν διαθέσιμη.",
+  "BlackArk could not be reached. Check the internet connection and try again.":
+    "Η BlackArk δεν ήταν διαθέσιμη. Ελέγξτε τη σύνδεση στο διαδίκτυο και δοκιμάστε ξανά.",
+  "That is many messages in a short time. Wait a few minutes, then try again.":
+    "Πολλά μηνύματα σε λίγο χρόνο. Περιμένετε λίγα λεπτά και δοκιμάστε ξανά.",
+  "BlackArk did not accept this message. Use Write to BlackArk instead.":
+    "Η BlackArk δεν δέχτηκε αυτό το μήνυμα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
+  "Write a message of at most 4,000 characters.":
+    "Γράψτε μήνυμα έως 4.000 χαρακτήρες.",
 };
