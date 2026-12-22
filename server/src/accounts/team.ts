@@ -117,6 +117,8 @@ export function createTeamService(dependencies: {
    * computer for the administrator (the administrator's own browser) is let go.
    */
   onAssigned?: (agentIds: string[]) => Promise<void> | void;
+  /** Ends the accounts a removed sub-profile connected (their mail, their files), at the vendor too. */
+  onRemoved?: (userId: string, removedBy: string) => Promise<unknown>;
   /**
    * The one person an install already has, kept as its administrator, or null when it has none or
    * more than one. By default, read from the users table.
@@ -148,6 +150,19 @@ export function createTeamService(dependencies: {
     if (input.password.length < 10 || input.password.length > 128)
       throw new TeamError("The password must be 10 to 128 characters.");
     return { name, email, password: input.password };
+  }
+
+  /** After they are locked out. A vendor that will not answer undoes neither that nor what is paid. */
+  async function endConnections(userId: string, removedBy: string) {
+    await dependencies.onRemoved?.(userId, removedBy).catch((error) => {
+      console.error(
+        JSON.stringify({
+          type: "team-connections-not-ended",
+          userId,
+          error: error instanceof Error ? error.name : "unknown",
+        }),
+      );
+    });
   }
 
   async function hasAdmin(): Promise<boolean> {
@@ -499,6 +514,7 @@ export function createTeamService(dependencies: {
               eq(accounts.providerId, "credential"),
             ),
           );
+        for (const gone of leftover) await endConnections(gone, userId);
       }
       if (kept)
         await auth.internalAdapter.updateUser(userId, {
@@ -683,6 +699,7 @@ export function createTeamService(dependencies: {
             eq(accounts.providerId, "credential"),
           ),
         );
+      await endConnections(userId, actorId);
       // Never buys more after a removal (Security Engineer, M1), whatever is paid now.
       return askBilling(await subprofileCount(), { shrink: true });
     },

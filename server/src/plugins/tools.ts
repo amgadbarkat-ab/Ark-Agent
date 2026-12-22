@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outsideText, withoutOutsideNote } from "../../../shared/outside-text";
 import type { AuditInitiator } from "../audit";
 import type { SelectableSkill } from "./selection";
 import {
@@ -51,9 +52,11 @@ export const REFUSAL_MARKER = "Refused.";
  * arrives at is a deployment topology decision, not a decision about what its model is told.
  */
 export function vendorAnswer(result: { text: string; isError: boolean }) {
-  return result.isError
-    ? `The vendor reported an error: ${result.text}`
-    : result.text;
+  if (!result.isError) return result.text;
+  // The note on outside text stays first, where the chat takes it off again.
+  const theirs = withoutOutsideNote(result.text);
+  const said = `The vendor reported an error: ${theirs}`;
+  return theirs === result.text ? said : outsideText(said);
 }
 
 export type GrantedTool = {

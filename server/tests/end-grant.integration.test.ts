@@ -285,6 +285,20 @@ describe("a grant ends at Google as well as here", () => {
     ).toBeNull();
   });
 
+  test("both accounts disconnected at the same moment still end at Google", async () => {
+    await servers({ drive: "one-app", gmail: "one-app" });
+    await connect(ANNA, DRIVE);
+    await connect(ANNA, GMAIL);
+    const both = await Promise.all(
+      [DRIVE, GMAIL].map((serverId) =>
+        store.disconnectAccount({ serverId, userId: ANNA }),
+      ),
+    );
+    expect(both).toEqual([{ atVendor: "shared" }, { atVendor: "ended" }]);
+    expect(asked).toHaveLength(1);
+    expect(await live(ANNA)).toEqual([]);
+  });
+
   test("a vendor that cannot be told is ended here, and the person hears that", async () => {
     google = false;
     await servers({ drive: "one-app", gmail: "one-app" });

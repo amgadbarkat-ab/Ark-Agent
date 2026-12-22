@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { withoutOutsideNote } from "../../../shared/outside-text";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -2492,6 +2493,18 @@ export function createPluginStore(options: PluginStoreOptions) {
   const endGrant = options.endGrant ?? endGrantOverHttp;
 
   /**
+   * One ending at a time, from asking the vendor until the tokens are retired here. Two at once would
+   * each find the other's connection still standing, leave the vendor alone for its sake, and then retire
+   * both: nothing would be left to ask with.
+   */
+  let lastEnding: Promise<unknown> = Promise.resolve();
+  function oneEndingAtATime<T>(ending: () => Promise<T>): Promise<T> {
+    const mine = lastEnding.then(ending);
+    lastEnding = mine.catch(() => {});
+    return mine;
+  }
+
+  /**
    * Ask the vendor to end these grants, all of them about to be retired here, and say what became of
    * each there: `ended`, `shared` (left alone, see below) or `standing` (not asked, or not confirmed).
    *
@@ -3625,72 +3638,74 @@ export function createPluginStore(options: PluginStoreOptions) {
             )
         : [];
 
-      /*
-       * Every person's grant for this server, read out of the VAULT rather than through the join
-       * table.
-       *
-       * `credentials.provider` holds the server id for an `mcp_user_token`, so the vault can be asked
-       * directly — which matters because the join row is the thing about to be cascaded away, and a
-       * grant whose pointer has already gone (a person removed earlier) would otherwise be invisible
-       * here too. The same argument `retireConnectionsFor` makes from the other direction.
-       */
-      const held = await database
-        .select({ id: credentialRows.id, keyId: credentialRows.keyId })
-        .from(credentialRows)
-        .where(
-          and(
-            eq(credentialRows.kind, "mcp_user_token"),
-            eq(credentialRows.provider, serverId),
-            isNull(credentialRows.revokedAt),
-          ),
-        )
-        .orderBy(asc(credentialRows.keyId));
+      await oneEndingAtATime(async () => {
+        /*
+         * Every person's grant for this server, read out of the VAULT rather than through the join
+         * table.
+         *
+         * `credentials.provider` holds the server id for an `mcp_user_token`, so the vault can be asked
+         * directly — which matters because the join row is the thing about to be cascaded away, and a
+         * grant whose pointer has already gone (a person removed earlier) would otherwise be invisible
+         * here too. The same argument `retireConnectionsFor` makes from the other direction.
+         */
+        const held = await database
+          .select({ id: credentialRows.id, keyId: credentialRows.keyId })
+          .from(credentialRows)
+          .where(
+            and(
+              eq(credentialRows.kind, "mcp_user_token"),
+              eq(credentialRows.provider, serverId),
+              isNull(credentialRows.revokedAt),
+            ),
+          )
+          .orderBy(asc(credentialRows.keyId));
 
-      // Before the client goes too, because which grants share an app is read off the client.
-      const atVendor = await endAtVendor(
-        held.map((grant) => ({
-          id: grant.id,
-          serverId,
-          userId: grant.keyId,
-        })),
-      );
+        // Before the client goes too, because which grants share an app is read off the client.
+        const atVendor = await endAtVendor(
+          held.map((grant) => ({
+            id: grant.id,
+            serverId,
+            userId: grant.keyId,
+          })),
+        );
 
-      if (live) {
-        await credentials.revoke(live.id);
-        await recordAuditEvent(auditStore, {
-          eventType: "credential.revoked",
-          targetType: "credential",
-          targetId: live.id,
-          payload: {
-            actor: by,
-            reason: "mcp_server_removed",
-            server: serverId,
-          },
-        });
-      }
+        if (live) {
+          await credentials.revoke(live.id);
+          await recordAuditEvent(auditStore, {
+            eventType: "credential.revoked",
+            targetType: "credential",
+            targetId: live.id,
+            payload: {
+              actor: by,
+              reason: "mcp_server_removed",
+              server: serverId,
+            },
+          });
+        }
 
-      for (const grant of held) {
-        await credentials.revoke(grant.id);
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          targetId: serverId,
-          payload: {
-            actor: by,
-            server: serverId,
-            // Whose it was. `key_id` holds the user id for this kind, and it is the only place left
-            // to read it from once the join row has been cascaded away.
-            owner: grant.keyId,
-            /*
-             * Not "they disconnected" and not "they were removed": an administrator took the whole
-             * connector away, and the person did nothing. An auditor asking what happened to their
-             * access should see which of the three this was.
-             */
-            reason: "mcp_server_removed",
-            vendorRevocationRequested: atVendor.get(grant.id) === "ended",
-          },
-        });
-      }
+        for (const grant of held) {
+          await credentials.revoke(grant.id);
+          await recordAuditEvent(auditStore, {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            targetId: serverId,
+            payload: {
+              actor: by,
+              server: serverId,
+              // Whose it was. `key_id` holds the user id for this kind, and it is the only place left
+              // to read it from once the join row has been cascaded away.
+              owner: grant.keyId,
+              /*
+               * Not "they disconnected" and not "they were removed": an administrator took the whole
+               * connector away, and the person did nothing. An auditor asking what happened to their
+               * access should see which of the three this was.
+               */
+              reason: "mcp_server_removed",
+              vendorRevocationRequested: atVendor.get(grant.id) === "ended",
+            },
+          });
+        }
+      });
 
       /*
        * The third kind of access, which is not a secret at all: everybody's brokered connection.
@@ -7136,48 +7151,50 @@ export function createPluginStore(options: PluginStoreOptions) {
     }): Promise<{ atVendor: AtVendor } | null> {
       const { serverId, userId } = input;
       if (!userId) return null;
-      const held = await database
-        .select({ id: credentialRows.id })
-        .from(credentialRows)
-        .where(
-          and(
-            eq(credentialRows.kind, "mcp_user_token"),
-            eq(credentialRows.provider, serverId),
-            eq(credentialRows.keyId, userId),
-            isNull(credentialRows.revokedAt),
-          ),
+      return oneEndingAtATime(async () => {
+        const held = await database
+          .select({ id: credentialRows.id })
+          .from(credentialRows)
+          .where(
+            and(
+              eq(credentialRows.kind, "mcp_user_token"),
+              eq(credentialRows.provider, serverId),
+              eq(credentialRows.keyId, userId),
+              isNull(credentialRows.revokedAt),
+            ),
+          );
+        const atVendor = await endAtVendor(
+          held.map(({ id }) => ({ id, serverId, userId })),
         );
-      const atVendor = await endAtVendor(
-        held.map(({ id }) => ({ id, serverId, userId })),
-      );
-      for (const { id } of held) {
-        await credentials.revoke(id);
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          targetId: serverId,
-          payload: {
-            actor: userId,
-            server: serverId,
-            owner: userId,
-            reason: "self",
-            vendorRevocationRequested: atVendor.get(id) === "ended",
-          },
-        });
-      }
-      // Also when nothing was live: a row over a retired token is a connection that cannot work.
-      const [row] = await database
-        .delete(mcpUserCredentials)
-        .where(
-          and(
-            eq(mcpUserCredentials.serverId, serverId),
-            eq(mcpUserCredentials.userId, userId),
-          ),
-        )
-        .returning({ serverId: mcpUserCredentials.serverId });
-      const [first] = held;
-      if (!first) return row ? { atVendor: "standing" } : null;
-      return { atVendor: atVendor.get(first.id) ?? "standing" };
+        for (const { id } of held) {
+          await credentials.revoke(id);
+          await recordAuditEvent(auditStore, {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            targetId: serverId,
+            payload: {
+              actor: userId,
+              server: serverId,
+              owner: userId,
+              reason: "self",
+              vendorRevocationRequested: atVendor.get(id) === "ended",
+            },
+          });
+        }
+        // Also when nothing was live: a row over a retired token is a connection that cannot work.
+        const [row] = await database
+          .delete(mcpUserCredentials)
+          .where(
+            and(
+              eq(mcpUserCredentials.serverId, serverId),
+              eq(mcpUserCredentials.userId, userId),
+            ),
+          )
+          .returning({ serverId: mcpUserCredentials.serverId });
+        const [first] = held;
+        if (!first) return row ? { atVendor: "standing" } : null;
+        return { atVendor: atVendor.get(first.id) ?? "standing" };
+      });
     },
 
     /**
@@ -7232,61 +7249,65 @@ export function createPluginStore(options: PluginStoreOptions) {
     ): Promise<{ retired: number }> {
       if (!userId) return { retired: 0 };
 
-      const owned = await database
-        .select({
-          id: credentialRows.id,
-          provider: credentialRows.provider,
-          revokedAt: credentialRows.revokedAt,
-        })
-        .from(credentialRows)
-        .where(
-          and(
-            eq(credentialRows.kind, "mcp_user_token"),
-            eq(credentialRows.keyId, userId),
-          ),
+      let retired = await oneEndingAtATime(async () => {
+        const owned = await database
+          .select({
+            id: credentialRows.id,
+            provider: credentialRows.provider,
+            revokedAt: credentialRows.revokedAt,
+          })
+          .from(credentialRows)
+          .where(
+            and(
+              eq(credentialRows.kind, "mcp_user_token"),
+              eq(credentialRows.keyId, userId),
+            ),
+          );
+
+        // Every grant of theirs goes, so none is shared with one that stays.
+        const atVendor = await endAtVendor(
+          owned
+            .filter((credential) => !credential.revokedAt)
+            .map((credential) => ({
+              id: credential.id,
+              serverId: credential.provider,
+              userId,
+            })),
         );
 
-      // Every grant of theirs goes, so none is shared with one that stays.
-      const atVendor = await endAtVendor(
-        owned
-          .filter((credential) => !credential.revokedAt)
-          .map((credential) => ({
-            id: credential.id,
-            serverId: credential.provider,
-            userId,
-          })),
-      );
+        let count = 0;
+        for (const credential of owned) {
+          // Already revoked is not a failure. Retiring twice is something an administrator can
+          // legitimately do, and the second time should be quiet rather than an error.
+          if (credential.revokedAt) continue;
+          await credentials.revoke(credential.id);
+          count += 1;
+          await recordAuditEvent(auditStore, {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            targetId: credential.provider,
+            payload: {
+              actor: by,
+              server: credential.provider,
+              owner: userId,
+              /*
+               * Why, because the two reasons are not the same event to a reader. Somebody disconnecting
+               * their own account is a person changing their mind; an administrator removing somebody
+               * is an offboarding, and an auditor asking "what happened to their access" wants to see
+               * which one this was.
+               */
+              reason: "person_removed",
+              vendorRevocationRequested:
+                atVendor.get(credential.id) === "ended",
+            },
+          });
+        }
 
-      let retired = 0;
-      for (const credential of owned) {
-        // Already revoked is not a failure. Retiring twice is something an administrator can
-        // legitimately do, and the second time should be quiet rather than an error.
-        if (credential.revokedAt) continue;
-        await credentials.revoke(credential.id);
-        retired += 1;
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          targetId: credential.provider,
-          payload: {
-            actor: by,
-            server: credential.provider,
-            owner: userId,
-            /*
-             * Why, because the two reasons are not the same event to a reader. Somebody disconnecting
-             * their own account is a person changing their mind; an administrator removing somebody
-             * is an offboarding, and an auditor asking "what happened to their access" wants to see
-             * which one this was.
-             */
-            reason: "person_removed",
-            vendorRevocationRequested: atVendor.get(credential.id) === "ended",
-          },
-        });
-      }
-
-      await database
-        .delete(mcpUserCredentials)
-        .where(eq(mcpUserCredentials.userId, userId));
+        await database
+          .delete(mcpUserCredentials)
+          .where(eq(mcpUserCredentials.userId, userId));
+        return count;
+      });
 
       /*
        * Every app this person connected at the broker, where there is no secret to scan the vault
@@ -8046,7 +8067,8 @@ export function createPluginStore(options: PluginStoreOptions) {
             ? {
                 ...decided,
                 failure:
-                  result.text.slice(0, 400) || "the tool reported an error",
+                  withoutOutsideNote(result.text).slice(0, 400) ||
+                  "the tool reported an error",
               }
             : decided,
         });

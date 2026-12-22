@@ -24,6 +24,7 @@ import {
 import { type MessageKey, sentenceNow, useT } from "@/lib/i18n";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
+import { withoutOutsideNote } from "../../../../shared/outside-text";
 
 const STATUS_WORDS: Record<ApprovalRecord["status"], MessageKey> = {
   pending: "requests.waiting",
@@ -164,7 +165,9 @@ export function ApprovalItem({
             : row.decidedAt
               ? ` · ${relativeTime(row.decidedAt)}`
               : ""}
-          {row.result && row.status !== "pending" ? ` · ${row.result}` : ""}
+          {row.result && row.status !== "pending"
+            ? ` · ${withoutOutsideNote(row.result)}`
+            : ""}
           {linkToConversation && row.channelId ? (
             <>
               {" · "}

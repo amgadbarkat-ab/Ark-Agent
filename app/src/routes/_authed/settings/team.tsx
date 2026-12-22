@@ -170,6 +170,9 @@ function TeamPage() {
             <DialogDescription>
               {t(
                 "They are signed out at once, their digital employees are free to give to somebody else, and the €15 a month stops (prorated).",
+              )}{" "}
+              {t(
+                "ArkAgent's access to the Google account they connected ends too, on every computer where they use it.",
               )}
             </DialogDescription>
           </DialogHeader>

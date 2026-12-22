@@ -609,6 +609,7 @@ const team: TeamService | undefined =
         onAssigned: (agentIds) => {
           for (const agentId of agentIds) ownBrowser?.release(agentId);
         },
+        onRemoved: (userId, by) => pluginStore.retireConnectionsFor(userId, by),
       })
     : undefined;
 const teamBilling: TeamBilling | null = team
@@ -2203,6 +2204,7 @@ const app = createApp(
           revokeIntegration: (request) => composio.broker.revoke(request),
         }
       : {}),
+    endAccount: (account) => pluginStore.disconnectAccount(account),
   },
   {
     config: config.cloud,

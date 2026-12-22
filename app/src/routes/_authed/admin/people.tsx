@@ -109,9 +109,11 @@ function PeoplePage() {
       title={t("People")}
     >
       <PageSection
-        description={t(
+        description={`${t(
           "An address named in INITIAL_ADMIN_EMAILS is an administrator whatever this screen says, so it cannot be changed here.",
-        )}
+        )} ${t(
+          "Removing somebody also ends ArkAgent's access to the Google account they connected, on every computer where they use it.",
+        )}`}
         title={t("Who is here")}
       >
         {failure ? (

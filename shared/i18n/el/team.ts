@@ -50,6 +50,8 @@ export const EL_TEAM: Record<string, string> = {
   "Remove this sub-profile?": "Αφαίρεση αυτού του υποπροφίλ;",
   "They are signed out at once, their digital employees are free to give to somebody else, and the €15 a month stops (prorated).":
     "Αποσυνδέεται αμέσως, οι ψηφιακοί υπάλληλοί του μένουν ελεύθεροι για κάποιον άλλο και η χρέωση των €15 τον μήνα σταματά (αναλογικά).",
+  "ArkAgent's access to the Google account they connected ends too, on every computer where they use it.":
+    "Τερματίζεται και η πρόσβαση του ArkAgent στον λογαριασμό Google που σύνδεσε, σε κάθε υπολογιστή όπου τον χρησιμοποιεί.",
   Keep: "Διατήρηση",
   "Digital employees for {name}": "Ψηφιακοί υπάλληλοι για {name}",
   "Choose exactly which digital employees this person can use and chat with. A digital employee belongs to one sub-profile at a time.":

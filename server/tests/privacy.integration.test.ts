@@ -743,6 +743,39 @@ describe("removing a person", () => {
     expect(result.followUp[0]).toContain("gmail");
     expect((await rowsFor(ann.id, ann.tenantId, ann.coworkerId)).users).toBe(0);
   });
+
+  test("an account of theirs is ended at its vendor while its token is still here, and doubt is reported", async () => {
+    for (const [answer, reported] of [
+      [async () => ({ atVendor: "ended" as const }), 0],
+      [async () => ({ atVendor: "standing" as const }), 1],
+      [
+        async () => {
+          throw new Error("vendor down");
+        },
+        1,
+      ],
+    ] as const) {
+      const ann = await furnished("ann");
+      const seen: Array<{ user: string; tokens: number }> = [];
+      const { deps } = dependencies({
+        revokeIntegration: async () => {},
+        endAccount: async ({ userId }) => {
+          const [left] = await database
+            .select({ n: count() })
+            .from(credentials)
+            .where(eq(credentials.id, ann.tokenId));
+          seen.push({ user: userId, tokens: left?.n ?? 0 });
+          return answer();
+        },
+      });
+      const result = await erasePerson(deps, ann.id, { requestedBy: "self" });
+      expect(seen).toEqual([{ user: ann.id, tokens: 1 }]);
+      expect(result.followUp).toHaveLength(reported);
+      expect((await rowsFor(ann.id, ann.tenantId, ann.coworkerId)).users).toBe(
+        0,
+      );
+    }
+  });
 });
 
 describe("when something cannot be done first", () => {
