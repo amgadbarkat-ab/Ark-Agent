@@ -8,10 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-### The Mac app no longer depends on one kind of build machine
-
-- **The app for Macs with an Apple chip is the same,** and the build now checks that it is. A release builds it on GitHub's Intel Macs, so a shortage of the other kind no longer holds up everybody's installers.
-
 ### Train your agents (v0.1.78; built, not switched on)
 
 - **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.
@@ -29,6 +25,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
 - The desktop's set-up window and BlackArk's own pages keep the company's typeface.
+
+### The Mac app no longer depends on one kind of build machine
+
+- **The app for Macs with an Apple chip is the same,** and the build now checks that it is. A release builds it on GitHub's Intel Macs, so a shortage of the other kind no longer holds up everybody's installers.
 
 ### Chat with BlackArk, inside the app (v0.1.78)
 
