@@ -18,6 +18,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **A release's files cannot be replaced once its installers are out:** running the whole release again now stops instead, because those installers accept only the files they were built with.
 - **For BlackArk:** deploy the licence signer first, then upload the check-in the same day.
 
+### Security: two library updates (22 Dec 2026)
+
+- **The library that reads HTML inside chat messages moves to its fixed version** (parse5 8.1, through hast-util-raw 9.2 and hast-util-from-html 2.1). A specially made message could have used up the app window's processor time. Nothing could be read or changed through it, and messages look the same as before.
+- **The tool that builds the app moves to its fixed version** (Vite 7.3.8). The problem was in its development server, which ArkAgent never runs on a customer's computer.
+
 ## 0.1.77
 
 ### The Control Board shows an install's new version as soon as it is updated (Amgad, 19 Dec 2026)

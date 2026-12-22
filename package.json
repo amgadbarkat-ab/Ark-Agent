@@ -58,6 +58,8 @@
     "fast-copy": "^3.1.0",
     "esbuild": "^0.28.2",
     "cross-spawn": "^7.1.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "hast-util-raw": "^9.2.2",
+    "hast-util-from-html": "^2.1.0"
   }
 }
