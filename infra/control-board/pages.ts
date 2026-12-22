@@ -76,6 +76,7 @@ function nav(frame: Frame): Html {
     ["/issues", "Issues and fixes", true],
     ["/audit", "Audit log", can(account.role, "audit.read")],
     ["/accounts", "Accounts", can(account.role, "accounts.manage")],
+    ["/keys", "Read-only keys", account.role === "owner"],
   ];
   return html`<nav>${links
     .filter(([, , shown]) => shown)
