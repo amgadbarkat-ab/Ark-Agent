@@ -267,7 +267,10 @@ function PlanPage() {
                         limit: agents.limit,
                       },
                     )
-                : data.billing.mode === "internal" &&
+                : // Only where there is no licence at all (null: the server has no activation). Not while
+                  // that is still being asked, nor for a licence without a limit.
+                  agents === null &&
+                    data.billing.mode === "internal" &&
                     data.account.subscriptionStatus !== "trialing"
                   ? t(
                       "This deployment is run by your company: nobody pays and there is no limit.",
