@@ -255,7 +255,9 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
         echo '{}';
         exit;
     }
-    if ($text !== null && ($asked['open'] ?? null) !== true || $text === 'bot-off') {
+    // `with_person`: a person has the chat, so it goes on whatever the plan says.
+    $write = ($asked['open'] ?? null) === true || is_file(__DIR__ . '/with_person');
+    if ($text === 'bot-off') {
         http_response_code(409);
         echo '{}';
         exit;
@@ -264,7 +266,7 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
         http_response_code(500);
         exit('oops');
     }
-    echo json_encode(['canWrite' => $asked['open'], 'chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
+    echo json_encode(['canWrite' => $write, 'chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
         'messages' => $text === null ? [] : [
             ['id' => 'm1', 'at' => '2026-12-22T10:00:00.000Z', 'from' => 'customer', 'text' => $text],
             ['id' => 'm2', 'at' => '2026-12-22T10:00:05.000Z', 'from' => 'assistant', 'text' => 'Καλημέρα σας.', 'author' => 'support-bot'],
@@ -801,8 +803,12 @@ expect "a chat before activation is refused" 403 -X POST --data "$(chat_body unv
 expect "a chat: an empty message is refused" 400 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg '  ')")" "$chat_url"
 [[ ! -e "$work/board/chat.json" ]] && { pass=$((pass+1)); echo "ok   none of them reached the board"; } || { fail=$((fail+1)); echo "FAIL a refused chat reached the board"; }
 expect "a new chat without 24/7 support is refused" 402 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg hello)")" "$chat_url"
-grep -q '"open":false' "$work/board/chat.json" \
-  && { pass=$((pass+1)); echo "ok   the board hears that this customer may not start a chat"; } || { fail=$((fail+1)); echo "FAIL chat open flag: $(cat "$work/board/chat.json")"; }
+grep -q '"open":false,"handOver":false,"message":null' "$work/board/chat.json" && ! grep -q hello "$work/board/chat.json" \
+  && { pass=$((pass+1)); echo "ok   and the message never reaches the board"; } || { fail=$((fail+1)); echo "FAIL a refused message reached the board: $(cat "$work/board/chat.json")"; }
+touch "$work/board/with_person"
+[[ "$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg hello)")")" == 200 ]] && grep -q '"open":false,"handOver":false,"message":{"id":"5e6f7a8b-0000-4000-8000-0000000000d1","text":"hello"}' "$work/board/chat.json" \
+  && { pass=$((pass+1)); echo "ok   without 24/7 support the customer still writes to the person who has their chat"; } || { fail=$((fail+1)); echo "FAIL chat with a person: $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
+rm -f "$work/board/with_person"
 
 # The Control Board's off-site audit copy (#149): signed, append-only, only a batch that continues
 # the chain; driven by the board's own client (cron.ts) against a throwaway board store.

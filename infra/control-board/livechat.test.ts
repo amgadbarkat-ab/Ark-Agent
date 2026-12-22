@@ -9,6 +9,7 @@ import {
   liveChat,
   messagesOf,
   notifyWaiting,
+  remindWaiting,
   sendAlerts,
   sweepChats,
 } from "./livechat";
@@ -630,22 +631,29 @@ describe("a person takes over", () => {
     );
     expect((await bot("POST", `${path}/case`)).body).toEqual({
       ok: true,
-      repeated: false,
+      made: true,
     });
-    expect((await bot("POST", `${path}/case`)).body).toEqual({
-      ok: true,
-      repeated: true,
-    });
+    // Its way in ends there: it can neither write, nor read what the customer tells a person.
+    await write("My number is private");
+    for (const [method, end] of [
+      ["GET", ""],
+      ["POST", "/case"],
+      ["POST", "/reply"],
+    ] as const)
+      expect(
+        (
+          await bot(
+            method,
+            `${path}${end}`,
+            method === "POST"
+              ? { id: randomUUID(), text: "Here is your money", after: last }
+              : undefined,
+          )
+        ).status,
+      ).toBe(404);
     expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
     expect(mails).toHaveLength(1);
-    expect((await bot("GET", path)).body.person).toBe(true);
-    const late = await bot("POST", `${path}/reply`, {
-      id: randomUUID(),
-      text: "Of course, here is your money",
-      after: last,
-    });
-    expect(late.status).toBe(409);
-    expect(await messagesOf(t.sql, 1)).toHaveLength(1);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(2);
   });
 
   test("the chat goes on with the person: a new message opens the case again, once, and the assistant is not told", async () => {
@@ -696,10 +704,14 @@ describe("a person takes over", () => {
     expect(mails).toHaveLength(0);
     // Owed, and it goes out with the next round.
     expect(
-      await sendAlerts(t.sql, {
-        notify: "desk@example.com",
-        mailer: { send: async () => undefined },
-      }),
+      await sendAlerts(
+        t.sql,
+        {
+          notify: "desk@example.com",
+          mailer: { send: async () => undefined },
+        },
+        t.clock.now,
+      ),
     ).toBe(1);
   });
 
@@ -793,6 +805,120 @@ describe("a person takes over", () => {
 });
 
 describe("BlackArk always hears of it", () => {
+  test("a customer who waits for a person is not forgotten, whoever took the chat over", async () => {
+    const { t, write, act, onCase, mails, desk } = await setup();
+    await write("Help");
+    // Taken over by staff, who then leave: no email at once, for they have it.
+    await act(1, { action: "case", subject: "Help" });
+    const round = async (minutes: number) => {
+      t.clock.now += minutes * 60_000;
+      await remindWaiting(t.sql, t.clock.now);
+      await sendAlerts(t.sql, desk, t.clock.now);
+      return mails.length;
+    };
+    expect(await round(5)).toBe(0);
+    expect(await round(39)).toBe(0);
+    expect(await round(2)).toBe(1);
+    expect(mails[0]?.text).toContain("still waits for a person");
+    expect(await round(5)).toBe(1);
+    await write("Hello?");
+    expect(await round(56)).toBe(2);
+    expect(await round(61)).toBe(3);
+    // The staff session ended meanwhile; the answer is written straight to the board.
+    await t.sql.run("UPDATE chats SET waiting = 0");
+    expect(await round(120)).toBe(3);
+    expect(onCase).toBeDefined();
+  });
+
+  test("a handed-over chat is told at once, and again when its hour is nearly up", async () => {
+    const { t, write, bot, hooks, mails, desk } = await setup();
+    await write("Help");
+    await bot("POST", `/operator/chats/${ticketIn(hooks)}/case`);
+    expect(mails).toHaveLength(1);
+    const round = async (minutes: number) => {
+      t.clock.now += minutes * 60_000;
+      await remindWaiting(t.sql, t.clock.now);
+      await sendAlerts(t.sql, desk, t.clock.now);
+      return mails.length;
+    };
+    expect(await round(30)).toBe(1);
+    expect(await round(16)).toBe(2);
+    expect(await round(5)).toBe(2);
+    expect(await round(56)).toBe(3);
+  });
+
+  test("'waiting for the customer' means that they have their answer: not over an unread message, and the next one is told", async () => {
+    const { t, write, act, browser, mails } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    const old = (await browser.get("/cases/1")).text;
+    const wait = async (page: string) =>
+      browser.post("/cases/1", {
+        csrf: Browser.csrfFrom(page),
+        after: afterOn(page),
+        action: "update",
+        status: "waiting",
+        priority: "urgent",
+        plan: "paid",
+      });
+    await write("And one more thing");
+    expect((await wait(old)).status).toBe(409);
+    expect((await getCase(t.sql, 1))?.status).toBe("open");
+    expect((await wait((await browser.get("/cases/1")).text)).status).toBe(303);
+    expect((await getCase(t.sql, 1))?.status).toBe("waiting");
+    expect(mails).toHaveLength(0);
+    await write("I called you");
+    expect((await getCase(t.sql, 1))?.status).toBe("open");
+    expect(mails).toHaveLength(1);
+  });
+
+  test("the same reply again answers nothing", async () => {
+    const { t, write, act, onCase } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    await onCase(1, "Try now");
+    await write("Still broken");
+    await onCase(1, "Try now");
+    expect(await t.sql.first<object>("SELECT waiting FROM chats")).toEqual({
+      waiting: 1,
+    });
+  });
+
+  test("a message that lands as staff close the case opens it again", async () => {
+    const { t, write, act } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    const batch = t.sql.batch;
+    t.sql.batch = async (statements) => {
+      t.sql.batch = batch;
+      await t.sql.run("UPDATE cases SET status = 'closed' WHERE number = 1");
+      return batch.call(t.sql, statements);
+    };
+    await write("Wait");
+    expect((await getCase(t.sql, 1))?.status).toBe("open");
+  });
+
+  test("an email that is stuck is said on the Live chat page and in the log", async () => {
+    const { t, write, desk, post, browser } = await setup();
+    await write("Help");
+    post.down = true;
+    t.clock.now += 11 * 60_000;
+    const lines: string[] = [];
+    await handOverUnanswered(t.sql, t.clock.now, desk);
+    expect((await browser.get("/livechat")).text).not.toContain(
+      "not going out",
+    );
+    t.clock.now += 11 * 60_000;
+    await sendAlerts(t.sql, desk, t.clock.now, null, (l) => lines.push(l));
+    expect(lines.join()).toContain("case #1 did not go out");
+    expect((await browser.get("/livechat")).text).toContain("not going out");
+    post.down = false;
+    await sendAlerts(t.sql, desk, t.clock.now);
+    expect((await browser.get("/livechat")).text).not.toContain(
+      "not going out",
+    );
+  });
+
   test("a hand-over is one step: stopped half-way, nothing of it is there, and the next round does all of it", async () => {
     const { t, write, mails, desk } = await setup();
     await write("Help");
@@ -815,17 +941,17 @@ describe("BlackArk always hears of it", () => {
     post.down = true;
     t.clock.now += 11 * 60_000;
     expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(1);
-    expect(await sendAlerts(t.sql, desk)).toBe(0);
+    expect(await sendAlerts(t.sql, desk, t.clock.now)).toBe(0);
     post.down = false;
-    expect(await sendAlerts(t.sql, desk)).toBe(1);
-    expect(await sendAlerts(t.sql, desk)).toBe(0);
+    expect(await sendAlerts(t.sql, desk, t.clock.now)).toBe(1);
+    expect(await sendAlerts(t.sql, desk, t.clock.now)).toBe(0);
     expect(mails).toHaveLength(1);
     await onCase(1, "Hello");
     post.down = true;
     await write("Again");
     await onCase(1, "Yes?");
     post.down = false;
-    expect(await sendAlerts(t.sql, desk)).toBe(0);
+    expect(await sendAlerts(t.sql, desk, t.clock.now)).toBe(0);
   });
 
   test("one chat that fails does not hold up the others, nor the assistant's notices", async () => {

@@ -210,6 +210,11 @@ test("the person can ask for a person, once there is something to answer", async
   expect(
     await screen.findByText(/case #12. A person at BlackArk/, {}, SLOW),
   ).toBeTruthy();
+  // The notice that nobody human answers is no longer true.
+  expect(screen.queryByText(/not a human/)).toBeNull();
+  expect(
+    screen.getByText(/A person at BlackArk answers this chat now/),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
   expect(screen.getByLabelText("Your message")).toBeTruthy();
 });

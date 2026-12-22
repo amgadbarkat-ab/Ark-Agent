@@ -162,9 +162,11 @@ function LiveChatDialog({
         <DialogHeader>
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
-            {t(
-              "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
-            )}
+            {chat?.caseNumber
+              ? t("A person at BlackArk answers this chat now.")
+              : t(
+                  "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
+                )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">

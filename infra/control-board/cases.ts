@@ -827,7 +827,8 @@ export function casesExtension(
           outcome.reply ? "ok" : "refused",
           outcome.detail,
         );
-        const settled = await chatAnswered();
+        // The same reply again was not sent, so it answers nothing.
+        const settled = !outcome.reply || (await chatAnswered());
         if (outcome.reply?.email === "failed")
           return again(
             t(
@@ -896,7 +897,8 @@ export function casesExtension(
             changed.join(", "),
           );
         if (
-          (status === "solved" || status === "closed") &&
+          // "waiting" too: it says that the customer has their answer.
+          ["waiting", "solved", "closed"].includes(status) &&
           !(await chatAnswered())
         )
           return again(

@@ -65,6 +65,12 @@ const TICKET_MS = HOUR_MS;
 const HAND_OVER_MS = 10 * 60 * 1000;
 /** What 24/7 Priority Support promises, counted from the customer's unanswered message. */
 const RESPONSE_MS = HOUR_MS;
+/** BlackArk is reminded of a customer who waits for a person this long before the hour is up. */
+const REMIND_BEFORE_MS = 15 * 60 * 1000;
+/** And every hour after, until a person has answered. */
+const REMIND_EVERY_MS = HOUR_MS;
+/** An email that has not gone out for this long is shown on the page. */
+const LATE_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 200;
 const DAY_MS = 86_400_000;
 const QUIET_CLOSE_MS = 7 * DAY_MS;
@@ -301,7 +307,7 @@ async function takeMessage(
     ],
     [
       `UPDATE cases SET status = 'open', updated_at = ?
-        WHERE number = (SELECT case_number FROM chats WHERE id = ?) AND status IN ('waiting', 'solved') AND ${taken}`,
+        WHERE number = (SELECT case_number FROM chats WHERE id = ?) AND status IN ('waiting', 'solved', 'closed') AND ${taken}`,
       at,
       id,
       ...mine,
@@ -605,8 +611,9 @@ async function toCase(
       chat.id,
     ],
     [
-      // Handed over, a person owes an answer, whatever the assistant said last.
-      `UPDATE chats SET case_number = (${its}), waiting = CASE WHEN ? = 1 THEN 1 ELSE waiting END
+      // Handed over, a person owes an answer, whatever the assistant said last. The assistant's way in
+      // ends here: what the customer writes to a person is not for it.
+      `UPDATE chats SET case_number = (${its}), ticket_hash = NULL, waiting = CASE WHEN ? = 1 THEN 1 ELSE waiting END
         WHERE id = ? AND case_number IS NULL AND EXISTS (${its})`,
       sourceRef,
       tell ? 1 : 0,
@@ -645,7 +652,7 @@ async function handOver(
     },
     now,
   );
-  await sendAlerts(sql, desk, chat.id);
+  await sendAlerts(sql, desk, now, chat.id);
   return true;
 }
 
@@ -656,7 +663,9 @@ async function handOver(
 export async function sendAlerts(
   sql: Sql,
   desk: Desk,
+  now: number,
   chat: number | null = null,
+  log: (line: string) => void = () => undefined,
 ): Promise<number> {
   await sql.run(
     "DELETE FROM chat_alerts WHERE chat_id IN (SELECT id FROM chats WHERE waiting = 0)",
@@ -670,7 +679,7 @@ export async function sendAlerts(
     number: number;
   }>(
     `SELECT a.chat_id, a.at, a.why, c.case_number AS number FROM chat_alerts a JOIN chats c ON c.id = a.chat_id
-      WHERE c.case_number IS NOT NULL AND (? IS NULL OR a.chat_id = ?) ORDER BY a.at LIMIT 20`,
+      WHERE a.sent_at IS NULL AND c.case_number IS NOT NULL AND (? IS NULL OR a.chat_id = ?) ORDER BY a.at LIMIT 20`,
     chat,
     chat,
   )) {
@@ -685,17 +694,43 @@ export async function sendAlerts(
         language: "en",
         caseNumber: owed.number,
       });
-    } catch {
-      continue; // Still owed: tried again within five minutes.
+    } catch (error) {
+      // Still owed: tried again within five minutes, and shown on the Live chat page.
+      log(
+        `control-board: the email about case #${owed.number} did not go out: ${(error as Error)?.name}`,
+      );
+      continue;
     }
     sent += 1;
     await sql.run(
-      "DELETE FROM chat_alerts WHERE chat_id = ? AND at = ?",
+      "UPDATE chat_alerts SET sent_at = ? WHERE chat_id = ? AND at = ?",
+      new Date(now).toISOString(),
       owed.chat_id,
       owed.at,
     );
   }
   return sent;
+}
+
+/**
+ * Every five minutes: a customer who still waits for a person when their hour is nearly up, and every
+ * hour after, whoever took the chat over. Nobody is forgotten because somebody else had it.
+ */
+export async function remindWaiting(sql: Sql, now: number): Promise<number> {
+  const at = new Date(now).toISOString();
+  const done = await sql.run(
+    `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
+     SELECT c.id, ?, 'The customer still waits for a person. An answer is due by ' || k.sla_due_at || '.'
+       FROM chats c JOIN cases k ON k.number = c.case_number LEFT JOIN chat_alerts a ON a.chat_id = c.id
+      WHERE c.status = 'open' AND c.waiting = 1 AND k.sla_due_at <= ?
+        AND (a.chat_id IS NULL OR (a.sent_at IS NOT NULL AND (a.sent_at <= ?
+             OR CAST(strftime('%s', a.sent_at) AS INTEGER) < CAST(strftime('%s', k.sla_due_at) AS INTEGER) - ?)))`,
+    at,
+    new Date(now + REMIND_BEFORE_MS).toISOString(),
+    new Date(now - REMIND_EVERY_MS).toISOString(),
+    REMIND_BEFORE_MS / 1000,
+  );
+  return done.changes;
 }
 
 /** Every five minutes: a chat whose customer has had no answer for 10 minutes becomes a case. */
@@ -933,7 +968,7 @@ export function liveChat(
       if (taken.tell) {
         const { id, case_number } = taken.chat;
         const work = case_number
-          ? sendAlerts(sql, options, id)
+          ? sendAlerts(sql, options, now(), id)
           : notifyChat(sql, webhook, id, now(), options.fetch);
         if (options.later) options.later(work);
         else await work;
@@ -984,12 +1019,12 @@ export function liveChat(
         )
       : null;
     if (!row || (await ticketAge(row.id)) > TICKET_MS)
-      return json(404, { error: "No such chat, or its time has run out." });
+      return json(404, {
+        error: "No such chat, its time has run out, or a person has it.",
+      });
     if (!one?.[2] && method === "GET")
       return json(200, {
         waiting: row.waiting === 1,
-        // A person has it: nothing more is sent from here.
-        person: row.case_number !== null,
         language: row.language,
         plan: row.plan,
         appVersion: row.app_version,
@@ -1014,7 +1049,7 @@ export function liveChat(
         now(),
         options,
       );
-      return json(200, { ok: true, repeated: !made });
+      return json(200, { ok: true, made });
     }
     const body = (await request.json().catch(() => null)) as {
       id?: unknown;
@@ -1077,6 +1112,17 @@ export function liveChat(
     return json(200, { ok: true, repeated: sent === "repeated" });
   }
 
+  /** Said on the page when BlackArk was to be told of a waiting customer and the email is stuck. */
+  async function lateEmails(l: Lang): Promise<Html | string> {
+    const late = await sql.first<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM chat_alerts a JOIN chats c ON c.id = a.chat_id WHERE a.sent_at IS NULL AND c.waiting = 1 AND a.at <= ?",
+      new Date(now() - LATE_MS).toISOString(),
+    );
+    return late?.n
+      ? html`<p class="error" role="alert">${t(l, "The email that a customer waits for a person is not going out. Answer the chats below, and check the board's mail settings.")}</p>`
+      : "";
+  }
+
   return {
     async handlePublic(request, url) {
       if (url.pathname === "/livechat.js")
@@ -1120,7 +1166,7 @@ export function liveChat(
                 ? html`<a href="/livechat">${t(lang, "Only open")}</a> <strong>${t(lang, "All")}</strong>`
                 : html`<strong>${t(lang, "Only open")}</strong> <a href="/livechat?status=all">${t(lang, "All")}</a>`
             }</p>
-<div id="live" data-from="/livechat/part${all ? "?status=all" : ""}">${listPart(lang, await listChats(sql, all))}</div>
+${await lateEmails(lang)}<div id="live" data-from="/livechat/part${all ? "?status=all" : ""}">${listPart(lang, await listChats(sql, all))}</div>
 <script src="/livechat.js" defer></script>`,
           ),
         );

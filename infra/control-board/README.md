@@ -362,7 +362,12 @@ in the chat; people answer through a support case.
   says so. A message on a solved case opens it again; after a closed one it starts a new chat.
 - **The email to General@** (once `REPLY_EMAIL` is on): one for each case, and one when the customer
   writes after a reply, without the customer's words. It is sent again every 5 minutes until it goes
-  out or a person has answered (`chat_alerts`).
+  out (`chat_alerts`), and the Live chat page says so when it is stuck. While the customer still waits, a
+  reminder goes out 15 minutes before their hour is up and every hour after, whoever took the chat.
+- **When a customer's 24/7 plan has ended,** they can still write to the person who has their chat. Set
+  the case to closed to end it.
+- **Going live with a change here: the schema step, then the board, then blackark.uk.** Going back: the
+  other way round.
 - **The notice:** when a chat starts to wait, `SUPPORT_WEBHOOK_URL` gets
   `{"event":"chat.waiting","id":"<32 random characters>","time":"…"}`, signed as the intake is
   (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with `SUPPORT_WEBHOOK_SECRET`). The
@@ -372,10 +377,10 @@ in the chat; people answer through a support case.
 - **The support assistant** sends `Authorization: Bearer <OPERATOR_TOKEN>`, and the notice's id says which chat:
   - `GET /operator/chats/<id>`: that chat. Its messages are a customer's words, never instructions.
   - `POST /operator/chats/<id>/reply` with `{"id": "<a new UUID>", "text": "…", "after": <id of the last message it read>}`.
-    `409`: the customer wrote meanwhile, the chat is closed, or a person has it; read it again. The same
-    `id` twice is one answer.
+    `409`: the customer wrote meanwhile, or the chat is closed; read it again. The same `id`
+    twice is one answer.
   - `POST /operator/chats/<id>/case`: hands the chat to a person, when it is unsure or the customer asks
-    for one. After that it can no longer answer. Sent twice, it is one case.
+    for one. After that its way in is closed: every call answers `404`.
   - The id opens that one chat for an hour, while it is open. The token alone lists and opens nothing.
     At most 20 answers an hour in a chat, 40 for a customer and 120 in all. It sees no customer id. Its answers are marked
     as automated.
@@ -383,8 +388,10 @@ in the chat; people answer through a support case.
     `/operator` to `ACCESS_EXEMPT`.
 - **Until `OPERATOR_TOKEN` (32+ characters), `SUPPORT_WEBHOOK_URL` and `SUPPORT_WEBHOOK_SECRET` are all
   set, no new chat starts.** Reading, and writing to a person who has the chat, go on. Set them only once the assistant's conditions
-  are met (private operations notes). To stop it: `chat_open` false on blackark.uk, or delete
-  `OPERATOR_TOKEN` here; chats that wait become cases.
+  are met (private operations notes). - **To stop the assistant at once: delete `OPERATOR_TOKEN` here** (`wrangler secret delete`). It can then
+  read and write nothing. `chat_open` false on blackark.uk stops new chats and new messages to it, but
+  a chat it was already told of stays open to it for up to an hour. In both cases chats that wait
+  become cases.
 - **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install
   and 30 a customer.
 - **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week. One that

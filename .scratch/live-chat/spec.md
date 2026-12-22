@@ -27,4 +27,4 @@ Toolkit: Matt Pocock `/tdd`. Asked for by Amgad, 19 Dec 2026; rules set by Amgad
 - Deletion: a closed chat goes 1 week after it is closed; an answered one that is quiet for 7 days is closed first. A chat turned into a case is not copied: it closes with the case and goes a week after.
 - **Where the paid step runs:** on blackark.uk, which checks the paid 24/7 plan itself on every ask. What the app shows or hides decides nothing.
 - Nothing is missed: the case page shows the chat; a case is not solved or answered over a message nobody read; the hand-over is one step; the email to BlackArk is sent until it goes out.
-- Off-switch: `chat_open` on blackark.uk.
+- Off-switches: `chat_open` on blackark.uk stops new chats and messages to the assistant; deleting `OPERATOR_TOKEN` on the board stops the assistant itself at once.

@@ -89,34 +89,61 @@ if (!ark_request_allowed($db, 'chat-install', $install, (int) ark_config('chat_p
     chat_answer(429, ['error' => 'Too many requests.']);
 }
 
-$forward = json_encode([
+$open = $paid && ark_config('chat_open', false) === true;
+
+/** Asks the board, signed; its status (0: no answer) and its answer. */
+function chat_board(string $url, string $secret, array $ask): array
+{
+    $forward = json_encode($ask, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $time = (string) time();
+    $nonce = ark_base64url(random_bytes(18));
+    $context = stream_context_create(['http' => [
+        'method' => 'POST',
+        'header' => "Content-Type: application/json\r\nX-Ark-Time: $time\r\nX-Ark-Nonce: $nonce\r\nX-Ark-Signature: "
+            . hash_hmac('sha256', $time . '.' . $nonce . '.' . $forward, $secret) . "\r\n",
+        'content' => $forward,
+        'timeout' => 15,
+        'ignore_errors' => true,
+    ]]);
+    $answer = @file_get_contents($url, false, $context);
+    $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
+    $status = 0;
+    foreach ($headers as $line) {
+        if (preg_match('#^HTTP/\S+ (\d{3})#', $line, $match) === 1) {
+            $status = (int) $match[1];
+        }
+    }
+    return [$status, $answer];
+}
+
+$look = [
     'customerId' => $customer,
     'installId' => $install,
     'person' => $in['person'],
     'language' => $in['language'],
     'plan' => $plan,
     'appVersion' => $in['appVersion'],
-    'open' => $paid && ark_config('chat_open', false) === true,
-    'handOver' => $handOver,
-    'message' => $message === null ? null : ['id' => $message['id'], 'text' => trim($message['text'])],
-], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-$time = (string) time();
-$nonce = ark_base64url(random_bytes(18));
-$context = stream_context_create(['http' => [
-    'method' => 'POST',
-    'header' => "Content-Type: application/json\r\nX-Ark-Time: $time\r\nX-Ark-Nonce: $nonce\r\nX-Ark-Signature: "
-        . hash_hmac('sha256', $time . '.' . $nonce . '.' . $forward, $secret) . "\r\n",
-    'content' => $forward,
-    'timeout' => 15,
-    'ignore_errors' => true,
-]]);
-$answer = @file_get_contents($chatUrl, false, $context);
-$headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
-$status = 0;
-foreach ($headers as $line) {
-    if (preg_match('#^HTTP/\S+ (\d{3})#', $line, $match) === 1) {
-        $status = (int) $match[1];
+    'open' => $open,
+    'handOver' => false,
+    'message' => null,
+];
+[$status, $answer] = [0, false];
+$mayWrite = $open;
+if (!$open && $message !== null) {
+    // No new chat for this customer: the message goes on only when the board says that a person has
+    // their chat. Asked first, so a board that does not know this rule never gets the message.
+    [$status, $answer] = chat_board($chatUrl, $secret, $look);
+    $seen = $status === 200 && is_string($answer) ? json_decode($answer, true) : null;
+    $mayWrite = is_array($seen) && ($seen['canWrite'] ?? null) === true;
+    if (is_array($seen) && !$mayWrite) {
+        $status = 409;
     }
+}
+if ($mayWrite || $message === null) {
+    [$status, $answer] = chat_board($chatUrl, $secret, array_merge($look, [
+        'handOver' => $handOver && $open,
+        'message' => $message === null ? null : ['id' => $message['id'], 'text' => trim($message['text'])],
+    ]));
 }
 if ($status === 409) {
     // No new chat can start: without 24/7 support, or while the chat is closed or has no assistant.

@@ -24,6 +24,7 @@ import {
   handOverUnanswered,
   liveChat,
   notifyWaiting,
+  remindWaiting,
   sendAlerts,
   sweepChats,
   type Webhook,
@@ -228,7 +229,7 @@ export function replyMailer(env: Env): ReplyMailer | null {
 
 /**
  * Every five minutes, for the live chat: one nobody answered becomes a case first, so the assistant
- * is not told of it again; then the assistant's notices, and the emails still owed. Each goes on
+ * is not told of it again; then the assistant's notices, the reminders and the emails still owed. Each goes on
  * whatever happened to the one before.
  */
 export async function chatRounds(
@@ -244,7 +245,8 @@ export async function chatRounds(
   for (const [name, work] of [
     ["hand-over", () => handOverUnanswered(sql, now, desk, log)],
     ["notices", () => notifyWaiting(sql, webhookFrom(env), now)],
-    ["emails", () => sendAlerts(sql, desk)],
+    ["reminders", () => remindWaiting(sql, now)],
+    ["emails", () => sendAlerts(sql, desk, now, null, log)],
   ] as const)
     try {
       await work();

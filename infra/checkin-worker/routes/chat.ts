@@ -95,27 +95,43 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   )
     return reply(429, { error: "Too many requests." });
 
-  const { status, text: answer } = await boardPost(
-    ctx,
-    chatUrl,
-    phpJson(
-      {
-        customerId: customer,
-        installId: install,
-        person,
-        language,
-        plan,
-        appVersion: input.appVersion,
-        open: paid && ctx.cfg<unknown>("chat_open", false) === true,
-        handOver,
-        message: isArray(message)
-          ? { id: message.id, text: phpTrim(text as string) }
-          : null,
-      },
-      { slashes: true, unicode: true },
-    ),
-    15_000,
-  );
+  const open = paid && ctx.cfg<unknown>("chat_open", false) === true;
+  const look = {
+    customerId: customer,
+    installId: install,
+    person,
+    language,
+    plan,
+    appVersion: input.appVersion,
+    open,
+    handOver: false,
+    message: null,
+  };
+  const ask = (more: Row) =>
+    boardPost(
+      ctx,
+      chatUrl,
+      phpJson({ ...look, ...more }, { slashes: true, unicode: true }),
+      15_000,
+    );
+  let status = 0;
+  let answer = "";
+  let mayWrite = open;
+  if (!open && message !== null) {
+    // No new chat for this customer: the message goes on only when the board says that a person has
+    // their chat. Asked first, so a board that does not know this rule never gets the message.
+    ({ status, text: answer } = await ask({}));
+    const seen = status === 200 ? jsonDecode(answer) : null;
+    mayWrite = isArray(seen) && seen.canWrite === true;
+    if (isArray(seen) && !mayWrite) status = 409;
+  }
+  if (mayWrite || message === null)
+    ({ status, text: answer } = await ask({
+      handOver: handOver && open,
+      message: isArray(message)
+        ? { id: message.id, text: phpTrim(text as string) }
+        : null,
+    }));
   // No new chat can start: without 24/7 support, or while the chat is closed or has no assistant.
   if (status === 409)
     return paid
