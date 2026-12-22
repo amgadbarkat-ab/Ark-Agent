@@ -9,7 +9,6 @@ import { MessageListPreference } from "@/components/settings/message-list-prefer
 import { NotificationSettings } from "@/components/settings/notifications";
 import { StandingInstructions } from "@/components/settings/standing-instructions";
 import { useTheme } from "@/components/theme-provider";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -17,8 +16,8 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Segments } from "@/components/ui/segments";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
 import { switchLanguage, useLanguage, useT } from "@/lib/i18n";
 
@@ -27,7 +26,7 @@ export const Route = createFileRoute("/_authed/settings/")({
 });
 
 function RouteComponent() {
-  const { dark, setDark } = useTheme();
+  const { choice, choose } = useTheme();
   const language = useLanguage();
   const t = useT();
 
@@ -49,47 +48,44 @@ function RouteComponent() {
       <PageSection title={t("General")}>
         <PageRows>
           <Item size="sm">
-            <ItemContent>
-              <ItemTitle>{t("Dark theme")}</ItemTitle>
-              <ItemDescription>
-                {t(
-                  "Dark is the default. Turn it off to use the light appearance.",
-                )}
+            <ItemContent className="min-w-[230px]">
+              <ItemTitle id="appearance">{t("Appearance")}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {t("System follows your computer's light or dark setting.")}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
-              <Switch
-                aria-label={t("Dark theme")}
-                checked={dark}
-                onCheckedChange={setDark}
+              <Segments
+                labelledBy="appearance"
+                onChange={choose}
+                options={[
+                  { value: "system", label: t("System") },
+                  { value: "light", label: t("Light") },
+                  { value: "dark", label: t("Dark") },
+                ]}
+                value={choice}
               />
             </ItemActions>
           </Item>
           <Separator />
           {/* Per device, like the theme. The whole app follows it (#108). */}
           <Item size="sm">
-            <ItemContent>
-              <ItemTitle>{t("settings.language")}</ItemTitle>
-              <ItemDescription>{t("settings.languageHint")}</ItemDescription>
+            <ItemContent className="min-w-[230px]">
+              <ItemTitle id="language">{t("settings.language")}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {t("settings.languageHint")}
+              </ItemDescription>
             </ItemContent>
             <ItemActions>
-              <Button
-                aria-pressed={language === "en"}
-                onClick={() => switchLanguage("en")}
-                size="sm"
-                variant={language === "en" ? "secondary" : "ghost"}
-              >
-                {t("English")}
-              </Button>
-              <Button
-                aria-pressed={language === "el"}
-                lang="el"
-                onClick={() => switchLanguage("el")}
-                size="sm"
-                variant={language === "el" ? "secondary" : "ghost"}
-              >
-                Ελληνικά
-              </Button>
+              <Segments
+                labelledBy="language"
+                onChange={switchLanguage}
+                options={[
+                  { value: "en", label: "English", lang: "en" },
+                  { value: "el", label: "Ελληνικά", lang: "el" },
+                ]}
+                value={language}
+              />
             </ItemActions>
           </Item>
         </PageRows>

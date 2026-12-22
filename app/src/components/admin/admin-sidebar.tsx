@@ -182,7 +182,10 @@ export function AdminSidebar({
                   <Link
                     {...adminLinkOptions}
                     activeOptions={{ exact: true }}
-                    activeProps={{ className: "bg-foreground/5" }}
+                    activeProps={{
+                      className:
+                        "bg-sidebar-accent font-[650] text-sidebar-accent-foreground",
+                    }}
                     {...props}
                   >
                     {t("Overview")}
@@ -202,7 +205,10 @@ export function AdminSidebar({
                     render={(props) => (
                       <Link
                         {...item.linkOptions}
-                        activeProps={{ className: "bg-foreground/5" }}
+                        activeProps={{
+                          className:
+                            "bg-sidebar-accent font-[650] text-sidebar-accent-foreground",
+                        }}
                         {...props}
                       >
                         <item.icon className="mr-2 h-4 w-4" />

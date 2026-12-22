@@ -25,84 +25,87 @@ html {
   font-size: 15px;
 }
 
+/*
+ * THE COLOURS ARE THE ONES IN THE 16 PICTURES AMGAD APPROVED (22 Dec 2026, v0.1.78; M93). Warm ivory in
+ * light, deep blue in dark, and the company's orange for the main action. Text and controls keep the
+ * contrast that app/tests/theme-contrast.test.ts checks: 4.5 for text, 3 for what marks a control.
+ * `--border` is the quiet edge of a card; `--input` is the edge of something to type in or press.
+ */
 :root {
   color-scheme: light;
-  --background: #f9f8f7;
-  --foreground: #141312;
+  --background: #fff9f4;
+  --foreground: #191f30;
   --card: #ffffff;
-  --card-foreground: #141312;
+  --card-foreground: #191f30;
   --popover: #ffffff;
-  --popover-foreground: #141312;
-  /* Ember fills, dark text on them: the pairing the company's brand rules give (brand/README.md). */
-  --primary: #ff7a1a;
-  --primary-foreground: #1a0b03;
-  --secondary: #f1efec;
-  --secondary-foreground: #141312;
-  --muted: #f1efec;
-  --muted-foreground: #6b6862;
-  --accent: #f1efec;
-  --accent-foreground: #141312;
-  --destructive: oklch(0.577 0.245 27.325);
-  --success: oklch(0.6 0.118 184.704);
-  --border: #e7e4df;
-  --input: #e1ddd7;
-  --ring: #e8650f;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --popover-foreground: #191f30;
+  --primary: #bd4309;
+  --primary-foreground: #ffffff;
+  --secondary: #f7ede4;
+  --secondary-foreground: #191f30;
+  --muted: #f7ede4;
+  --muted-foreground: #525c70;
+  --accent: #ffead9;
+  --accent-foreground: #9c3709;
+  --destructive: #a32739;
+  --success: #166447;
+  --border: #d9cfc6;
+  --input: #897b73;
+  --ring: #bd4309;
+  --chart-1: #a83c00;
+  --chart-2: #1e6756;
+  --chart-3: #485582;
+  --chart-4: #8b365b;
+  --chart-5: #635819;
   --radius: 0.75rem;
-  --sidebar: #f3f1ee;
-  --sidebar-foreground: #141312;
-  --sidebar-primary: #e8650f;
+  --sidebar: #fff4eb;
+  --sidebar-foreground: #191f30;
+  --sidebar-primary: #bd4309;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e9e6e1;
-  --sidebar-accent-foreground: #141312;
-  --sidebar-border: #e7e4df;
-  --sidebar-ring: #e8650f;
-  --brand: #e8650f;
+  --sidebar-accent: #ffead9;
+  --sidebar-accent-foreground: #9c3709;
+  --sidebar-border: #d9cfc6;
+  --sidebar-ring: #bd4309;
+  --brand: #bd4309;
   --brand-foreground: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
-  /* BlackArk v3 (Ember), exactly blackark.uk's (brand/brand-tokens.css; Amgad 19 Nov: one look): paper,
-     raised paper for cards, card-dark for popovers, slate for muted text. */
-  --background: #070504;
-  --foreground: #f3f2ef;
-  --card: #110b07;
-  --card-foreground: #f3f2ef;
-  --popover: #160f0a;
-  --popover-foreground: #f3f2ef;
-  --primary: #ff7a1a;
-  --primary-foreground: #1a0b03;
-  --secondary: #1e1610;
-  --secondary-foreground: #f3f2ef;
-  --muted: #1e1610;
-  --muted-foreground: #9b9893;
-  --accent: #26190f;
-  --accent-foreground: #f3f2ef;
-  --destructive: oklch(0.704 0.191 22.216);
-  --success: oklch(0.704 0.14 182.503);
-  --border: rgb(255 255 255 / 9%);
-  --input: rgb(255 255 255 / 14%);
-  --ring: #ff7a1a;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: #070504;
-  --sidebar-foreground: #f3f2ef;
-  --sidebar-primary: #ff7a1a;
-  --sidebar-primary-foreground: #1a0b03;
-  --sidebar-accent: #24170e;
-  --sidebar-accent-foreground: #ffb067;
-  --sidebar-border: rgb(255 255 255 / 7%);
-  --sidebar-ring: #ff7a1a;
-  --brand: #ff7a1a;
-  --brand-foreground: #1a0b03;
+  --background: #0c1220;
+  --foreground: #fafafd;
+  --card: #182336;
+  --card-foreground: #fafafd;
+  --popover: #182336;
+  --popover-foreground: #fafafd;
+  --primary: #ff8a3d;
+  --primary-foreground: #141622;
+  --secondary: #223049;
+  --secondary-foreground: #fafafd;
+  --muted: #223049;
+  --muted-foreground: #b9c6d9;
+  --accent: #39281f;
+  --accent-foreground: #ffab70;
+  --destructive: #ffa2ab;
+  --success: #8ce0b0;
+  --border: #485368;
+  --input: #8393aa;
+  --ring: #ff8a3d;
+  --chart-1: #ffaa63;
+  --chart-2: #8ce0b0;
+  --chart-3: #b4c4ff;
+  --chart-4: #f0a6cf;
+  --chart-5: #e3d287;
+  --sidebar: #0f1728;
+  --sidebar-foreground: #fafafd;
+  --sidebar-primary: #ff8a3d;
+  --sidebar-primary-foreground: #141622;
+  --sidebar-accent: #39281f;
+  --sidebar-accent-foreground: #ffab70;
+  --sidebar-border: #485368;
+  --sidebar-ring: #ff8a3d;
+  --brand: #ff8a3d;
+  --brand-foreground: #141622;
 }
 
 /* The company's ember gradient, for the few things that carry the identity: a rule, a word. */
@@ -114,6 +117,12 @@ html {
     #f2551b 78%,
     #e5481a 100%
   );
+  /* The same light in words on ivory, where the bright end cannot be read. */
+  --ember-text: linear-gradient(105deg, #bd4309 0%, #9c3709 100%);
+}
+
+.dark {
+  --ember-text: linear-gradient(105deg, #ffab70 0%, #ff843c 100%);
 }
 
 * {
@@ -158,6 +167,7 @@ body {
   background-attachment: fixed;
   color: var(--foreground);
   font-family: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 450;
 }
 
 /*

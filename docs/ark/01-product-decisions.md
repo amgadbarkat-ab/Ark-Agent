@@ -148,7 +148,9 @@ was the working assumption and is now **confirmed by the owner (2026-10-08)**; P
   limit (15) is unchanged.
 - Enterprise at EUR 250 for 500 bots is intended, with bots mostly on customers' machines. (2026-10-08)
 
-- **Dark is the default, light is a setting (2026-10-18).** The look follows Grok and openbot.run with BlackArk's Ember as
+- **The app follows the computer's light or dark setting (2026-12-20, from the owner; replaces "dark is the
+  default", 2026-10-18).** Settings → Appearance offers System, Light and Dark. The colours are the ones in the
+  16 pictures approved on 2026-12-22: warm ivory in light, deep blue in dark, orange for the main action. The look follows Grok and openbot.run with BlackArk's Ember as
   a light accent. The ArkAgent character's face is the application icon, the top-left logo and every coworker's
   default picture; a coworker's owner can replace its picture.
 - **Digital employee, never "bot" (2026-10-18, from the owner).** Product copy says "digital employee" and "digital

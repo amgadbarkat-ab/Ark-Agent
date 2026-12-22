@@ -131,8 +131,8 @@ export function PageShell({
               aria-hidden="true"
               className="mb-1 h-1 w-9 rounded-full bg-[image:var(--ember-gradient)]"
             />
-            <div className="flex flex-row items-center justify-between gap-4">
-              <h1 className="font-bold text-2xl tracking-tight">{title}</h1>
+            <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h1 className="font-[730] text-[24px] tracking-tight">{title}</h1>
               {action}
             </div>
             {description ? (
@@ -208,8 +208,8 @@ export function PageSection({
   return (
     <section className={cn("mt-12", className)}>
       {title ? (
-        <div className="flex min-h-8 flex-row items-center justify-between gap-4">
-          <h2 className="font-bold text-lg">{title}</h2>
+        <div className="flex min-h-8 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 className="font-[710] text-[18px]">{title}</h2>
           {action}
         </div>
       ) : null}
@@ -245,7 +245,7 @@ export function PageRows({
      */
     <div
       className={cn(
-        "mt-4 overflow-hidden rounded-lg border border-border bg-card dark:border-transparent",
+        "mt-4 overflow-hidden rounded-lg border border-border bg-card",
         "[&_[data-slot=item]]:rounded-none",
         className,
       )}
