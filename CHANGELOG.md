@@ -8,13 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
-
-- **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
-- **Pages bring themselves up to date once a minute,** and never while you type. An open page does not keep you signed in: when the time is up it leads to the sign-in.
-- **A change to a customer, a payment, an account or a training order asks for your passkey again** when your last check is more than 15 minutes old. Support cases and live chat do not.
-- **An owner can make a read-only key** for a helper that cannot use a passkey. It reads the board's numbers (open cases, trials, phone balances, which service is up), never a customer's words, and changes nothing. It runs out after 90 days.
-
 ### Train your agents (v0.1.78; built, not switched on)
 
 - **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.
@@ -43,6 +36,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Chats are deleted 1 week after they are closed.** The privacy notice lists the chat.
 - **Not open yet:** the chat stays hidden until BlackArk's assistant is connected and approved. Write to BlackArk works as before, for everyone.
 - **For BlackArk:** the Control Board's Live chat page shows every chat. Staff read it, close it or take it over as a support case; the case page shows the conversation, and a case is not solved over a message nobody read. The email that a person is needed is sent again until it goes out. blackark.uk checks that 24/7 support is paid on every message, and one setting there (`chat_open`) opens and closes the chat.
+
+### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
+
+- **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
+- **Pages bring themselves up to date once a minute,** and never while you type. An open page does not keep you signed in: when the time is up it leads to the sign-in.
+- **A change to a customer, a payment, an account or a training order asks for your passkey again** when your last check is more than 15 minutes old. Support cases and live chat do not.
+- **An owner can make a read-only key** for a helper that cannot use a passkey. It reads the board's numbers (open cases, trials, phone balances, which service is up), never a customer's words, and changes nothing. It runs out after 90 days.
 
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 
