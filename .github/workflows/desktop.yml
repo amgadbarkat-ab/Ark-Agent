@@ -106,8 +106,12 @@ jobs:
       fail-fast: false
       matrix:
         platform:
+          # A release is built on GitHub's Intel Macs (22 Dec 2026): for hours there was no
+          # Apple-silicon runner to be had, and without the Mac app no installer comes out at all.
+          # The app is the same Apple-silicon one (--target below). Every other run stays on Apple
+          # silicon, so the Rust tests still run on the chip customers have.
           - name: macos
-            runner: macos-latest
+            runner: ${{ inputs.channel == 'release' && 'macos-15-intel' || 'macos-latest' }}
           - name: windows
             runner: windows-latest
           - name: linux
@@ -126,6 +130,9 @@ jobs:
       - name: Install Rust
         shell: bash
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - name: Install Rust for the Mac app
+        if: matrix.platform.name == 'macos'
+        run: rustup target add aarch64-apple-darwin
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: desktop/src-tauri
@@ -194,7 +201,7 @@ jobs:
         shell: bash
         working-directory: desktop
         env:
-          EXTRA_CONFIG: ${{ matrix.platform.name == 'windows' && '--config src-tauri/tauri.windows-node.conf.json' || '' }}
+          EXTRA_CONFIG: ${{ matrix.platform.name == 'windows' && '--config src-tauri/tauri.windows-node.conf.json' || matrix.platform.name == 'macos' && '--target aarch64-apple-darwin' || '' }}
           APPLE_SIGNING_IDENTITY: ${{ matrix.platform.name == 'macos' && '-' || '' }}
           # Where the app downloads a release from: the company's own website, because customers
           # download from there and the repository is private. Unset builds fall back to GitHub.
@@ -225,13 +232,17 @@ jobs:
         if: matrix.platform.name == 'macos'
         run: |
           # Tauri removes the temporary .app after producing a DMG. Check its payload.
-          images=(desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          images=(desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
           test "${#images[@]}" -eq 1
           mount="$RUNNER_TEMP/openbot-version-check"
           mkdir -p "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
           trap 'hdiutil detach "$mount"' EXIT
           export OPENBOT_VERIFY_APP="$mount/ArkAgent.app"
+          # For Apple silicon, whichever Mac built it.
+          for file in "$OPENBOT_VERIFY_APP"/Contents/MacOS/*; do
+            test "$(lipo -archs "$file")" = arm64 || { echo "::error::$file is not an arm64 program"; exit 1; }
+          done
           python3 - <<'PY'
           import json, os, pathlib, plistlib, subprocess
           build = json.loads(pathlib.Path('desktop/build-version.json').read_text())
@@ -254,13 +265,13 @@ jobs:
       - name: Mac update archive
         if: matrix.platform.name == 'macos' && inputs.channel == 'release'
         run: |
-          images=(desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+          images=(desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg)
           test "${#images[@]}" -eq 1
           mount="$RUNNER_TEMP/arkagent-update-archive"
           mkdir -p "$mount"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
           trap 'hdiutil detach "$mount"' EXIT
-          out=desktop/src-tauri/target/release/bundle/macos
+          out=desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos
           mkdir -p "$out"
           COPYFILE_DISABLE=1 tar -czf "$out/ArkAgent.app.tar.gz" -C "$mount" ArkAgent.app
           tar -tzf "$out/ArkAgent.app.tar.gz" | grep -q '^ArkAgent.app/Contents/Info.plist$'
@@ -316,12 +327,12 @@ jobs:
         with:
           name: openbot-desktop-${{ matrix.platform.name }}
           path: |
-            desktop/src-tauri/target/release/bundle/**/*.dmg
+            desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.dmg
             desktop/src-tauri/target/release/bundle/**/*.exe
             desktop/src-tauri/target/release/bundle/**/*.AppImage
             desktop/src-tauri/target/release/bundle/**/*.deb
             desktop/src-tauri/target/release/bundle/**/*.rpm
-            desktop/src-tauri/target/release/bundle/**/*.app.tar.gz
+            desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.app.tar.gz
             desktop/build-version.json
           if-no-files-found: error
           retention-days: 7
