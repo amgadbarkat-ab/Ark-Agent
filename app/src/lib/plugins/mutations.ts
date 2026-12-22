@@ -413,6 +413,26 @@ export function confirmBrokeredConnectionMutationOptions(
   });
 }
 
+/** What became of the grant at the vendor: over, kept for the person's other connection, or not told. */
+export type EndedAccount = { atVendor: "ended" | "shared" | "standing" };
+
+/** End the signed-in person's own account with a vendor they consented to directly. */
+export function endAccountMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (serverId: string): Promise<EndedAccount> =>
+      (
+        await client(
+          `/api/plugins/servers/${encodeURIComponent(serverId)}/connection`,
+          {
+            method: "DELETE",
+            fallback: "That account could not be disconnected.",
+          },
+        )
+      ).json(),
+    onSettled: () => invalidatePlugins(queryClient),
+  });
+}
+
 /**
  * End the signed-in person's brokered connection.
  *

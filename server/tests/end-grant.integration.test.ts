@@ -259,6 +259,42 @@ describe("a grant ends at Google as well as here", () => {
     expect(await live(NIKOS)).toHaveLength(1);
   });
 
+  test("a person disconnects their own account, and only that one", async () => {
+    await servers({ drive: "one-app", gmail: "one-app" });
+    await connect(ANNA, DRIVE);
+    await connect(ANNA, GMAIL);
+    await connect(NIKOS, GMAIL);
+    // The other one uses the same permission, so Google keeps it and the person is told.
+    expect(
+      await store.disconnectAccount({ serverId: DRIVE, userId: ANNA }),
+    ).toEqual({ atVendor: "shared" });
+    expect(asked).toEqual([]);
+    expect(await live(ANNA)).toHaveLength(1);
+    expect(
+      await store.disconnectAccount({ serverId: GMAIL, userId: ANNA }),
+    ).toEqual({ atVendor: "ended" });
+    expect(asked.map((one) => one.refreshToken)).toEqual([`${GMAIL}:${ANNA}`]);
+    expect(await store.connectionsFor(ANNA)).toEqual([]);
+    expect(await live(NIKOS)).toHaveLength(1);
+    // Nothing left to end, and nobody is nobody.
+    expect(
+      await store.disconnectAccount({ serverId: GMAIL, userId: ANNA }),
+    ).toBeNull();
+    expect(
+      await store.disconnectAccount({ serverId: GMAIL, userId: "" }),
+    ).toBeNull();
+  });
+
+  test("a vendor that cannot be told is ended here, and the person hears that", async () => {
+    google = false;
+    await servers({ drive: "one-app", gmail: "one-app" });
+    await connect(ANNA, DRIVE);
+    expect(
+      await store.disconnectAccount({ serverId: DRIVE, userId: ANNA }),
+    ).toEqual({ atVendor: "standing" });
+    expect(await live(ANNA)).toEqual([]);
+  });
+
   test("Google not answering does not keep the token here, and the trail says so", async () => {
     google = false;
     await servers({ drive: "one-app", gmail: "one-app" });

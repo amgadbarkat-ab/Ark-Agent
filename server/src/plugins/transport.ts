@@ -194,9 +194,9 @@ export type TransportKind =
 export type CuratedTransportKind = Exclude<TransportKind, "composio">;
 
 /**
- * A mailbox, a calendar, a chat or a drive: what it holds was written by anybody who can reach the
- * customer, so every reading starts with the note that says so (v0.1.79). `own` names the tools that
- * answer in this deployment's words, such as "sent".
+ * A mailbox, a calendar, a chat, a drive, a shop's orders, or a server this deployment does not run:
+ * what it holds was written by anybody who can reach the customer, so every answer starts with the note
+ * that says so (v0.1.79). `own` names the tools that answer in this deployment's words, such as "sent".
  */
 const written = (
   transport: VendorTransport,
@@ -204,6 +204,7 @@ const written = (
 ): VendorTransport => ({
   listNeedsCredential: transport.listNeedsCredential,
   listTools: transport.listTools,
+  ...(transport.prepareCall ? { prepareCall: transport.prepareCall } : {}),
   async callTool(connection, toolName, args) {
     const result = await transport.callTool(connection, toolName, args);
     return result.isError || own.includes(toolName)
@@ -213,7 +214,7 @@ const written = (
 });
 
 const TRANSPORTS: Record<TransportKind, VendorTransport> = {
-  mcp,
+  mcp: written(mcp, []),
   "google-drive-rest": written(driveRest, []),
   "gmail-rest": written(gmailRest, ["send_message"]),
   "microsoft-graph-rest": written(graphRest, ["outlook_send_mail"]),
@@ -222,12 +223,12 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   "builtin-video": video,
   "builtin-business-files": businessFiles,
   "builtin-price-watch": priceWatch,
-  "imap-smtp": mailbox,
-  "skroutz-rest": skroutz,
-  "woocommerce-rest": woocommerce,
+  "imap-smtp": written(mailbox, ["list_folders", "save_draft", "send_message"]),
+  "skroutz-rest": written(skroutz, []),
+  "woocommerce-rest": written(woocommerce, []),
   "boxnow-rest": boxnow,
   "elta-soap": elta,
-  composio,
+  composio: written(composio, []),
 };
 
 /**

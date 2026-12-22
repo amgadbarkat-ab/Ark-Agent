@@ -6,7 +6,7 @@ import { callTool, listTools } from "../src/plugins/google-drive-rest";
 import {
   MAX_RESULT_CHARS,
   type McpTool,
-  callTool as mcpCallTool,
+  listTools as mcpListTools,
 } from "../src/plugins/mcp";
 import { transportFor } from "../src/plugins/transport";
 
@@ -123,8 +123,8 @@ describe("the adapter is the transport the catalogue asks for", () => {
           { provenance: "custom", url: "https://mcp.example.com/mcp" },
           null,
         ).transport,
-      ).callTool,
-    ).toBe(mcpCallTool);
+      ).listTools,
+    ).toBe(mcpListTools);
   });
 
   test("every advertised tool is one the dispatcher handles", async () => {

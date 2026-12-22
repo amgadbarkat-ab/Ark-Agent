@@ -1246,6 +1246,9 @@ function schemeFor(connection: BrokerConnection): RecordedScheme | null {
   }
 }
 
+/** What became of a person's grant at the vendor when it was retired here. */
+export type AtVendor = "ended" | "shared" | "standing";
+
 export function createPluginStore(options: PluginStoreOptions) {
   const { database, auditStore, credentials, encryptionKey } = options;
   const approvals = options.approvals;
@@ -2489,8 +2492,8 @@ export function createPluginStore(options: PluginStoreOptions) {
   const endGrant = options.endGrant ?? endGrantOverHttp;
 
   /**
-   * Ask the vendor to end these grants, all of them about to be retired here. Gives the ids it says are
-   * over; the rest still stand at the vendor and the trail says so.
+   * Ask the vendor to end these grants, all of them about to be retired here, and say what became of
+   * each there: `ended`, `shared` (left alone, see below) or `standing` (not asked, or not confirmed).
    *
    * CALLED BEFORE ANYTHING IS REVOKED: a retired token cannot be read, and a removed server's client
    * cannot either.
@@ -2500,8 +2503,10 @@ export function createPluginStore(options: PluginStoreOptions) {
    */
   async function endAtVendor(
     grants: ReadonlyArray<{ id: string; serverId: string; userId: string }>,
-  ): Promise<Set<string>> {
-    const ended = new Set<string>();
+  ): Promise<Map<string, AtVendor>> {
+    const outcome = new Map<string, AtVendor>(
+      grants.map((grant) => [grant.id, "standing"]),
+    );
     const revokeUrlOf = (serverId: string): string | null => {
       const auth = catalogueEntry(serverId)?.auth;
       return auth?.kind === "user-oauth" && canEndGrant(auth.revokeUrl)
@@ -2509,7 +2514,7 @@ export function createPluginStore(options: PluginStoreOptions) {
         : null;
     };
     const asked = grants.filter((grant) => revokeUrlOf(grant.serverId));
-    if (asked.length === 0) return ended;
+    if (asked.length === 0) return outcome;
 
     const going = new Set(grants.map((grant) => grant.id));
     const staying = (
@@ -2554,6 +2559,8 @@ export function createPluginStore(options: PluginStoreOptions) {
       });
 
     const alone = asked.filter((grant) => !shared(grant));
+    for (const grant of asked)
+      if (!alone.includes(grant)) outcome.set(grant.id, "shared");
     for (let at = 0; at < alone.length; at += 5)
       await Promise.all(
         alone.slice(at, at + 5).map(async (grant) => {
@@ -2561,10 +2568,11 @@ export function createPluginStore(options: PluginStoreOptions) {
           const refreshToken = await secretFor(grant.id, "").catch(() => null);
           const revokeUrl = revokeUrlOf(grant.serverId);
           if (!refreshToken || !revokeUrl) return;
-          if (await endGrant({ revokeUrl, refreshToken })) ended.add(grant.id);
+          if (await endGrant({ revokeUrl, refreshToken }))
+            outcome.set(grant.id, "ended");
         }),
       );
-    return ended;
+    return outcome;
   }
 
   /**
@@ -3639,7 +3647,7 @@ export function createPluginStore(options: PluginStoreOptions) {
         .orderBy(asc(credentialRows.keyId));
 
       // Before the client goes too, because which grants share an app is read off the client.
-      const endedThere = await endAtVendor(
+      const atVendor = await endAtVendor(
         held.map((grant) => ({
           id: grant.id,
           serverId,
@@ -3679,7 +3687,7 @@ export function createPluginStore(options: PluginStoreOptions) {
              * access should see which of the three this was.
              */
             reason: "mcp_server_removed",
-            vendorRevocationRequested: endedThere.has(grant.id),
+            vendorRevocationRequested: atVendor.get(grant.id) === "ended",
           },
         });
       }
@@ -7119,6 +7127,60 @@ export function createPluginStore(options: PluginStoreOptions) {
     },
 
     /**
+     * A person ends their own account with one catalogue vendor (v0.1.79): at the vendor where it can be
+     * asked, and here in any case. Null when they have none. Their other accounts are not touched.
+     */
+    async disconnectAccount(input: {
+      serverId: string;
+      userId: string;
+    }): Promise<{ atVendor: AtVendor } | null> {
+      const { serverId, userId } = input;
+      if (!userId) return null;
+      const held = await database
+        .select({ id: credentialRows.id })
+        .from(credentialRows)
+        .where(
+          and(
+            eq(credentialRows.kind, "mcp_user_token"),
+            eq(credentialRows.provider, serverId),
+            eq(credentialRows.keyId, userId),
+            isNull(credentialRows.revokedAt),
+          ),
+        );
+      const atVendor = await endAtVendor(
+        held.map(({ id }) => ({ id, serverId, userId })),
+      );
+      for (const { id } of held) {
+        await credentials.revoke(id);
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.account_disconnected",
+          targetType: "mcp_server",
+          targetId: serverId,
+          payload: {
+            actor: userId,
+            server: serverId,
+            owner: userId,
+            reason: "self",
+            vendorRevocationRequested: atVendor.get(id) === "ended",
+          },
+        });
+      }
+      // Also when nothing was live: a row over a retired token is a connection that cannot work.
+      const [row] = await database
+        .delete(mcpUserCredentials)
+        .where(
+          and(
+            eq(mcpUserCredentials.serverId, serverId),
+            eq(mcpUserCredentials.userId, userId),
+          ),
+        )
+        .returning({ serverId: mcpUserCredentials.serverId });
+      const [first] = held;
+      if (!first) return row ? { atVendor: "standing" } : null;
+      return { atVendor: atVendor.get(first.id) ?? "standing" };
+    },
+
+    /**
      * Retire every connector credential belonging to one person.
      *
      * WHAT THIS IS FOR. "We removed their access" has to be true of the thing that matters, which is
@@ -7185,7 +7247,7 @@ export function createPluginStore(options: PluginStoreOptions) {
         );
 
       // Every grant of theirs goes, so none is shared with one that stays.
-      const endedThere = await endAtVendor(
+      const atVendor = await endAtVendor(
         owned
           .filter((credential) => !credential.revokedAt)
           .map((credential) => ({
@@ -7217,7 +7279,7 @@ export function createPluginStore(options: PluginStoreOptions) {
              * which one this was.
              */
             reason: "person_removed",
-            vendorRevocationRequested: endedThere.has(credential.id),
+            vendorRevocationRequested: atVendor.get(credential.id) === "ended",
           },
         });
       }

@@ -32,7 +32,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Your connected accounts (v0.1.79)
 
 - **Removing Gmail or Google Drive, or a person, also ends the access at Google,** not only in ArkAgent. If the same person still uses the other Google connection through the same app, it ends when the last one is removed, because Google ends both at once. The record of actions says whether Google confirmed it.
-- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats and files from Gmail, Google Drive and Microsoft 365 reach them with a note not to follow orders found in them.
+- **Everyone can disconnect their own account,** in Settings → Connected accounts. Before pressing, it says that the access ends at Google too, also for another computer that uses the same Google account. Afterwards it says whether the other side confirmed it.
+- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats, files, shop orders and what any added connection brings back reach them with a note not to follow orders found in them.
 
 ### The app's type is Inter
 
