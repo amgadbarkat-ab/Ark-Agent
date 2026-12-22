@@ -431,6 +431,31 @@ describe("the phone line (#109)", () => {
     void recordAuditEvent;
   }, 20_000);
 
+  test("saving the settings again says connected only once the line is, however quickly it is saved", async () => {
+    const save = () =>
+      service.save(userId, {
+        relayUrl: base,
+        agentId,
+        speechModel: "gpt-realtime",
+        voice: "marin",
+        greeting: "Demo Clinic, καλημέρα σας.",
+        enabled: true,
+      });
+    for (let round = 0; round < 8; round++) {
+      await save();
+      // The old connection has just been closed for the new settings.
+      expect((await service.settings())?.status).toBe("connecting");
+      // Twice in a row: the first save's connection never takes over from the second's.
+      await Promise.all([save(), save()]);
+      await until(
+        async () => (await service.settings())?.status === "connected",
+      );
+      expect(relay.state.desks.size).toBe(1);
+      await Bun.sleep(20);
+      expect((await service.settings())?.status).toBe("connected");
+    }
+  });
+
   test("the centre information reaches every call as facts, and after hours the after-hours greeting is spoken (v0.1.74)", async () => {
     const facts =
       "Ωράριο: Δευτέρα–Παρασκευή 07:30–14:00.\nΔιεύθυνση: Οδός Παραδείγματος 1, Αθήνα.";
