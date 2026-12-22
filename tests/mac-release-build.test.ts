@@ -66,6 +66,22 @@ describe("the Mac app of a release", () => {
     expect(verify?.run).toContain("arm64");
   });
 
+  test("every finished app is searched for both fingerprints, and a release without them stops", () => {
+    const step = app.steps.find(
+      (one) => one.name === "The finished app holds its fingerprints",
+    );
+    expect(step?.if).toBeUndefined();
+    expect(step?.run).toContain('"$SOURCE_SHA256" "$IMAGES_SHA256"');
+    expect(step?.run).toContain("exit 1");
+    const at = (name: string) =>
+      app.steps.findIndex(
+        (one) => one.name === name || one.run?.includes(name),
+      );
+    expect(at("The finished app holds its fingerprints")).toBeGreaterThan(
+      at("tauri build"),
+    );
+  });
+
   test("every Mac step and the upload look where that build puts it", () => {
     const mac = app.steps.filter((step) => step.run?.includes("bundle/dmg"));
     expect(mac).toHaveLength(2);

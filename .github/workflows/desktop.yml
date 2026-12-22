@@ -216,6 +216,27 @@ jobs:
           ARKAGENT_GOOGLE_OAUTH_CLIENT_ID: ${{ vars.ARKAGENT_GOOGLE_OAUTH_CLIENT_ID }}
           ARKAGENT_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.ARKAGENT_GOOGLE_OAUTH_CLIENT_SECRET }}
           ARKAGENT_MICROSOFT_OAUTH_CLIENT_ID: ${{ vars.ARKAGENT_MICROSOFT_OAUTH_CLIENT_ID }}
+      # What the app was given is not yet what it holds: without its fingerprints it would be an unlocked
+      # app, and nobody would see it (Security Engineer, 22 Dec 2026).
+      - name: The finished app holds its fingerprints
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel || 'internal' }}
+          PLATFORM: ${{ matrix.platform.name }}
+          SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          IMAGES_SHA256: ${{ inputs.images_sha256 }}
+        run: |
+          case "$PLATFORM" in
+            macos) program=desktop/src-tauri/target/aarch64-apple-darwin/release/openbot-desktop ;;
+            windows) program=desktop/src-tauri/target/release/openbot-desktop.exe ;;
+            *) program=desktop/src-tauri/target/release/openbot-desktop ;;
+          esac
+          test -f "$program" || { echo "::error::no program at $program"; exit 1; }
+          if [ "$CHANNEL" = release ]; then
+            for fingerprint in "$SOURCE_SHA256" "$IMAGES_SHA256"; do
+              grep -aqF "$fingerprint" "$program" || { echo "::error::$program does not hold fingerprint $fingerprint"; exit 1; }
+            done
+          fi
       # The installer is what a customer runs, so that is where Node has to be, not the build folder.
       - name: Node is inside the Windows installer
         if: matrix.platform.name == 'windows'
