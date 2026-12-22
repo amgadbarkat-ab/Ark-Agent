@@ -1,15 +1,15 @@
 /* Standalone on purpose: shown when nothing else could be loaded, so it depends on nothing else. */
 :root {
   color-scheme: light dark;
-  --bg: #fafafa;
-  --fg: #111418;
-  --muted: #5b6270;
+  --bg: #fff9f4;
+  --fg: #191f30;
+  --muted: #525c70;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0a0a0a;
-    --fg: #f4f5f7;
-    --muted: #a2a8b3;
+    --bg: #0c1220;
+    --fg: #fafafd;
+    --muted: #b9c6d9;
   }
 }
 html,

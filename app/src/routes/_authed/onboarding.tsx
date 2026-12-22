@@ -33,11 +33,13 @@ function WelcomeStep() {
   const t = useT();
   return (
     <div className="w-full flex flex-col items-center justify-center">
-      <h1 className="text-3xl font-semibold tracking-tight max-w-md text-center">
+      <h1 className="text-[28px] sm:text-[34px] font-[740] tracking-tight max-w-md text-center">
         {t("Welcome to {product}", { product: appConfig.brand.productName })}
       </h1>
       <div className="h-32" />
-      <ArkAgentPortrait size={72} />
+      <span className="rounded-full ring-1 ring-brand/70 ring-offset-[7px] ring-offset-background">
+        <ArkAgentPortrait size={86} />
+      </span>
       {/*
        * A POSTER OF A COMPOSER, AND `pointer-events-none` IS WHAT MAKES IT ONE. Nothing here is
        * meant to be typed in, clicked or dropped on: it is a picture of the thing the person is
@@ -69,7 +71,7 @@ function ComputerUseStep() {
   const t = useT();
   return (
     <div className="w-full flex flex-col items-center justify-center">
-      <h1 className="text-3xl font-semibold tracking-tight max-w-md text-center">
+      <h1 className="text-[28px] sm:text-[34px] font-[740] leading-tight tracking-tight max-w-md text-center">
         {t("Each agent has its own computer")}
       </h1>
       <div className="h-8" />
@@ -119,7 +121,7 @@ function RosterStep() {
 
   return (
     <div className="w-full flex flex-col items-center justify-center">
-      <h1 className="text-3xl font-semibold tracking-tight max-w-md text-center">
+      <h1 className="text-[28px] sm:text-[34px] font-[740] leading-tight tracking-tight max-w-md text-center">
         {t("Choose from a variety of agents or create your own")}
       </h1>
       <div className="h-8" />
@@ -236,11 +238,11 @@ function RouteComponent() {
               ) : null}
 
               <motion.div
-                className="mt-20 flex flex-col items-center justify-center max-w-xs gap-4 w-full mx-auto"
+                className="mt-20 flex flex-col items-center justify-center max-w-[298px] gap-4 w-full mx-auto"
                 layout
               >
                 <Button
-                  className="w-full"
+                  className="h-[44px] w-full rounded-[13px] text-[15px] font-[690]"
                   disabled={complete.isPending}
                   onClick={() => {
                     if (last) {

@@ -15,21 +15,24 @@ export function AgentCard({
   const t = useT();
   if (appearance === "artwork") {
     return (
-      <div className="relative h-[180px] w-[144px] overflow-hidden rounded-2xl bg-foreground/10">
+      <div className="flex h-[180px] w-[144px] flex-col overflow-hidden rounded-[18px] border border-border bg-card">
         <div
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+          className="relative h-[83px] shrink-0 overflow-hidden"
         >
-          <AbstractAvatar
-            name={agent.name}
-            image={agent.avatarImage}
-            size={250}
-          />
+          <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+            <AbstractAvatar
+              name={agent.name}
+              image={agent.avatarImage}
+              size={168}
+            />
+          </span>
         </div>
-        <div className="absolute top-0 left-0 h-full w-full bg-background/40 dark:bg-background/50" />
-        <div className="absolute top-0 left-0 flex h-full w-full flex-col justify-end gap-2 p-3">
-          <span className="line-clamp-1 text-sm font-medium">{agent.name}</span>
-          <span className="line-clamp-3 text-xs text-foreground dark:text-foreground/80">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 px-3 py-2.5">
+          <span className="line-clamp-1 text-[13px] font-[670]">
+            {agent.name}
+          </span>
+          <span className="line-clamp-3 text-[11.5px] font-[470] leading-[1.35] text-muted-foreground">
             {sentenceNow(agent.roleDescription)}
           </span>
         </div>
@@ -38,7 +41,7 @@ export function AgentCard({
   }
 
   return (
-    <div className="relative flex h-[160px] w-full min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-border bg-card p-3 dark:border-transparent">
+    <div className="relative flex h-[160px] w-full min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-border bg-card p-3">
       <div aria-hidden="true" className="mb-1 flex shrink-0">
         <AbstractAvatar name={agent.name} image={agent.avatarImage} size={28} />
       </div>
