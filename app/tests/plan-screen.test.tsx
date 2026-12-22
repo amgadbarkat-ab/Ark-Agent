@@ -27,7 +27,11 @@ import { Route as PlanRoute } from "@/routes/_authed/settings/plan";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(async () => {
+  // The last screen may still have an answer to draw; the browser goes only when it is done.
+  await Bun.sleep(50);
+  await GlobalRegistrator.unregister();
+});
 
 const originalFetch = global.fetch;
 afterEach(() => {
