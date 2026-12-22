@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -20,7 +27,11 @@ import { Route as PlanRoute } from "@/routes/_authed/settings/plan";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(async () => {
+  // The last screen may still have an answer to draw; the browser goes only when it is done.
+  await Bun.sleep(50);
+  await GlobalRegistrator.unregister();
+});
 
 const originalFetch = global.fetch;
 afterEach(() => {
@@ -543,3 +554,46 @@ test("changing plan while subscribed does not send anyone to pay, and waits for 
     });
   }
 }, 15000);
+
+describe("the sentence under Your plan (Amgad's customers read it, 22 Dec 2026)", () => {
+  const NOBODY = /nobody pays and there is no limit/;
+  const internal = () =>
+    overview({ maxActiveBots: null }, { mode: "internal", selfService: false });
+  const allowance = (limit: number | null) => ({
+    activation: { required: true, allowed: true },
+    agents: {
+      limit,
+      inUse: 1,
+      canAdd: true,
+      agentsPerSeat: null,
+      seats: 1,
+      notice: null,
+    },
+  });
+
+  test("a licence with a number says the number", async () => {
+    serve(internal(), { activation: allowance(20) });
+    const { findByText, queryByText } = renderPlan();
+    await findByText(
+      "Your licence covers up to 20 digital employees.",
+      {},
+      SLOW,
+    );
+    expect(queryByText(NOBODY)).toBeNull();
+  });
+
+  test("a licence without a limit says neither", async () => {
+    serve(internal(), { activation: allowance(null) });
+    const { findByText, queryByText } = renderPlan();
+    await findByText("Your plan", {}, SLOW);
+    await Bun.sleep(50);
+    expect(queryByText(NOBODY)).toBeNull();
+    expect(queryByText(/Your licence covers/)).toBeNull();
+  });
+
+  test("only a server with no activation at all says nobody pays", async () => {
+    serve(internal());
+    const { findByText } = renderPlan();
+    await findByText(NOBODY, {}, SLOW);
+  });
+});

@@ -242,6 +242,10 @@ export const EL_SCREENS2: Record<string, string> = {
     "Ευχαριστούμε. Επιβεβαιώνουμε την πληρωμή σας. Η σελίδα ενημερώνεται μόνη της.",
   "Choose a plan to start your digital employees.":
     "Επιλέξτε πρόγραμμα για να ξεκινήσουν οι ψηφιακοί σας υπάλληλοι.",
+  "Your licence covers 1 digital employee.":
+    "Η άδειά σας καλύπτει 1 ψηφιακό υπάλληλο.",
+  "Your licence covers up to {limit} digital employees.":
+    "Η άδειά σας καλύπτει έως {limit} ψηφιακούς υπαλλήλους.",
   "This deployment is run by your company: nobody pays and there is no limit.":
     "Αυτή η εγκατάσταση ανήκει στην εταιρεία σας: κανείς δεν πληρώνει και δεν υπάρχει όριο.",
   "Your digital employees keep working until the end of the period you have paid for. Cancel now?":

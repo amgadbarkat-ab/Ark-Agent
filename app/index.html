@@ -8,20 +8,29 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <meta name="theme-color" content="#070504" />
+    <meta name="theme-color" content="#0C1220" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ArkAgent" />
     <!-- Sets the theme before the first paint. Must stay inline and classic: `defer` or `type="module"` runs too late. -->
     <script>
-      // Dark unless the person chose light in Settings. localStorage throws in some privacy modes; a
-      // theme is not worth taking the app down for, so dark stands.
-      let dark = true;
+      // The person's choice in Settings, or else the computer's setting (src/lib/theme.ts). An old
+      // "light" was a choice; an old "dark" was written for everybody. localStorage throws in some
+      // privacy modes; a theme is not worth taking the app down for.
+      let choice = "system";
       try {
-        dark = window.localStorage.getItem("openbot-theme") !== "light";
+        choice =
+          window.localStorage.getItem("arkagent-theme") ||
+          (window.localStorage.getItem("openbot-theme") === "light" ? "light" : "system");
       } catch {}
+      const dark =
+        choice === "dark" ||
+        (choice !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.classList.toggle("dark", dark);
       document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      document
+        .querySelector('meta[name="theme-color"]')
+        .setAttribute("content", dark ? "#0C1220" : "#FFF9F4");
     </script>
   </head>
   <body>

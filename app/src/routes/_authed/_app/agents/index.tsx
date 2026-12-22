@@ -75,7 +75,7 @@ function DigitalTeamScreen() {
     <>
       <PageShell
         action={
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {/* A team needs somebody besides the lead. */}
             {(mine?.length ?? 0) >= 2 ? <OpenTeamChannelButton /> : null}
             {mine && mine.length >= 2 ? <NewGroupButton agents={mine} /> : null}
