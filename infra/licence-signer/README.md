@@ -122,7 +122,7 @@ the signer first would leave its confirmations unread.
   by extending it there once more, or by its next paid invoice. The install takes it at its next renewal (every few
   minutes), as a key re-signed for the same period. Each install's held key is noted at check-in and
   renewal; the board counts the active ones still on the old key.
-- **Tue 29 Dec 2026, v0.1.78** drops the old public key from `LICENSE_PUBLIC_KEYS` in
+- **Tue 5 Jan 2027, v0.1.79** drops the old public key from `LICENSE_PUBLIC_KEYS` in
   `shared/license-public-key.ts` (keep the `LICENSE_SIGNING_PUBLIC_KEY` constant: this Worker's
   `config.test.ts` reads it). Check the board's count first; it should be 0. An install still holding
   an old-key licence after that is not locked out for good: it proves itself with it and renews onto the
@@ -131,7 +131,7 @@ the signer first would leave its confirmations unread.
   dropped. Before dropping it, also clear every `licenses` row that is active or past due and not yet
   signed by the signer; the board's count covers only installs seen recently.
 - The old **private** key is gone from one.com from step 4. Delete any other copy (Amgad's
-  `~/.arklicense/`) once v0.1.78 is out.
+  `~/.arklicense/`) once v0.1.79 is out.
 
 ## Open
 
