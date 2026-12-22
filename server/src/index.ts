@@ -253,6 +253,7 @@ import {
   loadTenantPackage,
   synchronizeTenantPackage,
 } from "./tenant-package";
+import { createTrainingService } from "./training/service";
 import { createActivationService } from "./trial/activation";
 import { countOwnedAgents, createAgentLimit } from "./trial/agent-limit";
 import { installCounts } from "./trial/counts";
@@ -510,12 +511,13 @@ const starterModel = config.starterModel
  * every request from, and the Sunday-night run that writes it and only then deletes the chats. The
  * model is the person's own, then the deployment's (both resolved when a run happens).
  */
+const ownConversations = hubConversations({
+  apiUrl: config.runtime.intelligence.apiUrl,
+  apiKey: config.runtime.intelligence.apiKey,
+});
 const chatSummary = createChatSummaryService({
   database,
-  conversations: hubConversations({
-    apiUrl: config.runtime.intelligence.apiUrl,
-    apiKey: config.runtime.intelligence.apiKey,
-  }),
+  conversations: ownConversations,
   model: (userId, instruction, text) =>
     summaryModel({
       personal: async (id) => (await modelForActor(id))?.connection,
@@ -2000,6 +2002,23 @@ const phoneNumbers = createPhoneNumberService(database, {
     : {}),
 });
 
+// "Train your agents": what is sent is made and read here first (training/service.ts).
+const training = createTrainingService(database, {
+  profiles: agentProfileStore,
+  conversations: ownConversations,
+  version: appVersion(),
+  audit: ({ type, actorUserId, requestId, ...payload }) =>
+    recordAuditEvent(bootAuditStore, {
+      eventType: type,
+      targetType: "training",
+      targetId: requestId,
+      actorUserId,
+      payload,
+    }),
+  ...(process.env.ARK_TRAINING_URL?.trim()
+    ? { url: process.env.ARK_TRAINING_URL.trim() }
+    : {}),
+});
 const app = createApp(
   config,
   auth,
@@ -2331,7 +2350,21 @@ const app = createApp(
     connections: modelConnectionStore,
     ...(config.voice ? { environment: config.voice } : {}),
   }),
+  training,
 );
+// A paid "Train your agents" package goes within the hour, even if nobody opens the page again.
+repeatAfterEach(async () => {
+  try {
+    await training.sync();
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "training-sync-failed",
+        errorName: (error as Error)?.name,
+      }),
+    );
+  }
+}, 60 * 60_000);
 // The Sunday-night summary and cleanup, checked every 15 minutes; each person's own window.
 repeatAfterEach(async () => {
   try {

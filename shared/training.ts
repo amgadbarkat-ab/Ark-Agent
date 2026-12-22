@@ -20,3 +20,9 @@ export function trainingTier(agents: number): TrainingTier | null {
   if (!Number.isInteger(agents) || agents < 1) return null;
   return TRAINING_TIERS.find((tier) => agents <= tier.upTo) ?? null;
 }
+
+export const MAX_TRAINING_GOAL = 2000;
+export const MAX_TRAINING_CONTEXT = 8000;
+
+/** Which wording the administrator agreed to; changes with the wording (shared/i18n/en/training.ts). */
+export const TRAINING_AGREEMENT_VERSION = "2026-12-22";

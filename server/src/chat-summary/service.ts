@@ -103,8 +103,10 @@ export function inCleanupWindow(now: number, timeZone: string): boolean {
   return day === "Sun" && hour >= 2 && hour < 6;
 }
 
-/** The text of one stored message: what the person and the employee said, never tool output. */
-function said(message: unknown): string | null {
+/** One stored message as text: what the person or the employee said, never tool output. */
+export function saidBy(
+  message: unknown,
+): { who: "person" | "employee"; text: string } | null {
   const m = (message ?? {}) as { role?: unknown; content?: unknown };
   if (m.role !== "user" && m.role !== "assistant") return null;
   const content =
@@ -120,7 +122,14 @@ function said(message: unknown): string | null {
             .join(" ")
         : "";
   const text = content.trim();
-  return text ? `${m.role === "user" ? "Person" : "Employee"}: ${text}` : null;
+  return text ? { who: m.role === "user" ? "person" : "employee", text } : null;
+}
+
+function said(message: unknown): string | null {
+  const one = saidBy(message);
+  return one
+    ? `${one.who === "person" ? "Person" : "Employee"}: ${one.text}`
+    : null;
 }
 
 /** Conversations as plain text, in pieces the model can take. */
@@ -145,6 +154,48 @@ export function transcriptChunks(
   }
   if (current.trim()) chunks.push(current);
   return chunks;
+}
+
+/**
+ * This person's one-to-one conversations with this employee. A group conversation is left out: it
+ * belongs to more than this one, and so is another person's.
+ */
+export async function oneToOneConversations(
+  database: Database,
+  userId: string,
+  agentId: string,
+) {
+  return await database
+    .select({
+      channelId: channels.id,
+      threadId: intelligenceChannelMappings.threadId,
+      lastMessageAt: channels.lastMessageAt,
+    })
+    .from(channels)
+    .innerJoin(
+      channelMemberships,
+      and(
+        eq(channelMemberships.channelId, channels.id),
+        eq(channelMemberships.userId, userId),
+      ),
+    )
+    .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
+    .innerJoin(
+      intelligenceChannelMappings,
+      and(
+        eq(intelligenceChannelMappings.channelId, channels.id),
+        eq(intelligenceChannelMappings.userId, userId),
+      ),
+    )
+    .where(
+      and(
+        eq(channelAgents.agentId, agentId),
+        isNull(channels.deletedAt),
+        isNull(channels.packageId),
+        // One employee only.
+        sql`(select count(*) from ${channelAgents} ca where ca.channel_id = ${channels.id}) = 1`,
+      ),
+    );
 }
 
 export type ChatSummaryService = ReturnType<typeof createChatSummaryService>;
@@ -253,38 +304,7 @@ export function createChatSummaryService(dependencies: {
   /** The person's one-to-one conversations with this employee, quiet for the last hour. */
   async function conversationsOf(userId: string, agentId: string) {
     const quietSince = new Date(now() - ACTIVE_MS);
-    const rows = await database
-      .select({
-        channelId: channels.id,
-        threadId: intelligenceChannelMappings.threadId,
-        lastMessageAt: channels.lastMessageAt,
-      })
-      .from(channels)
-      .innerJoin(
-        channelMemberships,
-        and(
-          eq(channelMemberships.channelId, channels.id),
-          eq(channelMemberships.userId, userId),
-        ),
-      )
-      .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
-      .innerJoin(
-        intelligenceChannelMappings,
-        and(
-          eq(intelligenceChannelMappings.channelId, channels.id),
-          eq(intelligenceChannelMappings.userId, userId),
-        ),
-      )
-      .where(
-        and(
-          eq(channelAgents.agentId, agentId),
-          isNull(channels.deletedAt),
-          isNull(channels.packageId),
-          // One employee only: a group conversation belongs to more than this one.
-          sql`(select count(*) from ${channelAgents} ca where ca.channel_id = ${channels.id}) = 1`,
-        ),
-      );
-    return rows.filter(
+    return (await oneToOneConversations(database, userId, agentId)).filter(
       (one) => !one.lastMessageAt || one.lastMessageAt < quietSince,
     );
   }

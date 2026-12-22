@@ -15,14 +15,14 @@ Toolkit: Matt Pocock `/tdd`. A paid service by BlackArk's development team, aske
 1. **App, Digital Team and Marketplace:** "Train your agents". The administrator ticks agents (1 to 20), writes the goal and the business context, sets the target duration (1 to 12 months), and ticks or leaves "include chat history". The price follows the number.
 2. **What will be sent, before paying:** the list, by agent, in plain words, with the masked text itself to read. Nothing has left the computer yet.
 3. **Paying:** BlackArk's page, through blackark.uk. Only an install that proves whose it is gets an order. A staff sub-profile cannot order.
-4. **After paying:** the app asks blackark.uk for an upload ticket. blackark.uk checks the subscription at Stripe **itself** and signs a ticket for that order: 1 hour, one customer, one size limit. No payment, no ticket (CLAUDE.md: the paid step runs on BlackArk's side).
-5. **Upload:** straight to the Control Board with the ticket, in parts, into a private R2 bucket. Not through one.com: its forwarder takes 4 MB. The board checks each part's hash and the whole.
+4. **After paying:** the app asks blackark.uk for an upload ticket, naming the package's size and SHA-256. blackark.uk looks at **its own record of the payment** and signs a ticket for exactly that package: 15 minutes, one order. No payment, no ticket (CLAUDE.md: the paid step runs on BlackArk's side).
+5. **Upload:** straight to the Control Board with the ticket, in one piece (at most 10 MB, the oldest chats are left out first), into a private bucket. Not through one.com: its forwarder takes 4 MB. The board checks size and SHA-256. Sending it twice keeps one.
 6. **Control Board, Training page:** order, agents, goal, context, target date, payment state, package. Owner and admin download it, set the state (received, in training, delivered, ended), delete it, cancel or refund. Every download is in the audit log.
 7. **Cancelling:** in the app and on the board. The package is deleted 1 week after the subscription ends, as the privacy notice says of the rest.
 
 ## What is in the package
 
-- For each chosen agent: name, title, instructions, skills, tools allowed (names only), memories, and its attached files.
+- For each chosen agent: name, title, instructions, skills, tools allowed (names only) and memories. A colleague's employee goes without the colleague's memories and chats.
 - The goal, the business context, the target date.
 - With the tick: the agent's own chats, masked.
 - **Never:** keys, passwords, connected accounts' tokens, other agents, other people's private chats, call recordings.

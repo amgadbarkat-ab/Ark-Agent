@@ -386,6 +386,11 @@ export const auditEventTypes = [
    * person was: an erasure receipt that kept the address would undo the erasure.
    */
   "person.erased",
+  /** "Train your agents": an administrator agreed to a package going to BlackArk and went to pay. */
+  "training.ordered",
+  /** The package they had read went to BlackArk, once paid. The row says how much, never what. */
+  "training.sent",
+  "training.cancelled",
   /*
    * A company's own identity provider, added or taken away.
    *
