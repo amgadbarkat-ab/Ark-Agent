@@ -58,6 +58,7 @@ import { CSS } from "./board-css";
 import { BRAND_ASSETS } from "./brand-assets";
 import { type Html, html } from "./html";
 import { type Lang, t } from "./i18n";
+import { readOnlyKeys } from "./keys";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
 import { readSnapshot, type Snapshot } from "./snapshots";
@@ -245,7 +246,11 @@ export function createBoard(options: BoardOptions) {
   const sql = options.sql;
   const now = options.now ?? Date.now;
   const log = options.log ?? ((line: string) => console.log(line));
-  const extensions = options.extensions ?? [];
+  // The read-only keys are the board's own; the rest is what this deployment has.
+  const extensions = [
+    ...(options.extensions ?? []),
+    readOnlyKeys(sql, now, () => services()),
+  ];
   const origin = new URL(options.publicOrigin);
   const rpId = origin.hostname;
   if (options.firstFactor === "access" && !options.access) {
@@ -1113,7 +1118,7 @@ export function createBoard(options: BoardOptions) {
           );
         }
         if (action === "disable") {
-          await disableAccount(sql, target);
+          await disableAccount(sql, target, context.now);
           await context.audit("account.disable", username);
           return show();
         }
@@ -1261,7 +1266,7 @@ export function createBoard(options: BoardOptions) {
         path: url.pathname,
         account: session.account,
         csrf: session.csrf,
-        cases: extensions.length > 0,
+        cases: (options.extensions ?? []).length > 0,
         refreshes: REFRESHING.test(url.pathname),
       };
       const form = await readForm(request);

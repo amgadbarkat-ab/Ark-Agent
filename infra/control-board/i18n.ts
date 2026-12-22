@@ -259,6 +259,19 @@ export const EL: Record<string, string> = {
   "The form expired. Please try again.": "Η φόρμα έληξε. Δοκιμάστε ξανά.",
   "Your session ended. Please sign in again.":
     "Η σύνδεσή σας έληξε. Συνδεθείτε ξανά.",
+  "Read-only keys": "Κλειδιά μόνο για ανάγνωση",
+  "The key for {name}. It is shown only now: put it in the helper's own secret store, never in a chat, an email or GitHub.":
+    "Το κλειδί για {name}. Εμφανίζεται μόνο τώρα: βάλτε το στον χώρο μυστικών του βοηθού, ποτέ σε συνομιλία, email ή GitHub.",
+  "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It says which customers are on trial or have a phone balance, by their customer id, which can hold a company's or a person's name. It cannot read what a customer wrote, and it cannot change anything. It runs out after 90 days, or when its owner's account is disabled.":
+    "Ένα κλειδί διαβάζει τους αριθμούς του πίνακα: ανοιχτές υποθέσεις, δοκιμές, υπόλοιπα τηλεφώνου και ποια υπηρεσία λειτουργεί. Δείχνει ποιοι πελάτες είναι σε δοκιμή ή έχουν υπόλοιπο τηλεφώνου, με τον κωδικό πελάτη, που μπορεί να περιέχει όνομα εταιρείας ή προσώπου. Δεν διαβάζει όσα έγραψε ένας πελάτης και δεν αλλάζει τίποτα. Λήγει μετά από 90 ημέρες ή όταν απενεργοποιηθεί ο λογαριασμός του ιδιοκτήτη του.",
+  Ended: "Έληξε από εσάς",
+  "Run out": "Έληξε",
+  "Runs out": "Λήγει",
+  "Last used": "Τελευταία χρήση",
+  "End this key": "Τερματισμός κλειδιού",
+  "Make a key": "Δημιουργία κλειδιού",
+  "Who or what it is for": "Για ποιον ή για τι είναι",
+  "That name is not valid.": "Αυτό το όνομα δεν είναι έγκυρο.",
   "Confirm it is you": "Επιβεβαιώστε ότι είστε εσείς",
   "This action needs a fresh check, because your last one is more than 15 minutes old. Nothing has been changed yet. After it you go back to the page, where you press the button again.":
     "Αυτή η ενέργεια χρειάζεται νέο έλεγχο, γιατί ο τελευταίος έγινε πριν από περισσότερα από 15 λεπτά. Δεν έχει αλλάξει τίποτα ακόμη. Μετά επιστρέφετε στη σελίδα και πατάτε ξανά το κουμπί.",

@@ -150,18 +150,28 @@ export async function resetAccount(
     ],
     ["DELETE FROM passkeys WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
+    endKeysOf(account, now),
   ]);
   return newSetupLink(sql, account.id, now);
 }
 
+/** The read-only keys this person made (keys.ts) end with their account. */
+const endKeysOf = (account: Account, now: number): [string, number, string] => [
+  "UPDATE read_keys SET ended_at = ? WHERE created_by = ? AND ended_at IS NULL",
+  now,
+  account.username,
+];
+
 export async function disableAccount(
   sql: Sql,
   account: Account,
+  now: number,
 ): Promise<void> {
   await sql.batch([
     ["UPDATE accounts SET status = 'disabled' WHERE id = ?", account.id],
     ["DELETE FROM setup_links WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
+    endKeysOf(account, now),
   ]);
 }
 

@@ -56,6 +56,19 @@ export const SCHEMA: string[] = [
     token_hash TEXT PRIMARY KEY REFERENCES sessions (token_hash) ON DELETE CASCADE,
     at INTEGER NOT NULL
   )`,
+  // Read-only keys (keys.ts): the SHA-256 only, and how often each was used this hour.
+  `CREATE TABLE IF NOT EXISTS read_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    last_used_at INTEGER,
+    used_hour INTEGER NOT NULL,
+    used INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS setup_links (
     token_hash TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,

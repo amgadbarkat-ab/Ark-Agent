@@ -12,6 +12,7 @@
  * | Audit log | yes | yes | no | no |
  * | Accounts: add, disable, reset support and read-only | yes | yes | no | no |
  * | Accounts: add, disable, reset owner and admin | yes | no | no | no |
+ * | Read-only keys: make, end | yes | no | no | no |
  * | Manage customers: licences, phone, numbers, servers, team, Stripe (4 Dec 2026) | yes | yes | no | no |
  */
 import type { Role } from "./store";
