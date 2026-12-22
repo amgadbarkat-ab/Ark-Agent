@@ -162,7 +162,7 @@ function LiveChatDialog({
         <DialogHeader>
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
-            {chat?.caseNumber
+            {chat?.caseNumber && chat.status === "open"
               ? t("A person at BlackArk answers this chat now.")
               : t(
                   "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
@@ -187,7 +187,7 @@ function LiveChatDialog({
               ))}
             </ol>
           )}
-          {chat?.caseNumber ? (
+          {chat?.caseNumber && chat.status === "open" ? (
             <p className="mt-3 text-muted-foreground text-sm">
               {tNow(
                 "This is now case #{number}. A person at BlackArk answers it here.",

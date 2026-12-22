@@ -69,6 +69,8 @@ const RESPONSE_MS = HOUR_MS;
 const REMIND_BEFORE_MS = 15 * 60 * 1000;
 /** And every hour after, until a person has answered. */
 const REMIND_EVERY_MS = HOUR_MS;
+/** When one reminder goes out, the others that are this old go with it, so many chats are few emails. */
+const REMIND_TOGETHER_MS = 30 * 60 * 1000;
 /** An email that has not gone out for this long is shown on the page. */
 const LATE_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 200;
@@ -346,6 +348,12 @@ async function forApp(
   open: boolean,
 ) {
   const shown = chat ? await messagesOf(sql, chat.id) : [];
+  // A closed case ends its chat at once, not only at night: the next message is a new chat.
+  const over =
+    chat !== null &&
+    (chat.status === "closed" ||
+      (chat.case_number !== null &&
+        (await getCase(sql, chat.case_number))?.status === "closed"));
   const messages = shown.map((one) => ({
     id: `m${one.id}`,
     at: one.at,
@@ -364,10 +372,14 @@ async function forApp(
   messages.sort((a, b) => a.at.localeCompare(b.at));
   return {
     chat: chat
-      ? { id: chat.id, status: chat.status, case: chat.case_number }
+      ? {
+          id: chat.id,
+          status: over ? "closed" : "open",
+          case: chat.case_number,
+        }
       : null,
     // A person who has the chat can always be written to.
-    canWrite: open || (chat?.status === "open" && chat.case_number !== null),
+    canWrite: open || (chat !== null && !over && chat.case_number !== null),
     messages: messages.slice(-MAX_SHOWN),
   };
 }
@@ -657,8 +669,9 @@ async function handOver(
 }
 
 /**
- * The emails that BlackArk is owed: one a chat, tried every five minutes until it has gone out or a
- * person has answered. It says which case, never the customer's words.
+ * The emails that BlackArk is owed, tried every five minutes until they have gone out or a person has
+ * answered. All that are owed at the same moment are one email. It says which cases, never the
+ * customer's words.
  */
 export async function sendAlerts(
   sql: Sql,
@@ -671,45 +684,56 @@ export async function sendAlerts(
     "DELETE FROM chat_alerts WHERE chat_id IN (SELECT id FROM chats WHERE waiting = 0)",
   );
   if (!desk.mailer || !desk.notify) return 0;
-  let sent = 0;
-  for (const owed of await sql.all<{
+  const owed = await sql.all<{
     chat_id: number;
     at: string;
     why: string;
     number: number;
   }>(
     `SELECT a.chat_id, a.at, a.why, c.case_number AS number FROM chat_alerts a JOIN chats c ON c.id = a.chat_id
-      WHERE a.sent_at IS NULL AND c.case_number IS NOT NULL AND (? IS NULL OR a.chat_id = ?) ORDER BY a.at LIMIT 20`,
+      WHERE a.sent_at IS NULL AND c.case_number IS NOT NULL AND (? IS NULL OR a.chat_id = ?) ORDER BY a.at LIMIT 40`,
     chat,
     chat,
-  )) {
-    const subject = `Live chat needs a person: case #${owed.number} (urgent)`;
-    const text = `${owed.why}\n\nRead it and answer on the Control Board: /cases/${owed.number}. The reply is shown in the customer's chat.`;
-    try {
-      await desk.mailer.send({
-        to: desk.notify,
-        subject,
-        text,
-        html: replyHtml(text, "en", subject),
-        language: "en",
-        caseNumber: owed.number,
-      });
-    } catch (error) {
-      // Still owed: tried again within five minutes, and shown on the Live chat page.
-      log(
-        `control-board: the email about case #${owed.number} did not go out: ${(error as Error)?.name}`,
-      );
-      continue;
-    }
-    sent += 1;
-    await sql.run(
-      "UPDATE chat_alerts SET sent_at = ? WHERE chat_id = ? AND at = ?",
-      new Date(now).toISOString(),
-      owed.chat_id,
-      owed.at,
+  );
+  const [first] = owed;
+  if (!first) return 0;
+  const cases = owed.map((one) => `#${one.number}`).join(", ");
+  const subject =
+    owed.length === 1
+      ? `Live chat needs a person: case ${cases} (urgent)`
+      : `Live chat: ${owed.length} customers wait for a person (urgent)`;
+  const text = [
+    ...owed.map(
+      (one) => `Case #${one.number}: ${one.why}\n/cases/${one.number}`,
+    ),
+    "Read and answer on the Control Board. The reply is shown in the customer's chat.",
+  ].join("\n\n");
+  try {
+    await desk.mailer.send({
+      to: desk.notify,
+      subject,
+      text,
+      html: replyHtml(text, "en", subject),
+      language: "en",
+      caseNumber: first.number,
+    });
+  } catch (error) {
+    // Still owed: tried again within five minutes, and shown on the Live chat page.
+    log(
+      `control-board: the email about case ${cases} did not go out: ${(error as Error)?.name}`,
     );
+    return 0;
   }
-  return sent;
+  const at = new Date(now).toISOString();
+  await sql.batch(
+    owed.map((one) => [
+      "UPDATE chat_alerts SET sent_at = ? WHERE chat_id = ? AND at = ?",
+      at,
+      one.chat_id,
+      one.at,
+    ]),
+  );
+  return owed.length;
 }
 
 /**
@@ -718,19 +742,21 @@ export async function sendAlerts(
  */
 export async function remindWaiting(sql: Sql, now: number): Promise<number> {
   const at = new Date(now).toISOString();
-  const done = await sql.run(
-    `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
+  const owe = (every: number) =>
+    sql.run(
+      `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
      SELECT c.id, ?, 'The customer still waits for a person. An answer is due by ' || k.sla_due_at || '.'
        FROM chats c JOIN cases k ON k.number = c.case_number LEFT JOIN chat_alerts a ON a.chat_id = c.id
       WHERE c.status = 'open' AND c.waiting = 1 AND k.sla_due_at <= ?
         AND (a.chat_id IS NULL OR (a.sent_at IS NOT NULL AND (a.sent_at <= ?
              OR CAST(strftime('%s', a.sent_at) AS INTEGER) < CAST(strftime('%s', k.sla_due_at) AS INTEGER) - ?)))`,
-    at,
-    new Date(now + REMIND_BEFORE_MS).toISOString(),
-    new Date(now - REMIND_EVERY_MS).toISOString(),
-    REMIND_BEFORE_MS / 1000,
-  );
-  return done.changes;
+      at,
+      new Date(now + REMIND_BEFORE_MS).toISOString(),
+      new Date(now - every).toISOString(),
+      REMIND_BEFORE_MS / 1000,
+    );
+  const due = (await owe(REMIND_EVERY_MS)).changes;
+  return due === 0 ? 0 : due + (await owe(REMIND_TOGETHER_MS)).changes;
 }
 
 /** Every five minutes: a chat whose customer has had no answer for 10 minutes becomes a case. */

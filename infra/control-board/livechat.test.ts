@@ -872,6 +872,64 @@ describe("BlackArk always hears of it", () => {
     expect(mails).toHaveLength(1);
   });
 
+  test("a closed case ends its chat at once: the app says so before the next message", async () => {
+    const { t, app, write, act } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    expect((await app({ open: false })).body).toMatchObject({
+      chat: { status: "open", case: 1 },
+      canWrite: true,
+    });
+    await t.sql.run("UPDATE cases SET status = 'closed' WHERE number = 1");
+    expect((await app({ open: false })).body).toMatchObject({
+      chat: { status: "closed", case: 1 },
+      canWrite: false,
+    });
+  });
+
+  test("another urgency or plan does not move a waiting customer's hour", async () => {
+    const { t, write, act, browser } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    const due = (await getCase(t.sql, 1))?.sla_due_at;
+    for (const priority of ["normal", "urgent"]) {
+      const page = (await browser.get("/cases/1")).text;
+      await browser.post("/cases/1", {
+        csrf: Browser.csrfFrom(page),
+        after: afterOn(page),
+        action: "update",
+        status: "new",
+        priority,
+        plan: "trial",
+      });
+    }
+    expect(await getCase(t.sql, 1)).toMatchObject({
+      priority: "urgent",
+      plan: "trial",
+      sla_due_at: due,
+    });
+  });
+
+  test("many customers who wait are few emails, and each case is in them", async () => {
+    const { t, write, mails, desk } = await setup();
+    for (let i = 0; i < 12; i++) {
+      await write("Help", { customerId: `shop-${i}`, installId: randomUUID() });
+      t.clock.now += 4 * 60_000;
+      await handOverUnanswered(t.sql, t.clock.now);
+    }
+    t.clock.now += 11 * 60_000;
+    await handOverUnanswered(t.sql, t.clock.now);
+    for (let i = 0; i < 12 * 24; i++) {
+      await remindWaiting(t.sql, t.clock.now);
+      await sendAlerts(t.sql, desk, t.clock.now);
+      t.clock.now += 5 * 60_000;
+    }
+    expect(mails.length).toBeGreaterThan(20);
+    expect(mails.length).toBeLessThan(40);
+    for (let i = 1; i <= 12; i++)
+      expect(mails.at(-1)?.text).toContain(`/cases/${i}\n`);
+  });
+
   test("the same reply again answers nothing", async () => {
     const { t, write, act, onCase } = await setup();
     await write("Help");

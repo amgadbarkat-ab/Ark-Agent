@@ -131,7 +131,7 @@ test("answers say whether the AI assistant or a person wrote them, and are text,
       },
       { id: "r3", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
     ],
-    { caseNumber: 12, status: "closed" },
+    { caseNumber: 12, status: "closed", canWrite: true },
   );
   const { screen } = await open();
   expect(
@@ -139,7 +139,9 @@ test("answers say whether the AI assistant or a person wrote them, and are text,
   ).toBeTruthy();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
-  expect(screen.getByText(/case #12. A person at BlackArk/)).toBeTruthy();
+  // The next message goes to the assistant again, so its notice is there, and no person is promised.
+  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
+  expect(screen.queryByText(/A person at BlackArk/)).toBeNull();
   expect(screen.getByText(/This chat is closed/)).toBeTruthy();
 });
 

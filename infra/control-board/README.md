@@ -363,7 +363,7 @@ in the chat; people answer through a support case.
 - **The email to General@** (once `REPLY_EMAIL` is on): one for each case, and one when the customer
   writes after a reply, without the customer's words. It is sent again every 5 minutes until it goes
   out (`chat_alerts`), and the Live chat page says so when it is stuck. While the customer still waits, a
-  reminder goes out 15 minutes before their hour is up and every hour after, whoever took the chat.
+  reminder goes out 15 minutes before their hour is up and every hour after, whoever took the chat. All that are due together are one email.
 - **When a customer's 24/7 plan has ended,** they can still write to the person who has their chat. Set
   the case to closed to end it.
 - **Going live with a change here: the schema step, then the board, then blackark.uk.** Going back: the
@@ -388,7 +388,8 @@ in the chat; people answer through a support case.
     `/operator` to `ACCESS_EXEMPT`.
 - **Until `OPERATOR_TOKEN` (32+ characters), `SUPPORT_WEBHOOK_URL` and `SUPPORT_WEBHOOK_SECRET` are all
   set, no new chat starts.** Reading, and writing to a person who has the chat, go on. Set them only once the assistant's conditions
-  are met (private operations notes). - **To stop the assistant at once: delete `OPERATOR_TOKEN` here** (`wrangler secret delete`). It can then
+  are met (private operations notes).
+- **To stop the assistant at once: delete `OPERATOR_TOKEN` here** (`wrangler secret delete`). It can then
   read and write nothing. `chat_open` false on blackark.uk stops new chats and new messages to it, but
   a chat it was already told of stays open to it for up to an hour. In both cases chats that wait
   become cases.

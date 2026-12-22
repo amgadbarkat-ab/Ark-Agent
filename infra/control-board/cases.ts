@@ -271,7 +271,12 @@ export async function changeCase(
     changed.push(`plan ${current.plan}→${change.plan}`);
     next.plan = change.plan;
   }
-  if (next.priority !== current.priority || next.plan !== current.plan) {
+  // A live chat keeps the hour that 24/7 support promises, whatever else is changed: its reminders
+  // follow that deadline.
+  if (
+    (next.priority !== current.priority || next.plan !== current.plan) &&
+    !current.source_ref?.startsWith("chat:")
+  ) {
     next.sla_due_at = slaDue(
       current.created_at,
       next.plan,
