@@ -387,11 +387,12 @@ export async function finishSignIn(
   return { token, csrf };
 }
 
-/** The session for a cookie token, kept alive by this request; null when absent or expired. */
+/** The session for a cookie token, kept alive by this request (unless `touch` is false); null when absent or expired. */
 export async function findSession(
   sql: Sql,
   token: string,
   now: number,
+  touch = true,
 ): Promise<Session | null> {
   if (!token) return null;
   const tokenHash = sha256(token);
@@ -414,7 +415,7 @@ export async function findSession(
     return null;
   }
   // At most once a minute, so a page of requests is not a page of writes.
-  if (now - row.last_seen > 60_000) {
+  if (touch && now - row.last_seen > 60_000) {
     await sql.run(
       "UPDATE sessions SET last_seen = ? WHERE token_hash = ?",
       now,

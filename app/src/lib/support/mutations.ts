@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import {
+  type SupportChat,
   type SupportPayload,
   type SupportRequest,
   supportKeys,
@@ -42,5 +43,25 @@ export function sendSupportRequestMutationOptions(queryClient: QueryClient) {
       }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.all }),
+  });
+}
+
+/** One message in the live chat. The same `id` again, after a lost answer, is the same message. */
+export type SupportChatInput = {
+  id: string;
+  text: string;
+  language: "el" | "en";
+};
+
+export function sendSupportChatMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (input: SupportChatInput): Promise<SupportChat> =>
+      client("/api/support/chat", "chat", {
+        method: "POST",
+        body: input,
+        fallback: FALLBACK,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.chat }),
   });
 }

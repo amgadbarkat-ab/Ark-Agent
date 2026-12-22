@@ -6,6 +6,27 @@
 export type Lang = "en" | "el";
 
 export const EL: Record<string, string> = {
+  // Live chat (19 Dec 2026).
+  "Live chat": "Ζωντανή συνομιλία",
+  "No chats.": "Δεν υπάρχουν συνομιλίες.",
+  Updated: "Ενημερώθηκε",
+  "Last message": "Τελευταίο μήνυμα",
+  "Waiting for BlackArk": "Περιμένει την BlackArk",
+  Answered: "Απαντήθηκε",
+  "Support assistant": "Βοηθός υποστήριξης",
+  "Your reply": "Η απάντησή σας",
+  "The customer sees this in the app at once. Never ask for a password, a key or a card number.":
+    "Ο πελάτης το βλέπει αμέσως στην εφαρμογή. Μη ζητήσετε ποτέ κωδικό, κλειδί ή αριθμό κάρτας.",
+  "Turn into a support case": "Μετατροπή σε υπόθεση",
+  "Close the chat": "Κλείσιμο συνομιλίας",
+  "This chat is closed. The customer starts a new one by writing again.":
+    "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
+  "This chat is closed. Your reply was not sent.":
+    "Η συνομιλία έκλεισε. Η απάντησή σας δεν στάλθηκε.",
+  "Not closed: the customer wrote meanwhile, or it was closed already.":
+    "Δεν έκλεισε: ο πελάτης έγραψε στο μεταξύ ή είχε ήδη κλείσει.",
+  "Your role can read chats but not answer them.":
+    "Ο ρόλος σας μπορεί να διαβάζει τις συνομιλίες, αλλά όχι να απαντά.",
   // The licence signer (Move 1, 17 Dec 2026).
   "Licence signer": "Υπογραφή αδειών",
   "The licence signer's record could not be read.":

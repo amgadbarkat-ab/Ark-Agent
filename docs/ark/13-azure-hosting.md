@@ -276,7 +276,8 @@ nothing new is ever sealed under the old key once the new one is in.
 
 How it works: each sealed value carries a short fingerprint of the key that sealed it. The server holds
 the new key (`KEY_ENCRYPTION_KEY`), which seals everything new, and the old one
-(`KEY_ENCRYPTION_KEY_PREVIOUS`), which is only ever used to read. A script re-seals every stored value
+(`KEY_ENCRYPTION_KEY_PREVIOUS`), which is only ever used to read. Each person's live chat with BlackArk
+is also found by the new key, so a chat that was open before the change no longer shows. A script re-seals every stored value
 under the new key; when it reports nothing is left under the old one, the old one is removed.
 
 1. **Make the new key** and keep the old one:

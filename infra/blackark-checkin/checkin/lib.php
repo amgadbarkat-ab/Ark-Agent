@@ -470,13 +470,29 @@ function ark_request_allowed(PDO $db, string $kind, string $install, int $perIns
 }
 
 /**
+ * What a limit per address counts by: an IPv4 address as it is, and an IPv6 address by its network (its
+ * first 64 bits), since one line has a whole network of them.
+ */
+function ark_address_net(string $address): string
+{
+    $bytes = @inet_pton($address);
+    if ($bytes === false || strlen($bytes) !== 16) {
+        return $address;
+    }
+    if (str_starts_with($bytes, str_repeat("\0", 10) . "\xff\xff")) {
+        return (string) inet_ntop(substr($bytes, 12));
+    }
+    return bin2hex(substr($bytes, 0, 8)) . '/64';
+}
+
+/**
  * The caller's internet address as it is kept for a limit (v0.1.57): a keyed hash, never the address
  * itself, and only for as long as the limit counts.
  */
 function ark_address_key(): string
 {
     $key = (string) (ark_config('buy_link_secret', '') ?: ark_config('relay_secret', '') ?: ark_config('admin_password_hash', ''));
-    return 'ip:' . hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), $key);
+    return 'ip:' . hash_hmac('sha256', ark_address_net((string) ($_SERVER['REMOTE_ADDR'] ?? '')), $key);
 }
 
 /**
@@ -2225,7 +2241,7 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         ['request_log', 'at < ?', $now - 3600], ['renew_requests', 'at < ?', $now - 3600],
         ['servers_requests', 'at < ?', $now - 3600], ['priority_requests', 'at < ?', $now - 3600],
         ['team_requests', 'at < ?', $now - 3600], ['support_reply_reads', 'at < ?', $now - 3600],
-        ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400],
+        ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400], ['chat_unverified', 'at < ?', $now - 86400],
         ['team_changes', 'at < ?', $now - 86400], ['login_failures', 'at < ?', $now - 900],
         ['export_nonces', 'at < ?', $now - 900], ['board_nonces', 'at < ?', $now - 900],
         ['audit_copy_nonces', 'at < ?', $now - 900], ['selfserve_pending', 'day_from < ?', $now - 86400],

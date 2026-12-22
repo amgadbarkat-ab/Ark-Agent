@@ -18,6 +18,7 @@ import {
   refreshSources,
 } from "./cron";
 import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
+import { liveChat, notifyWaiting, sweepChats, type Webhook } from "./livechat";
 import { graphMailbox, graphSender } from "./mail";
 import { manageExtension } from "./manage";
 import { appOrders } from "./orders";
@@ -91,7 +92,22 @@ export type Env = {
   BOARD_SECRET?: string;
   /** A restricted Stripe key with Subscriptions, Invoices and Refunds (write). */
   STRIPE_WRITE_KEY?: string;
+  /** The support bot's own: opens only /operator/chats (livechat.ts). At least 32 characters. */
+  OPERATOR_TOKEN?: string;
+  /** Where the board says that a chat waits: the event, an id and the time only. A var, https. */
+  SUPPORT_WEBHOOK_URL?: string;
+  /** Signs those notices. At least 32 characters. */
+  SUPPORT_WEBHOOK_SECRET?: string;
 };
+
+/** The support bot's address and the secret that signs what it hears; null: nothing is sent. */
+export function webhookFrom(env: Env): Webhook | null {
+  const url = env.SUPPORT_WEBHOOK_URL ?? "";
+  const secret = env.SUPPORT_WEBHOOK_SECRET ?? "";
+  return /^https:\/\/[^\s/@]+(\/\S*)?$/.test(url) && secret.length >= 32
+    ? { url, secret }
+    : null;
+}
 
 /** The prices an owner may move a subscription to, from STRIPE_PRICES; none when it is not JSON. */
 function pricesFrom(raw: string | undefined): Record<string, string> {
@@ -199,12 +215,25 @@ export function replyMailer(env: Env): ReplyMailer | null {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    context?: ExecutionContext,
+  ): Promise<Response> {
     const sql = d1Sql(env.DB);
     const calendar = { holidays: holidaysFrom(env.BOARD_HOLIDAYS) };
     const githubRepo = env.GITHUB_REPO ?? "amgadbarkat-ab/Ark-Agent";
     const extensions: Extension[] = [
       casesExtension(sql, { githubRepo, calendar, mailer: replyMailer(env) }),
+      // Live chat (Amgad, 19 Dec 2026): the app's side needs INTAKE_SECRET, the bot's its own token.
+      liveChat(sql, {
+        secret:
+          (env.INTAKE_SECRET ?? "").length >= 32 ? env.INTAKE_SECRET : null,
+        operatorToken: env.OPERATOR_TOKEN ?? null,
+        webhook: webhookFrom(env),
+        calendar,
+        later: context ? (work) => context.waitUntil(work) : undefined,
+      }),
       // Managing every customer (Amgad, 4 Dec 2026): blackark.uk and Stripe, owner and admin only.
       manageExtension({
         sql,
@@ -260,6 +289,7 @@ export default {
     if (controller.cron === "*/10 * * * *") {
       context.waitUntil(refreshSources(sql, sourcesFrom(env), now));
     } else if (controller.cron === "*/5 * * * *") {
+      context.waitUntil(notifyWaiting(sql, webhookFrom(env), now()));
       if (
         !env.MAIL_USER ||
         !env.MS_TENANT_ID ||
@@ -290,6 +320,7 @@ export default {
           .finally(() => mailbox.close()),
       );
     } else {
+      context.waitUntil(sweepChats(sql, now()));
       context.waitUntil(nightly(sql, auditCopy(env), now, log));
     }
   },

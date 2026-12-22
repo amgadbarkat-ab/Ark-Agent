@@ -98,7 +98,7 @@ $db = ark_db();
 ark_board_flush($db, 5);
 if ($unverified) {
     // Keyed, so the table never holds an address that could be read back.
-    $from = hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), $secret);
+    $from = hash_hmac('sha256', ark_address_net((string) ($_SERVER['REMOTE_ADDR'] ?? '')), $secret);
     $db->exec('CREATE TABLE IF NOT EXISTS support_unverified (install_id TEXT NOT NULL, request_id TEXT NOT NULL, address_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (install_id, request_id))');
     $db->prepare('DELETE FROM support_unverified WHERE at < ?')->execute([time() - 86400]);
     $seen = $db->prepare('SELECT (SELECT COUNT(*) FROM support_unverified WHERE install_id = ? AND request_id <> ?), (SELECT COUNT(*) FROM support_unverified WHERE address_hash = ? AND request_id <> ?)');

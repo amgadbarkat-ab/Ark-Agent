@@ -42,6 +42,11 @@ BOARD_ACTION_URL = "https://blackark.uk/checkin/board/"
 # The prices an owner may move a subscription to: {"price_…": "ArkAgent", "price_…": "Ark Team 5"}.
 STRIPE_PRICES = "{}"
 
+# Live chat: where the board tells the support bot that a chat waits (Amgad's yes, 22 Dec 2026): the
+# event, an id and the time only. Empty: nothing is sent. SUPPORT_WEBHOOK_SECRET (signs it) and
+# OPERATOR_TOKEN (the bot's own, for /operator/chats) are secrets.
+SUPPORT_WEBHOOK_URL = ""
+
 [[d1_databases]]
 binding = "DB"
 database_name = "blackark-board"
