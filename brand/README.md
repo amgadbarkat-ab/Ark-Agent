@@ -54,7 +54,8 @@ by these and is not kept.
   paper `#070504` and raised paper `#110B07`; text on dark is `#F3F2EF`.
 - Ember on white fails contrast for text (2.6:1). Where ember-coloured text has to sit on a light
   background use Ember Ink `#B84A00` (5.2:1). Ember is for graphics and for large fills there.
-- Type is Geist and Geist Mono (SIL Open Font License).
+- Type is Geist and Geist Mono (SIL Open Font License). **The app's own screens are in Inter** (Amgad,
+  22 Dec 2026, from v0.1.78), because it has Greek in the same design.
 - The tagline is "Built to transform. Built to distribute." Say "digital transformation and SaaS
   products" first.
 - **The name "BlackArk" is cleared as a trademark in the United Kingdom only** (confirmed 4 September 2026).

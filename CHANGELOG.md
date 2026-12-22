@@ -21,6 +21,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **A staff sub-profile still sees everything they send to BlackArk,** and that BlackArk's signed proof goes with it, but not the proof itself: it speaks for the whole business.
 
+### The app's type is Inter
+
+- **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
+- The desktop's set-up window and BlackArk's own pages keep the company's typeface.
+
 ### Chat with BlackArk, inside the app (v0.1.78)
 
 - **Settings → Help & support → Chat with BlackArk,** for every customer. Write a message and read the answer in the same place. Close the window and come back whenever you like.
