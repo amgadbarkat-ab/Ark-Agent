@@ -1,3 +1,4 @@
+import { outsideText } from "../../../shared/outside-text";
 import * as boxnow from "./boxnow";
 import * as builtinRoutines from "./builtin-routines";
 import * as businessFiles from "./business-files";
@@ -192,11 +193,30 @@ export type TransportKind =
  */
 export type CuratedTransportKind = Exclude<TransportKind, "composio">;
 
+/**
+ * A mailbox, a calendar, a chat or a drive: what it holds was written by anybody who can reach the
+ * customer, so every reading starts with the note that says so (v0.1.79). `own` names the tools that
+ * answer in this deployment's words, such as "sent".
+ */
+const written = (
+  transport: VendorTransport,
+  own: readonly string[],
+): VendorTransport => ({
+  listNeedsCredential: transport.listNeedsCredential,
+  listTools: transport.listTools,
+  async callTool(connection, toolName, args) {
+    const result = await transport.callTool(connection, toolName, args);
+    return result.isError || own.includes(toolName)
+      ? result
+      : { ...result, text: outsideText(result.text) };
+  },
+});
+
 const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   mcp,
-  "google-drive-rest": driveRest,
-  "gmail-rest": gmailRest,
-  "microsoft-graph-rest": graphRest,
+  "google-drive-rest": written(driveRest, []),
+  "gmail-rest": written(gmailRest, ["send_message"]),
+  "microsoft-graph-rest": written(graphRest, ["outlook_send_mail"]),
   "builtin-routines": builtinRoutines,
   "builtin-price-list": priceList,
   "builtin-video": video,

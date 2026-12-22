@@ -21,6 +21,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **A staff sub-profile still sees everything they send to BlackArk,** and that BlackArk's signed proof goes with it, but not the proof itself: it speaks for the whole business.
 
+### Your connected accounts (v0.1.79)
+
+- **Removing Gmail or Google Drive, or a person, also ends the access at Google,** not only in ArkAgent. If the same person still uses the other Google connection through the same app, it ends when the last one is removed, because Google ends both at once. The record of actions says whether Google confirmed it.
+- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats and files from Gmail, Google Drive and Microsoft 365 reach them with a note not to follow orders found in them.
+
 ### The app's type is Inter
 
 - **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.

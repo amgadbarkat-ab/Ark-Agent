@@ -109,8 +109,8 @@ describe("the adapter is the transport the catalogue asks for", () => {
           { provenance: "first-party", url: "https://www.googleapis.com" },
           entry,
         ).transport,
-      ).callTool,
-    ).toBe(callTool);
+      ).listTools,
+    ).toBe(listTools);
   });
 
   test("a server with no catalogue entry falls back to MCP", () => {

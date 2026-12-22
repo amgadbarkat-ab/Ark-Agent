@@ -104,8 +104,8 @@ describe("the entry and the transport", () => {
           { provenance: "first-party", url: "https://gmail.googleapis.com" },
           entry,
         ).transport,
-      ).callTool,
-    ).toBe(callTool);
+      ).listTools,
+    ).toBe(listTools);
   });
 
   test("it advertises exactly the tools it handles, and only sending writes", async () => {

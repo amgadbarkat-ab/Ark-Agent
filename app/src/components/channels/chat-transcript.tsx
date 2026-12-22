@@ -60,6 +60,7 @@ import { asText, forDisplay, REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { connectorCard } from "../../../../shared/connector-results";
+import { withoutOutsideNote } from "../../../../shared/outside-text";
 import {
   BrowserActivity,
   groupBrowserSteps,
@@ -1461,7 +1462,8 @@ function ServerToolLine({
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
    * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
    */
-  const answer = result === undefined ? undefined : asText(result);
+  const answer =
+    result === undefined ? undefined : withoutOutsideNote(asText(result));
   const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
   /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the

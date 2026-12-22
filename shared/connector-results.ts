@@ -11,6 +11,8 @@
  * draws the text as it always did: a card that silently dropped a message would be worse than none.
  */
 
+import { withoutOutsideNote } from "./outside-text";
+
 export type MailItem = {
   id: string;
   subject: string;
@@ -180,8 +182,9 @@ export type ConnectorCard =
 export function connectorCard(
   server: string,
   tool: string,
-  result: string,
+  answer: string,
 ): ConnectorCard | null {
+  const result = withoutOutsideNote(answer);
   if (
     server === "google-gmail" &&
     (tool === "list_recent_messages" || tool === "search_messages")
