@@ -154,6 +154,8 @@ import { securityHeaders } from "./security-headers";
 import { supportRoutes } from "./support/routes";
 import type { SupportService } from "./support/service";
 import type { PackageStatusReader } from "./tenant-package";
+import { trainingRoutes } from "./training/routes";
+import type { TrainingService } from "./training/service";
 import {
   activationRoutes,
   adminTrialRoutes,
@@ -550,6 +552,11 @@ export function createApp(
    * the VOICE_* settings, as before.
    */
   voiceSettings?: VoiceSettingsService,
+  /**
+   * "Train your agents" (Amgad, 19 Dec 2026): a paid service by BlackArk's development team. Appended
+   * last, as above. Absent leaves `/api/training` unmounted, and the app shows nothing of it.
+   */
+  training?: TrainingService,
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
   // First, so it sees every request and every answer, including the ones a later guard refuses.
@@ -2022,6 +2029,13 @@ export function createApp(
     app.route(
       "/api/support",
       supportRoutes(requireUser, support, team?.isSubprofile),
+    );
+  }
+
+  if (training) {
+    app.route(
+      "/api/training",
+      trainingRoutes(requireUser, training, team?.isSubprofile),
     );
   }
 

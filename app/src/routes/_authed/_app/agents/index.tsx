@@ -10,6 +10,7 @@ import { OpenTeamChannelButton } from "@/components/agents/open-team-channel-but
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { HireSection } from "@/components/marketplace/hire-section";
+import { TrainingSection } from "@/components/training/training-section";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -114,6 +115,7 @@ function DigitalTeamScreen() {
             loading={loading}
           />
         </PageSection>
+        <TrainingSection />
         {createBlocked ? (
           <p className="mt-4 text-muted-foreground text-sm" role="status">
             {createBlocked}

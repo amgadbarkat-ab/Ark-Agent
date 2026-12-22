@@ -279,6 +279,17 @@ function credit_phone(PDO $db, array $session): void
  * email Stripe collected (passed through, never kept here); each paid invoice, failed renewal and the
  * end update the same case. Handled here, before everything else, and answered.
  */
+/*
+ * "Train your agents" (v0.1.78) exists only on the check-in Worker (Move 2). A payment for it that
+ * reaches this server is answered 503, so Stripe sends it again once everything is passed on; it must
+ * never be read as a licence.
+ */
+foreach ([$object['metadata'] ?? null, $object['subscription_details']['metadata'] ?? null, $object['parent']['subscription_details']['metadata'] ?? null] as $meta) {
+    if (is_array($meta) && ($meta['kind'] ?? '') === 'training') {
+        reply(503, 'Training is handled by the check-in Worker.');
+    }
+}
+
 ark_support_plans_table($db);
 /*
  * Sub-profiles bought on a checkout of their own (team/, a trial customer): not a licence. team/

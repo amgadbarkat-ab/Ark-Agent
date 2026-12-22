@@ -18,6 +18,7 @@ export * from "./push";
 export * from "./team";
 export * from "./tenants";
 export * from "./terms";
+export * from "./training";
 export * from "./trial";
 export * from "./voice";
 export * from "./work";

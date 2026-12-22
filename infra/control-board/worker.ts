@@ -34,6 +34,7 @@ import {
 } from "./sources";
 import { d1Sql } from "./sql";
 import { stripeNotConnected, stripeReadOnly } from "./stripe";
+import { sweepTraining, trainingExtension } from "./training";
 import type {
   D1Database,
   ExecutionContext,
@@ -44,6 +45,8 @@ import type {
 export type Env = {
   DB: D1Database;
   AUDIT_BUCKET?: R2Bucket;
+  /** "Train your agents" packages: a private bucket of their own (training.ts). */
+  TRAINING_BUCKET?: R2Bucket;
   // Vars (wrangler.toml).
   BOARD_PUBLIC_ORIGIN: string;
   FIRST_FACTOR?: string;
@@ -234,6 +237,12 @@ export default {
         calendar,
         later: context ? (work) => context.waitUntil(work) : undefined,
       }),
+      // "Train your agents" (Amgad, 19 Dec 2026): packages need INTAKE_SECRET and the bucket.
+      trainingExtension(sql, {
+        secret:
+          (env.INTAKE_SECRET ?? "").length >= 32 ? env.INTAKE_SECRET : null,
+        bucket: env.TRAINING_BUCKET ?? null,
+      }),
       // Managing every customer (Amgad, 4 Dec 2026): blackark.uk and Stripe, owner and admin only.
       manageExtension({
         sql,
@@ -321,6 +330,7 @@ export default {
       );
     } else {
       context.waitUntil(sweepChats(sql, now()));
+      context.waitUntil(sweepTraining(sql, env.TRAINING_BUCKET ?? null, now()));
       context.waitUntil(nightly(sql, auditCopy(env), now, log));
     }
   },

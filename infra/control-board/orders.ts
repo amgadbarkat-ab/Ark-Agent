@@ -17,6 +17,7 @@ import { type Html, html } from "./html";
 import { type Lang, t, when } from "./i18n";
 import { json, readSigned } from "./intake";
 import type { Sql } from "./sql";
+import { trainingOrder } from "./training";
 
 export type SupportOrder = {
   subscription_id: string;
@@ -207,6 +208,8 @@ export function appOrders(
         return subprofileOrder(db, signed.json, now());
       if ((signed.json as { kind?: unknown } | null)?.kind === "phone_addon")
         return phoneAddonOrder(db, signed.json, now());
+      if ((signed.json as { kind?: unknown } | null)?.kind === "training")
+        return trainingOrder(db, signed.json, now());
       const order = readOrder(signed.json);
       if (!order) return json(400, { error: "Not an order." });
       const at = new Date(now()).toISOString();

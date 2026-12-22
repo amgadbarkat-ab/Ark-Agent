@@ -645,6 +645,13 @@
       "when": 1797589174068,
       "tag": "0091_phone_centre_info",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1797934434045,
+      "tag": "0092_training_requests",
+      "breakpoints": true
     }
   ]
 }

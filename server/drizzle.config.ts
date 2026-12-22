@@ -39,6 +39,7 @@ export default defineConfig({
     "./src/db/schema/chat-summary.ts",
     "./src/db/schema/office.ts",
     "./src/db/schema/team.ts",
+    "./src/db/schema/training.ts",
   ],
   out: "./drizzle",
   dbCredentials: {

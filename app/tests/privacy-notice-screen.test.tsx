@@ -38,8 +38,15 @@ test("the public notice names the company, and shows every row of what is collec
   // staff sub-profiles (#149, 25 Nov) and
   // support email are the last six.
   // The phone line (Amgad, 1 Dec 2026) makes twenty rows; buying a plan or add-on (15 Dec 2026),
-  // twenty-one; Chat with BlackArk (22 Dec 2026), twenty-two.
-  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(23);
+  // twenty-one; Chat with BlackArk (22 Dec 2026), twenty-two;
+  // Train your agents (22 Dec 2026), twenty-three.
+  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(24);
+  expect(text).toContain(
+    "Train your agents, only if your company's administrator orders it",
+  );
+  expect(text).toContain(
+    "Train your agents: while the training runs, and for 1 week after it ends",
+  );
   expect(text).toContain("Chat with BlackArk, only when you write in it");
   expect(text).toContain(
     "Chat with BlackArk: until 1 week after the chat is closed",

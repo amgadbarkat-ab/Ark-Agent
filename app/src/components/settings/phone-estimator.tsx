@@ -20,7 +20,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { openInBrowser } from "@/lib/external-links";
+import { openPage } from "@/lib/external-links";
 import { useT } from "@/lib/i18n";
 import { buyPhoneAddonMutationOptions } from "@/lib/phone-line/mutations";
 import { phoneLineQueryOptions } from "@/lib/phone-line/queries";
@@ -40,12 +40,6 @@ export const PHONE_PRICES = {
 /** As long as the server asks BlackArk often after the payment page opens. */
 const WATCH_FOR_MS = 30 * 60_000;
 const WATCH_EVERY_MS = 5_000;
-
-function openPage(address: string) {
-  if (!openInBrowser(address)) {
-    window.open(address, "_blank", "noopener,noreferrer");
-  }
-}
 
 export function PhoneEstimator() {
   const t = useT();

@@ -7,6 +7,8 @@ export const EL_SUPPORT: Record<string, string> = {
   "Write to BlackArk about a problem. You see exactly what will be sent before you send it.":
     "Γράψτε στην BlackArk για ένα πρόβλημα. Βλέπετε ακριβώς τι θα σταλεί πριν το στείλετε.",
   "Ask BlackArk": "Ρωτήστε την BlackArk",
+  "Only your administrator can read it in full.":
+    "Μόνο ο διαχειριστής σας μπορεί να το διαβάσει ολόκληρο.",
   "Help & support is not available here.":
     "Η βοήθεια και υποστήριξη δεν είναι διαθέσιμη εδώ.",
   "Help & support needs this computer to be activated with a BlackArk trial or licence first.":

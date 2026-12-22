@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { AppVariables } from "../auth/guards";
 import {
   SupportChatError,
+  type SupportPayload,
   type SupportService,
   SupportUnavailableError,
 } from "./service";
@@ -76,13 +77,36 @@ export function supportRoutes(
   const app = new Hono<{ Variables: AppVariables }>();
   app.use("*", requireUser);
 
-  app.get("/", async (context) =>
-    context.json({
+  /**
+   * The install's proof speaks for the whole business at BlackArk, so only the administrator reads it. A
+   * staff sub-profile is told that it goes, with everything else they send in full.
+   */
+  const asSeenBy = async (userId: string) => {
+    const sub = (await isSubprofile?.(userId)) === true;
+    return (payload: SupportPayload): SupportPayload => {
+      if (!sub || payload.proof === null) return payload;
+      const hidden = { signature: "" };
+      return {
+        ...payload,
+        proof:
+          payload.proof.kind === "profile"
+            ? { kind: "profile", profile: "", ...hidden }
+            : { kind: "code", payload: "", ...hidden },
+      };
+    };
+  };
+
+  app.get("/", async (context) => {
+    const seen = await asSeenBy(context.var.actor.id);
+    return context.json({
       available: await service.available(),
       verified: await service.verified(),
-      requests: await service.list(context.var.actor.id),
-    }),
-  );
+      requests: (await service.list(context.var.actor.id)).map((one) => ({
+        ...one,
+        payload: seen(one.payload),
+      })),
+    });
+  });
 
   app.get("/replies", async (context) => {
     const cases = await service.replies(context.var.actor.id);
@@ -154,12 +178,12 @@ export function supportRoutes(
     if (!parsed.success)
       return context.json({ error: refusal(parsed.error) }, 400);
     try {
-      return context.json({
-        payload: await service.preview(context.var.actor.id, {
-          ...parsed.data,
-          replyEmail: actorEmail(context),
-        }),
+      const payload = await service.preview(context.var.actor.id, {
+        ...parsed.data,
+        replyEmail: actorEmail(context),
       });
+      const seen = await asSeenBy(context.var.actor.id);
+      return context.json({ payload: seen(payload) });
     } catch (error) {
       if (error instanceof SupportUnavailableError)
         return context.json({ error: error.message }, 409);
@@ -175,14 +199,14 @@ export function supportRoutes(
       return context.json({ error: refusal(parsed.error) }, 400);
     const { previewId: _previewId, ...input } = parsed.data;
     try {
+      const request = await service.submit(
+        context.var.actor.id,
+        { ...input, replyEmail: actorEmail(context) },
+        parsed.data.previewId,
+      );
+      const seen = await asSeenBy(context.var.actor.id);
       return context.json(
-        {
-          request: await service.submit(
-            context.var.actor.id,
-            { ...input, replyEmail: actorEmail(context) },
-            parsed.data.previewId,
-          ),
-        },
+        { request: { ...request, payload: seen(request.payload) } },
         201,
       );
     } catch (error) {

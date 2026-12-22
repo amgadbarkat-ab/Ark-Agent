@@ -6,6 +6,42 @@
 export type Lang = "en" | "el";
 
 export const EL: Record<string, string> = {
+  // Train your agents (22 Dec 2026).
+  Training: "Εκπαίδευση",
+  '"Train your agents": digital employees that customers pay BlackArk to train, by the month.':
+    "«Εκπαίδευση»: ψηφιακοί υπάλληλοι που οι πελάτες αναθέτουν στην BlackArk να εκπαιδεύσει, με μηνιαία πληρωμή.",
+  Save: "Αποθήκευση",
+  Delete: "Διαγραφή",
+  Stage: "Στάδιο",
+  Payment: "Πληρωμή",
+  "No training orders.": "Δεν υπάρχουν παραγγελίες εκπαίδευσης.",
+  "Waiting for the package": "Αναμονή του πακέτου",
+  "Package received": "Το πακέτο παραλήφθηκε",
+  "In training": "Σε εκπαίδευση",
+  Delivered: "Παραδόθηκε",
+  "payment failed": "η πληρωμή απέτυχε",
+  "cancelled, runs to the end of the paid month":
+    "ακυρώθηκε, ισχύει ως το τέλος του πληρωμένου μήνα",
+  "Target date": "Ημερομηνία στόχος",
+  Goal: "Στόχος",
+  "Business context": "Στοιχεία επιχείρησης",
+  "The package was deleted.": "Το πακέτο διαγράφηκε.",
+  "The customer's computer sends the package within an hour of the payment, when ArkAgent is open.":
+    "Ο υπολογιστής του πελάτη στέλνει το πακέτο μέσα σε μία ώρα από την πληρωμή, όταν το ArkAgent είναι ανοιχτό.",
+  "Only an owner or admin can download the package or change the order.":
+    "Μόνο ιδιοκτήτης ή διαχειριστής μπορεί να κατεβάσει το πακέτο ή να αλλάξει την παραγγελία.",
+  "Download the package": "Λήψη του πακέτου",
+  "Each download is in the audit log. Names can remain in it. Delete your copy when the training ends, and never give it to an agent that can reach our systems.":
+    "Κάθε λήψη γράφεται στο αρχείο ενεργειών. Μπορεί να περιέχει ονόματα. Διαγράψτε το αντίγραφό σας όταν λήξει η εκπαίδευση και μην το δώσετε ποτέ σε βοηθό που έχει πρόσβαση στα συστήματά μας.",
+  "Agreed to": "Συμφωνήθηκε",
+  wording: "διατύπωση",
+  "Two trainings are being paid at once: cancel one and refund it.":
+    "Πληρώνονται δύο εκπαιδεύσεις ταυτόχρονα: ακυρώστε τη μία και επιστρέψτε τα χρήματα.",
+  "Cancel or refund the subscription": "Ακύρωση ή επιστροφή χρημάτων",
+  "Delete the package, the goal and the context for good":
+    "Οριστική διαγραφή του πακέτου, του στόχου και των στοιχείων επιχείρησης",
+  "Not deleted: the package store could not be reached.":
+    "Δεν διαγράφηκε: ο χώρος αποθήκευσης των πακέτων δεν ήταν διαθέσιμος.",
   // Live chat (19 Dec 2026).
   "Live chat": "Ζωντανή συνομιλία",
   "No chats.": "Δεν υπάρχουν συνομιλίες.",

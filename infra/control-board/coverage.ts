@@ -80,6 +80,17 @@ export const TABLES: Record<string, Covered> = {
       "stripe.cancel_now",
     ],
   },
+  training_orders: {
+    page: "training",
+    manage: [
+      "training.write",
+      "stripe.cancel",
+      "stripe.cancel_now",
+      "stripe.resume",
+      "stripe.refund",
+    ],
+    note: '"Train your agents": the order, its payment, its stage and its package. blackark.uk tells the board of each change; the package itself is only on the board, in its private bucket.',
+  },
   support_plans: {
     page: "customer",
     manage: ["stripe.cancel", "stripe.cancel_now", "stripe.resume"],
@@ -185,6 +196,7 @@ export const ORDER_KINDS: Record<string, Covered> = {
   private_server: TABLES.private_servers as Covered,
   subprofiles: TABLES.subprofile_plans as Covered,
   support_247: TABLES.support_plans as Covered,
+  training: TABLES.training_orders as Covered,
 };
 
 /**
@@ -208,6 +220,7 @@ export const PRICES: Record<string, Covered> = {
   phone: { page: "customer", manage: ["stripe.cancel", "stripe.refund"] },
   block: { page: "customer", manage: ["blackark.phone.credit"] },
   number: TABLES.phone_numbers as Covered,
+  training: TABLES.training_orders as Covered,
   agent_annual: ANNUAL_PRICE,
   tiers_annual: ANNUAL_PRICE,
   phone_annual: {
@@ -244,6 +257,7 @@ export const ENDPOINTS: Record<string, Covered> = {
     page: "customer",
     manage: ["blackark.licence.extend", "blackark.licence.cancel"],
   },
+  training: TABLES.training_orders as Covered,
   servers: {
     page: "servers",
     manage: ["blackark.server.attach", "blackark.server.stop"],

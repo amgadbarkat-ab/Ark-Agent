@@ -16,6 +16,7 @@ export const PAGES = {
   servers: "/servers",
   cases: "/cases",
   livechat: "/livechat",
+  training: "/training",
   audit: "/audit",
   accounts: "/accounts",
 } as const;
@@ -60,6 +61,8 @@ export const ACTIONS = [
   "stripe.refund",
   // Support cases (already on the board before 4 Dec).
   "cases.write",
+  // "Train your agents": the stage, the package's download and its deletion (training.ts).
+  "training.write",
 ] as const;
 
 export type ActionId = (typeof ACTIONS)[number];

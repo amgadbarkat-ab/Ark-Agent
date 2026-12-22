@@ -18,6 +18,7 @@ import { servers } from "./routes/servers";
 import { stripeWebhook } from "./routes/stripe";
 import { support } from "./routes/support";
 import { team } from "./routes/team";
+import { training } from "./routes/training";
 import { trial } from "./routes/trial";
 
 export const routes: Record<string, Handler> = {
@@ -37,6 +38,7 @@ export const routes: Record<string, Handler> = {
   "support/replies": replies,
   "support/chat": chat,
   team,
+  training,
   trial,
   renew,
   stripe: stripeWebhook,

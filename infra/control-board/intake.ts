@@ -72,12 +72,14 @@ export async function readSigned(
   request: Request,
   secret: string,
   now: number,
+  /** A training package is larger than everything else (training.ts). */
+  maxBody = MAX_BODY,
 ): Promise<{ json: unknown } | Response> {
   if (request.method !== "POST") return json(405, { error: "POST only." });
-  if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY)
+  if (Number(request.headers.get("content-length") ?? "0") > maxBody)
     return json(413, { error: "Too large." });
-  const body = (await request.text()).slice(0, MAX_BODY + 1);
-  if (body.length > MAX_BODY) return json(413, { error: "Too large." });
+  const body = (await request.text()).slice(0, maxBody + 1);
+  if (body.length > maxBody) return json(413, { error: "Too large." });
   const time = request.headers.get("x-ark-time") ?? "";
   const nonce = request.headers.get("x-ark-nonce") ?? "";
   const signature = Buffer.from(request.headers.get("x-ark-signature") ?? "");
