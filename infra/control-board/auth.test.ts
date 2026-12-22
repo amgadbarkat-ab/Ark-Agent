@@ -361,6 +361,28 @@ describe("a sensitive action needs a fresh check", () => {
     );
   });
 
+  test("a touch is not enough: the passkey must check the person", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    t.clock.now += LATER;
+    const options = await browser.post("/confirm/options", { csrf });
+    expect(JSON.parse(options.text).publicKey.userVerification).toBe(
+      "required",
+    );
+    const touched = await browser.passkeyForm(
+      "/confirm/options",
+      "/confirm?back=%2Faccounts",
+      csrf,
+      (publicKey) => keyOf(t, "maria").signIn(publicKey, { touch: true }),
+      {},
+    );
+    expect(touched.status).toBe(401);
+    expect((await browser.post("/accounts", create(csrf))).location).toBe(
+      "/confirm?back=%2Faccounts",
+    );
+    expect(await accounts(t)).toEqual(["maria"]);
+  });
+
   test("a check's challenge cannot sign anybody in", async () => {
     const t = await setup();
     const { browser, csrf } = await owner(t);
@@ -480,11 +502,19 @@ describe("sessions", () => {
     t.clock.now += MINUTE;
     await refresh(browser, "/customers");
     expect(await looks()).toBe(first + 1);
+    // Another part of the page is a look of its own, and so is a page that does not refresh itself.
+    await refresh(browser, "/customers?plan=trial");
+    expect(await looks()).toBe(first + 2);
+    await t.sql.run(
+      "UPDATE accounts SET role = 'owner' WHERE username = 'maria'",
+    );
+    for (let i = 0; i < 2; i++) await refresh(browser, "/audit");
+    expect(await looks()).toBe(first + 4);
     // Another page asked for with the same header is a look of its own.
     await refresh(browser, "/billing");
-    expect(await looks()).toBe(first + 2);
+    expect(await looks()).toBe(first + 5);
     await browser.get("/customers");
-    expect(await looks()).toBe(first + 3);
+    expect(await looks()).toBe(first + 6);
   });
 
   test("the pages people watch refresh themselves; the audit log, accounts and actions do not", async () => {

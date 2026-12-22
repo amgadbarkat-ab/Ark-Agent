@@ -25,7 +25,13 @@ export type StoredPasskey = {
   signCount: number;
 };
 
-export type Expected = { challenge: string; origin: string; rpId: string };
+export type Expected = {
+  /** Whether the passkey must have checked the person, not only their presence. */
+  person?: boolean;
+  challenge: string;
+  origin: string;
+  rpId: string;
+};
 
 export class PasskeyError extends Error {}
 
@@ -231,6 +237,8 @@ async function checkAuthData(auth: AuthData, expected: Expected) {
   if (!equalBytes(auth.rpIdHash, await sha256(expected.rpId)))
     throw new PasskeyError("wrong relying party");
   if (!(auth.flags & 0x01)) throw new PasskeyError("user not present");
+  if (expected.person && !(auth.flags & 0x04))
+    throw new PasskeyError("person not checked");
 }
 
 // ---- The two ceremonies ------------------------------------------------------------------------
@@ -266,13 +274,20 @@ export function registrationOptions(input: {
   };
 }
 
-/** What `navigator.credentials.get` is given: any of this site's passkeys (discoverable). */
-export function signInOptions(input: { rpId: string; challenge: string }) {
+/**
+ * What `navigator.credentials.get` is given: any of this site's passkeys (discoverable). `person`: the
+ * passkey must check who holds it (a fingerprint, a face or its PIN), not only that somebody touched it.
+ */
+export function signInOptions(input: {
+  rpId: string;
+  challenge: string;
+  person?: boolean;
+}) {
   return {
     challenge: input.challenge,
     rpId: input.rpId,
     timeout: 300_000,
-    userVerification: "preferred",
+    userVerification: input.person ? "required" : "preferred",
   };
 }
 
