@@ -34,6 +34,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
 - The desktop's set-up window and BlackArk's own pages keep the company's typeface.
 
+### The Mac app no longer depends on one kind of build machine
+
+- **The app for Macs with an Apple chip is the same,** and the build now checks that it is. A release builds it on GitHub's Intel Macs, so a shortage of the other kind no longer holds up everybody's installers.
+
 ### Chat with BlackArk, inside the app (v0.1.78)
 
 - **Comes with 24/7 Priority Support.** A customer who pays for that add-on gets a chat icon at the top of the home screen, and Chat with BlackArk in Settings → Help & support. Other customers see that it is part of the add-on.
