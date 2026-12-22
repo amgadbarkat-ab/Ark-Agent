@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The app's type is Inter
+
+- **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
+- The desktop's set-up window and BlackArk's own pages keep the company's typeface.
+
 ### Chat with BlackArk, inside the app (v0.1.78)
 
 - **Comes with 24/7 Priority Support.** A customer who pays for that add-on gets a chat icon at the top of the home screen, and Chat with BlackArk in Settings → Help & support. Other customers see that it is part of the add-on.
