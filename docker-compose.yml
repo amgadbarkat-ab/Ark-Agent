@@ -1,6 +1,8 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    # pgvector/pgvector:pg17, for amd64 and arm64, by its digest (22 Dec 2026): every customer gets the
+    # database this release was tested with, whatever the tag points at later. ci.yml names the same one.
+    image: pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # Off the network the Bots are on, because a Bot's computer is on it and a Bot has a shell.
     #
     # With no `networks:` anywhere, Compose puts every service on one network with DNS by service

@@ -222,7 +222,8 @@ test("provides PostgreSQL with pgvector for local development", () => {
   const compose = composeFile();
 
   expect(compose).toContain("postgres:");
-  expect(compose).toContain("pgvector/pgvector:");
+  // By digest, never by a tag alone: a tag can be moved to other contents after a release.
+  expect(compose).toMatch(/image: pgvector\/pgvector@sha256:[0-9a-f]{64}/);
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${...}` is the fixture — this asserts on unexpanded placeholder text, so a real template would break the test.
   expect(compose).toContain("${POSTGRES_PORT:-5432}:5432");
 });
