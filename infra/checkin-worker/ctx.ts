@@ -57,6 +57,16 @@ export class Db {
     };
   }
 
+  /** Several reads in one go: one query for D1's limit, however many statements. */
+  async readAll(
+    statements: Array<[string, ...Param[]]>,
+  ): Promise<Array<Record<string, unknown>[]>> {
+    const results = await this.d1.batch(
+      statements.map(([query, ...params]) => this.bind(query, params)),
+    );
+    return results.map((result) => result.results as Record<string, unknown>[]);
+  }
+
   /** Several statements, all or none (D1's batch is a transaction). */
   async batch(
     statements: Array<[string, ...Param[]]>,

@@ -39,7 +39,7 @@ export interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-/** `connect()` from `cloudflare:sockets`. */
+/** `connect()` from `cloudflare:sockets` (its module is declared in sockets.d.ts). */
 export type Connect = (
   address: { hostname: string; port: number },
   options?: { secureTransport?: "off" | "on" | "starttls" },

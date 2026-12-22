@@ -58,6 +58,7 @@ const { d1 } = localD1(join(dataDir, "checkins.sqlite"));
 
 const worker = createWorker({
   config: () => loadConfig(),
+  sweepAfterCheckin: true,
   mailer: () => outboxMailer(() => String(loadConfig().mail_outbox_dir ?? "")),
   log: (line) => console.error(line),
 });
@@ -76,7 +77,18 @@ Bun.serve({
         ? undefined
         : await request.arrayBuffer();
     return worker.fetch(
-      new Request(request.url, { method: request.method, headers, body }),
+      // What a front that ends https says, as one.com's does to the PHP; the Worker itself takes the
+      // scheme from its own address or from a signed forward (forwarded.ts), never from a header.
+      new Request(
+        headers.get("x-forwarded-proto") === "https"
+          ? request.url.replace(/^http:/, "https:")
+          : request.url,
+        {
+          method: request.method,
+          headers,
+          body,
+        },
+      ),
       env,
     );
   },

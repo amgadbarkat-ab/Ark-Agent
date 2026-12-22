@@ -42,6 +42,12 @@ function ark_config(string $key, $default = null)
     return array_key_exists($key, $CONFIG) ? $CONFIG[$key] : $default;
 }
 
+// Move 2 (27 Dec 2026): with `forward_to` set, the answer is the Cloudflare Worker's (forward.php).
+if ((string) ark_config('forward_to', '') !== '' && !defined('ARK_STAYS_HERE')) {
+    require __DIR__ . '/forward.php';
+    ark_forward((string) ark_config('forward_to'), (string) ark_config('forward_secret', ''));
+}
+
 function ark_db(): PDO
 {
     static $pdo = null;

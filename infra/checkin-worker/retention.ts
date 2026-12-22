@@ -43,6 +43,49 @@ const latest = (values: Array<number | null>) =>
     null,
   );
 
+/** What each table says about when a customer's service or phone line ended. */
+const READS = {
+  installs: "SELECT customer_id, ends_at, last_seen, phone_line FROM installs",
+  licenses:
+    "SELECT customer_id, status, addons, valid_until, period_end, updated_at FROM licenses WHERE customer_id IS NOT NULL",
+  licences_seen:
+    "SELECT customer_id, valid_until, last_seen FROM licences_seen",
+  selfserve_trials: "SELECT customer_id, until FROM selfserve_trials",
+  phone_accounts:
+    "SELECT customer_id, balance_mils, updated_at FROM phone_accounts",
+  phone_ledger:
+    "SELECT customer_id, MAX(at) AS at FROM phone_ledger GROUP BY customer_id",
+  meter_events:
+    "SELECT customer_id, MAX(at) AS at FROM meter_events GROUP BY customer_id",
+  phone_numbers: "SELECT customer_id, status, updated_at FROM phone_numbers",
+  phone_addons: "SELECT customer_id, status, updated_at FROM phone_addons",
+  subprofile_plans:
+    "SELECT customer_id, status, updated_at FROM subprofile_plans",
+  subprofile_free: "SELECT customer_id, until FROM subprofile_free",
+  support_plans: "SELECT customer_id, status, updated_at FROM support_plans",
+  private_servers:
+    "SELECT customer_id, status, updated_at FROM private_servers",
+  team_asked: "SELECT customer_id, at FROM team_asked",
+  team_bindings: "SELECT customer_id, at FROM team_bindings",
+  team_digests: "SELECT customer_id, at FROM team_digests",
+};
+
+/** The tables that hold something to delete once a customer's service has ended. */
+const OWNERS: Array<keyof typeof READS> = [
+  "installs",
+  "licences_seen",
+  "phone_accounts",
+  "phone_ledger",
+  "meter_events",
+  "phone_numbers",
+  "phone_addons",
+  "subprofile_plans",
+  "subprofile_free",
+  "team_asked",
+  "team_bindings",
+  "team_digests",
+];
+
 export async function retentionSweep(
   ctx: Ctx,
   options: { onlyIfDue: boolean },
@@ -86,94 +129,86 @@ export async function retentionSweep(
       cutoff,
     ],
   ];
-  for (const [query, ...params] of statements) await db.run(query, ...params);
+  await db.batch(statements);
 
-  const customers = await db.all<{ c: string }>(
-    `SELECT customer_id AS c FROM installs UNION SELECT customer_id FROM licences_seen
-     UNION SELECT customer_id FROM phone_accounts UNION SELECT customer_id FROM phone_ledger
-     UNION SELECT customer_id FROM meter_events UNION SELECT customer_id FROM phone_numbers
-     UNION SELECT customer_id FROM phone_addons UNION SELECT customer_id FROM subprofile_plans
-     UNION SELECT customer_id FROM subprofile_free UNION SELECT customer_id FROM team_asked
-     UNION SELECT customer_id FROM team_bindings UNION SELECT customer_id FROM team_digests`,
-  );
-  for (const { c } of customers) {
-    const customer = str(c);
-    const all = (query: string) => db.all<Row>(query, customer);
-    const running = (status: unknown, ...on: string[]) =>
-      on.includes(str(status));
+  // Everything the ends are read from, in one read, then worked out here: D1 counts a batch as one
+  // query, and one query per customer and table would soon pass its limit for a run.
+  const tables = Object.keys(READS) as Array<keyof typeof READS>;
+  const read = await db.readAll(tables.map((table) => [READS[table]]));
+  const byCustomer = new Map<string, Partial<Record<string, Row[]>>>();
+  tables.forEach((table, index) => {
+    for (const row of read[index] ?? []) {
+      const customer = str(row.customer_id);
+      const kept = byCustomer.get(customer) ?? {};
+      const rows = kept[table] ?? [];
+      rows.push(row);
+      kept[table] = rows;
+      byCustomer.set(customer, kept);
+    }
+  });
+
+  const deletes: Array<[string, ...Param[]]> = [];
+  const forget = (customer: string, names: string[]) => {
+    for (const name of names)
+      deletes.push([`DELETE FROM ${name} WHERE customer_id = ?`, customer]);
+  };
+  const running = (status: unknown, ...on: string[]) =>
+    on.includes(str(status));
+  for (const [customer, kept] of byCustomer) {
+    // Licence rows, support plans and servers alone keep nothing else to delete.
+    if (!OWNERS.some((table) => kept[table])) continue;
+    const rows = (table: keyof typeof READS): Row[] => kept[table] ?? [];
 
     // The phone line's end (4).
     const phoneEnds: Array<number | null> = [];
-    for (const row of await all(
-      "SELECT status, updated_at FROM phone_addons WHERE customer_id = ?",
-    )) {
+    for (const row of rows("phone_addons"))
       phoneEnds.push(
         running(row.status, "active", "past_due")
           ? now
           : when(row.updated_at, now),
       );
-    }
-    for (const row of await all(
-      "SELECT status, valid_until, updated_at FROM licenses WHERE customer_id = ? AND (',' || addons || ',') LIKE '%,phone,%'",
-    )) {
-      phoneEnds.push(
-        running(row.status, "active", "past_due")
-          ? now
-          : when(row.valid_until, when(row.updated_at, now)),
-      );
-    }
-    for (const row of await all(
-      "SELECT status, updated_at FROM phone_numbers WHERE customer_id = ?",
-    )) {
+    for (const row of rows("licenses"))
+      if (
+        str(row.addons ?? "")
+          .split(",")
+          .includes("phone")
+      )
+        phoneEnds.push(
+          running(row.status, "active", "past_due")
+            ? now
+            : when(row.valid_until, when(row.updated_at, now)),
+        );
+    for (const row of rows("phone_numbers"))
       phoneEnds.push(
         row.status !== "cancelled" ? now : when(row.updated_at, now),
       );
-    }
-    for (const row of await all(
-      "SELECT last_seen FROM installs WHERE customer_id = ? AND phone_line = 1",
-    )) {
-      phoneEnds.push(when(row.last_seen, now));
-    }
+    for (const row of rows("installs"))
+      if (intOf(row.phone_line ?? 0) === 1)
+        phoneEnds.push(when(row.last_seen, now));
     let balance = 0;
-    for (const row of await all(
-      "SELECT balance_mils, updated_at FROM phone_accounts WHERE customer_id = ?",
-    )) {
+    for (const row of rows("phone_accounts")) {
       balance = intOf(row.balance_mils);
       phoneEnds.push(when(row.updated_at, now));
     }
-    for (const row of await all(
-      "SELECT MAX(at) AS at FROM phone_ledger WHERE customer_id = ?",
-    ))
-      phoneEnds.push(when(row.at));
-    for (const row of await all(
-      "SELECT MAX(at) AS at FROM meter_events WHERE customer_id = ?",
-    ))
+    for (const row of [...rows("phone_ledger"), ...rows("meter_events")])
       phoneEnds.push(when(row.at));
     const phoneEnd = latest(phoneEnds);
-    if (phoneEnd !== null && phoneEnd < cutoff && balance <= 0) {
-      for (const table of [
+    if (phoneEnd !== null && phoneEnd < cutoff && balance <= 0)
+      forget(customer, [
         "phone_accounts",
         "phone_ledger",
         "meter_events",
         "phone_numbers",
         "phone_addons",
-      ]) {
-        await db.run(`DELETE FROM ${table} WHERE customer_id = ?`, customer);
-      }
-    }
+      ]);
 
     // The customer's service end (5).
     const ends: Array<number | null> = [
       phoneEnd !== null && balance > 0 ? now : phoneEnd,
     ];
-    for (const row of await all(
-      "SELECT ends_at, last_seen FROM installs WHERE customer_id = ?",
-    )) {
+    for (const row of rows("installs"))
       ends.push(when(row.ends_at), when(row.last_seen, now));
-    }
-    for (const row of await all(
-      "SELECT status, valid_until, period_end, updated_at FROM licenses WHERE customer_id = ?",
-    )) {
+    for (const row of rows("licenses"))
       ends.push(
         running(row.status, "active", "past_due")
           ? now
@@ -182,48 +217,27 @@ export async function retentionSweep(
               when(row.period_end, when(row.updated_at, now)),
             ),
       );
-    }
-    for (const row of await all(
-      "SELECT valid_until, last_seen FROM licences_seen WHERE customer_id = ?",
-    )) {
+    for (const row of rows("licences_seen"))
       ends.push(when(row.valid_until), when(row.last_seen, now));
-    }
-    for (const row of await all(
-      "SELECT until FROM selfserve_trials WHERE customer_id = ?",
-    ))
-      ends.push(when(row.until));
-    for (const row of await all(
-      "SELECT status, updated_at FROM subprofile_plans WHERE customer_id = ?",
-    )) {
+    for (const row of rows("selfserve_trials")) ends.push(when(row.until));
+    for (const row of rows("subprofile_plans"))
       ends.push(
         running(row.status, "active", "checkout")
           ? now
           : when(row.updated_at, now),
       );
-    }
-    for (const row of await all(
-      "SELECT until FROM subprofile_free WHERE customer_id = ?",
-    ))
-      ends.push(when(row.until));
-    for (const row of await all(
-      "SELECT status, updated_at FROM support_plans WHERE customer_id = ?",
-    )) {
+    for (const row of rows("subprofile_free")) ends.push(when(row.until));
+    for (const row of [...rows("support_plans"), ...rows("private_servers")])
       ends.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
-    }
-    for (const row of await all(
-      "SELECT status, updated_at FROM private_servers WHERE customer_id = ?",
-    )) {
-      ends.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
-    }
-    for (const table of ["team_asked", "team_bindings", "team_digests"]) {
-      for (const row of await all(
-        `SELECT at FROM ${table} WHERE customer_id = ?`,
-      ))
-        ends.push(when(row.at, now));
-    }
-    const serviceEnd = latest(ends);
-    if (serviceEnd !== null && serviceEnd < cutoff) {
-      for (const table of [
+    for (const row of [
+      ...rows("team_asked"),
+      ...rows("team_bindings"),
+      ...rows("team_digests"),
+    ])
+      ends.push(when(row.at, now));
+    const end = latest(ends);
+    if (end !== null && end < cutoff)
+      forget(customer, [
         "installs",
         "licences_seen",
         "subprofile_plans",
@@ -232,9 +246,7 @@ export async function retentionSweep(
         "team_bindings",
         "team_digests",
         "team_changes",
-      ]) {
-        await db.run(`DELETE FROM ${table} WHERE customer_id = ?`, customer);
-      }
-    }
+      ]);
   }
+  if (deletes.length > 0) await db.batch(deletes);
 }

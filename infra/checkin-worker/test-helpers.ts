@@ -34,6 +34,7 @@ export function testWorker(config: Record<string, unknown>) {
     config: () => config,
     mailer: () => ({ send: async (m) => void mail.push(m) }),
     now: () => clock.now,
+    sweepAfterCheckin: true,
     log: () => undefined,
   });
   const env: Env = { DB: d1 };

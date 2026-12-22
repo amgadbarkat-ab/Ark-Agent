@@ -37,8 +37,8 @@ console.log(JSON.stringify({
   trialCode: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: "demo-shop", nonce: "trial-nonce-1", action: "trial", plan: "team", until: "2099-01-01T00:00:00Z", issuedAt: "2026-12-15T00:00:00Z" })); return { kind: "code", payload: p, signature: signText(privateKey, p) }; })(),
 }));
 TS
-cp "$work/sign.ts" "$repo/.checkin-sign.ts"
-keys="$(cd "$repo" && bun .checkin-sign.ts)"; rm -f "$repo/.checkin-sign.ts"
+cp "$work/sign.ts" "$repo/.checkin-sign.$$.ts"
+keys="$(cd "$repo" && bun .checkin-sign.$$.ts)"; rm -f "$repo/.checkin-sign.$$.ts"
 json() { php -r '$d = json_decode($argv[1], true); echo json_encode($d[$argv[2]]);' "$keys" "$1"; }
 public_key="$(php -r '$d = json_decode($argv[1], true); echo $d["publicKey"];' "$keys")"
 
@@ -253,13 +253,20 @@ http_response_code(201);
 echo '{"case":7}';
 BOARD
 php -S "127.0.0.1:18767" "$work/board/router.php" >/dev/null 2>&1 & board_pid=$!
-trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 port=18765
 # The twin test (Move 2): CHECKIN_TARGET=worker runs every check below against the Cloudflare Worker
 # (infra/checkin-worker), served by its harness on the same port, with the same config.php and the
 # same SQLite file; anything else runs them against this PHP. Both must pass the same checks.
-if [[ "${CHECKIN_TARGET:-php}" == worker ]]; then
+# CHECKIN_TARGET=forward is what customers meet after the move: the PHP passes every request on to the
+# Worker (forward.php), and the same checks must pass through it.
+if [[ "${CHECKIN_TARGET:-php}" == forward ]]; then
+  php -r '$c = require $argv[1]; $c["forward_to"] = "http://127.0.0.1:18764"; $c["forward_secret"] = "forward-secret-for-tests-0123456789abcdef"; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php"
+  (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" 18764) >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & twin=$!
+  for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18764/checkin/" -o /dev/null && break; sleep 0.1; done
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+elif [[ "${CHECKIN_TARGET:-php}" == worker ]]; then
   (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" "$port") >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & server=$!
 else
   # The tests change config.php while it runs: opcache must see that at once.
@@ -1725,7 +1732,7 @@ LICENCE_SIGNING_KEY="$signer_seed" CALLER_SECRET="$signer_secret" ADMIN_TOKEN="$
   STRIPE_PRICES="$(php -r '$c = require $argv[1]; echo json_encode($c["stripe_prices"]);' "$work/checkin/config.php")" \
   RENEW_URL='https://blackark.example/checkin/renew/' LEGACY_PUBLIC_KEYS="$license_public" \
   bun "$repo/infra/licence-signer/local.ts" 18768 "$work/signer" > "$work/signer/out.log" 2>&1 & signer_pid=$!
-trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18768/health" -o /dev/null && break; sleep 0.1; done
 sig_key() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT license_key FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1"; }
 sig_col() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT " . $argv[3] . " FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1" "$2"; }

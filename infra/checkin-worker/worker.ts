@@ -1,13 +1,15 @@
 /**
- * blackark.uk's check-in on Cloudflare (Move 2; Amgad's yes on 16 Dec 2026, #149): the Worker on the
- * route `blackark.uk/checkin/*`, answering every address the PHP on one.com answered, the same way,
- * so installed apps, the phone relay, Stripe and the Control Board change nothing.
+ * blackark.uk's check-in on Cloudflare (Move 2; Amgad's yes on 16 Dec 2026, #149): it answers
+ * every address the PHP on one.com answered, the same way, so installed apps, the phone relay, Stripe
+ * and the Control Board change nothing. blackark.uk's DNS stays at one.com (Amgad, 19 Dec 2026), whose
+ * forward.php passes each request on (forwarded.ts).
  *
  * `createWorker` takes what differs between Cloudflare and the tests (the mail server's socket);
  * main.ts is the entry point wrangler.toml names.
  */
 import { BRAND } from "./brand.gen";
 import { type Config, Ctx, type Handler } from "./ctx";
+import { type Caller, forwardedCaller } from "./forwarded";
 import { type Mailer, NO_MAILER, smtpMailer } from "./mail";
 import { retentionSweep } from "./retention";
 import { routes } from "./routes";
@@ -50,6 +52,8 @@ export const SECRETS: Record<string, string> = {
   TRIAL_CODE_SECRET: "trial_code_secret",
   // The self-serve trial's own key: it signs only 7-day Ark Team trials (lib.ts selfserveShapeOk).
   SELFSERVE_TRIAL_SECRET_KEY: "selfserve_trial_secret_key",
+  // Signs who really asked, on a request one.com passes on (forwarded.ts). Opens nothing else.
+  FORWARD_SECRET: "forward_secret",
   // The licence signer's CALLER_SECRET and ADMIN_TOKEN.
   SIGNER_SECRET: "signer_secret",
   SIGNER_ADMIN_TOKEN: "signer_admin_token",
@@ -80,7 +84,12 @@ export type Platform = {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
   log?: (line: string) => void;
+  /** The PHP has no cron, so it also sweeps after a check-in, once an hour; the twin does the same. */
+  sweepAfterCheckin?: boolean;
 };
+
+/** Larger than anything an endpoint takes (admin and board uploads included). */
+const MAX_BODY = 4 * 1024 * 1024;
 
 function brand(name: string): Response {
   const file = Object.hasOwn(BRAND, name) ? BRAND[name] : undefined;
@@ -107,8 +116,9 @@ export function route(pathname: string): { handler?: Handler; brand?: string } {
 }
 
 export function createWorker(platform: Platform = {}) {
-  const contextFor = (request: Request, env: Env): Ctx => {
-    const config = platform.config ? platform.config(env) : configFromEnv(env);
+  const settings = (env: Env) =>
+    platform.config ? platform.config(env) : configFromEnv(env);
+  const contextFor = (config: Config, env: Env, caller: Caller): Ctx => {
     const log = platform.log ?? ((line: string) => console.log(line));
     const signer = makeSigner({
       config,
@@ -127,14 +137,11 @@ export function createWorker(platform: Platform = {}) {
             password: env.SMTP_PASSWORD ?? "",
           })
         : NO_MAILER;
-    const url = new URL(request.url);
     return new Ctx({
       config,
       db: env.DB,
-      ip: request.headers.get("cf-connecting-ip") ?? "",
-      secure:
-        url.protocol === "https:" ||
-        request.headers.get("x-forwarded-proto") === "https",
+      ip: caller.ip,
+      secure: caller.secure,
       signer,
       mailer,
       fetch: platform.fetch,
@@ -156,11 +163,39 @@ export function createWorker(platform: Platform = {}) {
           status: 404,
           headers: { "Content-Type": "text/plain" },
         });
-      const ctx = contextFor(request, env);
+      const config = settings(env);
+      let caller: Caller = {
+        ip: request.headers.get("cf-connecting-ip") ?? "",
+        secure: new URL(request.url).protocol === "https:",
+      };
+      let asked = request;
+      if (request.headers.has("x-ark-forward-signature")) {
+        if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY)
+          return new Response("", { status: 413 });
+        const body = new Uint8Array(await request.arrayBuffer());
+        const secret = config.forward_secret;
+        const forwarded = await forwardedCaller(
+          request,
+          body,
+          typeof secret === "string" ? secret : "",
+          platform.now?.() ?? Math.floor(Date.now() / 1000),
+        );
+        if (forwarded === "refused") return new Response("", { status: 403 });
+        if (forwarded !== "direct") caller = forwarded;
+        asked = new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: ["GET", "HEAD"].includes(request.method) ? undefined : body,
+        });
+      }
+      const ctx = contextFor(config, env, caller);
       try {
-        const response = await found.handler(request, ctx);
-        // The once-an-hour sweep rides on check-ins too, as on one.com (retention.ts).
-        if (found.handler === routes[""] && response.status === 204) {
+        const response = await found.handler(asked, ctx);
+        if (
+          platform.sweepAfterCheckin &&
+          found.handler === routes[""] &&
+          response.status === 204
+        ) {
           const sweep = retentionSweep(ctx, { onlyIfDue: true }).catch(
             (error) =>
               ctx.log(
@@ -185,7 +220,7 @@ export function createWorker(platform: Platform = {}) {
       env: Env,
       context?: ExecutionContext,
     ): Promise<void> {
-      const ctx = contextFor(new Request("https://blackark.uk/checkin/"), env);
+      const ctx = contextFor(settings(env), env, { ip: "", secure: true });
       const work = retentionSweep(ctx, { onlyIfDue: false });
       if (context) context.waitUntil(work);
       await work;
