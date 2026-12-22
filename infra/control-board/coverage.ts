@@ -152,6 +152,18 @@ export const TABLES: Record<string, Covered> = {
     internal: "When the one-week deletion after a service ends last ran.",
   },
   stripe_events: { internal: "Stripe events already handled, by id." },
+  admin_sessions: {
+    internal:
+      "Sign-ins to the old staff page, whose work this board does (the Worker only).",
+  },
+  stripe_events_open: {
+    internal:
+      "Stripe events whose handling has started and not finished (the Worker only).",
+  },
+  topup_open: {
+    internal:
+      "Automatic top-ups started with no invoice at Stripe yet (the Worker only).",
+  },
   meter_events: {
     internal: "Phone minutes waiting to be sent to Stripe's meters.",
   },
