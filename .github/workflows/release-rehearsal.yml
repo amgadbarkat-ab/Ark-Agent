@@ -1,0 +1,20 @@
+name: Release rehearsal
+
+# On its own branch only: the release's own build steps on all three platforms, with two made-up
+# fingerprints. It holds no secrets and publishes nothing; the apps it makes would refuse every download.
+on:
+  push:
+    branches: [claude/release-rehearsal]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      channel: release
+      source_sha256: 99664c8cae194981e5a5680b09c69014da5e9a599c8e836942466f1191e5d31c
+      images_sha256: c6fbd220627dc3840bfd6d80c03e1ab8b4888fa5900ccbb17b39f3c1b95c3140
+    permissions:
+      contents: read
