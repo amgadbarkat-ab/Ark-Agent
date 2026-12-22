@@ -357,6 +357,23 @@ describe("a flood", () => {
     expect((await write("y", { customerId: "other-shop" })).status).toBe(200);
   });
 
+  test("before activation, one stranger cannot use up everybody's hour", async () => {
+    const { t, write } = await setup();
+    const early = { customerId: "unverified", plan: "none" };
+    const strangers = [randomUUID(), randomUUID(), randomUUID()];
+    let taken = 0;
+    for (let round = 0; round < 5; round++) {
+      for (const installId of strangers)
+        for (let i = 0; i < 20; i++)
+          if ((await write("x", { ...early, installId })).status === 200)
+            taken += 1;
+      t.clock.now += 11 * 60_000;
+    }
+    expect(taken).toBe(120);
+    const someone = { ...early, installId: randomUUID() };
+    expect((await write("I need help", someone)).status).toBe(200);
+  });
+
   test("many messages in a waiting chat are one notice, and an hour has a ceiling", async () => {
     const { t, write, hooks } = await setup();
     for (let i = 0; i < 10; i++) await write(`n${i}`);

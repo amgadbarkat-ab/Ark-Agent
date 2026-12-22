@@ -47,6 +47,8 @@ const MAX_CHATS_UNVERIFIED = 2;
 const MAX_CUSTOMER_CHATS_PER_DAY = 30;
 const MAX_UNVERIFIED_PER_DAY = 100;
 const MAX_CUSTOMER_MESSAGES_PER_HOUR = 200;
+/** Before activation the customer id is shared, so the hour is counted for each install instead. */
+const MAX_UNVERIFIED_MESSAGES_PER_HOUR = 40;
 /** Notices to the support bot in an hour, and its answers, in one chat and in all. */
 const MAX_NOTICES_PER_HOUR = 60;
 const MAX_ANSWERS_PER_HOUR = 120;
@@ -185,6 +187,7 @@ async function takeMessage(
   again = false,
 ): Promise<Taken> {
   const at = new Date(now).toISOString();
+  const unverified = asked.customerId === UNVERIFIED_CUSTOMER;
   // The same message again (the app heard no answer the first time): it is where it was.
   const before = await sql.first<Chat>(
     `SELECT c.* FROM chats c JOIN chat_messages m ON m.chat_id = c.id
@@ -197,7 +200,6 @@ async function takeMessage(
   if (before) return { chat: before, tell: false };
   let chat = await chatOf(sql, asked);
   if (!chat || chat.status === "closed") {
-    const unverified = asked.customerId === UNVERIFIED_CUSTOMER;
     const since = new Date(now - DAY_MS).toISOString();
     // Counted and opened in one statement, so two at once cannot both be the last allowed; the
     // unique index keeps one open chat per person.
@@ -232,7 +234,8 @@ async function takeMessage(
        SELECT id, ?, ?, 'customer', 'customer', ? FROM chats WHERE id = ? AND status = 'open'
           AND (SELECT COUNT(*) FROM chat_messages WHERE chat_id = ? AND sender = 'customer' AND at > ?) < ?
           AND (SELECT COUNT(*) FROM chat_messages m JOIN chats c ON c.id = m.chat_id
-                WHERE c.customer_id = ? AND m.sender = 'customer' AND m.at > ?) < ?`,
+                WHERE c.customer_id = ? AND (? = 0 OR c.install_id = ?)
+                  AND m.sender = 'customer' AND m.at > ?) < ?`,
       asked.message.id,
       at,
       asked.message.text,
@@ -241,8 +244,12 @@ async function takeMessage(
       new Date(now - BURST_MS).toISOString(),
       MAX_BURST,
       asked.customerId,
+      unverified ? 1 : 0,
+      asked.installId,
       new Date(now - HOUR_MS).toISOString(),
-      MAX_CUSTOMER_MESSAGES_PER_HOUR,
+      unverified
+        ? MAX_UNVERIFIED_MESSAGES_PER_HOUR
+        : MAX_CUSTOMER_MESSAGES_PER_HOUR,
     ],
     [
       `UPDATE chats SET notified_at = CASE WHEN waiting = 1 THEN notified_at END, waiting = 1,

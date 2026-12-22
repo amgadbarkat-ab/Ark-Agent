@@ -174,8 +174,44 @@ export class Ctx {
       this.text("buy_link_secret") ||
       this.text("relay_secret") ||
       this.text("admin_password_hash");
-    return `ip:${await hmacHex(key, this.ip)}`;
+    return `ip:${await hmacHex(key, addressNet(this.ip))}`;
   }
+}
+
+/**
+ * ark_address_net: what a limit per address counts by. An IPv4 address as it is, and an IPv6 address by
+ * its network (its first 64 bits), since one line has a whole network of them.
+ */
+export function addressNet(address: string): string {
+  if (!address.includes(":")) return address;
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(address);
+  const text = v4
+    ? `${v4[1]}${((Number(v4[2]) << 8) | Number(v4[3])).toString(16)}:${((Number(v4[4]) << 8) | Number(v4[5])).toString(16)}`
+    : address;
+  const halves = text.split("::");
+  const groups = (part: string | undefined) => (part ? part.split(":") : []);
+  const head = groups(halves[0]);
+  const tail = groups(halves[1]);
+  const gap = 8 - head.length - tail.length;
+  const all =
+    halves.length === 1
+      ? head
+      : [...head, ...Array<string>(Math.max(0, gap)).fill("0"), ...tail];
+  if (
+    halves.length > 2 ||
+    all.length !== 8 ||
+    (halves.length === 2 && gap < 1) ||
+    !all.every((group) => /^[0-9a-f]{1,4}$/i.test(group))
+  )
+    return address;
+  const hex = all.map((group) => group.toLowerCase().padStart(4, "0"));
+  if (hex.slice(0, 6).join("") === `${"0".repeat(20)}ffff`) {
+    const [high, low] = hex.slice(6).map((group) => Number.parseInt(group, 16));
+    return [high, low]
+      .flatMap((pair) => [(pair as number) >> 8, (pair as number) & 255])
+      .join(".");
+  }
+  return `${hex.slice(0, 4).join("")}/64`;
 }
 
 // ---- Answers --------------------------------------------------------------------------------------
