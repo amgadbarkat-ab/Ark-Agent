@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
+
+- **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
+- **Pages bring themselves up to date once a minute,** and never while you type. An open page does not keep you signed in: when the time is up it leads to the sign-in.
+- **A change to a customer, a payment, an account or a training order asks for your passkey again** when your last check is more than 15 minutes old. Support cases and live chat do not.
+
 ### Train your agents (v0.1.78; built, not switched on)
 
 - **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.

@@ -259,6 +259,12 @@ export const EL: Record<string, string> = {
   "The form expired. Please try again.": "Η φόρμα έληξε. Δοκιμάστε ξανά.",
   "Your session ended. Please sign in again.":
     "Η σύνδεσή σας έληξε. Συνδεθείτε ξανά.",
+  "Confirm it is you": "Επιβεβαιώστε ότι είστε εσείς",
+  "This action needs a fresh check, because your last one is more than 15 minutes old. Nothing has been changed yet. After it you go back to the page, where you press the button again.":
+    "Αυτή η ενέργεια χρειάζεται νέο έλεγχο, γιατί ο τελευταίος έγινε πριν από περισσότερα από 15 λεπτά. Δεν έχει αλλάξει τίποτα ακόμη. Μετά επιστρέφετε στη σελίδα και πατάτε ξανά το κουμπί.",
+  "Confirm with a passkey": "Επιβεβαίωση με passkey",
+  Confirm: "Επιβεβαίωση",
+  "Go back without doing it": "Επιστροφή χωρίς την ενέργεια",
   "Set up your account": "Ρύθμιση λογαριασμού",
   "Add this key to your authenticator app (time-based, 6 digits, 30 seconds):":
     "Προσθέστε αυτό το κλειδί στην εφαρμογή επαλήθευσης (με βάση τον χρόνο, 6 ψηφία, 30 δευτερόλεπτα):",

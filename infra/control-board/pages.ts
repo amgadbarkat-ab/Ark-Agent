@@ -22,6 +22,8 @@ import type { BillingSnapshot, StripeSubscription } from "./stripe";
 import type { CustomerRow, Overview, TimelineEvent } from "./summary";
 
 export type Frame = {
+  /** The page brings itself up to date (refresh.js). */
+  refreshes?: boolean;
   lang: Lang;
   path: string;
   account: Account | null;
@@ -117,6 +119,7 @@ export function layout(frame: Frame, title: string, body: Html): string {
 <h1>${title}</h1>
 ${body}
 </main>
+${frame.refreshes && frame.account ? html`<script src="/refresh.js" defer></script>` : ""}
 </body>
 </html>`}`;
 }
@@ -210,6 +213,57 @@ ${options.username ? html`<p>${t(l, "Account")}: <strong>${options.username}</st
 ${passkey ? html`<script src="/webauthn.js" defer></script>` : ""}`,
   );
 }
+
+/** Before a sensitive action, when the last proof of who this is is more than 15 minutes old. */
+export function confirmPage(
+  frame: Frame,
+  back: string,
+  mode: FirstFactor,
+  error?: string,
+): string {
+  const l = frame.lang;
+  const passkey = mode === "passkey";
+  return layout(
+    frame,
+    t(l, "Confirm it is you"),
+    html`${notice(error)}
+<p>${t(l, "This action needs a fresh check, because your last one is more than 15 minutes old. Nothing has been changed yet. After it you go back to the page, where you press the button again.")}</p>
+<form method="post" action="/confirm?back=${encodeURIComponent(back)}" class="stack"${passkey ? html` data-passkey="/confirm/options" data-ceremony="sign-in"` : ""}>
+  <input type="hidden" name="csrf" value="${frame.csrf ?? ""}">
+  ${passkey ? passkeyFields() : codeField(l)}
+  ${passkey ? html`<p class="error" data-passkey-status hidden>${t(l, "The passkey did not work. Try again.")}</p>` : ""}
+  <button type="submit">${passkey ? t(l, "Confirm with a passkey") : t(l, "Confirm")}</button>
+  <a href="${back}">${t(l, "Go back without doing it")}</a>
+</form>
+${passkey ? html`<script src="/webauthn.js" defer></script>` : ""}`,
+  );
+}
+
+/**
+ * Brings the page up to date once a minute while it is on screen. It waits while somebody types, has a
+ * form changed, or has the keyboard inside the page, and while a list is open. When the session has
+ * ended the page is loaded again, which leads to the sign-in: nothing stays on the screen.
+ */
+export const REFRESH_SCRIPT = `"use strict";
+(() => {
+  const main = document.querySelector("main");
+  if (!main) return;
+  let changed = false;
+  let last = null;
+  main.addEventListener("input", () => { changed = true; });
+  setInterval(async () => {
+    if (document.hidden || changed || main.contains(document.activeElement) || main.querySelector("details[open]") || String(getSelection())) return;
+    try {
+      const answer = await fetch(location.href, { headers: { "x-board-refresh": "1" }, credentials: "same-origin", redirect: "manual" });
+      if (answer.type === "opaqueredirect" || answer.status === 401 || answer.status === 403) return location.reload();
+      if (!answer.ok) return;
+      const fresh = new DOMParser().parseFromString(await answer.text(), "text/html").querySelector("main");
+      if (!fresh || changed || main.contains(document.activeElement)) return;
+      if (fresh.innerHTML !== last) { last = fresh.innerHTML; main.replaceChildren(...fresh.childNodes); }
+    } catch {}
+  }, 60000);
+})();
+`;
 
 export function setupPage(
   frame: Frame,

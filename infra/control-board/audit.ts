@@ -205,3 +205,20 @@ export async function verifyAuditPart(
     last: tail ? { id: tail.id, hash: tail.hash } : from,
   };
 }
+
+/** Whether this person's look at `target` is already among the newest rows, since `since`. */
+export async function viewedSince(
+  sql: Sql,
+  actor: string,
+  target: string | null,
+  since: number,
+): Promise<boolean> {
+  return (
+    (await sql.first(
+      "SELECT 1 AS yes FROM (SELECT actor, action, target, at FROM audit ORDER BY id DESC LIMIT 500) WHERE actor = ? AND action = 'view' AND target IS ? AND at >= ? LIMIT 1",
+      actor,
+      target,
+      new Date(since).toISOString(),
+    )) !== null
+  );
+}

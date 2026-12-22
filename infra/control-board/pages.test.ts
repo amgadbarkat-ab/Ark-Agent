@@ -443,7 +443,10 @@ describe("every page", () => {
         "frame-ancestors 'none'",
       );
       expect(page.response.headers.get("cache-control")).toBe("no-store");
-      expect(page.text).not.toMatch(/<script/i);
+      // Only the board's own refresh.js, from its own file: never a script written into the page.
+      expect(
+        page.text.replace('<script src="/refresh.js" defer></script>', ""),
+      ).not.toMatch(/<script/i);
     }
   });
 

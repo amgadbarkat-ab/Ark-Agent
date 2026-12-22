@@ -51,6 +51,11 @@ export const SCHEMA: string[] = [
     created_at INTEGER NOT NULL,
     last_seen INTEGER NOT NULL
   )`,
+  // When a session's person last proved again who they are (a table of its own: `migrate` only adds).
+  `CREATE TABLE IF NOT EXISTS session_checks (
+    token_hash TEXT PRIMARY KEY REFERENCES sessions (token_hash) ON DELETE CASCADE,
+    at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS setup_links (
     token_hash TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
