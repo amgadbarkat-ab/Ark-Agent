@@ -30,11 +30,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Comes with 24/7 Priority Support.** A customer who pays for that add-on gets a chat icon at the top of the home screen, and Chat with BlackArk in Settings → Help & support. Other customers see that it is part of the add-on.
 - **BlackArk's AI assistant answers, day and night.** The app says that it is not a person, and marks its answers.
-- **A person answers where the assistant cannot.** The assistant hands the chat over, and a message with no answer for 10 minutes becomes an urgent support request by itself. BlackArk's answers show in the same chat.
+- **A person answers where the assistant cannot, or when you ask for one.** "Ask for a person" is in the chat window. The assistant can hand the chat over too, and a message with no answer for 10 minutes becomes an urgent support request by itself. BlackArk's answers show in the same chat.
+- **You can always read your chat,** and write to the person who has it, even if a payment fails or the chat is switched off meanwhile.
 - **Before your first message the app says what goes to BlackArk:** your words, your language, the customer id, this computer's random id and the app version. Never your conversations, mail, files or keys. Only you see your chat, not your colleagues.
 - **Chats are deleted 1 week after they are closed.** The privacy notice lists the chat.
 - **Not open yet:** the chat stays hidden until BlackArk's assistant is connected and approved. Write to BlackArk works as before, for everyone.
-- **For BlackArk:** the Control Board's Live chat page shows every chat. Staff read it, close it or take it over as a support case. blackark.uk checks that 24/7 support is paid on every message, and one setting there (`chat_open`) opens and closes the chat.
+- **For BlackArk:** the Control Board's Live chat page shows every chat. Staff read it, close it or take it over as a support case; the case page shows the conversation, and a case is not solved over a message nobody read. The email that a person is needed is sent again until it goes out. blackark.uk checks that 24/7 support is paid on every message, and one setting there (`chat_open`) opens and closes the chat.
 
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 

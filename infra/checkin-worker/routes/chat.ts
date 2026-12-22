@@ -1,8 +1,10 @@
 /**
- * POST /checkin/support/chat/ (support/chat/index.php): the app's live support chat, only for customers
- * who pay for 24/7 Priority Support and only while `chat_open` is true. The same proof as a support
- * request; then the board's answer for that one person's chat, trimmed to what the app shows. Nothing
- * of the chat is kept here: only the limits, for an hour.
+ * POST /checkin/support/chat/ (support/chat/index.php): the app's live support chat, with the same
+ * proof as a support request. A new chat starts only while `chat_open` is true and only for customers
+ * who pay for 24/7 Priority Support; the board hears that as `open`. Reading a chat, and writing to
+ * the person who has it, always go on, so nobody loses an answer when a payment fails or the chat is
+ * switched off. The board's answer is trimmed to what the app shows, and nothing of the chat is kept
+ * here: only the limits, for an hour.
  */
 import { bodyText, type Ctx, JSON_HEADERS, json, NO_INDEX } from "../ctx";
 import {
@@ -34,8 +36,6 @@ const matches = (value: unknown, pattern: RegExp): value is string =>
 
 export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   if (request.method !== "POST") return reply(405, { error: "POST only." });
-  if (ctx.cfg<unknown>("chat_open", false) !== true)
-    return reply(503, { error: "The chat is not open." });
   const intakeUrl = ctx.text("intake_url");
   const chatUrl = intakeUrl.replace(/\/intake\/app$/, "/intake/chat");
   if (
@@ -50,6 +50,7 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   if (!isArray(input)) return reply(400, { error: "Not JSON." });
   const { customerId: customer, installId: install, person, language } = input;
   const message = input.message ?? null;
+  const handOver = input.handOver ?? false;
   const text = isArray(message) ? message.text : null;
   if (
     !matches(customer, CUSTOMER_ID) ||
@@ -57,6 +58,7 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
     !matches(person, /^[0-9a-f]{32,64}$/) ||
     !matches(input.appVersion, /^[0-9A-Za-z.+-]{1,40}$/) ||
     (language !== "el" && language !== "en") ||
+    typeof handOver !== "boolean" ||
     (message !== null &&
       (!isArray(message) ||
         !matches(message.id, INSTALL_ID) ||
@@ -75,8 +77,7 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
     return reply(429, { error: "Too many requests." });
   if (!(await installProofOk(ctx, input.proof ?? null, customer)))
     return reply(403, { error: "Not signed for this customer." });
-  if ((await supportPlanView(ctx, customer))?.status !== "active")
-    return reply(402, { error: "The chat comes with 24/7 Priority Support." });
+  const paid = (await supportPlanView(ctx, customer))?.status === "active";
   const licence = await ctx.db.value(
     "SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1",
     customer,
@@ -94,27 +95,48 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   )
     return reply(429, { error: "Too many requests." });
 
-  const { status, text: answer } = await boardPost(
-    ctx,
-    chatUrl,
-    phpJson(
-      {
-        customerId: customer,
-        installId: install,
-        person,
-        language,
-        plan,
-        appVersion: input.appVersion,
-        message: isArray(message)
-          ? { id: message.id, text: phpTrim(text as string) }
-          : null,
-      },
-      { slashes: true, unicode: true },
-    ),
-    15_000,
-  );
-  // The support bot is not connected there: closed, as if the switch were off.
-  if (status === 503) return reply(503, { error: "The chat is not open." });
+  const open = paid && ctx.cfg<unknown>("chat_open", false) === true;
+  const look = {
+    customerId: customer,
+    installId: install,
+    person,
+    language,
+    plan,
+    appVersion: input.appVersion,
+    open,
+    handOver: false,
+    message: null,
+  };
+  const ask = (more: Row) =>
+    boardPost(
+      ctx,
+      chatUrl,
+      phpJson({ ...look, ...more }, { slashes: true, unicode: true }),
+      15_000,
+    );
+  let status = 0;
+  let answer = "";
+  let mayWrite = open;
+  if (!open && message !== null) {
+    // No new chat for this customer: the message goes on only when the board says that a person has
+    // their chat. Asked first, so a board that does not know this rule never gets the message.
+    ({ status, text: answer } = await ask({}));
+    const seen = status === 200 ? jsonDecode(answer) : null;
+    mayWrite = isArray(seen) && seen.canWrite === true;
+    if (isArray(seen) && !mayWrite) status = 409;
+  }
+  if (mayWrite || message === null)
+    ({ status, text: answer } = await ask({
+      handOver: handOver && open,
+      message: isArray(message)
+        ? { id: message.id, text: phpTrim(text as string) }
+        : null,
+    }));
+  // No new chat can start: without 24/7 support, or while the chat is closed or has no assistant.
+  if (status === 409)
+    return paid
+      ? reply(503, { error: "The chat is not open." })
+      : reply(402, { error: "The chat comes with 24/7 Priority Support." });
   // The board refused this message itself; the same again would not help.
   if (status === 400) return reply(400, { error: "Not a chat message." });
   if (status === 429) return reply(429, { error: "Too many messages." });
@@ -148,6 +170,7 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
           case: isInt(state.case) ? state.case : null,
         }
       : null,
+    canWrite: field(body, "canWrite") === true,
     messages,
   });
 }

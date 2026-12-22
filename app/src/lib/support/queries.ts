@@ -81,6 +81,8 @@ export type SupportChat = {
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
   caseNumber: number | null;
+  /** False: it can be read, and nothing new sent. */
+  canWrite: boolean;
   messages: Array<{
     id: string;
     at: string;
@@ -118,8 +120,8 @@ export function supportChatQueryOptions(
 }
 
 /**
- * Whether the chat is this customer's: open, and with 24/7 Priority Support paid. False when it is
- * not known, so nothing is shown that might not answer.
+ * Whether the chat is shown: open, and with 24/7 Priority Support paid; or while this person has a
+ * chat to read. False when it is not known, so nothing is shown that might not answer.
  */
 export function supportChatAvailableQueryOptions() {
   return queryOptions({

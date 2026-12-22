@@ -33,7 +33,8 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
     if (!String(input).includes("/api/support/chat"))
       return new Response(null, { status: 404 });
     state.asked += 1;
-    if (init?.method === "POST") {
+    if (String(input).endsWith("/chat/person")) more.caseNumber = 12;
+    else if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       state.sent.push(body.id);
       if (!taken.has(body.id)) {
@@ -60,6 +61,7 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
       chat: {
         status: state.messages.length ? "open" : "none",
         caseNumber: null,
+        canWrite: true,
         messages: [...state.messages],
         ...more,
       },
@@ -129,7 +131,7 @@ test("answers say whether the AI assistant or a person wrote them, and are text,
       },
       { id: "r3", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
     ],
-    { caseNumber: 12, status: "closed" },
+    { caseNumber: 12, status: "closed", canWrite: true },
   );
   const { screen } = await open();
   expect(
@@ -137,7 +139,9 @@ test("answers say whether the AI assistant or a person wrote them, and are text,
   ).toBeTruthy();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
-  expect(screen.getByText(/case #12. A person at BlackArk/)).toBeTruthy();
+  // The next message goes to the assistant again, so its notice is there, and no person is promised.
+  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
+  expect(screen.queryByText(/A person at BlackArk/)).toBeNull();
   expect(screen.getByText(/This chat is closed/)).toBeTruthy();
 });
 
@@ -157,9 +161,7 @@ test("the row says when BlackArk answered", async () => {
 test("before the first message it says that an AI assistant answers, not a person", async () => {
   serve();
   const { screen } = await open();
-  expect(
-    screen.getByText(/AI assistant answers here.*not a person/),
-  ).toBeTruthy();
+  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
 });
 
 test("without 24/7 support neither the row nor the home button is there, and no chat is asked for", async () => {
@@ -197,4 +199,49 @@ test("the home button opens the chat, and asks for nothing until then", async ()
   expect(server.asked).toBe(0);
   await userEvent.setup({ document }).click(button);
   expect(await screen.findByLabelText("Your message", {}, SLOW)).toBeTruthy();
+});
+
+test("the person can ask for a person, once there is something to answer", async () => {
+  serve();
+  const { screen, user } = await open();
+  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
+  await user.type(screen.getByLabelText("Your message"), "Help{Enter}");
+  await user.click(
+    await screen.findByRole("button", { name: "Ask for a person" }, SLOW),
+  );
+  expect(
+    await screen.findByText(/case #12. A person at BlackArk/, {}, SLOW),
+  ).toBeTruthy();
+  // The notice that nobody human answers is no longer true.
+  expect(screen.queryByText(/not a human/)).toBeNull();
+  expect(
+    screen.getByText(/A person at BlackArk answers this chat now/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
+  expect(screen.getByLabelText("Your message")).toBeTruthy();
+});
+
+test("a chat that can only be read shows its answers and says where to write", async () => {
+  serve(
+    [
+      { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+      { id: "r2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
+    ],
+    { canWrite: false },
+  );
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatRow />
+    </QueryClientProvider>,
+  );
+  await userEvent
+    .setup({ document })
+    .click(
+      await screen.findByRole("button", { name: /Chat with BlackArk/ }, SLOW),
+    );
+  expect(
+    await screen.findByText(/You can read this chat/, {}, SLOW),
+  ).toBeTruthy();
+  expect(screen.getByText("Done")).toBeTruthy();
+  expect(screen.queryByLabelText("Your message")).toBeNull();
 });

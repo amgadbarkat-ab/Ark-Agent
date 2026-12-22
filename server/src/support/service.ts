@@ -116,6 +116,8 @@ export type SupportChatView = {
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
   caseNumber: number | null;
+  /** False: it can be read, and nothing new sent (24/7 support has ended, or the chat is closed). */
+  canWrite: boolean;
   messages: Array<{
     id: string;
     at: string;
@@ -301,6 +303,8 @@ export function createSupportService(
   } | null = null;
   /** When blackark.uk last did not say whether the chat is this customer's. */
   let chatUnknownAt = Number.NEGATIVE_INFINITY;
+  /** Who has a chat to read although no new one can start, asked as often as the plan is. */
+  const chatsLeft = new Map<string, { at: number; has: boolean }>();
   /** The last answer, for two minutes: blackark.uk allows each install 60 asks an hour. */
   let replyCache: { at: number; cases: SupportReplyCase[] } | null = null;
   const system = options.system ?? systemDescription;
@@ -566,31 +570,40 @@ export function createSupportService(
     },
 
     /**
-     * Whether the chat is shown: open, and this customer has 24/7 Priority Support. Only for what the
-     * screens show; blackark.uk checks it again on every message.
+     * Whether the chat is shown: open, and this customer has 24/7 Priority Support; or, once that has
+     * ended, while this person still has a chat to read. Only for what the screens show; blackark.uk
+     * checks it again on every message.
      */
-    async chatAvailable(): Promise<boolean> {
+    async chatAvailable(userId: string): Promise<boolean> {
       if (!options.secret) return false;
       const at = now().getTime();
-      const known = priorityCache?.answer.chat === "on";
-      if (
+      const asked =
         (priorityCache && at - priorityCache.at < CHAT_FRESH_MS) ||
-        at - chatUnknownAt < PRIORITY_FRESH_MS
-      )
-        return known;
-      const view = await this.priority();
-      if (view.error) chatUnknownAt = at;
-      return view.chat === "on";
+        at - chatUnknownAt < PRIORITY_FRESH_MS;
+      if (!asked && (await this.priority()).error) chatUnknownAt = at;
+      const answer = priorityCache?.answer;
+      if (answer?.chat === "on") return true;
+      // Never had it, so there is nothing to read.
+      if (!answer?.plan) return false;
+      const left = chatsLeft.get(userId);
+      if (left && at - left.at < CHAT_FRESH_MS) return left.has;
+      const has = await this.chat(userId, "en")
+        .then((chat) => chat.status !== "none")
+        .catch(() => left?.has ?? false);
+      if (chatsLeft.size > 1000) chatsLeft.clear();
+      chatsLeft.set(userId, { at, has });
+      return has;
     },
 
     /**
      * The person's live chat; with a message, that message is sent first. Its id makes sending it
-     * again after a lost answer the same message.
+     * again after a lost answer the same message. `person`: they ask for a person to answer.
      */
     async chat(
       userId: string,
       language: "el" | "en",
       message: SupportChatMessage | null = null,
+      person = false,
     ): Promise<SupportChatView> {
       const who = await installIdentity(database);
       if (!who) throw new SupportUnavailableError();
@@ -612,6 +625,7 @@ export function createSupportService(
             language,
             appVersion: options.version,
             proof: who.proof,
+            handOver: person,
             message,
           }),
           signal: AbortSignal.timeout(20_000),
@@ -702,6 +716,7 @@ function readChatAnswer(raw: unknown): SupportChatView | null {
     status:
       chat === null ? "none" : chat.status === "closed" ? "closed" : "open",
     caseNumber: typeof chat?.case === "number" ? chat.case : null,
+    canWrite: body.canWrite === true,
     messages: body.messages.slice(-200).flatMap((one) => {
       const m = (one ?? {}) as Record<string, unknown>;
       if (

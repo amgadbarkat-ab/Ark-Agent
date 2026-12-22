@@ -19,9 +19,13 @@ import {
 } from "./cron";
 import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
 import {
+  caseChat,
+  type Desk,
   handOverUnanswered,
   liveChat,
   notifyWaiting,
+  remindWaiting,
+  sendAlerts,
   sweepChats,
   type Webhook,
 } from "./livechat";
@@ -38,7 +42,7 @@ import {
   type Sources,
   signerSignings,
 } from "./sources";
-import { d1Sql } from "./sql";
+import { d1Sql, type Sql } from "./sql";
 import { stripeNotConnected, stripeReadOnly } from "./stripe";
 import { sweepTraining, trainingExtension } from "./training";
 import type {
@@ -223,6 +227,34 @@ export function replyMailer(env: Env): ReplyMailer | null {
   );
 }
 
+/**
+ * Every five minutes, for the live chat: one nobody answered becomes a case first, so the assistant
+ * is not told of it again; then the assistant's notices, the reminders and the emails still owed. Each goes on
+ * whatever happened to the one before.
+ */
+export async function chatRounds(
+  sql: Sql,
+  env: Env,
+  now: number,
+  log: (line: string) => void,
+): Promise<void> {
+  const desk: Desk = {
+    mailer: replyMailer(env),
+    notify: env.MAIL_USER ?? null,
+  };
+  for (const [name, work] of [
+    ["hand-over", () => handOverUnanswered(sql, now, desk, log)],
+    ["notices", () => notifyWaiting(sql, webhookFrom(env), now)],
+    ["reminders", () => remindWaiting(sql, now)],
+    ["emails", () => sendAlerts(sql, desk, now, null, log)],
+  ] as const)
+    try {
+      await work();
+    } catch (error) {
+      log(`control-board: live chat ${name} failed: ${(error as Error)?.name}`);
+    }
+}
+
 export default {
   async fetch(
     request: Request,
@@ -233,14 +265,18 @@ export default {
     const calendar = { holidays: holidaysFrom(env.BOARD_HOLIDAYS) };
     const githubRepo = env.GITHUB_REPO ?? "amgadbarkat-ab/Ark-Agent";
     const extensions: Extension[] = [
-      casesExtension(sql, { githubRepo, calendar, mailer: replyMailer(env) }),
+      casesExtension(sql, {
+        githubRepo,
+        calendar,
+        mailer: replyMailer(env),
+        chat: caseChat(sql),
+      }),
       // Live chat (Amgad, 19 Dec 2026): the app's side needs INTAKE_SECRET, the bot's its own token.
       liveChat(sql, {
         secret:
           (env.INTAKE_SECRET ?? "").length >= 32 ? env.INTAKE_SECRET : null,
         operatorToken: env.OPERATOR_TOKEN ?? null,
         webhook: webhookFrom(env),
-        calendar,
         mailer: replyMailer(env),
         notify: env.MAIL_USER ?? null,
         later: context ? (work) => context.waitUntil(work) : undefined,
@@ -306,14 +342,7 @@ export default {
     if (controller.cron === "*/10 * * * *") {
       context.waitUntil(refreshSources(sql, sourcesFrom(env), now));
     } else if (controller.cron === "*/5 * * * *") {
-      // A chat nobody answered becomes a case first, so the assistant is not told of it again.
-      context.waitUntil(
-        handOverUnanswered(sql, now(), {
-          calendar: { holidays: holidaysFrom(env.BOARD_HOLIDAYS) },
-          mailer: replyMailer(env),
-          notify: env.MAIL_USER ?? null,
-        }).then(() => notifyWaiting(sql, webhookFrom(env), now())),
-      );
+      context.waitUntil(chatRounds(sql, env, now(), log));
       if (
         !env.MAIL_USER ||
         !env.MS_TENANT_ID ||

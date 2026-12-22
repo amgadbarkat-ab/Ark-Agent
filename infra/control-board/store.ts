@@ -255,6 +255,14 @@ export const SCHEMA: string[] = [
     updated_at TEXT NOT NULL
   )`,
   "CREATE INDEX IF NOT EXISTS training_orders_customer ON training_orders (customer_id, ordered_at)",
+  // The email that tells BlackArk a chat waits for a person: owed until `sent_at`, and again while the
+  // customer still waits.
+  `CREATE TABLE IF NOT EXISTS chat_alerts (
+    chat_id INTEGER PRIMARY KEY REFERENCES chats (id),
+    at TEXT NOT NULL,
+    why TEXT NOT NULL,
+    sent_at TEXT
+  )`,
   // Each customer's team as their app last sent it: administrator and sub-profiles.
   `CREATE TABLE IF NOT EXISTS customer_teams (
     customer_id TEXT PRIMARY KEY,
