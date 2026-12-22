@@ -277,7 +277,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {...props}
                   to="/channel/new"
                   activeProps={{
-                    className: "bg-foreground/5",
+                    className:
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
                   }}
                 />
               )}
@@ -376,7 +377,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {...props}
                   to="/skills"
                   activeProps={{
-                    className: "bg-foreground/5",
+                    className:
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
                   }}
                 />
               )}
@@ -397,7 +399,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {...props}
                   to="/agents"
                   activeProps={{
-                    className: "bg-foreground/5",
+                    className:
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
                   }}
                 />
               )}
@@ -418,7 +421,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {...props}
                   to="/approvals"
                   activeProps={{
-                    className: "bg-foreground/5",
+                    className:
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
                   }}
                 />
               )}

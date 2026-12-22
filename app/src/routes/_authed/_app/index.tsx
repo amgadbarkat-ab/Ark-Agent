@@ -56,12 +56,12 @@ function RouteComponent() {
         <div className="flex flex-col items-center">
           {/* The company's character over the one prompt that starts everything, in its own light. */}
           <span className="mb-4 rounded-full shadow-[0_0_44px_-6px_rgb(255_122_26/0.55)] ring-2 ring-brand/70">
-            <ArkAgentPortrait size={76} />
+            <ArkAgentPortrait size={78} />
           </span>
-          <h2 className="text-sm uppercase font-semibold tracking-[0.18em] text-center bg-[image:var(--ember-gradient)] bg-clip-text text-transparent">
+          <h2 className="text-[13px] uppercase font-[640] tracking-[0.18em] text-center bg-[image:var(--ember-text)] bg-clip-text text-transparent">
             {appConfig.brand.productName}
           </h2>
-          <h1 className="text-2xl font-bold tracking-tight mt-1.5 text-center">
+          <h1 className="text-[24px] font-[720] tracking-tight mt-1.5 text-center">
             {t("Start a new channel")}
           </h1>
         </div>
@@ -108,7 +108,7 @@ function RouteComponent() {
           {fallback ? (
             // Said out loud: a message that silently reaches somebody you did not choose is the
             // kind of surprise that costs trust the first time it happens.
-            <p className="mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center">
+            <p className="mt-2 w-full max-w-2xl text-[12px] font-[480] text-muted-foreground text-center">
               {fallback.primary && fallback.mine
                 ? tNow(
                     "Sent to {name}, who leads your team and passes work to the right colleague.",
@@ -167,7 +167,7 @@ function RouteComponent() {
            */}
           {loading ? (
             <>
-              <h2 className="font-bold text-lg">{t("Explore agents")}</h2>
+              <h2 className="font-[680] text-[18px]">{t("Explore agents")}</h2>
               <Skeleton className="mt-4 h-[180px]" />
             </>
           ) : explore?.length ? (
@@ -176,7 +176,9 @@ function RouteComponent() {
             // nothing to explore, which would be false while this list is still populated.
             <Carousel opts={{ align: "start" }}>
               <div className="flex flex-row items-center justify-between gap-4">
-                <h2 className="font-bold text-lg">{t("Explore agents")}</h2>
+                <h2 className="font-[680] text-[18px]">
+                  {t("Explore agents")}
+                </h2>
                 {/*
                  * `static` undoes the primitive's own absolute placement, which parks these either
                  * side of the row and off the edge of a prose-width column. They belong on the
@@ -209,7 +211,7 @@ function RouteComponent() {
             // card there would say the opposite of what a populated composer beside it (still
             // working off that same, successfully loaded `agents`) proves.
             <>
-              <h2 className="font-bold text-lg">{t("Explore agents")}</h2>
+              <h2 className="font-[680] text-[18px]">{t("Explore agents")}</h2>
               <Empty className="mt-4 h-[180px] border border-dashed border-destructive">
                 <EmptyHeader>
                   <EmptyTitle className="text-destructive">
@@ -223,7 +225,7 @@ function RouteComponent() {
             // when it failed but `agents` is defined — a loaded, empty slice either way. Same
             // plain copy for both: an empty roster is a fact, not an error.
             <>
-              <h2 className="font-bold text-lg">{t("Explore agents")}</h2>
+              <h2 className="font-[680] text-[18px]">{t("Explore agents")}</h2>
               <Empty className="mt-4 h-[180px] border border-dashed">
                 <EmptyHeader>
                   <EmptyTitle className="text-muted-foreground">
