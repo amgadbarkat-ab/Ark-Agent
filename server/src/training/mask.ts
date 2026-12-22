@@ -126,7 +126,10 @@ type Rule = [RegExp, string | ((...match: string[]) => string)];
 /** Not inside a word, in any alphabet (`\b` knows only the Latin one). */
 const START = "(?<![\\p{L}\\p{N}])";
 const PASSWORD =
-  "(?:pass(?:word|code|phrase|wd)?|pwd|passwd|secret|api[ _-]?key|private[ _-]?key|token|pin|otp|cvv|cvc|[a-z]{2,20}[_-]key|κωδικ(?:ός|ος|ό|ο|ού|ου|οί|οι|ούς|ους)|συνθηματικ(?:ό|ο|ού|ου|ά|α)|κλειδ(?:ί|ι|ιά|ια))";
+  "(?:pass(?:word|code|phrase|wd)?|pwd|passwd|secret|api[ _-]?key|private[ _-]?key|token|pin|otp|cvv|cvc|[a-z]{2,20}[_-]key|κωδικ(?:ός|ος|ό|ο|ού|ου|οί|οι|ούς|ους)|συνθηματικ(?:ό|ο|ού|ου|ά|α)|κλειδ(?:ί|ι|ιά|ια)(?!\\s+(?:είναι|ειναι)))" +
+  // A product's, customer's or order's code, a postcode and a model's tokens are not secrets: a shop's
+  // employee is trained on them.
+  "(?!\\s+(?:(?:του |της |των )?(?:προϊ[όο]ν|προι[όο]ν|ε[ίι]δ(?:ους|ών)|πελ[άα]τ|παραγγελ|αποστολ|κρ[άα]τησ|περιοχ|χώρας)|limits?|counts?|budget|usage|window))";
 
 const RULES: Rule[] = [
   // Keys in a block, then every address: a web page keeps where it is, never what followed.
