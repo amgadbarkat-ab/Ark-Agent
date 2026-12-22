@@ -198,7 +198,7 @@ export function TrainingForm({
         </div>
         <p className="mt-2 text-muted-foreground text-sm">
           {t(
-            "They show BlackArk how you work together. Phone numbers, email addresses, tax and card numbers and keys are covered first, on this computer. Names, and what is said about a person, can remain.",
+            "They show BlackArk how you work together. Phone numbers, email addresses, tax, identity and card numbers, passwords and keys are covered first, on this computer, when they are written in a usual way. Names, and what is said about a person, can remain.",
           )}
         </p>
         <p className="mt-2 text-muted-foreground text-sm">

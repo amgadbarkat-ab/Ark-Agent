@@ -48,8 +48,8 @@ export const EL_TRAINING: Record<string, string> = {
   "Your chats with them": "Οι συνομιλίες σας μαζί τους",
   "Include my own chats with the ones I chose":
     "Να σταλούν και οι δικές μου συνομιλίες με όσους επέλεξα",
-  "They show BlackArk how you work together. Phone numbers, email addresses, tax and card numbers and keys are covered first, on this computer. Names, and what is said about a person, can remain.":
-    "Δείχνουν στην BlackArk πώς εργάζεστε μαζί. Τηλέφωνα, διευθύνσεις email, αριθμοί ΑΦΜ και καρτών και κλειδιά καλύπτονται πρώτα, σε αυτόν τον υπολογιστή. Ονόματα, και όσα λέγονται για ένα πρόσωπο, μπορεί να μείνουν.",
+  "They show BlackArk how you work together. Phone numbers, email addresses, tax, identity and card numbers, passwords and keys are covered first, on this computer, when they are written in a usual way. Names, and what is said about a person, can remain.":
+    "Δείχνουν στην BlackArk πώς εργάζεστε μαζί. Τηλέφωνα, διευθύνσεις email, ΑΦΜ, αριθμοί ταυτότητας και καρτών, κωδικοί και κλειδιά καλύπτονται πρώτα, σε αυτόν τον υπολογιστή, όταν είναι γραμμένα με συνηθισμένο τρόπο. Ονόματα, και όσα λέγονται για ένα πρόσωπο, μπορεί να μείνουν.",
   "If your business handles health data, such as a clinic or a laboratory, leave this off unless your data protection adviser has agreed.":
     "Αν η επιχείρησή σας διαχειρίζεται δεδομένα υγείας, όπως ένα ιατρείο ή ένα εργαστήριο, αφήστε το κλειστό, εκτός αν έχει συμφωνήσει ο σύμβουλός σας για την προστασία δεδομένων.",
   "Preparing…": "Προετοιμασία…",

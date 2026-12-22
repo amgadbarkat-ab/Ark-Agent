@@ -1185,7 +1185,7 @@ ${detail.servers.map(
 ${detail.subprofiles.subscriptionId ? stripeActions(detail.subprofiles.subscriptionId) : ""}
 ${detail.support.map((one) => html`<p>${t(l, "24/7 support")}: ${one.status} · ${t(l, "Paid until")} ${one.paidUntil ? when(l, one.paidUntil) : "–"}</p>${stripeActions(one.subscriptionId)}`)}
 ${(detail.training ?? []).filter((one) => one.status !== "ended").length > 1 ? html`<p><span class="tag warn">${t(l, "Two trainings are being paid at once: cancel one and refund it.")}</span></p>` : ""}
-${(detail.training ?? []).map((one) => html`<p>${t(l, "Training")}: ${t(l, "Digital employees")} ${one.agents} · ${one.status} · ${t(l, "Paid until")} ${one.paidUntil ? when(l, one.paidUntil) : "–"} · <a href="/training/${one.subscriptionId}">${t(l, "Open")}</a></p>${one.status === "ended" ? "" : stripeActions(one.subscriptionId)}`)}
+${(detail.training ?? []).map((one) => html`<p>${t(l, "Training")}: ${t(l, "Digital employees")} ${one.agents} · ${one.status} · ${t(l, "Paid until")} ${one.paidUntil ? when(l, one.paidUntil) : "–"} · <a href="/training/${one.subscriptionId}">${t(l, "Open")}</a></p>${one.status === "ended" ? act("stripe.refund", one.subscriptionId) : stripeActions(one.subscriptionId)}`)}
 ${detail.trials.length ? html`<h3>${t(l, "Self-serve trials")}</h3><ul>${detail.trials.map((one) => html`<li>${one.installId} · ${one.until ? when(l, one.until) : ""}</li>`)}</ul>` : ""}`;
 
   return pages.layout(

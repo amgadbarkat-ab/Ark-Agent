@@ -322,9 +322,9 @@ async function forgetPackage(
   by: string,
   now: number,
 ): Promise<boolean> {
-  // Everything under the order's name, so a file nothing points to goes too.
-  if (order.received_at) {
-    if (!bucket) return false;
+  // Everything under the order's name, recorded as received or not, so a file nothing points to goes too.
+  if (order.received_at && !bucket) return false;
+  if (bucket) {
     const { objects } = await bucket.list({
       prefix: `training/${order.subscription_id}/`,
     });

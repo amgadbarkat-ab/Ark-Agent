@@ -90,12 +90,43 @@ function random(match: string): string {
   return match.length >= 24 || mixed ? "[key]" : match;
 }
 
+const AMOUNT = /^\d{1,3}(?:[.,]\d{3})+[.,]\d{1,2}$/;
+
+/** The whole of it a day that exists, in this century or the last, and nothing else. */
+function isDate(match: string): boolean {
+  const parts = match.split(/[/.-]/);
+  if (parts.length !== 3 || !/^[\d/.-]+$/.test(match)) return false;
+  const [day, month, year] = (
+    parts[0]?.length === 4 ? [parts[2], parts[1], parts[0]] : parts
+  ).map(Number) as [number, number, number];
+  return (
+    day >= 1 &&
+    month >= 1 &&
+    // Written the American way too.
+    ((day <= 31 && month <= 12) || (day <= 12 && month <= 31)) &&
+    (year < 100 || (year >= 1900 && year < 2100))
+  );
+}
+
+/** Dashes, spaces and invisible characters that come with text copied from a document or a page. */
+const plain = (text: string) =>
+  text
+    .replace(
+      /(?<=[\p{L}\p{N}])[\u00ad\u200b-\u200d\u2060\ufeff]+(?=[\p{L}\p{N}])/gu,
+      "",
+    )
+    .replace(/(?<=[\d)])[\u2010-\u2015\u2212](?=[\d(])/g, "-")
+    .replace(
+      /(?<=[\d)+])[\u00a0\u2000-\u200a\u202f\u205f\u3000](?=[\d(])/g,
+      " ",
+    );
+
 type Rule = [RegExp, string | ((...match: string[]) => string)];
 
 /** Not inside a word, in any alphabet (`\b` knows only the Latin one). */
 const START = "(?<![\\p{L}\\p{N}])";
 const PASSWORD =
-  "(?:pass(?:word|code|phrase|wd)?|pwd|passwd|secret|api[ _-]?key|private[ _-]?key|token|pin|otp|κωδικ(?:ός|ος|ό|ο|ού|ου|οί|οι|ούς|ους)|συνθηματικ(?:ό|ο|ού|ου|ά|α)|κλειδ(?:ί|ι|ιά|ια))";
+  "(?:pass(?:word|code|phrase|wd)?|pwd|passwd|secret|api[ _-]?key|private[ _-]?key|token|pin|otp|cvv|cvc|[a-z]{2,20}[_-]key|κωδικ(?:ός|ος|ό|ο|ού|ου|οί|οι|ούς|ους)|συνθηματικ(?:ό|ο|ού|ου|ά|α)|κλειδ(?:ί|ι|ιά|ια))";
 
 const RULES: Rule[] = [
   // Keys in a block, then every address: a web page keeps where it is, never what followed.
@@ -132,9 +163,21 @@ const RULES: Rule[] = [
   ],
   [
     new RegExp(
-      `(${START}(?:pin|otp|cvv|cvc|κωδικός|κωδικο|κωδικό)[ \\t#]{1,3})\\d{3,8}(?!\\d)`,
+      `(${START}(?:pin|otp|cvv|cvc|κωδικ(?:ός|ος|ό|ο))(?:[ \\t]{1,3}(?:my|no|number|μου|μας|σας|του|της))?[ \\t#.]{1,3})\\d{3,8}(?!\\d)`,
       "giu",
     ),
+    "$1[key]",
+  ],
+  // The same with nothing between the word and it, on this line or the next: it has a figure in it.
+  [
+    new RegExp(
+      `(${START}${PASSWORD}(?:[ \\t]{1,3}(?:μου|μας|σας))?[ \\t]{0,3}[ \\n])(?=[^\\s\\d]{0,40}\\d)[^\\s[]\\S{3,64}`,
+      "giu",
+    ),
+    "$1[key]",
+  ],
+  [
+    /((?<![A-Za-z])[a-z]{2,20}(?:Token|Key|Secret|Password)["']?[ \t]{0,3}[:=][ \t]{0,3})(?:"[^"\n]{1,200}"|[^\s"[]\S{3,200})/g,
     "$1[key]",
   ],
   [
@@ -149,26 +192,35 @@ const RULES: Rule[] = [
   [/(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]){11,30}/gi, iban],
   [/(?<![\w+/=~-])[\w+/=~-]{16,}/g, random],
   // A Greek identity card or a passport: one or two capitals and six or seven figures.
-  [/(?<![\p{L}\p{N}])[A-ZΑ-Ω]{1,2}[ -]?\d{6,7}(?![\p{L}\p{N}])/gu, "[id]"],
+  [
+    /(?<![\p{L}\p{N}])(?:[A-ZΑ-Ω]{1,2}[ .-]?|[a-zα-ω]{2})\d{6,7}(?![\p{L}\p{N}])/gu,
+    "[id]",
+  ],
   [
     /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]*\d)/g,
     "[ip]",
   ],
   [/(?<![0-9a-f:])(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}(?![0-9a-f:])/gi, "[ip]"],
-  // Dates, hours and amounts are read first and stay; any other run of figures is judged by `number`.
+  // Cyprus's eight figures, which have no prefix of their own; and any short number said to be a phone.
+  [/(?<![\d.,/-])(?:9[4-9]|2[2-6])[ -]?\d{6}(?![.,/-]?\d)/g, "[phone]"],
   [
-    /(?<!\d)(?:\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([/.-])\d{1,2}\2\d{1,2})(?:[T ,]{1,2}\d{1,2}:\d{2}(?::\d{2})?)?(?!\d)|(?<!\d)\d{1,3}(?:([.,])\d{3})(?:\3\d{3}){0,3}[.,]\d{1,2}(?!\d)|(?:\+|\()?\d(?:[ \t\u00a0()./-]{0,3}\d){6,40}/g,
-    (match) =>
-      /^\d{1,4}([/.-])\d{1,2}\1\d{2,4}(?!\d)/.test(match) ||
-      /^\d{1,3}(?:[.,]\d{3})+[.,]\d{1,2}$/.test(match)
-        ? match
-        : number(match),
+    new RegExp(
+      `(${START}(?:τηλ|κιν|φαξ|tel|phone|mob|cell|fax)\\p{L}{0,12}[^\\d\\n]{0,12}?)\\+?\\d(?:[ ().-]{0,2}\\d){5,7}(?![.,/-]?\\d)`,
+      "giu",
+    ),
+    "$1[phone]",
+  ],
+  // Dates, hours and amounts are read first and stay; any other run of figures is judged by `number`. A
+  // date is one only when nothing but another date is joined to it.
+  [
+    /(?<!\d)(?:\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([/.-])\d{1,2}\2\d{1,2})(?!\d|[/.-]\d(?!\d?[/.-]\d{1,2}[/.-]))|(?<!\d)\d{1,3}(?:([.,])\d{3})(?:\3\d{3}){0,3}[.,]\d{1,2}(?!\d)|(?:\+|\()?\d(?:[ \t()./-]{0,3}\d){6,40}/g,
+    (match) => (isDate(match) || AMOUNT.test(match) ? match : number(match)),
   ],
 ];
 
 /** The text with every detail that has a shape replaced by its label. */
 export function maskText(text: string): string {
-  let out = text;
+  let out = plain(text);
   for (const [pattern, replacement] of RULES)
     out =
       typeof replacement === "string"

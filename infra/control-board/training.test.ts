@@ -294,4 +294,13 @@ describe("managing", () => {
     expect([...t.objects.keys()]).toEqual(["training/sub_other/kept.json"]);
     expect((await t.row())?.goal).toBeNull();
   });
+
+  test("a file whose record was never saved goes with the order", async () => {
+    const t = await setup();
+    await t.order();
+    t.objects.set(`training/${SUB}/unrecorded.json`, "x");
+    await t.order({ status: "ended" });
+    await sweepTraining(t.sql, t.bucket, t.clock.now + 8 * DAY);
+    expect(t.objects.size).toBe(0);
+  });
 });
