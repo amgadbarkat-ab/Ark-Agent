@@ -1684,5 +1684,28 @@ invoices="$(grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log")"
 [[ -n "$invoices" ]] && ! grep -qv 'automatic_tax%5Benabled%5D=true' <<<"$invoices" \
   && { pass=$((pass+1)); echo "ok   an automatic phone top-up's invoice adds VAT the same way"; } || { fail=$((fail+1)); echo "FAIL top-up invoice tax: $invoices"; }
 
+# Records are kept 1 week after a customer's service ends, phone records included, then deleted (task
+# #24, the privacy notice). The sweep runs at most once an hour after a check-in; here it is due.
+db="$work/checkin/data/checkins.sqlite"
+php -r '$d = new PDO("sqlite:" . $argv[1]); $old = time() - 30 * 86400; $iso = gmdate("Y-m-d\TH:i:s\Z", $old);
+  $d->exec("UPDATE maintenance SET at = 0 WHERE name = \"retention\"");
+  $d->prepare("INSERT INTO installs (install_id, customer_id, version, status, days_left, ends_at, verified, first_seen, last_seen) VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)")->execute(["5e6f7a8b-0000-4000-8000-000000000001", "demo-gone", "0.1.60", "ended", $iso, $iso, $iso]);
+  $d->prepare("INSERT INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, ?, ?)")->execute(["demo-gone-phone", 0, $iso]);
+  $d->prepare("INSERT INTO phone_ledger (customer_id, ref, kind, minutes, mils, at) VALUES (?, ?, ?, 1, -129, ?)")->execute(["demo-gone-phone", "call:gone:incoming", "incoming", $iso]);
+  $d->prepare("INSERT INTO meter_events (identifier, customer_id, kind, minutes, at) VALUES (?, ?, ?, 1, ?)")->execute(["call_gone_incoming", "demo-gone-phone", "incoming", $old]);
+  $d->prepare("INSERT INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, ?, ?)")->execute(["demo-gone-prepaid", 5000, $iso]);
+  $d->prepare("INSERT INTO support_plans (subscription_id, customer_id, status, started_at, updated_at) VALUES (?, ?, ?, ?, ?)")->execute(["sub_gone_support", "demo-gone", "cancelled", $old, $old]);' "$db"
+post '{"customerId":"demo-sweep","installId":"5e6f7a8b-0000-4000-8000-000000000002","version":"0.1.73","status":"trial","daysLeft":20}' >/dev/null
+left="$(php -r '$d = new PDO("sqlite:" . $argv[1]); $n = fn ($q) => (int) $d->query($q)->fetchColumn();
+  echo implode(" ", [$n("SELECT COUNT(*) FROM installs WHERE customer_id = \"demo-gone\""),
+    $n("SELECT COUNT(*) FROM phone_accounts WHERE customer_id = \"demo-gone-phone\"") + $n("SELECT COUNT(*) FROM phone_ledger WHERE customer_id = \"demo-gone-phone\"") + $n("SELECT COUNT(*) FROM meter_events WHERE customer_id = \"demo-gone-phone\""),
+    $n("SELECT COUNT(*) FROM support_plans WHERE subscription_id = \"sub_gone_support\""),
+    $n("SELECT balance_mils FROM phone_accounts WHERE customer_id = \"demo-gone-prepaid\""),
+    $n("SELECT COUNT(*) FROM installs WHERE customer_id = \"demo-shop\"") > 0 ? "kept" : "lost",
+    $n("SELECT COUNT(*) FROM phone_accounts WHERE customer_id = \"demo-phone\"") > 0 ? "kept" : "lost"]);' "$db")"
+[[ "$left" == "0 0 0 5000 kept kept" ]] \
+  && { pass=$((pass+1)); echo "ok   a week after a service ends its check-ins, phone records and cancelled orders are deleted; prepaid money and running services stay"; } \
+  || { fail=$((fail+1)); echo "FAIL retention sweep: $left"; }
+
 echo; echo "$pass passed, $fail failed"
 [[ $fail -eq 0 ]]
