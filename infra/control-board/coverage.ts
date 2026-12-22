@@ -245,7 +245,11 @@ export const ENDPOINTS: Record<string, Covered> = {
     manage: ["blackark.server.attach", "blackark.server.stop"],
   },
   stripe: { internal: "Stripe's webhook." },
-  support: { page: "cases", manage: ["cases.write"] },
+  support: {
+    page: "cases",
+    manage: ["cases.write"],
+    note: "support/chat/ is the app's live chat, on the Live chat page: read, answer, close, turn into a case.",
+  },
   team: {
     page: "customer",
     manage: ["blackark.team.unbind", "blackark.subprofiles.free"],

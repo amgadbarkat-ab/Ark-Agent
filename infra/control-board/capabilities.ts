@@ -15,6 +15,7 @@ export const PAGES = {
   numbers: "/numbers",
   servers: "/servers",
   cases: "/cases",
+  livechat: "/livechat",
   audit: "/audit",
   accounts: "/accounts",
 } as const;

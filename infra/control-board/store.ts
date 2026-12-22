@@ -3,7 +3,7 @@
  * - staff accounts and how each signs in;
  * - sessions, setup links and sign-in challenges;
  * - recent sign-in failures and the audit log;
- * - support cases;
+ * - support cases and live chats;
  * - the latest snapshot of each source, fetched by the Cron Trigger.
  *
  * No passwords: the first factor is Cloudflare Access or a passkey, and the second is always the
@@ -197,6 +197,35 @@ export const SCHEMA: string[] = [
     case_number INTEGER REFERENCES cases (number),
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  // Live support chats (livechat.ts): one open chat per person of an install, and its messages. The
+  // customer's words are deleted 30 days after a closed chat's last message.
+  `CREATE TABLE IF NOT EXISTS chats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    install_id TEXT NOT NULL,
+    customer_id TEXT NOT NULL,
+    person TEXT NOT NULL,
+    language TEXT NOT NULL CHECK (language IN ('el', 'en')),
+    plan TEXT NOT NULL CHECK (plan IN ('trial', 'paid', 'none')),
+    app_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+    waiting INTEGER NOT NULL,
+    notified_at TEXT,
+    case_number INTEGER REFERENCES cases (number),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  "CREATE UNIQUE INDEX IF NOT EXISTS chats_one_open ON chats (install_id, customer_id, person) WHERE status = 'open'",
+  "CREATE INDEX IF NOT EXISTS chats_install ON chats (install_id, created_at)",
+  `CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chats (id),
+    client_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    sender TEXT NOT NULL CHECK (sender IN ('customer', 'assistant', 'staff')),
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    UNIQUE (chat_id, client_id)
   )`,
   // Each customer's team as their app last sent it: administrator and sub-profiles.
   `CREATE TABLE IF NOT EXISTS customer_teams (
