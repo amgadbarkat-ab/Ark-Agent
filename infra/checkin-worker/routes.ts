@@ -5,6 +5,7 @@ import { auditCopy } from "./routes/audit-copy";
 import { board } from "./routes/board";
 import { buy } from "./routes/buy";
 import { buyLink } from "./routes/buy-link";
+import { chat } from "./routes/chat";
 import { checkin } from "./routes/checkin";
 import { exportRoute } from "./routes/export";
 import { keyPage } from "./routes/key";
@@ -34,6 +35,7 @@ export const routes: Record<string, Handler> = {
   support,
   "support/priority": priority,
   "support/replies": replies,
+  "support/chat": chat,
   team,
   trial,
   renew,
