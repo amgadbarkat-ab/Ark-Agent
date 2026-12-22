@@ -396,7 +396,13 @@ export function createBoard(options: BoardOptions) {
           signature: form.get("signature") ?? "",
         },
         passkey,
-        { challenge: taken.challenge, origin: origin.origin, rpId },
+        {
+          challenge: taken.challenge,
+          origin: origin.origin,
+          rpId,
+          // A sign-in has the code as well. A check has only this, so a touch is not enough.
+          person: challengeOf !== null,
+        },
       );
       return { account, credential: { id: passkey.credentialId, count } };
     } catch (error) {
@@ -430,7 +436,7 @@ export function createBoard(options: BoardOptions) {
           challenge,
           context.now,
         ),
-        publicKey: signInOptions({ rpId, challenge }),
+        publicKey: signInOptions({ rpId, challenge, person: true }),
       });
     }
     if (request.method === "GET") return show();
@@ -1229,7 +1235,9 @@ export function createBoard(options: BoardOptions) {
 
       // A page bringing itself up to date is not somebody at the desk.
       const refreshing =
-        request.method === "GET" && request.headers.get(REFRESH_HEADER) === "1";
+        request.method === "GET" &&
+        REFRESHING.test(url.pathname) &&
+        request.headers.get(REFRESH_HEADER) === "1";
       const session = await findSession(
         sql,
         jar.get(SESSION_COOKIE) ?? "",
@@ -1257,6 +1265,12 @@ export function createBoard(options: BoardOptions) {
         refreshes: REFRESHING.test(url.pathname),
       };
       const form = await readForm(request);
+      /** Which part of a page was looked at (a filter, a page number), so that another part is another look. */
+      const asked = [...url.searchParams]
+        .map(([key, value]) => `${key}=${value}`)
+        .join(" ")
+        .slice(0, 200);
+      const seen = (detail?: string) => detail ?? (asked || undefined);
       const context: Context = {
         request,
         url,
@@ -1274,11 +1288,18 @@ export function createBoard(options: BoardOptions) {
               sql,
               session.account.username,
               target,
+              seen(detail),
               now() - 30 * 60_000,
             ))
           )
             return;
-          await audit(session.account, action, target, outcome, detail);
+          await audit(
+            session.account,
+            action,
+            target,
+            outcome,
+            action === "view" ? seen(detail) : detail,
+          );
         },
         refuse: async () => {
           await audit(

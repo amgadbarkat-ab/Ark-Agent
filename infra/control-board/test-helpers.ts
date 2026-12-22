@@ -88,7 +88,12 @@ export class VirtualAuthenticator {
     return { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y };
   }
 
-  private async authData(rpId: string, attested: boolean): Promise<Uint8Array> {
+  private async authData(
+    rpId: string,
+    attested: boolean,
+    /** A touch only: nobody's fingerprint, face or PIN. */
+    touch = false,
+  ): Promise<Uint8Array> {
     const rpIdHash = new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rpId)),
     );
@@ -99,7 +104,11 @@ export class VirtualAuthenticator {
       (this.signCount >>> 8) & 255,
       this.signCount & 255,
     ];
-    const head = [...rpIdHash, attested ? 0x45 : 0x05, ...counter];
+    const head = [
+      ...rpIdHash,
+      attested ? 0x45 : touch ? 0x01 : 0x05,
+      ...counter,
+    ];
     if (!attested) return new Uint8Array(head);
     const jwk = await crypto.subtle.exportKey(
       "jwk",
@@ -162,14 +171,14 @@ export class VirtualAuthenticator {
   /** What navigator.credentials.get would answer. */
   async signIn(
     publicKey: { challenge: string; rpId: string },
-    over: { origin?: string; key?: CryptoKey } = {},
+    over: { origin?: string; key?: CryptoKey; touch?: boolean } = {},
   ) {
     const clientData = this.clientData(
       "webauthn.get",
       publicKey.challenge,
       over.origin,
     );
-    const authData = await this.authData(publicKey.rpId, false);
+    const authData = await this.authData(publicKey.rpId, false, over.touch);
     const hash = new Uint8Array(
       await crypto.subtle.digest(
         "SHA-256",
