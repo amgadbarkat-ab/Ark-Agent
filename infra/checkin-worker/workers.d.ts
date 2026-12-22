@@ -1,7 +1,7 @@
 /**
  * The few Cloudflare Workers types the check-in uses, written here so the repository needs neither
  * `wrangler` nor `@cloudflare/workers-types` (new dependencies need Amgad's yes). They follow
- * Cloudflare's documented runtime APIs: D1, service bindings, Cron Triggers and TCP sockets.
+ * Cloudflare's documented runtime APIs: D1, service bindings and Cron Triggers.
  */
 
 export interface D1Result<T = unknown> {
@@ -38,14 +38,3 @@ export interface ScheduledController {
 export interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
-
-/** `connect()` from `cloudflare:sockets` (its module is declared in sockets.d.ts). */
-export type Connect = (
-  address: { hostname: string; port: number },
-  options?: { secureTransport?: "off" | "on" | "starttls" },
-) => {
-  readable: ReadableStream<Uint8Array>;
-  writable: WritableStream<Uint8Array>;
-  opened: Promise<unknown>;
-  close(): Promise<void>;
-};

@@ -145,6 +145,12 @@ export const TABLES: Record<string, Covered> = {
       "The last number of sub-profiles each app asked for, so a smaller one never raises what is bought (SE M1).",
   },
   priority_requests: { internal: "Rate limit on support/priority/." },
+  mail_nonces: {
+    internal: "Replay protection and the hourly limit on mail/.",
+  },
+  maintenance: {
+    internal: "When the one-week deletion after a service ends last ran.",
+  },
   stripe_events: { internal: "Stripe events already handled, by id." },
   meter_events: {
     internal: "Phone minutes waiting to be sent to Stripe's meters.",
@@ -209,6 +215,10 @@ export const ENDPOINTS: Record<string, Covered> = {
   },
   export: { internal: "This board's source." },
   key: { internal: "The buyer's key page, right after paying." },
+  mail: {
+    internal:
+      "Sends the check-in Worker's emails (trial codes, low balance) from one.com.",
+  },
   phone: {
     page: "numbers",
     manage: ["blackark.phone.credit", "blackark.number.attach"],

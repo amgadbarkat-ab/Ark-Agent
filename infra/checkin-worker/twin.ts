@@ -11,12 +11,13 @@
  *   so test.sh's own look into the database reads what the Worker wrote;
  * - signing: as config.php says, by the licence signer test.sh starts (`signer_url`), or with the
  *   test keys in config.php before it;
- * - the mail server: the PHP's test outbox folder.
+ * - emails: the PHP's test outbox folder.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fromBase64, toBase64 } from "./crypto";
 import type { Config } from "./ctx";
+import { blackarkMailer } from "./mail";
 import { localD1, outboxMailer } from "./standins";
 import { createWorker, type Env } from "./worker";
 
@@ -59,7 +60,14 @@ const { d1 } = localD1(join(dataDir, "checkins.sqlite"));
 const worker = createWorker({
   config: () => loadConfig(),
   sweepAfterCheckin: true,
-  mailer: () => outboxMailer(() => String(loadConfig().mail_outbox_dir ?? "")),
+  // Through the forwarder, emails go to the PHP's own mail/, which writes them to the same folder.
+  mailer: (config) =>
+    config.mail_url
+      ? blackarkMailer({
+          url: String(config.mail_url),
+          secret: String(config.mail_secret ?? ""),
+        })
+      : outboxMailer(() => String(config.mail_outbox_dir ?? "")),
   log: (line) => console.error(line),
 });
 

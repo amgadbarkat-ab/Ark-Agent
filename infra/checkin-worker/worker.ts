@@ -4,18 +4,17 @@
  * and the Control Board change nothing. blackark.uk's DNS stays at one.com (Amgad, 19 Dec 2026), whose
  * forward.php passes each request on (forwarded.ts).
  *
- * `createWorker` takes what differs between Cloudflare and the tests (the mail server's socket);
- * main.ts is the entry point wrangler.toml names.
+ * `createWorker` takes what differs between Cloudflare and the tests; main.ts is the entry point
+ * wrangler.toml names.
  */
 import { BRAND } from "./brand.gen";
 import { type Config, Ctx, type Handler } from "./ctx";
 import { type Caller, forwardedCaller } from "./forwarded";
-import { type Mailer, NO_MAILER, smtpMailer } from "./mail";
+import { blackarkMailer, type Mailer } from "./mail";
 import { retentionSweep } from "./retention";
 import { routes } from "./routes";
 import { makeSigner } from "./signer";
 import type {
-  Connect,
   D1Database,
   ExecutionContext,
   Fetcher,
@@ -28,11 +27,6 @@ export interface Env {
   CHECKIN_CONFIG?: string | Record<string, unknown>;
   /** The licence signer (infra/licence-signer), as a service binding; or `signer_url` in the settings. */
   SIGNER?: Fetcher;
-  /** BlackArk's mailbox at one.com, for the low-balance and trial emails. */
-  SMTP_HOST?: string;
-  SMTP_PORT?: string;
-  SMTP_USER?: string;
-  SMTP_PASSWORD?: string;
   [secret: string]: unknown;
 }
 
@@ -54,6 +48,8 @@ export const SECRETS: Record<string, string> = {
   SELFSERVE_TRIAL_SECRET_KEY: "selfserve_trial_secret_key",
   // Signs who really asked, on a request one.com passes on (forwarded.ts). Opens nothing else.
   FORWARD_SECRET: "forward_secret",
+  // Asks blackark.uk's mail/ to send an email (mail.ts). Opens nothing else.
+  MAIL_SECRET: "mail_secret",
   // The licence signer's CALLER_SECRET and ADMIN_TOKEN.
   SIGNER_SECRET: "signer_secret",
   SIGNER_ADMIN_TOKEN: "signer_admin_token",
@@ -77,7 +73,6 @@ export function configFromEnv(env: Env): Config {
 }
 
 export type Platform = {
-  connect?: Connect;
   /** In tests: the settings and the mailer in place of the bindings. */
   config?: (env: Env) => Config;
   mailer?: (config: Config) => Mailer;
@@ -129,14 +124,12 @@ export function createWorker(platform: Platform = {}) {
     });
     const mailer = platform.mailer
       ? platform.mailer(config)
-      : platform.connect
-        ? smtpMailer(platform.connect, {
-            host: env.SMTP_HOST ?? "send.one.com",
-            port: Number(env.SMTP_PORT ?? 465),
-            user: env.SMTP_USER ?? "",
-            password: env.SMTP_PASSWORD ?? "",
-          })
-        : NO_MAILER;
+      : blackarkMailer({
+          url: String(config.mail_url ?? ""),
+          secret: String(config.mail_secret ?? ""),
+          fetch: platform.fetch,
+          now: platform.now,
+        });
     return new Ctx({
       config,
       db: env.DB,

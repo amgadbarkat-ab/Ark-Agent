@@ -1,0 +1,30 @@
+# blackark.uk's check-in (Move 2, #149) on Cloudflare Workers + D1 in the EU. Deploy steps: README.md.
+# NOT DEPLOYED until Amgad's yes; COO deploys.
+#
+# Written by hand: wrangler is not a dependency of this repository. COO runs it pinned, from this
+# directory:  npx --yes wrangler@4.174.0 deploy
+#
+# Secrets are never written here. They all come from one.com's config.php in one go (from-config.php).
+
+name = "blackark-checkin"
+main = "main.ts"
+compatibility_date = "2025-09-01"
+workers_dev = true
+# A setting added in the dashboard is kept by a deploy, not wiped (phone relay, 17 Dec 2026).
+keep_vars = true
+
+[triggers]
+# The nightly deletion (retention.ts), at 03:17 UTC.
+crons = ["17 3 * * *"]
+
+# The licence signer, reached inside Cloudflare, with no public address in between.
+[[services]]
+binding = "SIGNER"
+service = "blackark-signer"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blackark-checkin"
+# From `wrangler d1 create blackark-checkin --jurisdiction eu`. Not a secret. A deploy without it stops.
+database_id = "PASTE-THE-ID-FROM-D1-CREATE"
+migrations_dir = "migrations"

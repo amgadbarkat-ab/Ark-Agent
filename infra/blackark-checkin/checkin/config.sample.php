@@ -33,6 +33,9 @@ return [
     // The Worker's FORWARD_SECRET: at least 32 random characters.
     // 'forward_secret' => '',
 
+    // The Worker's emails still leave from here (mail/): its MAIL_SECRET, at least 32 random characters.
+    // 'mail_secret' => '',
+
     // The shortest gap between two check-ins of one install, in seconds.
     'rate_limit_seconds' => 300,
 

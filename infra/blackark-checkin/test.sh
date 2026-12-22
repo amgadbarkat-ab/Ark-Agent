@@ -253,7 +253,7 @@ http_response_code(201);
 echo '{"case":7}';
 BOARD
 php -S "127.0.0.1:18767" "$work/board/router.php" >/dev/null 2>&1 & board_pid=$!
-trap 'kill "${server:-0}" ${twin:+"$twin"} "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} ${mailer:+"$mailer"} "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 port=18765
 # The twin test (Move 2): CHECKIN_TARGET=worker runs every check below against the Cloudflare Worker
@@ -262,9 +262,12 @@ port=18765
 # CHECKIN_TARGET=forward is what customers meet after the move: the PHP passes every request on to the
 # Worker (forward.php), and the same checks must pass through it.
 if [[ "${CHECKIN_TARGET:-php}" == forward ]]; then
-  php -r '$c = require $argv[1]; $c["forward_to"] = "http://127.0.0.1:18764"; $c["forward_secret"] = "forward-secret-for-tests-0123456789abcdef"; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php"
+  php -r '$c = require $argv[1]; $c["forward_to"] = "http://127.0.0.1:18764"; $c["forward_secret"] = "forward-secret-for-tests-0123456789abcdef"; $c["mail_url"] = "http://127.0.0.1:18763/checkin/mail/"; $c["mail_secret"] = "mail-secret-for-tests-0123456789abcdef01"; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php"
   (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" 18764) >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & twin=$!
   for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18764/checkin/" -o /dev/null && break; sleep 0.1; done
+  # A second one for mail/: the Worker asks it while the request that led to it still waits, and PHP's
+  # test server answers one at a time.
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:18763" -t "$work" >/dev/null 2>&1 & mailer=$!
   php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
 elif [[ "${CHECKIN_TARGET:-php}" == worker ]]; then
   (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" "$port") >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & server=$!
@@ -379,7 +382,7 @@ invoice='{"id":"evt_2","type":"invoice.paid","data":{"object":{"subscription":"s
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_test_abcdefghijkl")"
 key="$(grep -o 'ARK1-[A-Za-z0-9_.-]*' <<<"$page" | head -1)"
 [[ -n "$key" ]] && { pass=$((pass+1)); echo "ok   the key page shows the key after payment"; } || { fail=$((fail+1)); echo "FAIL key page"; }
-cat > "$repo/.checkin-verify.ts" <<'TS'
+cat > "$repo/.checkin-verify.$$.ts" <<'TS'
 import { readActivationCode } from "./shared/activation";
 import { publicKeyFromBase64, signedByAny } from "./shared/trial-sign";
 const [key, pub, end] = process.argv.slice(2);
@@ -389,7 +392,7 @@ const code = read.code as { action: string; customer: string; plan: string; addo
 const graceOk = Date.parse(code.validUntil) === (Number(end) + 7 * 86400) * 1000;
 console.log(ok && code.action === "license" && code.customer === "demo-shop" && code.plan === "team" && code.addons?.join() === "phone" && graceOk && code.renewUrl === "https://blackark.example/checkin/renew/" ? "valid" : `invalid ${JSON.stringify(code)} ${ok}`);
 TS
-verdict="$(cd "$repo" && bun .checkin-verify.ts "$key" "$license_public" "$end")"; rm -f "$repo/.checkin-verify.ts"
+verdict="$(cd "$repo" && bun .checkin-verify.$$.ts "$key" "$license_public" "$end")"; rm -f "$repo/.checkin-verify.$$.ts"
 [[ "$verdict" == valid ]] && { pass=$((pass+1)); echo "ok   the app reads the key: signed, demo-shop, team, phone, period end + 7 days"; } || { fail=$((fail+1)); echo "FAIL key check: $verdict"; }
 t="$(date +%s)"; sig="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2], "whsec_test");' "$t" "$invoice")"
 again="$(curl -s -X POST -H "stripe-signature: t=$t,v1=$sig" --data "$invoice" "$stripe")"
@@ -659,7 +662,7 @@ seen="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $o = []; fo
   && { pass=$((pass+1)); echo "ok   the export has no email, country, licence key, Stripe id, call id or IP"; } || { fail=$((fail+1)); echo "FAIL export leaks: $(grep -o -e 'owner@[a-z.]*' -e 'ARK1-.\{8\}' -e 'cus_[0-9]*' -e 'sub_[0-9]*' "$work/export.b" | head -3)"; }
 [[ "$(export_call "$t" "$n" "$(sign_export "$t" "$n" "$want")")" == 409 ]] \
   && { pass=$((pass+1)); echo "ok   the same signed request sent again is refused (replay)"; } || { fail=$((fail+1)); echo "FAIL export replay"; }
-cat > "$repo/.checkin-export.ts" <<'TS'
+cat > "$repo/.checkin-export.$$.ts" <<'TS'
 import { checkinExport } from "./infra/control-board/sources";
 const [url, secret] = process.argv.slice(2);
 const data = await checkinExport({ url, secret }).load();
@@ -667,7 +670,7 @@ console.log(`${data.installs.length} ${data.phone.length}`);
 const bad = await checkinExport({ url, secret: "a-different-secret-0123456789abcdefgh" }).load().then(() => "read", (e: Error) => e.message);
 console.log(bad);
 TS
-board="$(cd "$repo" && bun .checkin-export.ts "$export_url" "$export_secret" 2>&1)"; rm -f "$repo/.checkin-export.ts"
+board="$(cd "$repo" && bun .checkin-export.$$.ts "$export_url" "$export_secret" 2>&1)"; rm -f "$repo/.checkin-export.$$.ts"
 [[ "$(head -1 <<<"$board")" =~ ^[0-9]+\ [1-9][0-9]*$ && "$(tail -1 <<<"$board")" == "The check-in export answered 403." ]] \
   && { pass=$((pass+1)); echo "ok   the Control Board's own client reads the export, and is refused with a wrong secret"; } || { fail=$((fail+1)); echo "FAIL board client: $board"; }
 
@@ -760,7 +763,7 @@ copy_url="http://127.0.0.1:$port/checkin/audit-copy/"
 expect "the audit copy refuses GET" 405 "$copy_url"
 expect "the audit copy refuses an unsigned request" 403 -X POST --data '{"prevHash":"0","entries":[]}' "$copy_url"
 mkdir -p "$work/boardstore"
-cat > "$repo/.checkin-audit-copy.ts" <<'TS'
+cat > "$repo/.checkin-audit-copy.$$.ts" <<'TS'
 import { appendAudit, type AuditRow, rowHash } from "./infra/control-board/audit";
 import { blackarkCopy, copyAudit, signCopy } from "./infra/control-board/cron";
 import { openLocalStore } from "./infra/control-board/sql-sqlite";
@@ -805,7 +808,7 @@ const other = blackarkCopy({ url, secret: "a-different-secret-0123456789abcdefgh
 await add(null);
 say(`wrong-secret ${await copyAudit(sql, other, Date.now()).then(String, (e: Error) => e.message)}`);
 TS
-copied="$(cd "$repo" && bun .checkin-audit-copy.ts "$copy_url" 'audit-copy-secret-for-tests-0123456789abcdef' "$work/boardstore" 2>&1)"; rm -f "$repo/.checkin-audit-copy.ts"
+copied="$(cd "$repo" && bun .checkin-audit-copy.$$.ts "$copy_url" 'audit-copy-secret-for-tests-0123456789abcdef' "$work/boardstore" 2>&1)"; rm -f "$repo/.checkin-audit-copy.$$.ts"
 line() { grep "^$1 " <<<"$copied" | head -1 | cut -d' ' -f2-; }
 [[ "$(line first)" == 5 && "$(line again)" == 0 && "$(line new)" == 2 ]] \
   && { pass=$((pass+1)); echo "ok   the board's client copies its entries (Greek, quotes, newlines and all), then only what is new"; } || { fail=$((fail+1)); echo "FAIL audit copy client: $copied"; }
@@ -892,13 +895,13 @@ send_event '{"id":"evt_own1","type":"checkout.session.completed","data":{"object
 send_event '{"id":"evt_own2","type":"invoice.paid","data":{"object":{"subscription":"sub_9b","lines":{"data":[{"price":{"id":"price_phone"},"quantity":1,"period":{"end":'"$tend"'}},{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 own_row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT held FROM licenses WHERE subscription_id = \"sub_9b\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
 [[ "$own_row" == "0" ]] && { pass=$((pass+1)); echo "ok   the same Stripe customer buying again under its own id is not held"; } || { fail=$((fail+1)); echo "FAIL own purchase held: $own_row"; }
-cat > "$repo/.checkin-tier.ts" <<'TS'
+cat > "$repo/.checkin-tier.$$.ts" <<'TS'
 import { readActivationCode } from "./shared/activation";
 const read = readActivationCode(process.argv[2] ?? "");
 console.log(read.code.action === "license" ? `${read.code.seats}x${read.code.maxAgents}` : "no");
 TS
 tierkey="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT license_key FROM licenses WHERE customer_id = \"demo-tier\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
-read_back="$(cd "$repo" && bun .checkin-tier.ts "$tierkey")"; rm -f "$repo/.checkin-tier.ts"
+read_back="$(cd "$repo" && bun .checkin-tier.$$.ts "$tierkey")"; rm -f "$repo/.checkin-tier.$$.ts"
 [[ "$read_back" == "5x20" ]] && { pass=$((pass+1)); echo "ok   the app reads the signed tier: 5 seats x 20"; } || { fail=$((fail+1)); echo "FAIL app read: $read_back"; }
 
 # The buy page lets the customer choose the tier (v0.1.49), in Greek and English, per seat.
@@ -1732,7 +1735,7 @@ LICENCE_SIGNING_KEY="$signer_seed" CALLER_SECRET="$signer_secret" ADMIN_TOKEN="$
   STRIPE_PRICES="$(php -r '$c = require $argv[1]; echo json_encode($c["stripe_prices"]);' "$work/checkin/config.php")" \
   RENEW_URL='https://blackark.example/checkin/renew/' LEGACY_PUBLIC_KEYS="$license_public" \
   bun "$repo/infra/licence-signer/local.ts" 18768 "$work/signer" > "$work/signer/out.log" 2>&1 & signer_pid=$!
-trap 'kill "${server:-0}" ${twin:+"$twin"} "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} ${mailer:+"$mailer"} "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18768/health" -o /dev/null && break; sleep 0.1; done
 sig_key() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT license_key FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1"; }
 sig_col() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT " . $argv[3] . " FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1" "$2"; }

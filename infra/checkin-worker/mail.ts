@@ -1,14 +1,13 @@
 /**
  * Email from blackark.uk (lib.php ark_send_mail, ark_email_html): the text as written (text/plain),
  * and the same words in BlackArk's look (text/html), as one multipart/alternative message, from
- * no-reply@ with Reply-To General@. The PHP handed it to one.com's mail(); the Worker sends it through
- * the same mailbox over SMTP (`smtpMailer`, TLS on port 465), and the tests write it to a folder,
- * byte for byte as the PHP's test outbox did.
+ * no-reply@ with Reply-To General@. It still leaves from one.com: the Worker asks blackark.uk's mail/
+ * to send it (`blackarkMailer`), and the tests write it to a folder, byte for byte as the PHP's test
+ * outbox did.
  */
-import { base64url, randomBytes, toBase64, utf8 } from "./crypto";
+import { base64url, hmacHex, randomBytes, toBase64, utf8 } from "./crypto";
 import type { Ctx } from "./ctx";
 import { h, phpTrim } from "./php";
-import type { Connect } from "./workers";
 
 /** One message, ready to go: what the PHP wrote after "To:" and "Subject:". */
 export type Mail = {
@@ -19,6 +18,10 @@ export type Mail = {
   headers: string;
   /** The multipart body. */
   body: string;
+  /** What it was made from: blackark.uk's mail/ makes the same message of these again. */
+  subjectText: string;
+  text: string;
+  language: string;
   /** The PHP's outbox file name, without .eml (tests only). */
   name: string;
 };
@@ -102,7 +105,16 @@ export async function sendMail(
     chunk76(toBase64(utf8(html))) +
     `--${boundary}--\r\n`;
   try {
-    await ctx.mailer.send({ to, subject, headers, body: encoded, name });
+    await ctx.mailer.send({
+      to,
+      subject,
+      headers,
+      body: encoded,
+      subjectText,
+      text: body,
+      language,
+      name,
+    });
   } catch (error) {
     ctx.log(
       `ark-mail: not sent: ${error instanceof Error ? error.message : error}`,
@@ -110,82 +122,48 @@ export async function sendMail(
   }
 }
 
-export type SmtpSettings = {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  timeoutMs?: number;
-};
-
-const ADDRESS = /^[^\s<>@,]+@[^\s<>@,]+\.[^\s<>@,]+$/;
-
 /**
- * The Worker's mailer: BlackArk's own mailbox at one.com (send.one.com, implicit TLS on port 465,
- * AUTH LOGIN), the way the phone relay sends its alert, over Cloudflare's `connect()`.
+ * The Worker's mailer: blackark.uk's own mail/ on one.com, which sends each email as the PHP always
+ * did. It is told to whom and what, signed with `mail_secret`; the sender and the look are its own.
  */
-export function smtpMailer(connect: Connect, settings: SmtpSettings): Mailer {
+export function blackarkMailer(options: {
+  url: string;
+  secret: string;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  now?: () => number;
+}): Mailer {
+  const call = options.fetch ?? ((input, init) => fetch(input, init));
+  const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   return {
     async send(mail) {
-      const from = /^From: ([^\r\n]+)/.exec(mail.headers)?.[1] ?? "";
-      if (!ADDRESS.test(from) || !ADDRESS.test(mail.to))
-        throw new Error("Not an email address.");
-      if (!settings.host || !settings.user || !settings.password)
-        throw new Error("SMTP is not set up.");
-      const socket = connect(
-        { hostname: settings.host, port: settings.port },
-        { secureTransport: "on" },
-      );
-      const reader = socket.readable.getReader();
-      const writer = socket.writable.getWriter();
-      const decoder = new TextDecoder();
-      const deadline = Date.now() + (settings.timeoutMs ?? 20_000);
-      let buffer = "";
-      const reply = async (...ok: number[]) => {
-        for (;;) {
-          const match = /(?:^|\r\n)(\d{3}) [^\r\n]*\r\n$/.exec(buffer);
-          if (match) {
-            const code = Number(match[1]);
-            const text = buffer.trim();
-            buffer = "";
-            if (!ok.includes(code))
-              throw new Error(`The mail server said: ${text.slice(0, 200)}`);
-            return;
-          }
-          if (Date.now() > deadline)
-            throw new Error("The mail server did not answer in time.");
-          const read = await reader.read();
-          if (read.done || !read.value)
-            throw new Error("The mail server closed the connection.");
-          buffer += decoder.decode(read.value, { stream: true });
-        }
-      };
-      const write = (text: string) => writer.write(utf8(text));
-      const say = async (line: string, ...ok: number[]) => {
-        await write(`${line}\r\n`);
-        await reply(...ok);
-      };
-      const b64 = (text: string) => toBase64(utf8(text));
-      try {
-        await reply(220);
-        await say("EHLO blackark-checkin", 250);
-        await say("AUTH LOGIN", 334);
-        await say(b64(settings.user), 334);
-        await say(b64(settings.password), 235);
-        await say(`MAIL FROM:<${from}>`, 250);
-        await say(`RCPT TO:<${mail.to}>`, 250, 251);
-        await say("DATA", 354);
-        const id = `<${Date.now()}.${base64url(randomBytes(9))}@blackark.uk>`;
-        const date = new Date().toUTCString().replace("GMT", "+0000");
-        const message = `To: ${mail.to}\r\nSubject: ${mail.subject}\r\nDate: ${date}\r\nMessage-ID: ${id}\r\n${mail.headers}\r\n${mail.body}`;
-        await write(`${message.replace(/^\./gm, "..")}\r\n.\r\n`);
-        await reply(250);
-        await write("QUIT\r\n");
-      } finally {
-        reader.releaseLock();
-        writer.releaseLock();
-        await Promise.resolve(socket.close()).catch(() => undefined);
-      }
+      if (options.url === "" || options.secret.length < 32)
+        throw new Error("mail_url or mail_secret is not set.");
+      const body = JSON.stringify({
+        to: mail.to,
+        subject: mail.subjectText,
+        text: mail.text,
+        language: mail.language,
+        name: mail.name,
+      });
+      const time = String(now());
+      const nonce = base64url(randomBytes(18));
+      const response = await call(options.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Ark-Time": time,
+          "X-Ark-Nonce": nonce,
+          "X-Ark-Signature": await hmacHex(
+            options.secret,
+            `${time}.${nonce}.${body}`,
+          ),
+        },
+        body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status !== 200)
+        throw new Error(`blackark.uk answered ${response.status}.`);
     },
   };
 }
