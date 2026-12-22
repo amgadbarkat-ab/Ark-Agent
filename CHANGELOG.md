@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
+
+- **Nothing changes for an installed app:** every address stays, and blackark.uk on one.com passes each request on. The domain, website and email stay at one.com.
+- **Records are deleted one week after a customer's service ends,** phone records included, as the privacy notice says. Paid licence rows stay, as payment records, and so does any prepaid phone balance.
+- **For BlackArk:** the steps, the rehearsal and the way back are in `infra/checkin-worker/README.md`. One setting on one.com switches it on, and off again.
+
 ### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
 
 - **The app starts ArkAgent's own container images only as its release published them.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.

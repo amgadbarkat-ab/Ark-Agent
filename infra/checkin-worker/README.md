@@ -73,9 +73,9 @@ covers 3 days, so no customer's app stops meanwhile.
 - **Before step 6,** or if nothing has been written since: take `forward_to` out of `config.php`. The
   PHP answers again from its own file.
 - **After step 6:** `'forward_to' => 'pause'`; `$W d1 export blackark-checkin --remote --output back.sql`;
-  `bun move.ts to-php back.sql checkins-back.sqlite` must end with "Ready to upload to one.com."; upload
-  it as `checkin/data/checkins.sqlite`, **after** saving one.com's own file with its audit copy; take
-  `forward_to` out. The audit copy starts again from its first entry, which the board does by itself.
+  download one.com's `checkin/data/checkins.sqlite` again (its audit copy has gone on);
+  `bun move.ts to-php back.sql checkins.sqlite` puts D1's rows into it, leaves the audit copy as it is,
+  and must end with "Ready to upload to one.com."; upload it to the same place; take `forward_to` out.
 
 ## Closing out (Wed 30 Dec, once it has run clean)
 
@@ -94,6 +94,8 @@ covers 3 days, so no customer's app stops meanwhile.
 ## Limits worth knowing
 
 - **Cloudflare's free plan** allows 50 database queries and 10 ms of processor time a request, and
-  100,000 requests a day. The check-in stays inside them today. The paid plan is the safe choice.
+  100,000 requests a day. The busiest request here (Stripe's webhook, the team's seats) makes 25
+  queries. Processor time is only known once deployed: look at it in the rehearsal (`$W tail`). The
+  paid plan is the safe choice.
 - **Nothing is swept after a check-in here:** the nightly job (03:17 UTC) deletes what is a week past a
   service's end (`retention.ts`).

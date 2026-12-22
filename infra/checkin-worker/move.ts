@@ -4,7 +4,8 @@
  *
  *   bun infra/checkin-worker/move.ts to-d1   checkins.sqlite import.sql   one.com's file -> SQL for D1
  *   bun infra/checkin-worker/move.ts compare checkins.sqlite export.sql   is D1 (its export) the same?
- *   bun infra/checkin-worker/move.ts to-php  export.sql checkins.sqlite   the way back: D1 -> a file
+ *   bun infra/checkin-worker/move.ts to-php  export.sql checkins.sqlite   the way back: D1's rows into
+ *                                          one.com's own file as it is now, its audit copy untouched
  *
  * What goes: every table of the check-in, column by column. What stays: the audit copy (it keeps
  * living on one.com), the nonces and limits of the last hour, and sign-in failures; the Worker starts
@@ -13,7 +14,7 @@
  */
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { migrate } from "./standins";
 
 /** Left where they are, or empty on the other side. */
@@ -156,6 +157,26 @@ export function compare(
   return { same, lines };
 }
 
+/** D1's rows in place of one.com's own, table by table, all or nothing; what stayed there stays. */
+export function backInto(
+  d1: Database,
+  file: Database,
+): { same: boolean; lines: string[] } {
+  let result = { same: false, lines: [] as string[] };
+  const work = file.transaction(() => {
+    for (const [table] of plan(d1)) file.exec(`DELETE FROM "${table}"`);
+    file.exec(toSql(d1));
+    result = compare(d1, file);
+    if (!result.same) throw new Error("undo");
+  });
+  try {
+    work();
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "undo") throw error;
+  }
+  return result;
+}
+
 function main(args: string[]): number {
   const [command, from, to] = args;
   if (!from || !to || !existsSync(from)) {
@@ -187,16 +208,16 @@ function main(args: string[]): number {
     return same ? 0 : 1;
   }
   if (command === "to-php") {
-    if (existsSync(to)) throw new Error(`${to} is there already.`);
+    if (!existsSync(to))
+      throw new Error(`${to}: download one.com's own file first.`);
     const d1 = load(readFileSync(from, "utf8"), false);
-    const file = new Database(to, { create: true });
-    migrate(file);
-    file.exec(toSql(d1));
-    const { same, lines } = compare(d1, file);
+    const file = new Database(to);
+    const { same, lines } = backInto(d1, file);
     file.close();
-    if (!same) rmSync(to);
     console.log(lines.join("\n"));
-    console.log(same ? "Ready to upload to one.com." : "NOT THE SAME.");
+    console.log(
+      same ? "Ready to upload to one.com." : "NOT THE SAME: nothing changed.",
+    );
     return same ? 0 : 1;
   }
   console.error(`Unknown command: ${command}`);

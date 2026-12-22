@@ -85,6 +85,20 @@ describe("moving the data", () => {
       .map((row) => `${row.sql};`)
       .join("\n");
     writeFileSync(exported, `${schema}\n${toSql(source)}`);
+    // One.com's own file as it was at the move: older rows, and the audit copy, which stays.
+    const old = new Database(file, { create: true });
+    migrate(old);
+    old.exec("INSERT INTO stripe_events VALUES ('evt_before', 'a')");
+    old.exec(
+      "INSERT INTO phone_ledger (id, customer_id, ref, kind, mils, at) VALUES (41, 'demo-shop', 'r1', 'incoming', -1, 'a')",
+    );
+    const audit = (
+      old.query("PRAGMA table_info(audit_copy)").all() as { name: string }[]
+    ).map((column) => column.name);
+    old.exec(
+      `INSERT INTO audit_copy (${audit.join(", ")}) VALUES (${audit.map((name) => (name === "id" ? "1" : "'x'")).join(", ")})`,
+    );
+    old.close();
     const run = spawnSync(
       "bun",
       [join(import.meta.dir, "move.ts"), "to-php", exported, file],
@@ -92,9 +106,11 @@ describe("moving the data", () => {
     );
     expect(run.stdout).toContain("Ready to upload to one.com.");
     expect(run.stdout).not.toContain("demo-shop");
-    expect(compare(source, new Database(file, { readonly: true })).same).toBe(
-      true,
-    );
+    const back = new Database(file, { readonly: true });
+    expect(compare(source, back).same).toBe(true);
+    expect(back.query("SELECT COUNT(*) AS n FROM audit_copy").get()).toEqual({
+      n: 1,
+    });
   });
 
   test("what is left behind is only limits, nonces, sign-ins and the audit copy", () => {
