@@ -6,13 +6,19 @@
  * - POST /requests   send it (kept and sent again later if BlackArk cannot be reached)
  * - GET  /replies    BlackArk's replies to the person's own requests (Gap 3); `available` false
  *                    when they cannot be fetched now
+ * - GET  /chat       the person's live chat with BlackArk (?language=el or en)
+ * - POST /chat       sends one message in it: an id made by the app, and the words
  * - GET  /priority   24/7 Priority Support: the offer, this customer's plan and BlackArk's buy page
  *                    (`?fresh=1` asks BlackArk again, after paying)
  */
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { AppVariables } from "../auth/guards";
-import { type SupportService, SupportUnavailableError } from "./service";
+import {
+  SupportChatError,
+  type SupportService,
+  SupportUnavailableError,
+} from "./service";
 
 type Middleware = MiddlewareHandler<{ Variables: AppVariables }>;
 
@@ -32,6 +38,13 @@ const body = z.strictObject({
     .optional(),
 });
 const sendBody = body.extend({ previewId: z.string().uuid().optional() });
+
+const chatLanguage = z.enum(["el", "en"]);
+const chatBody = z.strictObject({
+  id: z.uuid(),
+  text: z.string().trim().min(1).max(4000),
+  language: chatLanguage,
+});
 
 /** Says what is wrong in the request, in one of a few fixed sentences; never echoes what was sent. */
 function refusal(error: z.ZodError): string {
@@ -74,6 +87,49 @@ export function supportRoutes(
   app.get("/replies", async (context) => {
     const cases = await service.replies(context.var.actor.id);
     return context.json({ available: cases !== null, cases: cases ?? [] });
+  });
+
+  const chatFailure = (error: unknown) => {
+    if (error instanceof SupportChatError)
+      return { status: error.status, message: error.message };
+    if (error instanceof SupportUnavailableError)
+      return { status: 409 as const, message: error.message };
+    throw error;
+  };
+
+  app.get("/chat", async (context) => {
+    const language = chatLanguage.safeParse(context.req.query("language"));
+    try {
+      return context.json({
+        chat: await service.chat(
+          context.var.actor.id,
+          language.success ? language.data : "en",
+        ),
+      });
+    } catch (error) {
+      const { status, message } = chatFailure(error);
+      return context.json({ error: message }, status);
+    }
+  });
+
+  app.post("/chat", async (context) => {
+    const parsed = chatBody.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return context.json(
+        { error: "Write a message of at most 4,000 characters." },
+        400,
+      );
+    const { id, text, language } = parsed.data;
+    try {
+      return context.json({
+        chat: await service.chat(context.var.actor.id, language, { id, text }),
+      });
+    } catch (error) {
+      const { status, message } = chatFailure(error);
+      return context.json({ error: message }, status);
+    }
   });
 
   app.get("/priority", async (context) => {

@@ -7,7 +7,14 @@
  */
 
 import { hmacHex } from "../crypto";
-import { bodyText, type Ctx, JSON_HEADERS, json, NO_INDEX } from "../ctx";
+import {
+  addressNet,
+  bodyText,
+  type Ctx,
+  JSON_HEADERS,
+  json,
+  NO_INDEX,
+} from "../ctx";
 import { boardFlush, boardPost, installProofOk, now } from "../lib";
 import {
   CUSTOMER_ID,
@@ -79,7 +86,7 @@ export async function support(request: Request, ctx: Ctx): Promise<Response> {
   let plan: string;
   const at = ctx.time();
   if (unverified) {
-    const from = await hmacHex(secret, ctx.ip);
+    const from = await hmacHex(secret, addressNet(ctx.ip));
     await db.run("DELETE FROM support_unverified WHERE at < ?", at - 86400);
     const seen = await db.first<{ a: number; b: number }>(
       "SELECT (SELECT COUNT(*) FROM support_unverified WHERE install_id = ? AND request_id <> ?) AS a, (SELECT COUNT(*) FROM support_unverified WHERE address_hash = ? AND request_id <> ?) AS b",

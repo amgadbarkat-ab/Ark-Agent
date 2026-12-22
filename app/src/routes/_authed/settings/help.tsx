@@ -13,6 +13,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LiveChatRow } from "@/components/settings/live-chat";
 import { PrioritySupportSection } from "@/components/settings/priority-support-section";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -94,6 +95,8 @@ function HelpPage() {
           </PageEmpty>
         ) : (
           <PageRows>
+            <LiveChatRow />
+            <Separator />
             <Item
               render={<button onClick={() => setWriting(true)} type="button" />}
               size="sm"

@@ -142,6 +142,7 @@ const ACCESS_EXEMPT = new Set([
   "/intake/replies",
   "/intake/order",
   "/intake/team",
+  "/intake/chat",
 ]);
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -1144,6 +1145,8 @@ export function createBoard(options: BoardOptions) {
         sql,
         jar.get(SESSION_COOKIE) ?? "",
         now(),
+        // A page bringing itself up to date is not somebody at the desk.
+        !url.pathname.endsWith("/part"),
       );
       // Behind Access, the session must belong to the person Access let through.
       if (
