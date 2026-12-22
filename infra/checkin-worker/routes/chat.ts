@@ -1,7 +1,7 @@
 /**
  * POST /checkin/support/chat/ (support/chat/index.php): the app's live support chat. The same proof as
  * a support request; then the board's answer for that one person's chat, trimmed to what the app
- * shows. Nothing of the chat is kept here: only the hourly limits, for an hour.
+ * shows. Nothing of the chat is kept here: only the limits, for an hour, or a day before activation.
  */
 import { bodyText, type Ctx, JSON_HEADERS, json, NO_INDEX } from "../ctx";
 import {
@@ -24,6 +24,8 @@ import {
   type Row,
 } from "../php";
 
+/** Installs that may write from one address in a day before activation, when nobody vouches for them. */
+const UNVERIFIED_PER_DAY = 3;
 const HEADERS = { ...JSON_HEADERS, ...NO_INDEX };
 const reply = (status: number, body: Row) => json(status, body, HEADERS);
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -67,8 +69,8 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   if (
     !(await addressAllowed(
       ctx,
-      "chat",
-      ctx.num("chat_per_address_per_hour", 6000),
+      unverified ? "chat-new" : "chat",
+      unverified ? 600 : ctx.num("chat_per_address_per_hour", 6000),
     ))
   )
     return reply(429, { error: "Too many requests." });
@@ -82,6 +84,27 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
       now(ctx),
     );
     plan = licence ? "paid" : "trial";
+  }
+  if (unverified && message !== null) {
+    const from = await ctx.addressKey();
+    const at = ctx.time();
+    await ctx.db.batch([
+      ["DELETE FROM chat_unverified WHERE at < ?", at - 86400],
+      [
+        "INSERT OR IGNORE INTO chat_unverified (address_hash, install_id, at) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM chat_unverified WHERE address_hash = ?) < ?",
+        from,
+        install,
+        at,
+        from,
+        UNVERIFIED_PER_DAY,
+      ],
+    ]);
+    const known = await ctx.db.value(
+      "SELECT 1 FROM chat_unverified WHERE address_hash = ? AND install_id = ?",
+      from,
+      install,
+    );
+    if (!known) return reply(429, { error: "Too many requests today." });
   }
   if (
     !(await requestAllowed(
@@ -141,6 +164,7 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
   const state = field(body, "chat");
   return reply(200, {
     open: body.open === true,
+    assistant: body.assistant === true,
     chat: isArray(state)
       ? {
           status: state.status === "closed" ? "closed" : "open",

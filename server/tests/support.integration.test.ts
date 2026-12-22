@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { Hono } from "hono";
 import {
   encodeBase64Url,
@@ -88,6 +88,7 @@ function harness(
   );
   const service = createSupportService(database, {
     version: "0.1.49",
+    secret: "a secret of this server, for tests",
     logs,
     url: "https://blackark.example/checkin/support/",
     now: () => NOW,
@@ -579,6 +580,7 @@ describe("live chat with BlackArk (19 Dec 2026)", () => {
     const view = await service.chat("maria@shop.example", "el", message);
     expect(view).toEqual({
       open: true,
+      assistant: false,
       status: "open",
       caseNumber: 4,
       messages: [
@@ -601,6 +603,12 @@ describe("live chat with BlackArk (19 Dec 2026)", () => {
       message,
     });
     expect(person).toMatch(/^[0-9a-f]{64}$/);
+    // Not to be worked out from what a colleague or an administrator can see.
+    expect(person).not.toBe(
+      createHash("sha256")
+        .update(`chat:${trial.installId}:maria@shop.example`)
+        .digest("hex"),
+    );
     // A colleague on the same computer has a chat of their own; asking only looks.
     await service.chat("nikos@shop.example", "el");
     expect(sent[1]?.body.person).not.toBe(person);

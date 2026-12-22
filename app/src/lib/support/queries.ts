@@ -76,6 +76,8 @@ export const supportKeys = {
 export type SupportChat = {
   /** Whether BlackArk's hours are now. */
   open: boolean;
+  /** Whether BlackArk's automated assistant may answer, or only people. */
+  assistant: boolean;
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
   caseNumber: number | null;
@@ -88,10 +90,11 @@ export type SupportChat = {
 };
 
 const CHAT_LIVELY_MS = 2 * 60 * 1000;
+const CHAT_QUIET_MS = 15 * 60 * 1000;
 
 /**
  * The live chat. `watching` while it is on screen: asked every 5 seconds just after a message, every
- * 20 when it is quiet; otherwise once, for the line that says BlackArk answered.
+ * 20 for a quarter of an hour, then once a minute; otherwise once, for the line that says BlackArk answered.
  */
 export function supportChatQueryOptions(
   language: "el" | "en",
@@ -107,9 +110,9 @@ export function supportChatQueryOptions(
     refetchInterval: (query) => {
       if (!watching) return false;
       const last = query.state.data?.messages.at(-1);
-      return last && Date.now() - Date.parse(last.at) < CHAT_LIVELY_MS
-        ? 5_000
-        : 20_000;
+      const age = last ? Date.now() - Date.parse(last.at) : 0;
+      if (last && age < CHAT_LIVELY_MS) return 5_000;
+      return age < CHAT_QUIET_MS ? 20_000 : 60_000;
     },
   });
 }

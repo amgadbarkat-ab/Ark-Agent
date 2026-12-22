@@ -29,7 +29,7 @@
  * the customer and install ids, and an id made here that keeps one person's chat from a colleague's
  * and says nothing about them. The chat is kept by BlackArk's board, not on this computer.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { arch, release, type } from "node:os";
 import { and, desc, eq } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -112,6 +112,8 @@ export type SupportReplyCase = {
 export type SupportChatView = {
   /** Whether BlackArk's hours are now: Monday to Friday, 09:00 to 18:00 in Athens. */
   open: boolean;
+  /** Whether BlackArk's automated assistant may answer, or only people. */
+  assistant: boolean;
   /** none: nothing written yet. */
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
@@ -265,6 +267,11 @@ export function createSupportService(
     repliesUrl?: string;
     /** Where 24/7 Priority Support is asked for; by default `url` with "priority/" after it. */
     priorityUrl?: string;
+    /**
+     * This server's own secret: the live chat's id for each person is made with it, so nobody else
+     * can work out a colleague's. Without it there is no live chat.
+     */
+    secret?: string;
     /** Where the live chat goes; by default `url` with "chat/" after it. */
     chatUrl?: string;
     /**
@@ -559,6 +566,9 @@ export function createSupportService(
       const who = await installIdentity(database);
       if (!who && !options.beforeActivation)
         throw new SupportUnavailableError();
+      const secret = options.secret;
+      if (!secret)
+        throw new SupportChatError(409, "The chat is not available here.");
       const installId = who?.installId ?? (await unverifiedInstallId());
       let status = 0;
       let answer: unknown = null;
@@ -569,8 +579,8 @@ export function createSupportService(
           body: JSON.stringify({
             customerId: who?.customerId ?? UNVERIFIED_CUSTOMER,
             installId,
-            person: createHash("sha256")
-              .update(`chat:${installId}:${userId}`)
+            person: createHmac("sha256", secret)
+              .update(`support-chat:${installId}:${userId}`)
               .digest("hex"),
             language,
             appVersion: options.version,
@@ -653,6 +663,7 @@ function readChatAnswer(raw: unknown): SupportChatView | null {
   const chat = (body.chat ?? null) as Record<string, unknown> | null;
   return {
     open: body.open === true,
+    assistant: body.assistant === true,
     status:
       chat === null ? "none" : chat.status === "closed" ? "closed" : "open",
     caseNumber: typeof chat?.case === "number" ? chat.case : null,

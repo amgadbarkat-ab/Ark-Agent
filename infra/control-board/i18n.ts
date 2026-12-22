@@ -23,6 +23,8 @@ export const EL: Record<string, string> = {
     "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
   "This chat is closed. Your reply was not sent.":
     "Η συνομιλία έκλεισε. Η απάντησή σας δεν στάλθηκε.",
+  "Not closed: the customer wrote meanwhile, or it was closed already.":
+    "Δεν έκλεισε: ο πελάτης έγραψε στο μεταξύ ή είχε ήδη κλείσει.",
   "Your role can read chats but not answer them.":
     "Ο ρόλος σας μπορεί να διαβάζει τις συνομιλίες, αλλά όχι να απαντά.",
   // The licence signer (Move 1, 17 Dec 2026).

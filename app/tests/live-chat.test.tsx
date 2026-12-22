@@ -56,6 +56,7 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
     return Response.json({
       chat: {
         open: true,
+        assistant: false,
         status: state.messages.length ? "open" : "none",
         caseNumber: null,
         messages: [...state.messages],
@@ -149,4 +150,18 @@ test("the row says when BlackArk answered", async () => {
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/BlackArk answered/, {}, SLOW)).toBeTruthy();
+});
+
+test("the automated assistant is named only when it may answer", async () => {
+  serve();
+  const first = await open();
+  expect(first.screen.getByText(/^BlackArk answers here/)).toBeTruthy();
+  expect(first.screen.queryByText(/automated/)).toBeNull();
+  cleanup();
+  queryClient.clear();
+  serve([], { assistant: true });
+  const { screen } = await open();
+  expect(
+    await screen.findByText(/automated assistant or a person/, {}, SLOW),
+  ).toBeTruthy();
 });

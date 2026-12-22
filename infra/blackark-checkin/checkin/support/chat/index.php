@@ -9,8 +9,8 @@
  * from a colleague's. This server checks the proof, adds the plan, and asks the Control Board
  * (`intake_url` with /intake/app replaced by /intake/chat), signed with `intake_secret`.
  *
- * Nothing of the chat is kept here: only the install id and a keyed hash of the internet address,
- * for the hourly limits, for an hour. The board has its own limits for messages and new chats.
+ * Nothing of the chat is kept here: only the install id and a keyed hash of the internet address, for
+ * the limits: for an hour, or for a day before activation. The board has its own limits for messages and new chats.
  */
 
 declare(strict_types=1);
@@ -22,6 +22,7 @@ header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
 
 const CHAT_MAX_BODY = 1048576; // the signed profile can be large; a message is capped below
+const CHAT_UNVERIFIED_PER_DAY = 3; // installs that may write from one address before activation
 
 function chat_answer(int $status, array $body): void
 {
@@ -67,7 +68,7 @@ if (
 }
 $db = ark_db();
 // Per address first, before any signature is checked: the install id is whatever the caller says.
-if (!ark_address_allowed($db, 'chat', (int) ark_config('chat_per_address_per_hour', 6000))) {
+if (!ark_address_allowed($db, $unverified ? 'chat-new' : 'chat', $unverified ? 600 : (int) ark_config('chat_per_address_per_hour', 6000))) {
     chat_answer(429, ['error' => 'Too many requests.']);
 }
 $plan = 'none';
@@ -82,6 +83,20 @@ if (!$unverified) {
     $licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
     $licence->execute([$customer, ark_now()]);
     $plan = $licence->fetchColumn() ? 'paid' : 'trial';
+}
+if ($unverified && $message !== null) {
+    // Nobody vouches for an install before activation: one address may write from three a day.
+    $db->exec('CREATE TABLE IF NOT EXISTS chat_unverified (address_hash TEXT NOT NULL, install_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (address_hash, install_id))');
+    $db->prepare('DELETE FROM chat_unverified WHERE at < ?')->execute([time() - 86400]);
+    $from = ark_address_key();
+    // The limit is written in, not bound: PDO binds a number as text, and every text is above any count.
+    $db->prepare('INSERT OR IGNORE INTO chat_unverified (address_hash, install_id, at) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM chat_unverified WHERE address_hash = ?) < ' . CHAT_UNVERIFIED_PER_DAY)
+        ->execute([$from, $install, time(), $from]);
+    $known = $db->prepare('SELECT 1 FROM chat_unverified WHERE address_hash = ? AND install_id = ?');
+    $known->execute([$from, $install]);
+    if (!$known->fetchColumn()) {
+        chat_answer(429, ['error' => 'Too many requests today.']);
+    }
 }
 if (!ark_request_allowed($db, 'chat-install', $install, (int) ark_config('chat_per_install_per_hour', 3000), PHP_INT_MAX)) {
     chat_answer(429, ['error' => 'Too many requests.']);
@@ -137,6 +152,7 @@ foreach (array_slice($body['messages'], -200) as $one) {
 $chat = is_array($body['chat'] ?? null) ? $body['chat'] : null;
 chat_answer(200, [
     'open' => ($body['open'] ?? null) === true,
+    'assistant' => ($body['assistant'] ?? null) === true,
     'chat' => $chat === null ? null : [
         'status' => ($chat['status'] ?? null) === 'closed' ? 'closed' : 'open',
         'case' => is_int($chat['case'] ?? null) ? $chat['case'] : null,

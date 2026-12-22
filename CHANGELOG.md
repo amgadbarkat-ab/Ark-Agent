@@ -11,11 +11,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Chat with BlackArk, inside the app (v0.1.78)
 
 - **Settings → Help & support → Chat with BlackArk,** for every customer. Write a message and read the answer in the same place. Close the window and come back whenever you like.
-- **You see who answers:** BlackArk's automated assistant, marked as automated, or BlackArk. Outside business hours the app says when BlackArk answers.
+- **People at BlackArk answer.** Outside business hours the app says when.
 - **Before your first message the app says what goes to BlackArk:** your words, your language, the customer id, this computer's random id and the app version. Never your conversations, mail, files or keys. Only you see your chat, not your colleagues.
 - **A chat can become a support request,** and BlackArk's answers to it still show in the chat.
 - **Chats are deleted 1 week after they are closed.** The privacy notice lists the chat.
-- **For BlackArk:** the Control Board has a Live chat page, a key for the support bot that opens only the chats, and a signed notice that a chat waits (event, id and time only).
+- **For BlackArk:** the Control Board has a Live chat page. It is ready for a support bot, which is not switched on: people answer.
 
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 

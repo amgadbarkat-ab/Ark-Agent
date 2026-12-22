@@ -116,6 +116,10 @@ export const TABLES: Record<string, Covered> = {
   },
   support_requests: { page: "cases", manage: ["cases.write"] },
   support_unverified: { page: "cases", manage: ["cases.write"] },
+  chat_unverified: {
+    internal:
+      "The daily limit on live chats before activation: a keyed hash of the address, for a day.",
+  },
   support_reply_reads: {
     internal: "When the app last fetched replies to a request.",
   },

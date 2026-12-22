@@ -109,6 +109,8 @@ export const EL_SUPPORT: Record<string, string> = {
     "Εδώ απαντά ο αυτόματος βοηθός της BlackArk ή κάποιος συνεργάτης. Μπορείτε να κλείσετε το παράθυρο και να επιστρέψετε.",
   "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
     "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
+  "BlackArk answers here. You can close this window and come back.":
+    "Εδώ απαντά η BlackArk. Μπορείτε να κλείσετε το παράθυρο και να επιστρέψετε.",
   "This is now case #{number}. BlackArk answers it here.":
     "Αυτή είναι πλέον η υπόθεση #{number}. Η BlackArk απαντά εδώ.",
   "BlackArk closed this chat. Write again to start a new one.":

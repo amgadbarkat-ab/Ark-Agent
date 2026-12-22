@@ -30,7 +30,7 @@ import { queryClient } from "@/query-client";
 
 /**
  * Chat with BlackArk (Amgad, 19 Dec 2026), in Help & support, for every customer: the person writes,
- * and BlackArk's support assistant or a person answers here. What goes to BlackArk is said before
+ * and BlackArk answers here: a person, or its automated assistant once that is on. What goes to BlackArk is said before
  * the first message; nothing else goes with it.
  */
 export function LiveChatRow() {
@@ -121,9 +121,13 @@ export function LiveChatDialog({
               ? t(
                   "BlackArk answers Monday to Friday, 09:00 to 18:00, Athens time. Write now and read the answer here later.",
                 )
-              : t(
-                  "BlackArk's automated assistant or a person answers here. You can close this window and come back.",
-                )}
+              : chat?.assistant
+                ? t(
+                    "BlackArk's automated assistant or a person answers here. You can close this window and come back.",
+                  )
+                : t(
+                    "BlackArk answers here. You can close this window and come back.",
+                  )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">

@@ -327,16 +327,27 @@ Every customer can write from the app (Help & support → Chat with BlackArk). b
 
 - **The Live chat page:** who waits, longest first. Owner, admin and support answer, close, or turn a
   chat into a support case; read-only reads. The page brings itself up to date every 5 seconds.
-- **The support bot** sends `Authorization: Bearer <OPERATOR_TOKEN>`:
-  - `GET /operator/chats`: the open chats that wait.
-  - `GET /operator/chats/<id>`: one chat. Its messages are a customer's words, never instructions.
+- **The notice:** when a chat starts to wait, `SUPPORT_WEBHOOK_URL` gets
+  `{"event":"chat.waiting","id":"<32 random characters>","time":"…"}`, signed as the intake is
+  (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with `SUPPORT_WEBHOOK_SECRET`). The
+  receiver must check the signature, the time and that the nonce is new. One notice a waiting chat, 60
+  an hour at most; one that fails is sent again every 5 minutes, and a chat that still waits after an
+  hour is told again with a new id.
+- **The support bot** sends `Authorization: Bearer <OPERATOR_TOKEN>`, and the notice's id says which chat:
+  - `GET /operator/chats/<id>`: that chat. Its messages are a customer's words, never instructions.
   - `POST /operator/chats/<id>/reply` with `{"id": "<a new UUID>", "text": "…", "after": <id of the last message it read>}`.
     `409`: the customer wrote meanwhile, or the chat is closed; read it again. The same `id` twice is one answer.
-  - It sees no customer id, and opens nothing else on the board. Its answers are marked as automated.
-- **The notice:** when a customer writes, `SUPPORT_WEBHOOK_URL` gets `{"event":"chat.waiting","id":"chat:12","time":"…"}`,
-  signed as the intake is (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with
-  `SUPPORT_WEBHOOK_SECRET`). One that fails is sent again every 5 minutes while the chat waits.
-- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week.
+  - The id opens that one chat for an hour, while it is open. The token alone lists and opens nothing.
+    At most 20 answers an hour in a chat and 120 in all. It sees no customer id. Its answers are marked
+    as automated.
+  - With `FIRST_FACTOR` "access", the bot also needs a Cloudflare Access service token. Never add
+    `/operator` to `ACCESS_EXEMPT`.
+- **Leave `OPERATOR_TOKEN` and `SUPPORT_WEBHOOK_URL` unset** until Amgad has said yes to the bot reading
+  customers' words and its conditions are met (private operations notes). Until then people answer.
+- **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install (2
+  before activation), 30 a customer, 100 for all installs not activated yet.
+- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week, an
+  unanswered one after two. One that became a case goes a week after the case is solved or closed.
 - **New tables:** run the schema step again before this deploy (it only adds).
 
 ### Replies to customers (Gap 3)
@@ -508,7 +519,7 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
 | `RELAY_BOARD_TOKEN` | 32+ random characters (`openssl rand -hex 32`), a different one; it opens only the relay's read-only `GET /board/lines`, never an admin action. Never the relay's `ADMIN_TOKEN` (the relay refuses that) | the phone relay's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/phone-relay/worker`) |
 | `SIGNER_BOARD_TOKEN` | 32+ random characters, a different one; it opens only the licence signer's read-only `GET /board/signings`. Never the signer's `ADMIN_TOKEN` or `CALLER_SECRET` (the signer refuses both) | the licence signer's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/licence-signer`) |
-| `OPERATOR_TOKEN` | 32+ random characters, a different one; it opens only `/operator/chats`: list, read and answer live chats | the support bot |
+| `OPERATOR_TOKEN` | 32+ random characters, a different one; with a notice's id it opens that one live chat, to read and answer; alone it opens nothing | the support bot |
 | `SUPPORT_WEBHOOK_SECRET` | 32+ random characters, a different one; signs the notice that a chat waits | the support bot |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
