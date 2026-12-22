@@ -337,6 +337,13 @@ async function activate(page: Page, licence: string) {
   // "Done. Your paid licence is active." shows for a moment, then the app moves on by itself.
 }
 
+/** Something that follows an event a moment later. */
+async function expectSoon<T>(read: () => Promise<T>, wanted: T) {
+  const until = Date.now() + 5_000;
+  while ((await read()) !== wanted && Date.now() < until) await Bun.sleep(50);
+  expect(await read()).toBe(wanted);
+}
+
 /** The home screen: no step left, nothing in the way. */
 async function arriveHome(page: Page) {
   await page.waitForURL((url) => url.pathname === "/", { timeout: STEP_MS });
@@ -395,6 +402,25 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
           : {};
       });
       expect(video.enabled).toBe(true);
+
+      // The app follows the computer's light or dark setting until the person chooses, and the choice
+      // is kept (v0.1.78; both used to open dark for everybody).
+      const dark = () =>
+        page.evaluate(() =>
+          document.documentElement.classList.contains("dark"),
+        );
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expectSoon(dark, true);
+      await page.emulateMedia({ colorScheme: "light" });
+      await expectSoon(dark, false);
+      await page.goto(`${install.appUrl}/settings`);
+      await page.getByRole("radio", { name: "Dark" }).click();
+      await expectSoon(dark, true);
+      await page.reload();
+      await page.getByRole("radio", { name: "Dark", checked: true }).waitFor();
+      expect(await dark()).toBe(true);
+      await page.goto(`${install.appUrl}/settings/plan`);
+      await page.getByText(/Your licence covers/).waitFor();
 
       // Opened again after a restart: straight in, nothing asked twice.
       await page.goto(install.appUrl);

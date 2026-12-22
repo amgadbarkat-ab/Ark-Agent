@@ -197,9 +197,11 @@ export const EL_SCREENS: Record<string, string> = {
     "Πώς φαίνεται και συμπεριφέρεται το ArkAgent για εσάς. Οι προτιμήσεις της λίστας μηνυμάτων συγχρονίζονται με τον λογαριασμό σας. Το θέμα αποθηκεύεται σε αυτόν τον περιηγητή.",
   Preferences: "Προτιμήσεις",
   General: "Γενικά",
-  "Dark theme": "Σκούρο θέμα",
-  "Dark is the default. Turn it off to use the light appearance.":
-    "Το σκούρο είναι η προεπιλογή. Απενεργοποιήστε το για ανοιχτόχρωμη εμφάνιση.",
-  English: "English",
+  Appearance: "Εμφάνιση",
+  "System follows your computer's light or dark setting.":
+    "Το «Σύστημα» ακολουθεί τη ρύθμιση του υπολογιστή σας, φωτεινή ή σκούρα.",
+  System: "Σύστημα",
+  Light: "Φωτεινό",
+  Dark: "Σκούρο",
   "Keyboard shortcuts": "Συντομεύσεις πληκτρολογίου",
 };

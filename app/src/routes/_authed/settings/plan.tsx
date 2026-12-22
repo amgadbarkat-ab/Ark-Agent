@@ -257,12 +257,22 @@ function PlanPage() {
 
           <PageSection
             description={
-              data.billing.mode === "internal" &&
-              data.account.subscriptionStatus !== "trialing"
-                ? t(
-                    "This deployment is run by your company: nobody pays and there is no limit.",
-                  )
-                : undefined
+              // A licence says how many: "no limit" was wrong beside "0 of 5" (22 Dec 2026).
+              agents && agents.limit !== null
+                ? agents.limit === 1
+                  ? t("Your licence covers 1 digital employee.")
+                  : tNow(
+                      "Your licence covers up to {limit} digital employees.",
+                      {
+                        limit: agents.limit,
+                      },
+                    )
+                : data.billing.mode === "internal" &&
+                    data.account.subscriptionStatus !== "trialing"
+                  ? t(
+                      "This deployment is run by your company: nobody pays and there is no limit.",
+                    )
+                  : undefined
             }
             title={t("Your plan")}
           >

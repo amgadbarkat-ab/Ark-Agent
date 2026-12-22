@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### A new look, in light and in dark (v0.1.78)
+
+- **The app follows your computer's light or dark setting,** also when it changes during the day. Settings → Appearance has System, Light and Dark. If you had chosen Light before, it stays Light. If you had Dark, the app now follows the computer; choose Dark to keep it dark everywhere.
+- **New colours:** warm ivory in light, deep blue in dark, and orange for the main action and for what is selected. Text and the edges of fields and buttons are easier to see in both.
+- **Clearer sizes** on the welcome, home, settings and plan screens, and on the cards of digital employees.
+- **On a phone, nothing is cut off** in the Appearance and Language rows or next to the Digital Team title, also in Greek.
+- **Settings → Plan says how many digital employees your licence covers,** instead of "nobody pays and there is no limit".
+
 ### Train your agents (v0.1.78; built, not switched on)
 
 - **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.
