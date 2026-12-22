@@ -38,21 +38,13 @@ const TIERS = [
 /** BlackArk, in memory: what it was asked, what is paid, and what its board received. */
 let asked: Array<Record<string, unknown>> = [];
 let paid: Array<Record<string, unknown>> = [];
-let received: Array<{ ticket: string | null; body: string }> = [];
+let received: Array<Record<string, unknown>> = [];
 let down = false;
 let boardDown = false;
 let clock = Date.parse("2026-12-22T10:00:00Z");
 const events: string[] = [];
 
-const send = (async (url: string, init: RequestInit) => {
-  if (url === "https://board.example/intake/training") {
-    if (boardDown) return new Response("no", { status: 503 });
-    received.push({
-      ticket: new Headers(init.headers).get("authorization"),
-      body: String(init.body),
-    });
-    return Response.json({ stored: true });
-  }
+const send = (async (_url: string, init: RequestInit) => {
   if (down) throw new Error("no network");
   const body = JSON.parse(String(init.body));
   asked.push(body);
@@ -60,19 +52,15 @@ const send = (async (url: string, init: RequestInit) => {
     for (const order of paid)
       if (order.request === body.cancel) order.status = "ending";
   const wanted = paid.find((order) => order.request === body.upload?.request);
+  if (wanted && !boardDown) {
+    received.push(body.upload);
+    wanted.received = true;
+  }
   return Response.json({
     open: true,
     tiers: TIERS,
     buyUrl: "https://blackark.uk/checkin/buy/?customer=demo-shop&training=",
     orders: paid,
-    ...(wanted
-      ? {
-          upload: {
-            url: "https://board.example/intake/training",
-            ticket: `ticket-for-${body.upload.sha256}`,
-          },
-        }
-      : {}),
   });
 }) as unknown as typeof fetch;
 
@@ -245,15 +233,7 @@ test("once paid, exactly what was read goes, once, and no copy stays here", asyn
     order: { status: "active", agents: 1 },
   });
   const sha256 = createHash("sha256").update(read.text).digest("hex");
-  expect(received).toEqual([
-    { ticket: `Bearer ticket-for-${sha256}`, body: read.text },
-  ]);
-  expect(asked.find((body) => body.upload)?.upload).toEqual({
-    request: id,
-    agents: 1,
-    bytes: Buffer.byteLength(read.text),
-    sha256,
-  });
+  expect(received).toEqual([{ request: id, sha256, package: read.text }]);
   await service.sync();
   expect(received.length).toBe(1);
   expect((await call("GET", `/requests/${id}/text`)).status).toBe(404);
@@ -346,8 +326,4 @@ test("an answer that is not BlackArk's shape is not believed", () => {
     { ...good, orders: [{ request: "x", agents: 1, status: "paid" }] },
   ])
     expect(readTrainingAnswer(bad)).toBeNull();
-  expect(
-    readTrainingAnswer({ ...good, upload: { url: "http://x", ticket: "t" } })
-      ?.upload,
-  ).toBeNull();
 });

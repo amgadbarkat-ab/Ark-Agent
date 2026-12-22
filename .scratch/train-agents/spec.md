@@ -15,8 +15,8 @@ Toolkit: Matt Pocock `/tdd`. A paid service by BlackArk's development team, aske
 1. **App, Digital Team and Marketplace:** "Train your agents". The administrator ticks agents (1 to 20), writes the goal and the business context, sets the target duration (1 to 12 months), and ticks or leaves "include chat history". The price follows the number.
 2. **What will be sent, before paying:** the list, by agent, in plain words, with the masked text itself to read. Nothing has left the computer yet.
 3. **Paying:** BlackArk's page, through blackark.uk. Only an install that proves whose it is gets an order. A staff sub-profile cannot order.
-4. **After paying:** the app asks blackark.uk for an upload ticket, naming the package's size and SHA-256. blackark.uk looks at **its own record of the payment** and signs a ticket for exactly that package: 15 minutes, one order. No payment, no ticket (CLAUDE.md: the paid step runs on BlackArk's side).
-5. **Upload:** straight to the Control Board with the ticket, in one piece (at most 10 MB, the oldest chats are left out first), into a private bucket. Not through one.com: its forwarder takes 4 MB. The board checks size and SHA-256. Sending it twice keeps one.
+4. **After paying:** the app sends the package to blackark.uk with this install's proof. blackark.uk looks at **its own record of the payment** first: no payment, nothing is taken (CLAUDE.md: the paid step runs on BlackArk's side). It checks the SHA-256 and passes the package on, signed, to the Control Board. Sending it twice keeps one.
+5. **Storage:** the Control Board puts it in a private bucket. A package is at most 2.5 MB of text, the oldest chats left out first, because one.com's forwarder takes 4 MB. So no customer's computer ever needs the board's address, and there is no upload ticket to steal.
 6. **Control Board, Training page:** order, agents, goal, context, target date, payment state, package. Owner and admin download it, set the state (received, in training, delivered, ended), delete it, cancel or refund. Every download is in the audit log.
 7. **Cancelling:** in the app and on the board. The package is deleted 1 week after the subscription ends, as the privacy notice says of the rest.
 
@@ -40,6 +40,10 @@ A business that handles health data (a clinic, a laboratory) is told to leave ch
 ## Open, before it is switched on
 
 - The wording of the consent sentence and the DPA addition: PE drafts, Amgad approves.
-- The Security Engineer's review of the ticket, the bucket and the masking.
+- The Security Engineer's review of the upload, the bucket and the masking.
 - COO: the R2 bucket, private, in the EU.
 - Who at BlackArk does the training, and how soon after an order.
+
+## Only on the new check-in
+
+The old check-in at one.com retires on 30 December, so it does not get this feature. Until everything is passed on (Move 2, 27 Dec) it answers "not offered", and tells Stripe to send a training payment again later instead of reading it as a licence.

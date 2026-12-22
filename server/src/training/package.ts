@@ -19,8 +19,14 @@ import { agentMemories, mcpServers, pluginGrants, skills } from "../db/schema";
 import type { ConversationService } from "../privacy/conversations";
 import { maskText } from "./mask";
 
-/** The most one package may hold. Conversations are taken newest first until it is full. */
-export const MAX_PACKAGE_BYTES = 10 * 1024 * 1024;
+/**
+ * The most one package may hold, as it travels (inside the request to blackark.uk, which takes 4 MB).
+ * Conversations are taken newest first until it is full.
+ */
+export const MAX_PACKAGE_BYTES = 2_500_000;
+/** Text inside JSON inside JSON: what it takes on the way. */
+const onTheWay = (value: unknown) =>
+  Buffer.byteLength(JSON.stringify(JSON.stringify(value)));
 
 export type TrainingLine = { who: "person" | "employee"; text: string };
 
@@ -51,7 +57,7 @@ export type TrainingInput = {
   includeChats: boolean;
 };
 
-/** An employee that is not there, or not this administrator's to send. */
+/** An employee that is not there, not this administrator's to send, or more than fits. */
 export class TrainingAgentError extends Error {}
 
 export async function buildTrainingPackage(
@@ -142,9 +148,11 @@ export async function buildTrainingPackage(
   }
 
   // Newest first, so what is left out of a full package is the oldest.
-  let left =
-    (dependencies.maxBytes ?? MAX_PACKAGE_BYTES) -
-    Buffer.byteLength(JSON.stringify(out));
+  let left = (dependencies.maxBytes ?? MAX_PACKAGE_BYTES) - onTheWay(out);
+  if (left < 0)
+    throw new TrainingAgentError(
+      "These digital employees' instructions and memories are more than one request can carry. Choose fewer of them.",
+    );
   waiting.sort((a, b) => b.at - a.at);
   for (const [position, one] of waiting.entries()) {
     const lines = (await conversations.messages(one.threadId, actor.id))
@@ -152,7 +160,7 @@ export async function buildTrainingPackage(
       .filter((line): line is TrainingLine => line !== null)
       .map((line) => ({ who: line.who, text: maskText(line.text) }));
     if (lines.length === 0) continue;
-    const size = Buffer.byteLength(JSON.stringify(lines)) + 1;
+    const size = onTheWay(lines) + 1;
     if (size > left) {
       out.conversationsLeftOut = waiting.length - position;
       break;

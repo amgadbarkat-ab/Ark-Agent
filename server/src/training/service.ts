@@ -4,9 +4,9 @@
  *
  * 1. `prepare` makes the package here and keeps it. Nothing has left the computer.
  * 2. `order` records that the administrator agreed, and gives BlackArk's payment page for this request.
- * 3. `sync` asks blackark.uk about the orders, with this install's own proof. For a paid one it gets a
- *    ticket for exactly this package (its size and its SHA-256), and sends the package with it to
- *    BlackArk's board. Whether it is paid is decided there, never here. Then the copy kept here is emptied.
+ * 3. `sync` asks blackark.uk about the orders, with this install's own proof, and sends the package of a
+ *    paid one there. blackark.uk looks at its own record of the payment before it takes the package:
+ *    whether it is paid is decided there, never here. Then the copy kept here is emptied.
  *
  * What is sent is the text the administrator could read, byte for byte: it is made once, in `prepare`.
  */
@@ -42,6 +42,8 @@ export type TrainingOrder = {
   status: TrainingOrderStatus;
   orderedAt: string;
   paidUntil: string | null;
+  /** Whether BlackArk has the package. */
+  received: boolean;
 };
 export type TrainingTierView = {
   key: string;
@@ -54,7 +56,6 @@ type Answer = {
   tiers: TrainingTierView[];
   buyUrl: string | null;
   orders: TrainingOrder[];
-  upload: { url: string; ticket: string } | null;
 };
 
 /** Said to the administrator as it is. */
@@ -115,17 +116,14 @@ export function readTrainingAnswer(raw: unknown): Answer | null {
       status,
       orderedAt,
       paidUntil: text(item?.paidUntil, 40),
+      received: item?.received === true,
     });
   }
-  const upload = (body.upload ?? null) as Record<string, unknown> | null;
-  const uploadUrl = https(upload?.url, 300);
-  const ticket = text(upload?.ticket, 2000);
   return {
     open: body.open,
     tiers,
     buyUrl: https(body.buyUrl, 600),
     orders,
-    upload: uploadUrl && ticket ? { url: uploadUrl, ticket } : null,
   };
 }
 
@@ -142,7 +140,7 @@ export type TrainingRequestView = {
   createdAt: string;
   sentAt: string | null;
   /** BlackArk's order for it, once paid. */
-  order: Omit<TrainingOrder, "request"> | null;
+  order: Omit<TrainingOrder, "request" | "received"> | null;
 };
 
 export type TrainingView = {
@@ -197,7 +195,7 @@ export function createTrainingService(
           proof: who.proof,
           ...extra,
         }),
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(60_000),
       });
       if (response.status === 403)
         return "BlackArk did not recognise this install. Activate ArkAgent first.";
@@ -206,7 +204,7 @@ export function createTrainingService(
         await response.json().catch(() => null),
       );
       if (!answer) return "BlackArk's answer could not be read. Try later.";
-      cached = { at: now(), answer: { ...answer, upload: null } };
+      cached = { at: now(), answer };
       return answer;
     } catch {
       return UNREACHABLE;
@@ -250,34 +248,15 @@ export function createTrainingService(
     };
   }
 
-  /** Sends one paid package. Sending it twice is harmless: the board keeps one per order. */
+  /** Sends one paid package. Sending it twice is harmless: BlackArk keeps one per order. */
   async function deliver(row: Row): Promise<string | null> {
     if (row.package === null) return null;
     const answer = await ask({
-      upload: {
-        request: row.id,
-        agents: row.agentNames.length,
-        bytes: row.bytes,
-        sha256: row.sha256,
-      },
+      upload: { request: row.id, sha256: row.sha256, package: row.package },
     });
     if (typeof answer === "string") return answer;
-    if (!answer.upload) return UNREACHABLE;
-    try {
-      const response = await send(answer.upload.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${answer.upload.ticket}`,
-        },
-        body: row.package,
-        redirect: "error",
-        signal: AbortSignal.timeout(120_000),
-      });
-      if (!response.ok) return UNREACHABLE;
-    } catch {
+    if (!answer.orders.some((one) => one.request === row.id && one.received))
       return UNREACHABLE;
-    }
     const [sent] = await database
       .update(trainingRequests)
       .set({ status: "sent", sentAt: new Date(now()), package: null })
@@ -384,8 +363,7 @@ export function createTrainingService(
         actor,
         input,
       );
-      // Written for a person to read, since a person does.
-      const body = JSON.stringify(made, null, 1);
+      const body = JSON.stringify(made);
       const [row] = await database
         .insert(trainingRequests)
         .values({

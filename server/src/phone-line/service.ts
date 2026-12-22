@@ -38,7 +38,6 @@ import {
   phoneFeatures,
   phoneLine,
 } from "../db/schema";
-import { looksLikeAmka } from "../plugins/mailbox";
 import {
   type CallRecord,
   outgoingRules,
@@ -47,6 +46,7 @@ import {
   startCallBridge,
   startScriptedCall,
 } from "./bridge";
+import { looksLikeAmka } from "../plugins/mailbox";
 import type { DialOutcome, OutgoingDial } from "./call-tool";
 
 /** The administrator's switches (v0.1.72). */
