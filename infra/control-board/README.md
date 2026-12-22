@@ -319,6 +319,28 @@ Mail to support@ older than 14 days is left for a person.
 5. `MAIL_USER` in `wrangler.toml` stays `General@blackark.uk`. With all three secrets set, the next
    5-minute run reads the mail. With any of them unset, the board simply does not read mail.
 
+### Train your agents (v0.1.78)
+
+A customer orders in the app and pays on blackark.uk. The check-in Worker says how each subscription
+stands (`POST /intake/order`, kind `training`) and passes on the package of a paid one
+(`POST /intake/training`, up to about 4 MB), both signed with `INTAKE_SECRET`.
+
+- **The Training page:** every order, its payment, its stage and its goal. A new order also opens a case.
+  Owner and admin set the stage, download the package and delete it; support and read-only read the
+  order and its goal. Every download is in the audit log. Cancel and refund are on the customer's manage
+  page.
+- **To switch it on,** in this order, after Amgad's yes:
+  1. `$W r2 bucket create blackark-training --jurisdiction eu`. Leave public access off and add no custom
+     domain. Uncomment its `[[r2_buckets]]` block in `wrangler.toml`.
+  2. Run the schema step again (it only adds `training_orders`), then deploy the board.
+  3. Put the check-in Worker's migration `0004_training.sql` in place and deploy it.
+  4. Last, the four prices in the check-in's settings (`stripe_buy.training`). The app offers it from then.
+- **To switch it off,** empty the four prices: nothing new is sold, and running orders go on.
+- **Kept:** the package, the goal and the business context until 1 week after the subscription ends (the
+  nightly job). The order itself stays, as a payment record.
+- **Without the bucket** the board answers 503 and the customer's app keeps the package and tries again
+  every hour.
+
 ### Live chat (v0.1.78)
 
 Every customer can write from the app (Help & support → Chat with BlackArk). blackark.uk's

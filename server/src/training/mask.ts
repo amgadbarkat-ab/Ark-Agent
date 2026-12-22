@@ -92,13 +92,3 @@ export function maskText(text: string): string {
         : out.replace(pattern, (match) => replacement(match));
   return out;
 }
-
-/** How many details were masked, by label: said on the screen, so the person knows it worked. */
-export function maskCounts(masked: string): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const [label] of masked.matchAll(
-    /\[(?:key|link|email|iban|card|number|amka|tax number|phone|ip)\]/g,
-  ))
-    counts[label] = (counts[label] ?? 0) + 1;
-  return counts;
-}

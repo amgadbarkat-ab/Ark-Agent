@@ -198,7 +198,6 @@ test("making the package sends nothing, and shows what would go", async () => {
   expect(status).toBe(201);
   expect(asked).toEqual([]);
   expect(json.prepared.package.goal).toBe("Answer faster, or call [phone]");
-  expect(json.prepared.masked).toEqual({ "[phone]": 1 });
   expect(json.prepared.request).toMatchObject({
     status: "prepared",
     agents: ["Front Desk"],

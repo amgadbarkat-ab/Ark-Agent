@@ -147,3 +147,21 @@ that Controller, and once the carrier's real-call tests have passed.
 
 Not sub-processors: **Paddle** (the seller of the plan, an independent controller of payment data), and
 the **model providers and apps that the Controller's staff connect** themselves.
+
+## Annex IV: Train your agents (only when the Controller orders it)
+
+**DRAFT, for Amgad's approval and the lawyer's review.** It adds to Annexes I to III while an order runs.
+
+| | |
+| --- | --- |
+| **Purpose** | Training the digital employees the Controller chose towards the goal it set. For nothing else: not for other customers, and not to train AI models |
+| **Data** | What the Controller's administrator read and agreed to send: the chosen digital employees' instructions, skills, tool names and memories, the goal and the business context, and, only if ticked, that administrator's own chats with them |
+| **Masking** | Phone numbers, email addresses, tax, bank and card numbers, web links and keys are covered on the Controller's computer before anything is sent. Names, and what is said about a person, can remain; the Controller checks before sending |
+| **Special categories** | Not to be sent. A Controller that handles health data leaves chats out, unless its data protection adviser has agreed |
+| **Who may read it** | The Processor's staff who do the training, bound to confidentiality. Every download is logged |
+| **Kept** | While the order runs and for 1 week after it ends, then deleted. The Controller may ask for it to be deleted sooner |
+| **Where** | A private store at the sub-processor below, in the European Union |
+
+| Sub-processor | What it does | Where |
+| --- | --- | --- |
+| Cloudflare, Inc. [confirm the contracting entity] | Keeps the material sent for training, and the order | Stored in the European Union; a US company, under the standard contractual clauses |

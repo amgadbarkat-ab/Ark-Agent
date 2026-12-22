@@ -15,6 +15,7 @@ import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
 import {
   MAX_TRAINING_AGENTS,
   TRAINING_AGREEMENT_VERSION,
+  type TrainingPackage,
 } from "../../../shared/training";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AgentActor } from "../agents/profile-types";
@@ -22,12 +23,7 @@ import type { Database } from "../db/client";
 import { trainingRequests } from "../db/schema";
 import type { ConversationService } from "../privacy/conversations";
 import { installIdentity } from "../trial/install-proof";
-import { maskCounts } from "./mask";
-import {
-  buildTrainingPackage,
-  type TrainingInput,
-  type TrainingPackage,
-} from "./package";
+import { buildTrainingPackage, type TrainingInput } from "./package";
 
 export const DEFAULT_TRAINING_URL = "https://blackark.uk/checkin/training/";
 const HOUR = 60 * 60 * 1000;
@@ -352,7 +348,6 @@ export function createTrainingService(
     ): Promise<{
       request: TrainingRequestView;
       package: TrainingPackage;
-      masked: Record<string, number>;
     }> {
       const made = await buildTrainingPackage(
         {
@@ -382,7 +377,6 @@ export function createTrainingService(
       return {
         request: view(row, []),
         package: made,
-        masked: maskCounts(body),
       };
     },
 

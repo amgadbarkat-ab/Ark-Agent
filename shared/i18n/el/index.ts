@@ -26,6 +26,7 @@ import { EL_SERVER_COUNTS } from "./server-counts";
 import { EL_SERVER_LABELS } from "./server-labels";
 import { EL_SUPPORT } from "./support";
 import { EL_TEAM } from "./team";
+import { EL_TRAINING } from "./training";
 import { EL_TRIAL } from "./trial";
 import { EL_VOICE_SETTINGS } from "./voice-settings";
 
@@ -46,6 +47,7 @@ export const EL: Readonly<Record<string, string>> = {
   ...EL_DESKTOP,
   ...EL_PACKAGE,
   ...EL_TRIAL,
+  ...EL_TRAINING,
   ...EL_PHONE_LINE,
   ...EL_PHONE_ESTIMATOR,
   ...EL_BUILTIN_TOOLS,

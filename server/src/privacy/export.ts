@@ -27,6 +27,7 @@ import {
   tenantMemberships,
   tenants,
   termsAcceptances,
+  trainingRequests,
   userInstructions,
   userRoles,
   users,
@@ -315,6 +316,19 @@ export function exportPerson(
       })
       .from(voiceSessions)
       .where(eq(voiceSessions.userId, userId));
+    sections.trainingRequests = await database
+      .select({
+        goal: trainingRequests.goal,
+        months: trainingRequests.months,
+        digitalEmployees: trainingRequests.agentNames,
+        includedChats: trainingRequests.includeChats,
+        status: trainingRequests.status,
+        notSentYet: trainingRequests.package,
+        createdAt: trainingRequests.createdAt,
+        sentAt: trainingRequests.sentAt,
+      })
+      .from(trainingRequests)
+      .where(eq(trainingRequests.userId, userId));
     sections.uploadedFiles = await database
       .select({
         name: attachments.name,

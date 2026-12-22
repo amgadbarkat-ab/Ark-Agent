@@ -8,6 +8,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Train your agents (v0.1.78; built, not switched on)
+
+- **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.
+- **You read all of it before anything is sent.** Phone numbers, email addresses, tax and card numbers and keys are covered on your own computer first. Names can remain, and the screen says so. Your chats go only if you tick them, and a colleague's memories and chats never do.
+- **Nothing is sent before you pay.** Then exactly what you read goes to BlackArk, and no copy stays in the app.
+- **Cancel in the app:** it runs to the end of the paid month. What you sent is deleted a week later.
+- **For BlackArk:** the Control Board has a Training page: each order, its payment, its goal and its stage. Owner and admin download the package, set the stage and delete it; every download is in the audit log.
+- **To switch it on:** the check-in on Cloudflare, the four prices in its settings, and a private bucket in the EU for the Control Board. Until then the app shows nothing of it.
+
 ### Chat with BlackArk, inside the app (v0.1.78)
 
 - **Settings → Help & support → Chat with BlackArk,** for every customer. Write a message and read the answer in the same place. Close the window and come back whenever you like.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { trainingTier } from "../../shared/training";
-import { maskCounts, maskText } from "../src/training/mask";
+import { maskCounts, trainingTier } from "../../shared/training";
+import { maskText } from "../src/training/mask";
 
 /** Made-up details only. */
 describe("masking before anything goes to BlackArk", () => {

@@ -26,3 +26,35 @@ export const MAX_TRAINING_CONTEXT = 8000;
 
 /** Which wording the administrator agreed to; changes with the wording (shared/i18n/en/training.ts). */
 export const TRAINING_AGREEMENT_VERSION = "2026-12-22";
+
+/** How many details were masked, by label: said on the screen, so the person knows it worked. */
+export function maskCounts(masked: string): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [label] of masked.matchAll(
+    /\[(?:key|link|email|iban|card|number|amka|tax number|phone|ip)\]/g,
+  ))
+    counts[label] = (counts[label] ?? 0) + 1;
+  return counts;
+}
+
+/** What is sent, as the administrator reads it (server/src/training/package.ts makes it). */
+export type TrainingLine = { who: "person" | "employee"; text: string };
+
+export type TrainingPackage = {
+  format: 1;
+  goal: string;
+  context: string;
+  months: number;
+  agents: Array<{
+    name: string;
+    title: string;
+    instructions: string;
+    skills: Array<{ name: string; summary: string; instructions: string }>;
+    tools: string[];
+    memories: string[];
+    /** Absent when the administrator did not tick it, or the employee is a colleague's. */
+    conversations?: TrainingLine[][];
+  }>;
+  /** Conversations left out because the package was full. */
+  conversationsLeftOut: number;
+};

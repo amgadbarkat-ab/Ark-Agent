@@ -10,6 +10,7 @@
  * may choose a colleague's employee, but its memories and its conversations are the colleague's.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
+import type { TrainingLine, TrainingPackage } from "../../../shared/training";
 import { canManageAgent } from "../agents/profile-policy";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AgentActor } from "../agents/profile-types";
@@ -27,27 +28,6 @@ export const MAX_PACKAGE_BYTES = 2_500_000;
 /** Text inside JSON inside JSON: what it takes on the way. */
 const onTheWay = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(JSON.stringify(value)));
-
-export type TrainingLine = { who: "person" | "employee"; text: string };
-
-export type TrainingPackage = {
-  format: 1;
-  goal: string;
-  context: string;
-  months: number;
-  agents: Array<{
-    name: string;
-    title: string;
-    instructions: string;
-    skills: Array<{ name: string; summary: string; instructions: string }>;
-    tools: string[];
-    memories: string[];
-    /** Absent when the administrator did not tick it, or the employee is a colleague's. */
-    conversations?: TrainingLine[][];
-  }>;
-  /** Conversations left out because the package was full. */
-  conversationsLeftOut: number;
-};
 
 export type TrainingInput = {
   agentIds: string[];
