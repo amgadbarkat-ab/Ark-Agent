@@ -1,6 +1,6 @@
 /**
  * lib.php on the Worker: what every endpoint shares. Each function keeps the PHP's name in its
- * comment, and does what it did, on D1, with signing sent to blackark-signer (signer.ts).
+ * comment, and does what it did, on D1, with licences signed by the licence signer (signer.ts).
  */
 import {
   PHONE_EMAIL_COUNTRIES,
@@ -87,14 +87,14 @@ function trialKeys(ctx: Ctx): Uint8Array[] {
 }
 
 /**
- * The licence keys a licence key may be signed with: `license_public_key` (the key blackark-signer
- * signs with now) and every key in `license_public_keys`, which keeps BlackArk's older licence keys
- * for good (Amgad, 17 Dec 2026), so a key signed before a change of key still proves its install and
- * is renewed under the new one.
+ * ark_licence_public_keys: the keys a BlackArk licence key may be signed with: blackark.uk's own from
+ * v0.1.46 (`license_public_key`), the signer's (`signer_public_key`), and any in
+ * `license_public_keys`.
  */
 export function licenceKeys(ctx: Ctx): Uint8Array[] {
   const all = [
     ...keyList(ctx.cfg("license_public_key", "")),
+    ...keyList(ctx.cfg("signer_public_key", "")),
     ...keyList(ctx.cfg("license_public_keys", [])),
   ];
   const seen = new Set<string>();
@@ -106,7 +106,57 @@ export function licenceKeys(ctx: Ctx): Uint8Array[] {
   });
 }
 
-/** The self-serve trial key's public half (the signer holds the secret); null while not set. */
+/** ark_licence_key_kind: 'new' (the signer's key), 'old' (another licence key), or null (none). */
+export async function licenceKeyKind(
+  ctx: Ctx,
+  payload: string,
+  signature: string,
+): Promise<"new" | "old" | null> {
+  const bytes = fromBase64url(signature);
+  if (bytes?.length !== 64) return null;
+  const signer = keyList(ctx.cfg("signer_public_key", ""))[0];
+  for (const key of licenceKeys(ctx))
+    if (await ed25519Verify(key, bytes, payload))
+      return signer && toBase64(key) === toBase64(signer) ? "new" : "old";
+  return null;
+}
+
+/** ark_signer_signed: the payload of "<payload>.<signature>" when the signer's key signed it. */
+async function signerSigned(ctx: Ctx, text: string): Promise<Row | null> {
+  const parts = text.split(".");
+  const [payload = "", signature = ""] = parts;
+  if (
+    parts.length !== 2 ||
+    (await licenceKeyKind(ctx, payload, signature)) !== "new"
+  )
+    return null;
+  return decodePayload(payload);
+}
+
+/** The end of the change-over from the old licence key; `old_key_open_until` moves it. */
+const ARK_OLD_KEY_OPEN_UNTIL = "2027-01-15T00:00:00Z";
+
+/** ark_old_licence_ok: whether an old key's licence is proof (v0.1.78). */
+async function oldLicenceOk(
+  ctx: Ctx,
+  signed: string,
+  customerId: string,
+): Promise<boolean> {
+  if (!ctx.signer.on) return true;
+  const until = strtotime(
+    ctx.text("old_key_open_until", ARK_OLD_KEY_OPEN_UNTIL),
+  );
+  if (until !== null && ctx.time() < until) return true;
+  return Boolean(
+    await ctx.db.value(
+      "SELECT 1 FROM licenses_issued WHERE license_key = ? AND customer_id = ?",
+      `ARK1-${signed}`,
+      customerId,
+    ),
+  );
+}
+
+/** The self-serve trial key's public half; null while not set. */
 export function selfservePublic(ctx: Ctx): Uint8Array | null {
   const key = fromBase64(ctx.text("selfserve_trial_public_key"));
   return key?.length === 32 ? key : null;
@@ -185,8 +235,14 @@ export async function codeOk(
   if (signature === null || signature.length !== 64) return false;
   const action = code.action ?? "";
   if (action !== "license" && action !== "trial") return false;
-  const keys = action === "license" ? licenceKeys(ctx) : trialKeys(ctx);
-  if (await signedByAny(keys, signature, payload)) return true;
+  if (action === "license") {
+    const kind = await licenceKeyKind(ctx, payload, sig);
+    if (kind !== null)
+      return (
+        kind === "new" ||
+        (await oldLicenceOk(ctx, `${payload}.${sig}`, customerId))
+      );
+  } else if (await signedByAny(trialKeys(ctx), signature, payload)) return true;
   const self = selfservePublic(ctx);
   return (
     action === "trial" &&
@@ -405,9 +461,14 @@ export function pageClose(): string {
   return '</main><footer class="site">BlackArk · <a href="https://blackark.uk/">blackark.uk</a></footer></body></html>';
 }
 
-// ---- Signing, through blackark-signer -------------------------------------------------------------
+// ---- Signing (signer.ts) --------------------------------------------------------------------------
 
-/** The base64url JSON payload and its signature, or null when it cannot be signed now. */
+/** How long renew/ re-sends one install's confirmation from the signer before asking again. */
+const SIGNER_CONFIRM_KEEP = 3600;
+/** An add-on grant must be at most 10 minutes old when the app reads it: asked again after 5. */
+const SIGNER_ADDONS_KEEP = 300;
+
+/** The base64url JSON payload and its signature with a key held here, or null when there is none. */
 async function signed(
   ctx: Ctx,
   key: "licence" | "selfserve",
@@ -420,7 +481,53 @@ async function signed(
   return signature === null ? null : `${encoded}.${signature}`;
 }
 
-/** ark_sign_license */
+/**
+ * ark_licence_evidence: what the signer needs to check a licence row itself. A row with no Stripe
+ * subscription, or an action by a person on the board (`actor`), goes by the admin path.
+ */
+export async function licenceEvidence(
+  ctx: Ctx,
+  row: Row,
+  actor: string | null = null,
+  reason = "",
+): Promise<Row> {
+  const subscription = str(row.subscription_id ?? "");
+  if (actor !== null || !subscription.startsWith("sub_"))
+    return {
+      subscriptionId: subscription,
+      admin: {
+        actor: actor ?? "blackark.uk",
+        reason:
+          reason !== ""
+            ? reason
+            : "A licence BlackArk granted without a Stripe payment.",
+      },
+    };
+  const evidence: Row = { subscriptionId: subscription };
+  if (typeof row.session_id === "string" && row.session_id !== "")
+    evidence.sessionId = row.session_id;
+  const more = (
+    await ctx.db.all<{ subscription_id: string }>(
+      "SELECT subscription_id FROM phone_addons WHERE customer_id = ? AND subscription_id IS NOT NULL AND subscription_id != ?",
+      str(row.customer_id ?? ""),
+      subscription,
+    )
+  ).map((one) => str(one.subscription_id));
+  if (more.length > 0) evidence.addonSubscriptions = more;
+  return evidence;
+}
+
+export type SignedLicence = {
+  key: string;
+  valid_until: string;
+  /** 'worker' once the licence signer signed it. */
+  signer: "worker" | null;
+};
+
+/**
+ * ark_sign_license: signed by the licence signer when it is set up, otherwise here (the twin test's
+ * first steps). `refusal.code` is the signer's own code when it refused with one.
+ */
 export async function signLicense(
   ctx: Ctx,
   customerId: string,
@@ -429,12 +536,60 @@ export async function signLicense(
   addons: string[],
   periodEnd: number,
   maxAgents: number | null = null,
-): Promise<{ key: string; valid_until: string } | null> {
+  evidence: Row = {},
+  refusal: { code: string | null } = { code: null },
+): Promise<SignedLicence | null> {
   const tier =
     maxAgents !== null && ARK_AGENT_TIERS.includes(maxAgents)
       ? maxAgents
       : null;
-  const validUntil = isoZ(periodEnd + 86400 * ctx.num("license_grace_days", 7));
+  const graceDays = ctx.num("license_grace_days", 7);
+  refusal.code = null;
+  if (ctx.signer.on) {
+    const asked = [...new Set(addons)];
+    const { answer, code } = await ctx.signer.ask(
+      "licence",
+      {
+        customer: customerId,
+        plan,
+        seats,
+        maxAgents: tier,
+        addons: asked,
+        periodEnd,
+        ...evidence,
+      },
+      evidence.admin !== undefined,
+    );
+    refusal.code = code;
+    if (answer === null) return null;
+    const key = typeof answer.key === "string" ? answer.key : "";
+    const payload = key.startsWith("ARK1-")
+      ? await signerSigned(ctx, key.slice(5))
+      : null;
+    const got = Array.isArray(payload?.addons) ? payload.addons.map(str) : [];
+    const until = payload?.validUntil;
+    // Only a key the signer's own key signed, for exactly what was asked: the same tier and add-ons,
+    // and no later an end than the period, the grace and a day.
+    if (
+      payload === null ||
+      payload.action !== "license" ||
+      payload.customer !== customerId ||
+      payload.plan !== plan ||
+      payload.seats !== seats ||
+      typeof until !== "string" ||
+      (payload.maxAgents ?? null) !== tier ||
+      got.sort().join() !== asked.sort().join() ||
+      (strtotime(until) ?? Number.POSITIVE_INFINITY) >
+        periodEnd + 86400 * (graceDays + 1)
+    ) {
+      ctx.log(
+        `ark-signer: the licence it returned for ${customerId} is not what was asked, so it is not kept.`,
+      );
+      return null;
+    }
+    return { key, valid_until: until, signer: "worker" };
+  }
+  const validUntil = isoZ(periodEnd + 86400 * graceDays);
   const payload: Row = {
     v: 1,
     action: "license",
@@ -452,15 +607,155 @@ export async function signLicense(
   const text = await signed(ctx, "licence", payload);
   return text === null
     ? null
-    : { key: `ARK1-${text}`, valid_until: validUntil };
+    : { key: `ARK1-${text}`, valid_until: validUntil, signer: null };
 }
 
-/** ark_sign_confirmation */
-export function signConfirmation(
+/** A licence row signed again from what it says; the caller stores the result. */
+export async function signRow(
+  ctx: Ctx,
+  row: Row,
+  evidence: Row,
+  refusal?: { code: string | null },
+): Promise<SignedLicence | null> {
+  return signLicense(
+    ctx,
+    str(row.customer_id),
+    str(row.plan),
+    intOf(row.seats),
+    row.addons ? str(row.addons).split(",") : [],
+    intOf(row.period_end),
+    row.max_agents === null || row.max_agents === undefined
+      ? null
+      : intOf(row.max_agents),
+    evidence,
+    refusal,
+  );
+}
+
+/**
+ * ark_signer_resign: a row whose key was signed before the signer, signed again under its key for the
+ * same licence, so every install renews onto the new key. Only when Stripe has no such subscription,
+ * or it pays for no plan in the price table, does it go by the admin path. When neither signs, asked
+ * again an hour later. Returns the row as it now is.
+ */
+export async function signerResign(ctx: Ctx, row: Row): Promise<Row> {
+  if (
+    !ctx.signer.on ||
+    row.signer === "worker" ||
+    typeof row.license_key !== "string" ||
+    row.status !== "active" ||
+    !row.plan ||
+    !row.period_end ||
+    intOf(row.signer_retry_at ?? 0) > ctx.time()
+  )
+    return row;
+  const refusal: { code: string | null } = { code: null };
+  let again = await signRow(ctx, row, await licenceEvidence(ctx, row), refusal);
+  if (
+    again === null &&
+    (refusal.code === "no_subscription" || refusal.code === "no_plan")
+  )
+    again = await signRow(
+      ctx,
+      row,
+      await licenceEvidence(
+        ctx,
+        row,
+        "blackark.uk renew/",
+        "Re-signed under the new key: the same licence blackark.uk signed before.",
+      ),
+      refusal,
+    );
+  const subscription = str(row.subscription_id);
+  if (again === null) {
+    await ctx.db.run(
+      "UPDATE licenses SET signer_retry_at = ? WHERE subscription_id = ?",
+      ctx.time() + 3600,
+      subscription,
+    );
+    return row;
+  }
+  await ctx.db.run(
+    "UPDATE licenses SET license_key = ?, valid_until = ?, signer = 'worker', signer_retry_at = NULL, updated_at = ? WHERE subscription_id = ?",
+    again.key,
+    again.valid_until,
+    now(ctx),
+    subscription,
+  );
+  return {
+    ...row,
+    license_key: again.key,
+    valid_until: again.valid_until,
+    signer: "worker",
+  };
+}
+
+/** ark_signer_grant: one install's confirmation or add-on grant, re-sent for `keep` seconds. */
+async function signerGrant(
+  ctx: Ctx,
+  installId: string,
+  kind: "confirm" | "addons",
+  customerId: string,
+  keep: number,
+  request: Row,
+): Promise<string | null> {
+  const kept = await ctx.db.value(
+    "SELECT signed FROM signer_grants WHERE install_id = ? AND kind = ? AND customer_id = ? AND at > ?",
+    installId,
+    kind,
+    customerId,
+    ctx.time() - keep,
+  );
+  if (typeof kept === "string") return kept;
+  const { answer } = await ctx.signer.ask(kind, request);
+  const text = typeof answer?.signed === "string" ? answer.signed : "";
+  const payload = await signerSigned(ctx, text);
+  if (
+    payload === null ||
+    payload.action !== kind ||
+    payload.customer !== customerId ||
+    payload.installId !== installId
+  )
+    return null;
+  await ctx.db.run(
+    `INSERT INTO signer_grants (install_id, kind, customer_id, signed, at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (install_id, kind) DO UPDATE SET customer_id = excluded.customer_id, signed = excluded.signed, at = excluded.at`,
+    installId,
+    kind,
+    customerId,
+    text,
+    ctx.time(),
+  );
+  return text;
+}
+
+/** ark_sign_confirmation: for the licence row `licence`, which the signer checks. */
+export async function signConfirmation(
   ctx: Ctx,
   customerId: string,
   installId: string,
+  licence: Row,
 ): Promise<string | null> {
+  if (ctx.signer.on) {
+    if (typeof licence.license_key !== "string") return null;
+    const request: Row = {
+      customer: customerId,
+      installId,
+      licence: licence.license_key,
+    };
+    if (str(licence.subscription_id ?? "").startsWith("sub_"))
+      request.subscriptionId = licence.subscription_id;
+    if (typeof licence.session_id === "string" && licence.session_id !== "")
+      request.sessionId = licence.session_id;
+    return signerGrant(
+      ctx,
+      installId,
+      "confirm",
+      customerId,
+      SIGNER_CONFIRM_KEEP,
+      request,
+    );
+  }
   return signed(ctx, "licence", {
     v: 1,
     action: "confirm",
@@ -470,13 +765,23 @@ export function signConfirmation(
   });
 }
 
-/** ark_sign_addons */
-export function signAddons(
+/** ark_sign_addons: `subscription` is the one that pays for the add-on. */
+export async function signAddons(
   ctx: Ctx,
   customerId: string,
   installId: string,
   addons: string[],
+  subscription: string | null,
 ): Promise<string | null> {
+  if (ctx.signer.on)
+    return subscription?.startsWith("sub_")
+      ? signerGrant(ctx, installId, "addons", customerId, SIGNER_ADDONS_KEEP, {
+          customer: customerId,
+          installId,
+          addons,
+          subscriptionId: subscription,
+        })
+      : null;
   return signed(ctx, "licence", {
     v: 1,
     action: "addons",
@@ -485,6 +790,30 @@ export function signAddons(
     addons,
     at: now(ctx),
   });
+}
+
+/** ark_note_licence_key: which key signed the licence an install proved itself with, for the board. */
+export async function noteLicenceKey(
+  ctx: Ctx,
+  installId: string,
+  proof: unknown,
+): Promise<void> {
+  const payload = field(proof, "payload");
+  const signature = field(proof, "signature");
+  if (
+    field(proof, "kind") !== "code" ||
+    typeof payload !== "string" ||
+    typeof signature !== "string" ||
+    decodePayload(payload)?.action !== "license"
+  )
+    return;
+  const kind = await licenceKeyKind(ctx, payload, signature);
+  if (kind !== null)
+    await ctx.db.run(
+      "UPDATE installs SET licence_key = ? WHERE install_id = ?",
+      kind,
+      installId,
+    );
 }
 
 /** ark_sign_selfserve_trial */

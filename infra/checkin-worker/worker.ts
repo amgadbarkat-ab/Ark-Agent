@@ -7,12 +7,11 @@
  * main.ts is the entry point wrangler.toml names.
  */
 import { BRAND } from "./brand.gen";
-import { fromBase64 } from "./crypto";
 import { type Config, Ctx, type Handler } from "./ctx";
 import { type Mailer, NO_MAILER, smtpMailer } from "./mail";
 import { retentionSweep } from "./retention";
 import { routes } from "./routes";
-import { httpSigner, NO_SIGNER, type Signer } from "./signer";
+import { makeSigner } from "./signer";
 import type {
   Connect,
   D1Database,
@@ -25,10 +24,8 @@ export interface Env {
   DB: D1Database;
   /** Every setting that is not a secret, as JSON with config.php's names (README, "Settings"). */
   CHECKIN_CONFIG?: string | Record<string, unknown>;
-  /** blackark-signer, as a service binding; or SIGNER_URL. SIGNER_SECRET is the shared HMAC key. */
+  /** The licence signer (infra/licence-signer), as a service binding; or `signer_url` in the settings. */
   SIGNER?: Fetcher;
-  SIGNER_URL?: string;
-  SIGNER_SECRET?: string;
   /** BlackArk's mailbox at one.com, for the low-balance and trial emails. */
   SMTP_HOST?: string;
   SMTP_PORT?: string;
@@ -51,6 +48,11 @@ export const SECRETS: Record<string, string> = {
   ADMIN_PASSWORD_HASH: "admin_password_hash",
   ADMIN_LOCK_HASH: "admin_lock_hash",
   TRIAL_CODE_SECRET: "trial_code_secret",
+  // The self-serve trial's own key: it signs only 7-day Ark Team trials (lib.ts selfserveShapeOk).
+  SELFSERVE_TRIAL_SECRET_KEY: "selfserve_trial_secret_key",
+  // The licence signer's CALLER_SECRET and ADMIN_TOKEN.
+  SIGNER_SECRET: "signer_secret",
+  SIGNER_ADMIN_TOKEN: "signer_admin_token",
 };
 
 /** The settings: CHECKIN_CONFIG, then each secret over it. */
@@ -70,26 +72,10 @@ export function configFromEnv(env: Env): Config {
   return config;
 }
 
-/** The public key blackark-signer must sign each kind with, from the settings. */
-export function signerKeys(config: Config): {
-  licence?: string;
-  selfserve?: string;
-} {
-  const pick = (value: unknown) =>
-    typeof value === "string" && fromBase64(value)?.length === 32
-      ? value
-      : undefined;
-  return {
-    licence: pick(config.license_public_key),
-    selfserve: pick(config.selfserve_trial_public_key),
-  };
-}
-
 export type Platform = {
   connect?: Connect;
-  /** In tests: the settings, signer and mailer in place of the bindings. */
+  /** In tests: the settings and the mailer in place of the bindings. */
   config?: (env: Env) => Config;
-  signer?: (config: Config) => Signer;
   mailer?: (config: Config) => Mailer;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
@@ -124,18 +110,13 @@ export function createWorker(platform: Platform = {}) {
   const contextFor = (request: Request, env: Env): Ctx => {
     const config = platform.config ? platform.config(env) : configFromEnv(env);
     const log = platform.log ?? ((line: string) => console.log(line));
-    const signer = platform.signer
-      ? platform.signer(config)
-      : env.SIGNER || env.SIGNER_URL
-        ? httpSigner({
-            binding: env.SIGNER,
-            url: env.SIGNER_URL,
-            secret: env.SIGNER_SECRET ?? "",
-            publicKeys: signerKeys(config),
-            fetch: platform.fetch,
-            log,
-          })
-        : NO_SIGNER;
+    const signer = makeSigner({
+      config,
+      binding: env.SIGNER,
+      fetch: platform.fetch,
+      now: platform.now,
+      log,
+    });
     const mailer = platform.mailer
       ? platform.mailer(config)
       : platform.connect

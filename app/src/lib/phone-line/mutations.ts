@@ -14,6 +14,10 @@ export type PhoneLineForm = {
   speechModel: string;
   voice: string;
   greeting: string;
+  /** Empty: the normal greeting is used after hours too (v0.1.74). */
+  afterHoursGreeting: string;
+  /** Facts the phone agents get on every call (v0.1.74). Empty: none. */
+  centreInfo: string;
   hours: PhoneLineHours | null;
   enabled: boolean;
 };
@@ -100,9 +104,9 @@ export function callbackDoneMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * "Add phone answering" (Amgad's test, 15 Dec 2026): BlackArk's payment page for the phone add-on,
- * signed for this install. The server then asks BlackArk every 20 seconds, so the add-on unlocks by
- * itself once it is paid; BlackArk charges and switches it on.
+ * "Buy phone answering" (Amgad's test, 15 Dec 2026, #55): the payment page BlackArk opened for this
+ * install. The server then asks BlackArk every 20 seconds, so the add-on unlocks by itself once it
+ * is paid; BlackArk charges and switches it on. When the page could not be made, the error says so.
  */
 export function buyPhoneAddonMutationOptions() {
   return mutationOptions({

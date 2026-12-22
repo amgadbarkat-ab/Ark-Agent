@@ -41,6 +41,12 @@ export type OutgoingDialer = {
   dial(input: OutgoingDial): Promise<DialOutcome>;
 };
 
+/** Where an administrator manages the phone line (#53): passed on as it is, so it must be real. */
+const PHONE_LINE_PLACE = "Settings, then Connect your Data, then Phone line";
+
+/** The phone call tool asked for where outgoing calls are not allowed. */
+export const OUTGOING_NOT_ALLOWED = `Outgoing calls are not allowed here. An administrator allows them with "Allow outgoing calls" under ${PHONE_LINE_PLACE}.`;
+
 /** Why a call was not dialled, as a sentence for the person who approved it. */
 export const DIAL_REFUSALS: Record<string, string> = {
   number:
@@ -49,8 +55,7 @@ export const DIAL_REFUSALS: Record<string, string> = {
   unavailable: "Outgoing calls are not available on this phone line yet.",
   unreachable:
     "The phone balance could not be checked just now, so the call was not placed. Try again in a few minutes.",
-  balance:
-    "The phone balance cannot pay for a call. Add phone time under Settings, then Phone line.",
+  balance: `The phone balance cannot pay for a call. An administrator adds phone time under ${PHONE_LINE_PLACE}.`,
   "limit-live":
     "Two outgoing calls are already going. Try again when one ends.",
   "limit-day": "The limit of 50 outgoing calls a day is reached.",
@@ -151,7 +156,7 @@ export function phoneCallExecutor(dialer: OutgoingDialer): ApprovalExecutor {
   return async (approval) => {
     if (!(await dialer.outgoingAllowed()))
       throw new Error(
-        "Outgoing calls are switched off. An administrator allows them under Settings, then Phone line.",
+        `Outgoing calls are switched off. An administrator allows them with "Allow outgoing calls" under ${PHONE_LINE_PLACE}.`,
       );
     const payload = (approval.payload ?? {}) as Record<string, unknown>;
     const number =

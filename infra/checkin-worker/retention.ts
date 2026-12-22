@@ -38,13 +38,21 @@ function when(value: unknown, fallback: number | null = null): number | null {
 }
 
 const latest = (values: Array<number | null>) =>
-  values.reduce<number | null>((max, v) => (v === null ? max : max === null ? v : Math.max(max, v)), null);
+  values.reduce<number | null>(
+    (max, v) => (v === null ? max : max === null ? v : Math.max(max, v)),
+    null,
+  );
 
-export async function retentionSweep(ctx: Ctx, options: { onlyIfDue: boolean }): Promise<void> {
+export async function retentionSweep(
+  ctx: Ctx,
+  options: { onlyIfDue: boolean },
+): Promise<void> {
   const db = ctx.db;
   const now = ctx.time();
   if (options.onlyIfDue) {
-    const last = await db.value("SELECT at FROM maintenance WHERE name = 'retention'");
+    const last = await db.value(
+      "SELECT at FROM maintenance WHERE name = 'retention'",
+    );
     if (last !== undefined && now - Number(last) < SWEEP_EVERY) return;
   }
   await db.run(
@@ -69,8 +77,14 @@ export async function retentionSweep(ctx: Ctx, options: { onlyIfDue: boolean }):
     ["DELETE FROM admin_sessions WHERE at < ?", now - 1440],
     ["DELETE FROM selfserve_pending WHERE day_from < ?", now - 86400],
     ["DELETE FROM selfserve_trials WHERE until < ?", now - 730 * 86400],
-    ["DELETE FROM support_plans WHERE status = 'cancelled' AND updated_at < ?", cutoff],
-    ["DELETE FROM private_servers WHERE status = 'cancelled' AND updated_at < ?", cutoff],
+    [
+      "DELETE FROM support_plans WHERE status = 'cancelled' AND updated_at < ?",
+      cutoff,
+    ],
+    [
+      "DELETE FROM private_servers WHERE status = 'cancelled' AND updated_at < ?",
+      cutoff,
+    ],
   ];
   for (const [query, ...params] of statements) await db.run(query, ...params);
 
@@ -85,66 +99,127 @@ export async function retentionSweep(ctx: Ctx, options: { onlyIfDue: boolean }):
   for (const { c } of customers) {
     const customer = str(c);
     const all = (query: string) => db.all<Row>(query, customer);
-    const running = (status: unknown, ...on: string[]) => on.includes(str(status));
+    const running = (status: unknown, ...on: string[]) =>
+      on.includes(str(status));
 
     // The phone line's end (4).
     const phoneEnds: Array<number | null> = [];
-    for (const row of await all("SELECT status, updated_at FROM phone_addons WHERE customer_id = ?")) {
-      phoneEnds.push(running(row.status, "active", "past_due") ? now : when(row.updated_at, now));
+    for (const row of await all(
+      "SELECT status, updated_at FROM phone_addons WHERE customer_id = ?",
+    )) {
+      phoneEnds.push(
+        running(row.status, "active", "past_due")
+          ? now
+          : when(row.updated_at, now),
+      );
     }
     for (const row of await all(
       "SELECT status, valid_until, updated_at FROM licenses WHERE customer_id = ? AND (',' || addons || ',') LIKE '%,phone,%'",
     )) {
-      phoneEnds.push(running(row.status, "active", "past_due") ? now : when(row.valid_until, when(row.updated_at, now)));
+      phoneEnds.push(
+        running(row.status, "active", "past_due")
+          ? now
+          : when(row.valid_until, when(row.updated_at, now)),
+      );
     }
-    for (const row of await all("SELECT status, updated_at FROM phone_numbers WHERE customer_id = ?")) {
-      phoneEnds.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
+    for (const row of await all(
+      "SELECT status, updated_at FROM phone_numbers WHERE customer_id = ?",
+    )) {
+      phoneEnds.push(
+        row.status !== "cancelled" ? now : when(row.updated_at, now),
+      );
     }
-    for (const row of await all("SELECT last_seen FROM installs WHERE customer_id = ? AND phone_line = 1")) {
+    for (const row of await all(
+      "SELECT last_seen FROM installs WHERE customer_id = ? AND phone_line = 1",
+    )) {
       phoneEnds.push(when(row.last_seen, now));
     }
     let balance = 0;
-    for (const row of await all("SELECT balance_mils, updated_at FROM phone_accounts WHERE customer_id = ?")) {
+    for (const row of await all(
+      "SELECT balance_mils, updated_at FROM phone_accounts WHERE customer_id = ?",
+    )) {
       balance = intOf(row.balance_mils);
       phoneEnds.push(when(row.updated_at, now));
     }
-    for (const row of await all("SELECT MAX(at) AS at FROM phone_ledger WHERE customer_id = ?")) phoneEnds.push(when(row.at));
-    for (const row of await all("SELECT MAX(at) AS at FROM meter_events WHERE customer_id = ?")) phoneEnds.push(when(row.at));
+    for (const row of await all(
+      "SELECT MAX(at) AS at FROM phone_ledger WHERE customer_id = ?",
+    ))
+      phoneEnds.push(when(row.at));
+    for (const row of await all(
+      "SELECT MAX(at) AS at FROM meter_events WHERE customer_id = ?",
+    ))
+      phoneEnds.push(when(row.at));
     const phoneEnd = latest(phoneEnds);
     if (phoneEnd !== null && phoneEnd < cutoff && balance <= 0) {
-      for (const table of ["phone_accounts", "phone_ledger", "meter_events", "phone_numbers", "phone_addons"]) {
+      for (const table of [
+        "phone_accounts",
+        "phone_ledger",
+        "meter_events",
+        "phone_numbers",
+        "phone_addons",
+      ]) {
         await db.run(`DELETE FROM ${table} WHERE customer_id = ?`, customer);
       }
     }
 
     // The customer's service end (5).
-    const ends: Array<number | null> = [phoneEnd !== null && balance > 0 ? now : phoneEnd];
-    for (const row of await all("SELECT ends_at, last_seen FROM installs WHERE customer_id = ?")) {
+    const ends: Array<number | null> = [
+      phoneEnd !== null && balance > 0 ? now : phoneEnd,
+    ];
+    for (const row of await all(
+      "SELECT ends_at, last_seen FROM installs WHERE customer_id = ?",
+    )) {
       ends.push(when(row.ends_at), when(row.last_seen, now));
     }
-    for (const row of await all("SELECT status, valid_until, period_end, updated_at FROM licenses WHERE customer_id = ?")) {
+    for (const row of await all(
+      "SELECT status, valid_until, period_end, updated_at FROM licenses WHERE customer_id = ?",
+    )) {
       ends.push(
         running(row.status, "active", "past_due")
           ? now
-          : when(row.valid_until, when(row.period_end, when(row.updated_at, now))),
+          : when(
+              row.valid_until,
+              when(row.period_end, when(row.updated_at, now)),
+            ),
       );
     }
-    for (const row of await all("SELECT valid_until, last_seen FROM licences_seen WHERE customer_id = ?")) {
+    for (const row of await all(
+      "SELECT valid_until, last_seen FROM licences_seen WHERE customer_id = ?",
+    )) {
       ends.push(when(row.valid_until), when(row.last_seen, now));
     }
-    for (const row of await all("SELECT until FROM selfserve_trials WHERE customer_id = ?")) ends.push(when(row.until));
-    for (const row of await all("SELECT status, updated_at FROM subprofile_plans WHERE customer_id = ?")) {
-      ends.push(running(row.status, "active", "checkout") ? now : when(row.updated_at, now));
+    for (const row of await all(
+      "SELECT until FROM selfserve_trials WHERE customer_id = ?",
+    ))
+      ends.push(when(row.until));
+    for (const row of await all(
+      "SELECT status, updated_at FROM subprofile_plans WHERE customer_id = ?",
+    )) {
+      ends.push(
+        running(row.status, "active", "checkout")
+          ? now
+          : when(row.updated_at, now),
+      );
     }
-    for (const row of await all("SELECT until FROM subprofile_free WHERE customer_id = ?")) ends.push(when(row.until));
-    for (const row of await all("SELECT status, updated_at FROM support_plans WHERE customer_id = ?")) {
+    for (const row of await all(
+      "SELECT until FROM subprofile_free WHERE customer_id = ?",
+    ))
+      ends.push(when(row.until));
+    for (const row of await all(
+      "SELECT status, updated_at FROM support_plans WHERE customer_id = ?",
+    )) {
       ends.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
     }
-    for (const row of await all("SELECT status, updated_at FROM private_servers WHERE customer_id = ?")) {
+    for (const row of await all(
+      "SELECT status, updated_at FROM private_servers WHERE customer_id = ?",
+    )) {
       ends.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
     }
     for (const table of ["team_asked", "team_bindings", "team_digests"]) {
-      for (const row of await all(`SELECT at FROM ${table} WHERE customer_id = ?`)) ends.push(when(row.at, now));
+      for (const row of await all(
+        `SELECT at FROM ${table} WHERE customer_id = ?`,
+      ))
+        ends.push(when(row.at, now));
     }
     const serviceEnd = latest(ends);
     if (serviceEnd !== null && serviceEnd < cutoff) {

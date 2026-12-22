@@ -9,14 +9,15 @@
  *   which test.sh needs anyway), with the bindings worker.ts would make from them;
  * - D1: the same SQLite file the PHP used (<data_dir>/checkins.sqlite), with the migrations applied,
  *   so test.sh's own look into the database reads what the Worker wrote;
- * - blackark-signer: a stand-in that signs with the test keys in config.php;
+ * - signing: as config.php says, by the licence signer test.sh starts (`signer_url`), or with the
+ *   test keys in config.php before it;
  * - the mail server: the PHP's test outbox folder.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fromBase64, toBase64 } from "./crypto";
 import type { Config } from "./ctx";
-import { keySigner, localD1, outboxMailer } from "./standins";
+import { localD1, outboxMailer } from "./standins";
 import { createWorker, type Env } from "./worker";
 
 const [dir, portText] = process.argv.slice(2);
@@ -42,7 +43,7 @@ function loadConfig(): Config {
   const config = JSON.parse(run.stdout.toString()) as Config;
   const selfserve = fromBase64(String(config.selfserve_trial_secret_key ?? ""));
   if (selfserve?.length === 64) {
-    // The signer holds the secret; the Worker has only the public half, and its own key for codes.
+    // The Worker has the public half as a setting, and its own key for the emailed codes.
     config.selfserve_trial_public_key = toBase64(selfserve.subarray(32));
     config.trial_code_secret = config.selfserve_trial_secret_key;
   }
@@ -57,17 +58,6 @@ const { d1 } = localD1(join(dataDir, "checkins.sqlite"));
 
 const worker = createWorker({
   config: () => loadConfig(),
-  signer: (config) =>
-    keySigner({
-      licence:
-        typeof config.license_secret_key === "string"
-          ? config.license_secret_key
-          : undefined,
-      selfserve:
-        typeof config.selfserve_trial_secret_key === "string"
-          ? config.selfserve_trial_secret_key
-          : undefined,
-    }),
   mailer: () => outboxMailer(() => String(loadConfig().mail_outbox_dir ?? "")),
   log: (line) => console.error(line),
 });

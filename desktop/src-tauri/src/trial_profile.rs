@@ -13,6 +13,10 @@
 //!   `import/refused/`. The reason goes to `import/import.log` and the app's log, never to the
 //!   window: the customer did not start this and has nothing to do about it.
 //! - Server not answering: left where it is, for the next start.
+//! - Server wanting a signed-in administrator (401 or 403): left where it is. Since sign-in per person
+//!   (v0.1.54) that is every background attempt, so the app hands the file over itself once an
+//!   administrator is signed in (Eurodiagnosi, 18 Dec 2026): `waiting` gives it the files, and
+//!   `answered` takes what the server told the app, moving and logging the file as above.
 //!
 //! Every attempt is one JSON line in `import/import.log`: when, which file, its SHA-256, the outcome
 //! and the reason. The server also audits each import that changed the trial
@@ -63,6 +67,16 @@ pub enum Outcome {
     Refused(String),
     /// The server did not answer. The file stays for next time.
     Unreachable,
+    /// The server wants a signed-in administrator, which the background pick-up is not (sign-in per
+    /// person, v0.1.54). The file stays; the app hands it over once an administrator signs in.
+    WaitingForAdministrator,
+}
+
+/// A profile waiting in the import folder, as the app is given it to hand to the server.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Waiting {
+    pub file: String,
+    pub text: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,7 +116,108 @@ pub fn pick_up_with(
     if legacy.is_file() && !folder.join(LEGACY).exists() {
         let _ = std::fs::rename(&legacy, folder.join(LEGACY));
     }
-    let mut waiting: Vec<PathBuf> = std::fs::read_dir(&folder)
+    let mut attempts = Vec::new();
+    for (path, file, digest, text) in candidates(config) {
+        let outcome = if looks_like_profile(&text) {
+            send(&text, &mut post)
+        } else {
+            Outcome::Refused(NOT_A_PROFILE.into())
+        };
+        let now = now_secs();
+        match &outcome {
+            Outcome::Imported { .. } => move_into(&path, &folder.join(IMPORTED), now, &file),
+            Outcome::Refused(_) => move_into(&path, &folder.join(REFUSED), now, &file),
+            Outcome::Unreachable | Outcome::WaitingForAdministrator => {}
+        }
+        record(&folder, now, &file, &digest, &outcome);
+        attempts.push(Attempt { file, outcome });
+    }
+    attempts
+}
+
+fn send(text: &str, post: &mut impl FnMut(&str) -> Result<(u16, String), String>) -> Outcome {
+    let body = serde_json::json!({ "text": text }).to_string();
+    match post(&body) {
+        Ok((status, answer)) => outcome_of(status, &answer),
+        Err(_) => Outcome::Unreachable,
+    }
+}
+
+/// What the server's answer to an import means for the file. Status 0: it was not reached.
+fn outcome_of(status: u16, answer: &str) -> Outcome {
+    match status {
+        200..=299 => Outcome::Imported {
+            changed: serde_json::from_str::<serde_json::Value>(answer)
+                .ok()
+                .and_then(|value| value.get("changed")?.as_bool())
+                .unwrap_or(true),
+        },
+        // Nobody signed in, or not as an administrator: not a refusal of the file. It stays until
+        // an administrator signs in and the app hands it over (Eurodiagnosi, 18 Dec 2026).
+        401 | 403 => Outcome::WaitingForAdministrator,
+        400..=499 => Outcome::Refused(
+            serde_json::from_str::<serde_json::Value>(answer)
+                .ok()
+                .and_then(|value| value.get("error")?.as_str().map(str::to_owned))
+                .unwrap_or_else(|| format!("The server refused the trial profile ({status}).")),
+        ),
+        _ => Outcome::Unreachable,
+    }
+}
+
+/// The profiles waiting in the import folder, for the app to hand to the server with the signed-in
+/// administrator's session. A file that is not a profile at all is refused here, as the pick-up
+/// does; nothing else is moved until the app says what the server answered (`answered`).
+pub fn waiting(config: &Path) -> Vec<Waiting> {
+    let mut given = Vec::new();
+    for (path, file, digest, text) in candidates(config) {
+        if looks_like_profile(&text) {
+            given.push(Waiting { file, text });
+        } else {
+            let outcome = Outcome::Refused(NOT_A_PROFILE.into());
+            let now = now_secs();
+            move_into(&path, &import_dir(config).join(REFUSED), now, &file);
+            record(&import_dir(config), now, &file, &digest, &outcome);
+        }
+    }
+    given
+}
+
+/// What the server answered the app for one waiting file: the file is moved and the attempt logged,
+/// as for the pick-up. Only a profile directly in the import folder can be named: no path, no other
+/// folder, nothing that is not waiting there.
+pub fn answered(config: &Path, file: &str, status: u16, answer: &str) -> Result<Outcome, String> {
+    let folder = import_dir(config);
+    // Only a name the import folder's own listing has: never joined onto the folder as given, so a
+    // drive letter (`D:x.arktrial`), a stream (`a:b.arktrial`) or a path cannot point anywhere else
+    // (security review of PR 260, L1).
+    if file.is_empty() || file.contains(['/', '\\', ':']) {
+        return Err("No such file waiting in the import folder.".into());
+    }
+    let Some((path, _, digest, _)) = candidates(config)
+        .into_iter()
+        .find(|(_, name, _, _)| name == file)
+    else {
+        return Err("No such file waiting in the import folder.".into());
+    };
+    let outcome = outcome_of(status, answer);
+    let now = now_secs();
+    match &outcome {
+        Outcome::Imported { .. } => move_into(&path, &folder.join(IMPORTED), now, file),
+        Outcome::Refused(_) => move_into(&path, &folder.join(REFUSED), now, file),
+        Outcome::Unreachable | Outcome::WaitingForAdministrator => {}
+    }
+    record(&folder, now, file, &digest, &outcome);
+    Ok(outcome)
+}
+
+/// Every `.arktrial` directly in the import folder, in name order, with its digest and text.
+fn candidates(config: &Path) -> Vec<(PathBuf, String, String, String)> {
+    let folder = import_dir(config);
+    if std::fs::create_dir_all(&folder).is_err() {
+        return Vec::new();
+    }
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&folder)
         .map(|entries| {
             entries
                 .flatten()
@@ -116,58 +231,24 @@ pub fn pick_up_with(
                 .collect()
         })
         .unwrap_or_default();
-    waiting.sort();
-
-    let mut attempts = Vec::new();
-    for path in waiting {
-        let file = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let bytes = std::fs::metadata(&path)
-            .ok()
-            .filter(|meta| meta.len() <= MAX_BYTES)
-            .and_then(|_| std::fs::read(&path).ok())
-            .unwrap_or_default();
-        let digest = hex(&Sha256::digest(&bytes));
-        let text = String::from_utf8(bytes).unwrap_or_default();
-        let outcome = if looks_like_profile(&text) {
-            send(&text, &mut post)
-        } else {
-            Outcome::Refused(NOT_A_PROFILE.into())
-        };
-        let now = now_secs();
-        match &outcome {
-            Outcome::Imported { .. } => move_into(&path, &folder.join(IMPORTED), now, &file),
-            Outcome::Refused(_) => move_into(&path, &folder.join(REFUSED), now, &file),
-            Outcome::Unreachable => {}
-        }
-        record(&folder, now, &file, &digest, &outcome);
-        attempts.push(Attempt { file, outcome });
-    }
-    attempts
-}
-
-fn send(text: &str, post: &mut impl FnMut(&str) -> Result<(u16, String), String>) -> Outcome {
-    let body = serde_json::json!({ "text": text }).to_string();
-    match post(&body) {
-        Ok((status, answer)) if (200..300).contains(&status) => Outcome::Imported {
-            changed: serde_json::from_str::<serde_json::Value>(&answer)
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let file = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let bytes = std::fs::metadata(&path)
                 .ok()
-                .and_then(|value| value.get("changed")?.as_bool())
-                .unwrap_or(true),
-        },
-        // Nobody signed in yet (sign-in per person, 24 Nov 2026): not a refusal of the file. It stays
-        // for the next start, and the administrator can also give it on the Activate screen.
-        Ok((401, _)) => Outcome::Unreachable,
-        Ok((status, answer)) if (400..500).contains(&status) => Outcome::Refused(
-            serde_json::from_str::<serde_json::Value>(&answer)
-                .ok()
-                .and_then(|value| value.get("error")?.as_str().map(str::to_owned))
-                .unwrap_or_else(|| format!("The server refused the trial profile ({status}).")),
-        ),
-        _ => Outcome::Unreachable,
-    }
+                .filter(|meta| meta.len() <= MAX_BYTES)
+                .and_then(|_| std::fs::read(&path).ok())
+                .unwrap_or_default();
+            let digest = hex(&Sha256::digest(&bytes));
+            let text = String::from_utf8(bytes).unwrap_or_default();
+            (path, file, digest, text)
+        })
+        .collect()
 }
 
 /// Moves a handled file aside, its time first so a second copy with the same name is kept too.
@@ -194,6 +275,10 @@ fn record(folder: &Path, now: u64, file: &str, digest: &str, outcome: &Outcome) 
         Outcome::Unreachable => (
             "unreachable",
             Some("ArkAgent's server did not answer; the file is tried again at the next start."),
+        ),
+        Outcome::WaitingForAdministrator => (
+            "waiting",
+            Some("Waiting for an administrator: the app hands the file to the server when an administrator signs in."),
         ),
     };
     let line = serde_json::json!({
@@ -361,7 +446,7 @@ mod tests {
         let config = crate::test_support::temp_root("trial-import-signed-out");
         drop_in(&config, "demo-shop.arktrial", GOOD);
         let attempts = pick_up_with(&config, |_| Ok((401, r#"{"error":"Sign in"}"#.into())));
-        assert_eq!(attempts[0].outcome, Outcome::Unreachable);
+        assert_eq!(attempts[0].outcome, Outcome::WaitingForAdministrator);
         assert!(import_dir(&config).join("demo-shop.arktrial").exists());
     }
 
@@ -387,5 +472,114 @@ mod tests {
     fn utc_stamps_are_written_the_way_people_read_them() {
         assert_eq!(utc_stamp(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc_stamp(1_795_603_020), "2026-11-25T10:37:00Z");
+    }
+
+    // ---- Handed over by the app with the administrator's session (Eurodiagnosi, 18 Dec 2026) ----
+
+    #[test]
+    fn a_file_the_server_refused_for_want_of_a_session_waits_for_an_administrator() {
+        let config = crate::test_support::temp_root("trial-import-no-session");
+        drop_in(&config, "eurodiagnosi.arktrial", GOOD);
+        let attempts = pick_up_with(&config, |_| {
+            Ok((401, r#"{"error":"Authentication required."}"#.into()))
+        });
+        assert_eq!(attempts[0].outcome, Outcome::WaitingForAdministrator);
+        assert!(import_dir(&config).join("eurodiagnosi.arktrial").exists());
+        let line = &log(&config)[0];
+        assert_eq!(line["outcome"], "waiting");
+        assert!(line["reason"]
+            .as_str()
+            .unwrap()
+            .contains("administrator signs in"));
+    }
+
+    #[test]
+    fn the_app_is_given_every_waiting_profile_and_nothing_else() {
+        let config = crate::test_support::temp_root("trial-import-waiting");
+        drop_in(&config, "b.arktrial", GOOD);
+        drop_in(&config, "a.arktrial", GOOD);
+        drop_in(&config, "notes.txt", "hello");
+        drop_in(&config, "junk.arktrial", "not json");
+        let given = waiting(&config);
+        assert_eq!(
+            given,
+            vec![
+                Waiting {
+                    file: "a.arktrial".into(),
+                    text: GOOD.into()
+                },
+                Waiting {
+                    file: "b.arktrial".into(),
+                    text: GOOD.into()
+                },
+            ]
+        );
+        // A file that is not a profile at all is refused here, as the pick-up always did.
+        assert_eq!(names(&import_dir(&config).join(REFUSED)).len(), 1);
+        assert!(import_dir(&config).join("notes.txt").exists());
+    }
+
+    #[test]
+    fn what_the_server_said_to_the_app_moves_the_file_and_is_logged() {
+        let config = crate::test_support::temp_root("trial-import-answered");
+        drop_in(&config, "ok.arktrial", GOOD);
+        drop_in(&config, "no.arktrial", GOOD);
+        drop_in(&config, "later.arktrial", GOOD);
+        assert_eq!(
+            answered(&config, "ok.arktrial", 200, r#"{"changed":true}"#),
+            Ok(Outcome::Imported { changed: true })
+        );
+        assert_eq!(
+            answered(
+                &config,
+                "no.arktrial",
+                400,
+                r#"{"error":"Another customer's trial."}"#
+            ),
+            Ok(Outcome::Refused("Another customer's trial.".into()))
+        );
+        // Not reached, or not an administrator after all: it stays for the next sign-in.
+        assert_eq!(
+            answered(&config, "later.arktrial", 0, ""),
+            Ok(Outcome::Unreachable)
+        );
+        assert_eq!(
+            answered(&config, "later.arktrial", 403, r#"{"error":"Admins only"}"#),
+            Ok(Outcome::WaitingForAdministrator)
+        );
+        assert_eq!(names(&import_dir(&config).join(IMPORTED)).len(), 1);
+        assert_eq!(names(&import_dir(&config).join(REFUSED)).len(), 1);
+        assert!(import_dir(&config).join("later.arktrial").exists());
+        let outcomes: Vec<String> = log(&config)
+            .iter()
+            .map(|line| line["outcome"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(outcomes, ["imported", "refused", "unreachable", "waiting"]);
+    }
+
+    #[test]
+    fn the_app_can_name_only_a_profile_waiting_in_the_import_folder() {
+        let config = crate::test_support::temp_root("trial-import-names");
+        drop_in(&config, "ok.arktrial", GOOD);
+        std::fs::write(config.join("outside.arktrial"), GOOD).unwrap();
+        for name in [
+            "../outside.arktrial",
+            "..\\outside.arktrial",
+            "/etc/passwd",
+            "imported/x.arktrial",
+            "ok.txt",
+            "missing.arktrial",
+            "",
+            "C:x.arktrial",
+            "D:outside.arktrial",
+            "ok.arktrial:hidden.arktrial",
+            "\\\\?\\C:\\outside.arktrial",
+            "\\\\server\\share\\outside.arktrial",
+        ] {
+            assert!(answered(&config, name, 200, "{}").is_err(), "{name}");
+        }
+        assert!(config.join("outside.arktrial").exists());
+        assert!(import_dir(&config).join("ok.arktrial").exists());
+        assert!(log(&config).is_empty());
     }
 }

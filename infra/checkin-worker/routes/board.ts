@@ -12,11 +12,12 @@ import {
   actionLog,
   atC,
   intOf,
+  licenceEvidence,
   now,
   phonePost,
   phoneState,
   sealLineToken,
-  signLicense,
+  signRow,
   subprofileFree,
 } from "../lib";
 import {
@@ -39,28 +40,43 @@ const HEADERS = { ...JSON_HEADERS, ...NO_INDEX };
 const plain = (status: number, body: Row) =>
   answer(status, phpJson(body, { slashes: true, unicode: true }), HEADERS);
 
-/** board_resign: a key signed again from what the licence row says. */
-async function resign(ctx: Ctx, subscription: string): Promise<boolean> {
+const DAILY_LIMIT =
+  "The licence signer signs a few licences by hand a day, and that limit is reached. Try again tomorrow, or raise LIMIT_ADMIN_PER_DAY on the signer.";
+
+/**
+ * board_resign: a key signed again from what the licence row says. A grant or an extension goes to
+ * the signer with the board's actor; a released purchase is checked with Stripe (`actor` null).
+ */
+async function resign(
+  ctx: Ctx,
+  subscription: string,
+  actor: string | null = null,
+  reason = "",
+  refusal?: { code: string | null },
+): Promise<boolean> {
   const row = await ctx.db.first<Row>(
     "SELECT * FROM licenses WHERE subscription_id = ?",
     subscription,
   );
   if (!row || row.status !== "active" || !row.plan || !row.period_end)
     return false;
-  const signed = await signLicense(
+  const signed = await signRow(
     ctx,
-    str(row.customer_id),
-    str(row.plan),
-    intOf(row.seats),
-    row.addons ? str(row.addons).split(",") : [],
-    intOf(row.period_end),
-    row.max_agents === null ? null : intOf(row.max_agents),
+    row,
+    await licenceEvidence(
+      ctx,
+      row,
+      actor === null ? null : `board:${actor}`,
+      reason,
+    ),
+    refusal,
   );
   if (!signed) return false;
   await ctx.db.run(
-    "UPDATE licenses SET license_key = ?, valid_until = ?, updated_at = ? WHERE subscription_id = ?",
+    "UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ? WHERE subscription_id = ?",
     signed.key,
     signed.valid_until,
+    signed.signer,
     now(ctx),
     subscription,
   );
@@ -282,10 +298,27 @@ export async function board(request: Request, ctx: Ctx): Promise<Response> {
         plan === "team" ? (max as number | null) : null,
         now(ctx),
       );
-      if (!(await resign(ctx, id)))
-        return refuse(
-          "blackark.uk could not sign the key: check license_secret_key.",
+      const refusal: { code: string | null } = { code: null };
+      if (
+        !(await resign(
+          ctx,
+          id,
+          actor,
+          "Granted on the Control Board.",
+          refusal,
+        ))
+      ) {
+        // Nothing was signed, so nothing is granted: no row without a key stays behind.
+        await db.run(
+          "DELETE FROM licenses WHERE subscription_id = ? AND license_key IS NULL",
+          id,
         );
+        return refuse(
+          refusal.code === "daily_limit"
+            ? DAILY_LIMIT
+            : "blackark.uk could not sign the key: check the licence signer (or license_secret_key before it).",
+        );
+      }
       return done(`licence:${id}`, {
         customerId: customer,
         plan,
@@ -299,14 +332,40 @@ export async function board(request: Request, ctx: Ctx): Promise<Response> {
       const end = until(req.until ?? null);
       if (!subscriptionOk || end === null)
         return refuse("Give the licence and an end date in the future.");
+      const before = await db.value(
+        "SELECT period_end FROM licenses WHERE subscription_id = ?",
+        subscription,
+      );
       const update = await db.run(
         "UPDATE licenses SET period_end = ?, updated_at = ? WHERE subscription_id = ? AND status = 'active'",
         end,
         now(ctx),
         subscription,
       );
-      if (update.changes !== 1 || !(await resign(ctx, subscription)))
-        return refuse("No such active licence.");
+      if (update.changes !== 1) return refuse("No such active licence.");
+      const refusal: { code: string | null } = { code: null };
+      if (
+        !(await resign(
+          ctx,
+          subscription,
+          actor,
+          "Extended on the Control Board.",
+          refusal,
+        ))
+      ) {
+        // Not signed, so not extended: the row goes back to the end it had.
+        await db.run(
+          "UPDATE licenses SET period_end = ? WHERE subscription_id = ? AND period_end = ?",
+          typeof before === "number" ? before : null,
+          subscription,
+          end,
+        );
+        return refuse(
+          refusal.code === "daily_limit"
+            ? DAILY_LIMIT
+            : "Nothing was changed: the key could not be signed. Check the licence signer, then extend it again.",
+        );
+      }
       return done(`licence:${subscription}`, { until: isoC(end) });
     }
     case "licence.cancel": {

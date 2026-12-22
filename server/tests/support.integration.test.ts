@@ -202,6 +202,42 @@ describe("Help & support (#149)", () => {
     expect(forged.status).toBe(400);
   });
 
+  test("a short request is taken; an empty subject or message is refused, with which one (Amgad, 19 Dec 2026)", async () => {
+    await importTrial();
+    const { service } = harness([], { beforeActivation: true });
+    const app = new Hono();
+    app.route(
+      "/api/support",
+      supportRoutes(async (context, next) => {
+        context.set("actor" as never, { id: "user-1" } as never);
+        await next();
+      }, service),
+    );
+    const ask = (body: Record<string, unknown>) =>
+      app.request("/api/support/preview", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...input, ...body }),
+      });
+    expect((await ask({ subject: "Bug", message: "It hangs." })).status).toBe(
+      200,
+    );
+    const noMessage = await ask({ subject: "Bug", message: "   " });
+    expect(noMessage.status).toBe(400);
+    expect(((await noMessage.json()) as { error: string }).error).toBe(
+      "Write what happened.",
+    );
+    const tooLong = await ask({ subject: "x".repeat(201) });
+    expect(((await tooLong.json()) as { error: string }).error).toBe(
+      "The subject is at most 200 characters and what happened at most 8,000.",
+    );
+    const noSubject = await ask({ subject: "", message: "It hangs." });
+    expect(noSubject.status).toBe(400);
+    expect(((await noSubject.json()) as { error: string }).error).toBe(
+      "Write a subject.",
+    );
+  });
+
   test("the preview is exactly what is sent: the words, the install, and BlackArk's own proof", async () => {
     const trial = await importTrial();
     const { service, sent } = harness([{ status: 200, body: { case: 7 } }]);

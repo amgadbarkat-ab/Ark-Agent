@@ -305,6 +305,29 @@ test("a request is known to have come over the office network by the listener th
 });
 
 describe("remote staff through BlackArk's staff relay (v0.1.56)", () => {
+  /** Longer than the fixed 20 ms the tests once slept for, as on a slow CI runner (16 Dec 2026). */
+  const WELCOME_AFTER_MS = 50;
+
+  /**
+   * The status once the relay has welcomed this office: its join code names the relay. Asks again
+   * until it does, for at most two seconds, then fails with the last status seen.
+   */
+  async function welcomed(
+    service: ReturnType<typeof office>["service"],
+    timeoutMs = 2_000,
+  ) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const status = await service.status();
+      if (parseJoinCode(status.joinCode ?? "")?.relay) return status;
+      if (Date.now() >= deadline)
+        throw new Error(
+          `The join code did not name the relay within ${timeoutMs} ms: ${JSON.stringify(status)}`,
+        );
+      await Bun.sleep(10);
+    }
+  }
+
   function relayed() {
     const started: {
       office: string;
@@ -329,10 +352,15 @@ describe("remote staff through BlackArk's staff relay (v0.1.56)", () => {
           accessKey: options.accessKey,
           port: options.listenerPort(),
         });
-        if (welcome) options.onWelcome?.();
+        // The relay's welcome comes back over the network, after start has returned, as it does
+        // from the real relay: a test waits for the join code to name the relay, never a fixed time.
+        const welcoming = welcome
+          ? setTimeout(() => options.onWelcome?.(), WELCOME_AFTER_MS)
+          : undefined;
         return {
           status: () => ({ connected: true, error: null }),
           stop: () => {
+            clearTimeout(welcoming);
             stopped += 1;
           },
         };
@@ -362,8 +390,7 @@ describe("remote staff through BlackArk's staff relay (v0.1.56)", () => {
     const { relay, started } = relayed();
     const { service, where } = office(0, async () => true, relay);
     await service.setRemote(true);
-    await Bun.sleep(20);
-    const status = await service.status();
+    const status = await welcomed(service);
     expect(where).toEqual([false]);
     expect(status.remote).toEqual({
       available: true,
@@ -389,7 +416,7 @@ describe("remote staff through BlackArk's staff relay (v0.1.56)", () => {
     const { relay } = relayed();
     const { service, where } = office(0, async () => true, relay);
     await service.setRemote(true);
-    await Bun.sleep(20);
+    await welcomed(service);
     const status = await service.setEnabled(true);
     expect(where).toEqual([false, true]);
     const code = parseJoinCode(status.joinCode ?? "");
@@ -405,11 +432,9 @@ describe("remote staff through BlackArk's staff relay (v0.1.56)", () => {
     const { relay, started, forgotten } = relayed();
     const { service } = office(0, async () => true, relay);
     await service.setRemote(true);
-    await Bun.sleep(20);
-    const first = parseJoinCode((await service.status()).joinCode ?? "");
+    const first = parseJoinCode((await welcomed(service)).joinCode ?? "");
     await service.newJoinCode();
-    await Bun.sleep(20);
-    const second = parseJoinCode((await service.status()).joinCode ?? "");
+    const second = parseJoinCode((await welcomed(service)).joinCode ?? "");
     expect(forgotten).toEqual([
       {
         office: started[0]?.office as string,

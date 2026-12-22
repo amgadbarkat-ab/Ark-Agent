@@ -8,7 +8,8 @@ import {
 import { CopilotProvider } from "../lib/copilot/provider";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { teamMeQueryOptions } from "../lib/team/queries";
-import { activationQueryOptions } from "../lib/trial/queries";
+import { handOverOnce } from "../lib/trial/import-folder";
+import { activationQueryOptions, trialKeys } from "../lib/trial/queries";
 
 export const Route = createFileRoute("/_authed")({
   beforeLoad: async ({ context, location }) => {
@@ -17,6 +18,16 @@ export const Route = createFileRoute("/_authed")({
     );
     if (!user) {
       throw redirect({ to: "/sign" });
+    }
+    /*
+     * A signed trial file BlackArk staff left in the desktop's import folder (Eurodiagnosi, 18 Dec
+     * 2026): handed to the server now, with this administrator's session, before the steps below
+     * read whether this install is activated. The trial file activates it, so Activate is not
+     * shown for nothing. Once per page load; outside the desktop it does nothing.
+     */
+    if (user.role === "admin" && (await handOverOnce()) > 0) {
+      // Everything about the trial and the activation is read again, from the server.
+      context.queryClient.removeQueries({ queryKey: trialKeys.all });
     }
     /*
      * The steps before anything else opens, in order (lib/auth/gates.ts): the terms, onboarding, a

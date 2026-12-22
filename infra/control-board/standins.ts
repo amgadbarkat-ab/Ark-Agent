@@ -9,6 +9,8 @@ import type {
   IssueSource,
   RelayLine,
   RelayLinesSource,
+  SignerRecord,
+  SignerSource,
   Sources,
   WorkItem,
 } from "./sources";
@@ -54,6 +56,7 @@ export function demoExport(now: number): CheckinExport {
         firstSeen: ago(25 * DAY),
         lastSeen: ago(3 * HOUR),
         checkins: 25,
+        licenceKey: "new",
       },
       {
         customerId: "demo-clinic",
@@ -80,6 +83,8 @@ export function demoExport(now: number): CheckinExport {
         firstSeen: ago(60 * DAY),
         lastSeen: ago(2 * HOUR),
         checkins: 58,
+        // Still holding a licence blackark.uk signed with its old key (17 Dec 2026).
+        licenceKey: "old",
       },
       {
         customerId: "demo-garage",
@@ -93,6 +98,8 @@ export function demoExport(now: number): CheckinExport {
         firstSeen: ago(40 * DAY),
         lastSeen: ago(10 * DAY),
         checkins: 30,
+        // On the old key too, but not seen for 10 days: not counted as active.
+        licenceKey: "old",
       },
       {
         customerId: "demo-taverna",
@@ -263,6 +270,68 @@ export function demoBilling(now: number): BillingSnapshot {
  * The relay's lines (GET /board/lines): one on each carrier; demo-newcomer is billed but not (yet) a
  * customer the board has heard of.
  */
+export function demoSignings(now: number): SignerRecord {
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const ahead = (ms: number) => new Date(now + ms).toISOString();
+  const row = {
+    subscription: null,
+    plan: "team",
+    seats: 2,
+    maxAgents: 5,
+    addons: [] as string[],
+    actor: null,
+    reason: null,
+    why: null,
+  };
+  return {
+    publicKey: "c2lnbmVyLXB1YmxpYy1rZXktZm9yLXRoZS1ib2FyZC0=",
+    licences: [
+      {
+        ...row,
+        at: ago(1 * HOUR),
+        path: "stripe",
+        customer: "demo-shop",
+        subscription: "sub_demoShop",
+        addons: ["phone"],
+        validUntil: ahead(37 * DAY),
+        outcome: "signed",
+      },
+      {
+        ...row,
+        at: ago(2 * HOUR),
+        path: "admin",
+        customer: "demo-clinic",
+        plan: "enterprise",
+        seats: 3,
+        maxAgents: null,
+        validUntil: ahead(60 * DAY),
+        actor: "board:amgad",
+        reason: "Granted on the Control Board.",
+        outcome: "signed",
+      },
+      {
+        ...row,
+        at: ago(3 * HOUR),
+        path: "stripe",
+        customer: "demo-garage",
+        subscription: "sub_demoGarage",
+        validUntil: null,
+        outcome: "refused",
+        why: "The subscription is canceled.",
+      },
+    ],
+    routine: [
+      {
+        customer: "demo-shop",
+        kind: "confirm",
+        signed: 24,
+        refused: 0,
+        lastAt: ago(20 * 60_000),
+      },
+    ],
+  };
+}
+
 export function demoLines(): RelayLine[] {
   const line = (
     name: string,
@@ -295,6 +364,9 @@ export type StandIns = Sources & {
   /** The relay's lines: off as on a board with no RELAY_BOARD_TOKEN, or failing. */
   relayLinesConnected: boolean;
   relayLinesDown: boolean;
+  /** The licence signer's record: off as on a board with no SIGNER_BOARD_TOKEN, or failing. */
+  signerConnected: boolean;
+  signerDown: boolean;
   githubConnected: boolean;
   /** Off by default, as on a board with no Stripe key yet. */
   stripeConnected: boolean;
@@ -309,6 +381,8 @@ export function standIns(now: () => number): StandIns {
     relayDown: false,
     relayLinesConnected: true,
     relayLinesDown: false,
+    signerConnected: true,
+    signerDown: false,
     githubConnected: true,
     stripeConnected: false,
     checkinCalls: 0,
@@ -342,6 +416,12 @@ export function standIns(now: () => number): StandIns {
       return state.relayLinesConnected ? demoLines() : null;
     },
   };
+  const signings: SignerSource = {
+    async list() {
+      if (state.signerDown) throw new Error("The licence signer answered 502.");
+      return state.signerConnected ? demoSignings(now()) : null;
+    },
+  };
   const issues: IssueSource = {
     async list() {
       return state.githubConnected ? demoIssues(now()) : null;
@@ -361,6 +441,7 @@ export function standIns(now: () => number): StandIns {
     checkins,
     relay,
     relayLines,
+    signings,
     issues,
     billing,
   });

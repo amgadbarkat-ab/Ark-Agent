@@ -14,10 +14,15 @@ const config = {
   stripe_webhook_secret: WEBHOOK_SECRET,
 };
 
-const install = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const install = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 async function exported(t: ReturnType<typeof testWorker>) {
-  const response = await t.signed("/checkin/export/", EXPORT_SECRET, '{"want":"export"}');
+  const response = await t.signed(
+    "/checkin/export/",
+    EXPORT_SECRET,
+    '{"want":"export"}',
+  );
   expect(response.status).toBe(200);
   return (await response.json()) as {
     installs: Array<{ customerId: string }>;
@@ -31,7 +36,12 @@ describe("records are kept 1 week after a customer's service ends, phone records
     const t = testWorker(config);
     const t0 = t.clock.now;
     const iso = (at: number) => new Date(at * 1000).toISOString();
-    const checkin = (n: number, customer: string, endsAt: number, phoneLine = false) =>
+    const checkin = (
+      n: number,
+      customer: string,
+      endsAt: number,
+      phoneLine = false,
+    ) =>
       t.post("/checkin/", {
         customerId: customer,
         installId: install(n),
@@ -48,14 +58,26 @@ describe("records are kept 1 week after a customer's service ends, phone records
       t.signed(
         "/checkin/phone/",
         RELAY_SECRET,
-        JSON.stringify({ action: "charge", customerId: customer, callId: `CA${"1".repeat(32)}`, parts: [{ kind: "incoming", seconds: 60 }] }),
+        JSON.stringify({
+          action: "charge",
+          customerId: customer,
+          callId: `CA${"1".repeat(32)}`,
+          parts: [{ kind: "incoming", seconds: 60 }],
+        }),
         false,
       );
     expect((await charge("old-phone")).status).toBe(200);
     const paid = await t.stripe(WEBHOOK_SECRET, {
       id: "evt_topup",
       type: "checkout.session.async_payment_succeeded",
-      data: { object: { id: "cs_test_rich", client_reference_id: "rich-phone", payment_status: "paid", metadata: { phone_blocks: "1" } } },
+      data: {
+        object: {
+          id: "cs_test_rich",
+          client_reference_id: "rich-phone",
+          payment_status: "paid",
+          metadata: { phone_blocks: "1" },
+        },
+      },
     });
     expect(paid.status).toBe(200);
 
@@ -63,8 +85,14 @@ describe("records are kept 1 week after a customer's service ends, phone records
     t.clock.now = t0 + 7 * DAY;
     await t.scheduled();
     let data = await exported(t);
-    expect(data.installs.map((i) => i.customerId).sort()).toEqual(["live-shop", "old-shop"]);
-    expect(data.phone.map((p) => p.customerId).sort()).toEqual(["old-phone", "rich-phone"]);
+    expect(data.installs.map((i) => i.customerId).sort()).toEqual([
+      "live-shop",
+      "old-shop",
+    ]);
+    expect(data.phone.map((p) => p.customerId).sort()).toEqual([
+      "old-phone",
+      "rich-phone",
+    ]);
 
     // Over a week after: old-shop's check-in and old-phone's phone records are gone.
     t.clock.now = t0 + 9 * DAY;
@@ -91,10 +119,14 @@ describe("records are kept 1 week after a customer's service ends, phone records
     // The first check-in swept already (old-shop's own row came after it); 10 minutes later, no sweep.
     t.clock.now = t0 + 600;
     await t.post("/checkin/", body(2, "other-shop", t0 + 30 * DAY));
-    expect((await exported(t)).installs.map((i) => i.customerId).sort()).toEqual(["old-shop", "other-shop"]);
+    expect(
+      (await exported(t)).installs.map((i) => i.customerId).sort(),
+    ).toEqual(["old-shop", "other-shop"]);
     // An hour later, the next check-in sweeps: old-shop's ended a month ago, and its last check-in is 8 days old.
     t.clock.now = t0 + 8 * DAY;
     await t.post("/checkin/", body(3, "third-shop", t0 + 30 * DAY));
-    expect((await exported(t)).installs.map((i) => i.customerId).sort()).toEqual(["other-shop", "third-shop"]);
+    expect(
+      (await exported(t)).installs.map((i) => i.customerId).sort(),
+    ).toEqual(["other-shop", "third-shop"]);
   });
 });

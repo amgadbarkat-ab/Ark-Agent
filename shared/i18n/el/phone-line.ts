@@ -35,8 +35,8 @@ export const EL_PHONE_LINE: Record<string, string> = {
   "Saturday, from": "Σάββατο, από",
   "Saturday, until": "Σάββατο, έως",
   "Answer calls": "Απάντηση κλήσεων",
-  "Outside the hours, the employee says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.":
-    "Εκτός ωραρίου, ο υπάλληλος λέει ότι η επιχείρηση είναι κλειστή και σημειώνει επανάκληση. Αφήστε το ωράριο κενό για απάντηση οποιαδήποτε ώρα. Το κλειδί γραμμής το δίνει η BlackArk· το κλειδί ομιλίας είναι της επιχείρησης.",
+  "Outside the hours, the employee opens with the after-hours greeting, says the business is closed and takes a callback. Leave the hours empty to answer at any time. The line token comes from BlackArk; the speech key is the business's own.":
+    "Εκτός ωραρίου, ο υπάλληλος ξεκινά με τον χαιρετισμό εκτός ωραρίου, λέει ότι η επιχείρηση είναι κλειστή και σημειώνει επανάκληση. Αφήστε το ωράριο κενό για απάντηση οποιαδήποτε ώρα. Το κλειδί γραμμής το δίνει η BlackArk· το κλειδί ομιλίας είναι της επιχείρησης.",
   Calls: "Κλήσεις",
   "No calls yet.": "Καμία κλήση ακόμη.",
   "Unknown number": "Άγνωστος αριθμός",
@@ -130,4 +130,28 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η αλλαγή για τις εξερχόμενες κλήσεις.",
   "Not answered": "Δεν απάντησε",
   "Outgoing call": "Εξερχόμενη κλήση",
+  // Refusals an employee passes on as they are (#53)
+  'Outgoing calls are not allowed here. An administrator allows them with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line.':
+    "Οι εξερχόμενες κλήσεις δεν επιτρέπονται εδώ. Τις επιτρέπει ένας διαχειριστής με το «Να επιτρέπονται εξερχόμενες κλήσεις» στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  'Outgoing calls are switched off. An administrator allows them with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line.':
+    "Οι εξερχόμενες κλήσεις είναι απενεργοποιημένες. Τις επιτρέπει ένας διαχειριστής με το «Να επιτρέπονται εξερχόμενες κλήσεις» στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  "The phone balance cannot pay for a call. An administrator adds phone time under Settings, then Connect your Data, then Phone line.":
+    "Το υπόλοιπο τηλεφώνου δεν επαρκεί για κλήση. Ένας διαχειριστής προσθέτει χρόνο ομιλίας στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",
+  // v0.1.74 (Amgad 18 Dec 2026): the centre information and the after-hours greeting.
+  "After-hours greeting": "Χαιρετισμός εκτός ωραρίου",
+  "Leave empty to use the greeting above":
+    "Αφήστε το κενό για να χρησιμοποιείται ο παραπάνω χαιρετισμός",
+  "Centre information": "Πληροφορίες κέντρου",
+  "Branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to usual questions.":
+    "Καταστήματα και διευθύνσεις, ωράριο, πώς παραλαμβάνονται τα αποτελέσματα, προετοιμασία για τις συνηθισμένες εξετάσεις, εγκεκριμένες απαντήσεις στις συνηθισμένες ερωτήσεις.",
+  "The phone agents read this on every call, as facts for answering callers. Write facts and answers, not orders, and only what any caller may hear: no personal details, passwords or keys. {count} of {max} characters.":
+    "Οι τηλεφωνικοί υπάλληλοι τα διαβάζουν σε κάθε κλήση, ως στοιχεία για να απαντούν στους καλούντες. Γράψτε στοιχεία και απαντήσεις, όχι εντολές, και μόνο ό,τι μπορεί να ακούσει οποιοσδήποτε καλών: χωρίς προσωπικά στοιχεία, κωδικούς ή κλειδιά. {count} από {max} χαρακτήρες.",
+  "The centre information is at most 4,000 characters.":
+    "Οι πληροφορίες κέντρου είναι έως 4.000 χαρακτήρες.",
+  "The after-hours greeting is at most 300 characters.":
+    "Ο χαιρετισμός εκτός ωραρίου είναι έως 300 χαρακτήρες.",
+  "Remove the hidden characters from the greeting, the after-hours greeting or the centre information.":
+    "Αφαιρέστε τους κρυφούς χαρακτήρες από τον χαιρετισμό, τον χαιρετισμό εκτός ωραρίου ή τις πληροφορίες κέντρου.",
+  "Remove the AMKA-like number: the greetings and the centre information are read to any caller.":
+    "Αφαιρέστε τον αριθμό που μοιάζει με ΑΜΚΑ: οι χαιρετισμοί και οι πληροφορίες κέντρου διαβάζονται σε οποιονδήποτε καλεί.",
 };

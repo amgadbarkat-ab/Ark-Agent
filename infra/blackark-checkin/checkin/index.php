@@ -99,7 +99,19 @@ if (!$valid) {
 }
 $installId = strtolower($installId);
 
+// An install that was here moments ago is answered before its proof is checked (v0.1.78); checked
+// again below, in the step that stores it.
+$minimumGap = (int) ark_config('rate_limit_seconds', 300);
+$recent = ark_db()->prepare('SELECT last_seen FROM installs WHERE install_id = ?');
+$recent->execute([$installId]);
+$seenAt = $recent->fetchColumn();
+if (is_string($seenAt) && (time() - (int) strtotime($seenAt)) < $minimumGap) {
+    header('Retry-After: ' . $minimumGap);
+    ark_refuse(429, 'This install checked in a moment ago.');
+}
+
 $verified = 0;
+$licenceProof = null;
 $signedProfileText = null;
 $signedCodeText = null;
 if (array_key_exists('proof', $body)) {
@@ -112,6 +124,7 @@ if (array_key_exists('proof', $body)) {
         ark_refuse(403, 'The proof is not BlackArk\'s for this customer.');
     }
     $verified = $ok === true ? 1 : 0;
+    $licenceProof = $ok === true ? $proof : null;
     // The trial profile whose signature was checked, and only that one: a licence key or trial code
     // proves the install, but says nothing about a balance.
     $isProfile = !(is_array($proof) && array_key_exists('kind', $proof)) || $proof['kind'] === 'profile';
@@ -129,7 +142,6 @@ try {
     $find->execute([$installId]);
     $existing = $find->fetch();
     $now = ark_now();
-    $minimumGap = (int) ark_config('rate_limit_seconds', 300);
     if ($existing && (time() - (int) strtotime($existing['last_seen'])) < $minimumGap) {
         $db->rollBack();
         header('Retry-After: ' . $minimumGap);
@@ -162,6 +174,8 @@ try {
 
 if ($signedCodeText !== null) {
     try {
+        // Which key signed it, old or new, for the board's count before the old key is dropped.
+        ark_note_licence_key($db, $installId, $licenceProof);
         ark_licence_seen($db, $customerId, $signedCodeText);
     } catch (Throwable $error) {
         error_log('ark-checkin: licence seen not stored: ' . $error->getMessage());

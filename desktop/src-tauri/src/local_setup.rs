@@ -529,14 +529,29 @@ mod tests {
         }
     }
 
+    /// A file of `len` bytes that takes no disk space. On Linux and macOS `set_len` already leaves
+    /// a sparse file. On Windows it reserves the whole length unless the file is marked sparse
+    /// first, and these tests make several 5 GB model files at once: that filled the Windows CI
+    /// runner's disk ("There is not enough space on the disk", PR 254, 19 Dec 2026).
+    fn sized_file(path: &Path, len: u64) {
+        let file = fs::File::create(path).unwrap();
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("fsutil")
+                .args(["sparse", "setflag"])
+                .arg(path)
+                .status()
+                .unwrap();
+            assert!(status.success(), "fsutil sparse setflag failed: {status}");
+        }
+        file.set_len(len).unwrap();
+    }
+
     /// A model file on disk, whole and marked verified, as `ensure_model` leaves one.
     fn place(dir: &Path, model: &LocalModel) {
         let file = model_path(dir, model);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::File::create(&file)
-            .unwrap()
-            .set_len(model.size_bytes)
-            .unwrap();
+        sized_file(&file, model.size_bytes);
         fs::write(
             marker(&file),
             format!("{} {}\n", model.size_bytes, model.sha256),
@@ -670,10 +685,7 @@ mod tests {
         let dir = root("choose-kept");
         let file = model_path(&dir, &E4B);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::File::create(&file)
-            .unwrap()
-            .set_len(E4B.size_bytes)
-            .unwrap();
+        sized_file(&file, E4B.size_bytes);
         fs::write(
             marker(&file),
             format!("{} {}\n", E4B.size_bytes, E4B.sha256),
@@ -743,8 +755,7 @@ mod tests {
         // A file of the right size but no marker has not been verified: it still counts as to fetch.
         let file = model_path(&dir, &E4B);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let handle = fs::File::create(&file).unwrap();
-        handle.set_len(E4B.size_bytes).unwrap();
+        sized_file(&file, E4B.size_bytes);
         assert!(!model_ready(&dir, &E4B));
         fs::write(
             marker(&file),

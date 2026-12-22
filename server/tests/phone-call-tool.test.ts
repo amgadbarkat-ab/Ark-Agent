@@ -7,7 +7,9 @@ import { describe, expect, test } from "bun:test";
 import type { ApprovalInput, ApprovalRecord } from "../src/approvals/store";
 import type { AuditEventInput } from "../src/audit";
 import {
+  DIAL_REFUSALS,
   greekNumber,
+  OUTGOING_NOT_ALLOWED,
   PHONE_CALL_KIND,
   phoneCallExecutor,
   phoneCallTools,
@@ -158,5 +160,30 @@ describe("approving a phone call", () => {
     expect(greekNumber("+30 901 234 567")).toBeNull();
     expect(greekNumber("+30 800 123 4567")).toBeNull();
     expect(greekNumber("112")).toBeNull();
+  });
+});
+
+describe("a refusal names the real place (Amgad's test, 15 Dec 2026, #53)", () => {
+  // An employee passes a refusal on as it is: "Settings, then Phone line" is no page of the app.
+  const PLACE = "Settings, then Connect your Data, then Phone line";
+
+  test("outgoing calls switched off", async () => {
+    const t = harness(false);
+    await expect(
+      phoneCallExecutor(t.dialer)(
+        record({ number: "+306912345678", purpose: "Confirm" }),
+      ),
+    ).rejects.toThrow(
+      `Outgoing calls are switched off. An administrator allows them with "Allow outgoing calls" under ${PLACE}.`,
+    );
+    expect(OUTGOING_NOT_ALLOWED).toBe(
+      `Outgoing calls are not allowed here. An administrator allows them with "Allow outgoing calls" under ${PLACE}.`,
+    );
+  });
+
+  test("a balance that cannot pay", () => {
+    expect(DIAL_REFUSALS.balance).toBe(
+      `The phone balance cannot pay for a call. An administrator adds phone time under ${PLACE}.`,
+    );
   });
 });

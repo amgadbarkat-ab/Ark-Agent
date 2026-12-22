@@ -95,7 +95,7 @@ export async function exportRoute(
   const db = ctx.db;
   const installs = (
     await db.all<Row>(
-      "SELECT customer_id, install_id, version, status, days_left, ends_at, employees, verified, first_seen, last_seen, checkins, people, active_people_7d, conversations_7d, phone_line, os FROM installs ORDER BY customer_id, last_seen DESC LIMIT 5000",
+      "SELECT customer_id, install_id, version, status, days_left, ends_at, employees, verified, first_seen, last_seen, checkins, people, active_people_7d, conversations_7d, phone_line, os, licence_key FROM installs ORDER BY customer_id, last_seen DESC LIMIT 5000",
     )
   ).map((row) => ({
     customerId: str(row.customer_id),
@@ -114,6 +114,10 @@ export async function exportRoute(
     conversations7d: n(row.conversations_7d),
     phoneLine: row.phone_line === null ? null : intOf(row.phone_line) === 1,
     os: s(row.os),
+    // 17 Dec 2026: 'old' or 'new', the key that signed the licence it last proved itself with.
+    licenceKey: ["old", "new"].includes(str(row.licence_key ?? ""))
+      ? row.licence_key
+      : null,
   }));
   const licences = (
     await db.all<Row>(

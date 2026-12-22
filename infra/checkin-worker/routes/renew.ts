@@ -11,9 +11,11 @@ import {
   installProofOk,
   issuedNonceOk,
   keyPayload,
+  noteLicenceKey,
   phoneAddonActive,
   signAddons,
   signConfirmation,
+  signerResign,
 } from "../lib";
 import {
   CUSTOMER_ID,
@@ -88,21 +90,37 @@ export async function renew(request: Request, ctx: Ctx): Promise<Response> {
       : await installProofOk(ctx, proof, customer);
   if (!ok) return renewAnswer(403);
 
-  const row = await db.first<{ license_key: string; valid_until: string }>(
-    "SELECT license_key, valid_until FROM licenses WHERE customer_id = ? AND status = 'active' AND license_key IS NOT NULL ORDER BY valid_until DESC LIMIT 1",
+  // Which key signed the licence this install holds, for the board's count of those on the old one.
+  await noteLicenceKey(ctx, install, proof);
+
+  let row = await db.first<Row>(
+    "SELECT * FROM licenses WHERE customer_id = ? AND status = 'active' AND license_key IS NOT NULL ORDER BY valid_until DESC LIMIT 1",
     customer,
   );
-  const standing = await db.value(
-    "SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due') AND license_key IS NOT NULL LIMIT 1",
+  // A key signed before the licence signer is signed again under its key, for the same licence.
+  if (row) row = await signerResign(ctx, row);
+  // While Stripe retries a failed payment (past_due) the confirmation still comes; once cancelled, not.
+  const current = await db.first<Row>(
+    "SELECT * FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due') AND license_key IS NOT NULL ORDER BY status = 'active' DESC, valid_until DESC LIMIT 1",
     customer,
   );
   const extra: Row = {};
-  const confirmed = standing
-    ? await signConfirmation(ctx, customer, install)
+  const confirmed = current
+    ? await signConfirmation(ctx, customer, install, current)
     : null;
   if (confirmed !== null) extra.confirmed = confirmed;
   if (await phoneAddonActive(ctx, customer)) {
-    const grant = await signAddons(ctx, customer, install, ["phone"]);
+    const paying = await db.value(
+      "SELECT subscription_id FROM phone_addons WHERE customer_id = ?",
+      customer,
+    );
+    const grant = await signAddons(
+      ctx,
+      customer,
+      install,
+      ["phone"],
+      typeof paying === "string" ? paying : null,
+    );
     if (grant !== null) extra.addons = grant;
   }
   const rowUntil = row ? (strtotime(str(row.valid_until)) ?? 0) : 0;

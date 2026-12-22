@@ -364,8 +364,20 @@ export function WriteDialog({
     !unverified ||
     contactEmail.trim() === "" ||
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim());
-  const ready =
-    subject.trim().length >= 3 && message.trim().length >= 10 && emailOk;
+  /*
+   * What is missing, said when the button is pressed (Amgad, 19 Dec 2026): the button used to stay
+   * greyed out below 3 and 10 characters with no reason given. Any subject and any words will do.
+   */
+  const missing =
+    !subject.trim() && !message.trim()
+      ? t("Write a subject and what happened.")
+      : !subject.trim()
+        ? t("Write a subject.")
+        : !message.trim()
+          ? t("Write what happened.")
+          : !emailOk
+            ? t("Check the email address, or leave it empty.")
+            : null;
   const done = send.data;
 
   return (
@@ -514,8 +526,12 @@ export function WriteDialog({
                 {t("Cancel")}
               </Button>
               <Button
-                disabled={!ready || checking}
+                disabled={checking}
                 onClick={() => {
+                  if (missing) {
+                    setPreviewError(missing);
+                    return;
+                  }
                   setChecking(true);
                   setPreviewError(null);
                   previewSupportRequest(input)

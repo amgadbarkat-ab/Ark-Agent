@@ -8,6 +8,71 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
+
+- **The app starts ArkAgent's own container images only as its release published them.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.
+- **BlackArk's licence signer checks who is asking before anything else,** answers its health check without touching its records, and counts licences signed by hand apart from those re-signed automatically, with lower daily limits.
+- **A licence that was re-signed automatically follows its subscription:** once the subscription ends, it is neither signed again nor confirmed.
+- **Licences signed with the old key** keep renewing onto the new key.
+- **blackark.uk** refuses copies, backups and archives of its own files, checks every part of what the signer returns, and answers a repeated check-in sooner.
+- **A release's files cannot be replaced once its installers are out:** running the whole release again now stops instead, because those installers accept only the files they were built with.
+- **For BlackArk:** deploy the licence signer first, then upload the check-in the same day.
+
+### Security: two library updates (22 Dec 2026)
+
+- **The library that reads HTML inside chat messages moves to its fixed version** (parse5 8.1, through hast-util-raw 9.2 and hast-util-from-html 2.1). A specially made message could have used up the app window's processor time. Nothing could be read or changed through it, and messages look the same as before.
+- **The tool that builds the app moves to its fixed version** (Vite 7.3.8). The problem was in its development server, which ArkAgent never runs on a customer's computer.
+
+## 0.1.77
+
+### The Control Board shows an install's new version as soon as it is updated (Amgad, 19 Dec 2026)
+
+- **An updated app tells BlackArk its version on its first start.** The check-in to blackark.uk ran once a day, and a restart after an update did not count, so the Control Board could show the old version (0.1.74 for an install already on 0.1.76) for up to a day. Every start of the app now checks in once, then once a day as before. Nothing else is sent.
+
+### Licences are signed by BlackArk's licence signer, with a new key (Move 1; Amgad, 16-17 Dec 2026)
+
+- **The app trusts the licence signer's new key, next to the old one** (v0.1.77). Every licence, renewal and BlackArk's every-3-days confirmation is signed by the licence signer, a service BlackArk runs on Cloudflare, which checks the payment with Stripe itself before it signs. blackark.uk no longer holds a key that can sign a licence.
+- **Every install moves to the new key by itself.** At its next renewal (every few minutes while it runs) an install gets the same licence, with the same end, signed with the new key. Nothing to type, and nothing changes for the customer.
+- **The old key is dropped in v0.1.78 (29 Dec 2026).** An install that is still on an old-key licence after that is renewed onto the new key the next time it reaches BlackArk: its old licence is still accepted as proof of who it is.
+- **If the signer cannot be reached, nothing is signed and nothing stops at once:** the licence on file works until its own end, and the last confirmation keeps counting its 3 days.
+- **The Control Board shows the signer:** every licence it signed or refused (and who asked, for one signed by hand), each customer's confirmations, and how many active installs are still on the old key. Needs `SIGNER_SIGNINGS_URL` and `SIGNER_BOARD_TOKEN` on the board.
+- **A release cannot ship without the new public key.** The first-run check fails while its placeholder is in the app.
+
+### A large attachment no longer holds up everybody else's requests (18 Dec 2026)
+
+- **Opening a large image or file in a chat no longer pauses the server for everyone.** The server used to read an attachment out of the database in one go, and decoding an 8 MB file held up every other request on that server for 13–60ms, each time anyone opened it. It now reads and sends the file in 512 KB pieces, and the longest pause is about 3ms.
+- Files of up to 512 KB are served exactly as before, from one read. A larger file now arrives as a stream with its size announced, so if it is withdrawn while it is downloading, the download stops with an error instead of delivering part of the file.
+
+## 0.1.76
+
+### A support request can always be written (Amgad, 19 Dec 2026)
+
+- **"See what will be sent" no longer stays greyed out.** It needed at least 3 characters in the subject and 10 in "What happened", and said nothing, so a short request could not be sent. Any subject and any words will do now. If one is empty, or the email address before activation is not an address, the button says which, in Greek too.
+
+## 0.1.75
+
+### Phone add-on in the app, from Amgad's test (15 Dec 2026, #53, #55, #56)
+
+- **"Buy phone answering"** (Settings, then Connect your Data) opens the payment page for the add-on and the first €23.40 of talk time, at BlackArk's own prices only. If the payment cannot be started (for example a price switched off at BlackArk), ArkAgent now says so, says nothing was charged, and offers Help & support, instead of opening a bare error page. The old copy-and-send request and its supplier-cost sentences are gone, in Greek too.
+- **Phone approval has a real switch: Admin, then Phone approval.** It needs the phone answering add-on and a phone line set up; until then the switch shows off, with what it needs. Every change is in Admin, then Audit. Settings, then Phone approval now tells an administrator where the switch is, and tells anyone else which administrators can turn it on.
+- **Every digital employee knows the phone add-on:** incoming calls, outgoing calls, how to buy it, that an administrator allows outgoing calls under Settings, then Connect your Data, then Phone line, and that each call waits for the person's approval in Requests. Refusals about outgoing calls and the phone balance name that same place, not "Settings, then Phone line", which never existed.
+
+### A trial file left in the import folder goes in again (Eurodiagnosi, 18 Dec 2026)
+
+- **The signed trial file BlackArk staff leave in ArkAgent's `import` folder is taken in once the administrator signs in.** Since sign-in per person (v0.1.54) the desktop sent it with no sign-in, the server refused it, and the import log said "unreachable" at every start, on every install. Now the app hands it to the server with the administrator's own sign-in. The trial activates the install, so the Activate screen does not appear, and the trial's employees are set up.
+- The server checks BlackArk's signature exactly as before. A file it refuses goes to `import\refused` with the reason in `import.log`, as before. While nobody is signed in, the log now says the file is waiting for an administrator.
+
+## 0.1.74
+
+### The phone agents know the centre (Amgad, 18 Dec 2026, #149)
+
+In Settings, then Connect your Data, then Phone line, for each number:
+
+- **Centre information**, up to 4,000 characters: branches and addresses, opening hours, how results are collected, preparation for common tests, approved answers to the usual questions. Only an administrator can save it. The phone agents get it on every call, after their rules and standing instruction, marked as facts for answering callers that never change those rules. It is a setting on this computer, not part of a signed trial file, so it can be kept up to date without re-signing. Write only what any caller may hear. The audit log records that it changed, never what it says.
+- **After-hours greeting**, up to 300 characters. Outside the opening hours set on the number, the call opens with it. Left empty, the normal greeting is used, as before.
+- Hidden control and formatting characters (direction marks, zero-width and tag characters) are refused in both greetings and the centre information, so what the administrator reads back is what the agent gets.
+- While AMKA blocking is on, an AMKA-shaped number is refused in the greetings and the centre information, since any caller can hear them.
+
 ### Phone service: more carriers than one (Amgad, 16 Dec 2026, #109)
 
 Only BlackArk's phone service changes; the app does not, and needs no update.

@@ -13,6 +13,7 @@ import {
   type Health,
   type Install,
   type RelayLine,
+  type SignerRecord,
   type WorkItem,
 } from "./sources";
 import type { Role } from "./store";
@@ -544,9 +545,113 @@ ${lines.map(
 ${banner}${body}`;
 }
 
+// ---- The licence signer (Move 1, 17 Dec 2026) ----------------------------------------------------
+
+/** An install counts as active when it checked in within this long. */
+const ACTIVE_INSTALL_MS = 7 * 24 * 3_600_000;
+
+/**
+ * Installs seen in the last 7 days, by the key that signed the licence each one holds (the
+ * check-in export's `licenceKey`): the number on the old key is what the release that drops it
+ * (v0.1.78, 29 Dec 2026) is checked against.
+ */
+export function licenceKeyCounts(
+  installs: readonly Install[],
+  now: number,
+): { old: number; new: number } {
+  const active = installs.filter(
+    (one) => now - Date.parse(one.lastSeen) <= ACTIVE_INSTALL_MS,
+  );
+  return {
+    old: active.filter((one) => one.licenceKey === "old").length,
+    new: active.filter((one) => one.licenceKey === "new").length,
+  };
+}
+
+const SIGNING_PATHS: Record<string, string> = {
+  stripe: "Checked with Stripe",
+  admin: "Signed by hand",
+};
+const SIGNING_OUTCOMES: Record<string, string> = {
+  signed: "Signed",
+  refused: "Refused",
+  limited: "Over the limit",
+  error: "Stripe unreachable",
+  pending: "Pending",
+};
+const ROUTINE_KINDS: Record<string, string> = {
+  confirm: "Confirmations",
+  addons: "Add-on grants",
+};
+
+/**
+ * What BlackArk's licence signer signed and refused (GET /board/signings, the "signings" snapshot),
+ * for the Services page (`customer` null: every customer, with the count of active installs still
+ * on the old key) and a customer's page (only theirs). Read-only: a licence is signed or changed
+ * through the customer's licence actions, which blackark.uk asks the signer for.
+ */
+export function signerSection(
+  l: Lang,
+  snap: Snapshot<SignerRecord | null>,
+  installs: readonly Install[],
+  now: number,
+  options: { known: ReadonlySet<string>; customer: string | null },
+): Html {
+  const record = snap.value;
+  const banner = snap.error
+    ? snap.fetchedAt
+      ? html`<p class="error" role="alert">${t(l, "Could not refresh. Showing data from {time}.", { time: when(l, new Date(snap.fetchedAt).toISOString()) })}</p>`
+      : html`<p class="error" role="alert">${t(l, "The licence signer's record could not be read.")}</p>`
+    : html``;
+  const mine = options.customer
+    ? installs.filter((one) => one.customerId === options.customer)
+    : installs;
+  const keys = licenceKeyCounts(mine, now);
+  const counts = html`<p>${t(l, "Active installs (seen in 7 days) still on the old licence key: {count}", { count: keys.old })}<br>${t(l, "Active installs on the new licence key: {count}", { count: keys.new })}</p>
+${options.customer ? "" : html`<p class="muted">${t(l, "The app stops trusting the old key in v0.1.78 (29 Dec 2026). An install still on it then renews onto the new key the next time it reaches blackark.uk.")}</p>`}`;
+  const customer = (id: string) =>
+    options.known.has(id)
+      ? html`<a href="/customers/${encodeURIComponent(id)}">${id}</a>`
+      : id;
+  const licences = (record?.licences ?? []).filter(
+    (row) => !options.customer || row.customer === options.customer,
+  );
+  const routine = (record?.routine ?? []).filter(
+    (row) => !options.customer || row.customer === options.customer,
+  );
+  const body = record
+    ? html`<div class="wrap"><table><thead><tr><th>${t(l, "When")}</th><th>${t(l, "Customer")}</th><th>${t(l, "How")}</th><th>${t(l, "Plan")}</th><th>${t(l, "Seats")}</th><th>${t(l, "Add-ons")}</th><th>${t(l, "Valid until")}</th><th>${t(l, "Asked by")}</th><th>${t(l, "Outcome")}</th></tr></thead><tbody>
+${licences.length === 0 ? html`<tr><td colspan="9" class="muted">${t(l, "None")}</td></tr>` : ""}
+${licences.map(
+  (row) =>
+    html`<tr><td>${when(l, row.at)}</td><td>${customer(row.customer)}</td><td>${t(l, SIGNING_PATHS[row.path] ?? row.path)}</td><td>${row.plan ?? "–"}${row.maxAgents ? ` ${row.maxAgents}` : ""}</td><td>${row.seats ?? "–"}</td><td>${row.addons.length ? row.addons.join(", ") : "–"}</td><td>${row.validUntil ? when(l, row.validUntil) : "–"}</td><td>${row.actor ?? "–"}</td><td>${t(l, SIGNING_OUTCOMES[row.outcome] ?? row.outcome)}${row.why ? html` <span class="muted">${row.why}</span>` : ""}</td></tr>`,
+)}
+</tbody></table></div>
+<h3>${t(l, "Confirmations and add-on grants, last 24 hours")}</h3>
+<div class="wrap"><table><thead><tr><th>${t(l, "Customer")}</th><th>${t(l, "Kind")}</th><th>${t(l, "Signed")}</th><th>${t(l, "Refused")}</th><th>${t(l, "Last")}</th></tr></thead><tbody>
+${routine.length === 0 ? html`<tr><td colspan="5" class="muted">${t(l, "None")}</td></tr>` : ""}
+${routine.map(
+  (row) =>
+    html`<tr><td>${customer(row.customer)}</td><td>${t(l, ROUTINE_KINDS[row.kind] ?? row.kind)}</td><td>${row.signed}</td><td>${row.refused}</td><td>${when(l, row.lastAt)}</td></tr>`,
+)}
+</tbody></table></div>
+<p class="muted">${t(l, "Read-only. The signer signs a licence only when Stripe says it is paid, or by hand with its admin token; a licence is changed with the customer's licence actions.")}</p>`
+    : snap.error
+      ? html``
+      : snap.checkedAt === null
+        ? html`<p class="muted">${t(l, "The licence signer's record has not been read yet.")}</p>`
+        : html`<p class="muted">${t(l, "The licence signer is not connected: set SIGNER_SIGNINGS_URL and SIGNER_BOARD_TOKEN.")}</p>`;
+  return html`<h2>${t(l, "Licence signer")}</h2>
+${counts}${banner}${body}`;
+}
+
 // ---- Services ----------------------------------------------------------------------------------
 
-export function servicesPage(frame: Frame, services: ServiceRow[]): string {
+export function servicesPage(
+  frame: Frame,
+  services: ServiceRow[],
+  sections: Html[] = [],
+): string {
   const l = frame.lang;
   return layout(
     frame,
@@ -557,7 +662,8 @@ export function servicesPage(frame: Frame, services: ServiceRow[]): string {
       (row) =>
         html`<tr><td>${t(l, row.name)}</td><td>${serviceState(l, row.health)}</td><td>${t(l, row.health.detail)}</td><td>${row.health.ms !== undefined ? `${row.health.ms} ms` : "–"}</td><td>${lastUpdated(l, row.updatedAt)}</td></tr>`,
     )}</tbody></table>
-<p class="muted">${t(l, "Checked when this page opens, at most once a minute.")}</p>`,
+<p class="muted">${t(l, "Checked when this page opens, at most once a minute.")}</p>
+${sections}`,
   );
 }
 

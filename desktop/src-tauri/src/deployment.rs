@@ -213,15 +213,85 @@ pub const IMAGE_VARIABLES: [(&str, &str); 6] = [
     ("agent-langgraph", "LANGGRAPH_IMAGE"),
 ];
 
+/// What an image list has to be before this app runs anything it names.
+///
+/// A release build takes only the list its own release published, by fingerprint, and only images in
+/// the publisher's own registry named by digest. A developer's build takes any readable list.
+struct ImageRules {
+    fingerprint: Option<&'static str>,
+    registry: Option<String>,
+}
+
+impl ImageRules {
+    fn of_this_build() -> Self {
+        Self {
+            fingerprint: crate::source_lock::images_built_in(),
+            registry: crate::source_lock::locked().then(|| registry_of(&release_repo())),
+        }
+    }
+
+    fn check(&self, body: &[u8]) -> Result<Images, String> {
+        if let Some(expected) = self.fingerprint {
+            if !crate::source_lock::matches(body, expected) {
+                return Err(format!(
+                    "{IMAGES} is not the one this ArkAgent was built with"
+                ));
+            }
+        }
+        let manifest: Images = serde_json::from_slice(body)
+            .map_err(|error| format!("{IMAGES} is not readable: {error}"))?;
+        if let Some(registry) = &self.registry {
+            for (name, image) in &manifest.images {
+                if !published_by(registry, &image.reference) {
+                    return Err(format!(
+                        "{IMAGES} names a {name} image that is not ArkAgent's"
+                    ));
+                }
+            }
+        }
+        Ok(manifest)
+    }
+}
+
+/// Where a release publishes its images: the registry of whoever owns the repository
+/// (publish-release.yml, `registry`).
+fn registry_of(repo: &str) -> String {
+    let owner = repo.split('/').next().unwrap_or_default();
+    format!("ghcr.io/{}/", owner.to_ascii_lowercase())
+}
+
+/// `<registry><name>@sha256:<64 hex>`, and nothing else: no tag, no further path.
+fn published_by(registry: &str, reference: &str) -> bool {
+    let Some((name, digest)) = reference
+        .strip_prefix(registry)
+        .and_then(|rest| rest.split_once("@sha256:"))
+    else {
+        return false;
+    };
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && digest.len() == 64
+        && digest
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, 'a'..='f'))
+}
+
+/// The list beside the deployment, checked every time it is read, because every ArkAgent image this
+/// app starts is named by it.
+fn read_images(root: &Path) -> Result<Images, String> {
+    let body = std::fs::read(images_path(root))
+        .map_err(|error| format!("could not read {}: {error}", images_path(root).display()))?;
+    ImageRules::of_this_build().check(&body)
+}
+
 /// Read the manifest laid down beside the deployment and turn it into Compose variables.
 ///
 /// Digests, not tags. A tag can be moved to point at a different image after the version that was
 /// tested; a digest is the image that was tested.
 pub fn image_variables(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let text = std::fs::read_to_string(images_path(root))
-        .map_err(|error| format!("could not read {}: {error}", images_path(root).display()))?;
-    let manifest: Images = serde_json::from_str(&text)
-        .map_err(|error| format!("{IMAGES} is not readable: {error}"))?;
+    let manifest = read_images(root)?;
     pin(&manifest)
 }
 
@@ -237,10 +307,7 @@ pub fn image_variables(root: &Path) -> Result<Vec<(String, String)>, String> {
 /// actionable one: the alternative is somebody debugging registry permissions for an image that
 /// was never pushed.
 pub fn reference(root: &Path, published: &str) -> Result<String, String> {
-    let text = std::fs::read_to_string(images_path(root))
-        .map_err(|error| format!("could not read {}: {error}", images_path(root).display()))?;
-    let manifest: Images = serde_json::from_str(&text)
-        .map_err(|error| format!("{IMAGES} is not readable: {error}"))?;
+    let manifest = read_images(root)?;
     manifest
         .images
         .get(published)
@@ -450,9 +517,16 @@ pub fn ensure_untouched(root: &Path) -> Result<usize, String> {
             body
         }
     };
+    // The image list is not in the archive, so it is checked by its own fingerprint and, when it
+    // differs, downloaded again.
+    let mut restored = 0;
+    if read_images(root).is_err() {
+        fetch_images(root, &own)?;
+        restored += 1;
+    }
     let changed = crate::source_lock::changed_files(root, &body)?;
     if changed.is_empty() {
-        return Ok(0);
+        return Ok(restored);
     }
     unpack(root, &body)?;
     let still = crate::source_lock::changed_files(root, &body)?;
@@ -463,7 +537,7 @@ pub fn ensure_untouched(root: &Path) -> Result<usize, String> {
             still[0].display()
         ));
     }
-    Ok(changed.len())
+    Ok(restored + changed.len())
 }
 
 /// Where an archive entry may be written under `root`, or `None` when it is not
@@ -551,8 +625,9 @@ pub fn unpack(root: &Path, body: &[u8]) -> Result<(), String> {
 fn fetch_images(root: &Path, version: &str) -> Result<(), String> {
     let body = get(&images_url(version))
         .map_err(|error| format!("could not fetch the image list for {version}: {error}"))?;
-    let manifest: Images = serde_json::from_slice(&body)
-        .map_err(|error| format!("the image list for {version} is not readable: {error}"))?;
+    let manifest = ImageRules::of_this_build()
+        .check(&body)
+        .map_err(|error| format!("the image list for {version} was refused: {error}"))?;
     pin(&manifest)?;
     std::fs::write(images_path(root), &body)
         .map_err(|error| format!("could not write {IMAGES}: {error}"))

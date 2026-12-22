@@ -356,6 +356,22 @@ export function createTrialService(
     return row !== undefined && row.status !== "paid";
   }
 
+  /**
+   * Whether this run of the app has reported yet. The first check-in of every run is due at once,
+   * so an install that has just been updated tells blackark.uk its new version straight away
+   * rather than up to a day later (the Control Board showed 0.1.74 for an install on 0.1.76).
+   */
+  let reportedThisRun = false;
+
+  /** Due on the first tick of every run, after a failure, and then once a day. */
+  async function checkInDue(): Promise<boolean> {
+    const row = await load();
+    if (!row?.checkInUrl) return false;
+    if (row.lastCheckInError || !reportedThisRun) return true;
+    const last = row.lastCheckInAt?.getTime() ?? 0;
+    return now().getTime() - last >= DAY - 5 * MINUTE;
+  }
+
   /** Reports status and days left to the profile's check-in address, if it names one. */
   async function checkIn(): Promise<"sent" | "none" | "failed"> {
     const row = await load();
@@ -404,6 +420,7 @@ export function createTrialService(
           : { lastCheckInAt: now(), lastCheckInError: null },
       )
       .where(eq(trialState.id, row.id));
+    if (!error) reportedThisRun = true;
     return error ? "failed" : "sent";
   }
 
@@ -721,23 +738,17 @@ export function createTrialService(
 
     checkIn,
 
+    checkInDue,
+
     /**
-     * At start and then once a day. Tries again hourly after a failure. Returns the stop function.
+     * At start of every run and then once a day. Tries again hourly after a failure. Returns the stop function.
      */
     startCheckIns(): () => void {
       let stopped = false;
       const tick = async () => {
         if (stopped) return;
         try {
-          const row = await load();
-          if (!row?.checkInUrl) return;
-          const last = row.lastCheckInAt?.getTime() ?? 0;
-          if (
-            now().getTime() - last >= DAY - 5 * MINUTE ||
-            row.lastCheckInError
-          ) {
-            await checkIn();
-          }
+          if (await checkInDue()) await checkIn();
         } catch (error) {
           console.error(
             JSON.stringify({

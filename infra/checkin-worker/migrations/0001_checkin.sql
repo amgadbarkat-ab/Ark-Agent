@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS installs (
   active_people_7d INTEGER,
   conversations_7d INTEGER,
   phone_line INTEGER,
-  os TEXT
+  os TEXT,
+  -- 17 Dec 2026: 'old' or 'new', the key that signed the licence it last proved itself with.
+  licence_key TEXT
 );
 CREATE INDEX IF NOT EXISTS installs_customer ON installs (customer_id);
 
@@ -43,7 +45,10 @@ CREATE TABLE IF NOT EXISTS licenses (
   max_agents INTEGER,
   stripe_customer TEXT,
   held INTEGER NOT NULL DEFAULT 0,
-  session_at INTEGER
+  session_at INTEGER,
+  -- 'worker' once the licence signer signed the key; when renew/ may next ask it to sign again.
+  signer TEXT,
+  signer_retry_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS licenses_session ON licenses (session_id);
 CREATE INDEX IF NOT EXISTS licenses_customer ON licenses (customer_id);
@@ -56,6 +61,16 @@ CREATE TRIGGER IF NOT EXISTS licenses_issued_keep AFTER UPDATE OF license_key ON
   WHEN NEW.license_key IS NOT NULL AND NEW.customer_id IS NOT NULL
   BEGIN INSERT OR IGNORE INTO licenses_issued (license_key, customer_id) VALUES (NEW.license_key, NEW.customer_id); END;
 CREATE TABLE IF NOT EXISTS stripe_events (event_id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
+
+-- The licence signer's last confirmation and add-on grant per install, re-sent before asking again.
+CREATE TABLE IF NOT EXISTS signer_grants (
+  install_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  signed TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (install_id, kind)
+);
 
 -- Prepaid phone balance (v0.1.47) and its ledger; phone usage for Stripe's meters (v0.1.49).
 CREATE TABLE IF NOT EXISTS phone_accounts (

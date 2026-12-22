@@ -1,16 +1,12 @@
 /**
  * Stand-ins for what Cloudflare gives the Worker, for the tests and the twin harness only, never
- * deployed: D1 on a local SQLite file through `bun:sqlite` (part of Bun), the signer signing with a
- * throwaway key in memory, and a mailer that writes each message to a folder as the PHP's test
+ * deployed: D1 on a local SQLite file through `bun:sqlite` (part of Bun), and a mailer that writes each message to a folder as the PHP's test
  * outbox did.
  */
 import { Database } from "bun:sqlite";
-import { createPrivateKey, sign as nodeSign } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { base64url, fromBase64 } from "./crypto";
 import type { Mailer } from "./mail";
-import type { Signer, SigningKey } from "./signer";
 import type { D1Database, D1PreparedStatement, D1Result } from "./workers";
 
 type Value = string | number | bigint | boolean | null | Uint8Array;
@@ -84,33 +80,6 @@ export function localD1(path: string): { d1: D1Database; db: Database } {
   db.exec("PRAGMA busy_timeout = 5000");
   migrate(db);
   return { d1: sqliteD1(db), db };
-}
-
-/**
- * A stand-in for blackark-signer: signs with libsodium-format secret keys (64 bytes, base64: the
- * 32-byte seed, then the public key), as license-keygen and selfserve-keygen make them.
- */
-export function keySigner(
-  secrets: Partial<Record<SigningKey, string>>,
-): Signer {
-  return {
-    async sign(key, payload) {
-      const raw = fromBase64(secrets[key] ?? "");
-      if (raw?.length !== 64) return null;
-      const privateKey = createPrivateKey({
-        key: {
-          kty: "OKP",
-          crv: "Ed25519",
-          d: base64url(raw.subarray(0, 32)),
-          x: base64url(raw.subarray(32)),
-        },
-        format: "jwk",
-      });
-      return base64url(
-        new Uint8Array(nodeSign(null, Buffer.from(payload), privateKey)),
-      );
-    },
-  };
 }
 
 /** The PHP's test outbox: `<name>.eml` with "To:", "Subject:", the headers and the body. */

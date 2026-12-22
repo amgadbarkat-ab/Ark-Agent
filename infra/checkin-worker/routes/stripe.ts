@@ -12,6 +12,7 @@ import {
   ARK_AGENT_TIERS,
   boardSend,
   intOf,
+  licenceEvidence,
   listOf,
   now,
   phoneAddonActive,
@@ -135,11 +136,14 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
     addons,
     intOf(row.period_end),
     maxAgents,
+    await licenceEvidence(ctx, row),
   );
   if (signed)
     await upsert(ctx, subscription, {
       license_key: signed.key,
       valid_until: signed.valid_until,
+      signer: signed.signer,
+      signer_retry_at: null,
     });
 }
 

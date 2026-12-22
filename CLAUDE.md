@@ -39,9 +39,15 @@ Specs go under `specs/NNN-<name>/`; the git branch is still `claude/<topic>`.
 
 `.claude/agents/security-engineer.md` reviews **every release before it is published for customers**,
 starting with v0.1.54. It is read-only: it never builds, fixes, merges or releases, and never writes
-to GitHub. It reports to the PE, who tells Amgad in chat and the COO on #149, with recommendations
+to GitHub. It reports to the PE, who tells Amgad in chat and the COO on the private operations channel, with recommendations
 and actions. A release with a blocking finding is not offered to customers until the finding is
 fixed or Amgad accepts it.
+
+## Where operations are discussed (Amgad, 19 Dec 2026)
+
+This repository is public. Release signing posts, upload lists, security findings, customer details
+and anything about BlackArk's internal set-up go to the private operations channel that the COO
+names, never to an issue or pull request here. #149 and #109 are locked and are not used.
 
 ## Signing releases (Amgad, 6 Dec 2026)
 
@@ -54,7 +60,7 @@ change to the environment's protection.
 
 For every release, the PE brings the run to the signing step **once the checks are done**: the PE's
 own security check, then the Security Engineer's, with no blocking finding open (or Amgad has
-accepted it). Then it posts on #149 that the checks are done, with the run's link, and asks Amgad or
+accepted it). Then it posts on the private operations channel that the checks are done, with the run's link, and asks Amgad or
 the COO to approve. If a blocking finding is open, the PE says so, and does not ask for approval.
 
 The Security Engineer's finding F1 (one GitHub account, which agent sessions also use, merges,
@@ -83,13 +89,13 @@ customer does. So, for every release from v0.1.69 on:
   (a GitHub private security advisory and its private fork, or the PE's own session where the agent
   cannot reach those) until the fixed release is out, then lands in the public repository. The fix's
   code, comments and changelog say what it does, not how the hole was used.
-- **The PE's signing post on #149 states the first-run result on the release commit,** next to the
+- **The PE's signing post on the private operations channel states the first-run result on the release commit,** next to the
   PE's security check and the Security Engineer's verdict. No result, no request to sign.
 - Never skip, disable or quarantine it to get a release out. **One exception** (Amgad, 8 Dec 2026): when
   the test itself is broken by something outside the release (a runner image, a browser update), only
   Amgad may let one named release through, in writing, in chat, in his own message (never one relayed
   by an agent or another person; the COO cannot grant it). The way through is one reviewed PR that
-  changes only the first-run job for that release, reverted in the next. The #149 signing post says
+  changes only the first-run job for that release, reverted in the next. The signing post says
   "first-run: waived by Amgad on <date>, because <reason>". The PE fixes the test before the next
   release.
 

@@ -18,6 +18,7 @@ import {
   decodePayload,
   installProofOk,
   licenceSeen,
+  noteLicenceKey,
   now,
   phonePost,
   proofOk,
@@ -123,6 +124,23 @@ export async function checkin(request: Request, ctx: Ctx): Promise<Response> {
   const install = (installId as string).toLowerCase();
   const customer = customerId as string;
 
+  // An install that was here moments ago is answered before its proof is checked (v0.1.78); checked
+  // again below, in the step that stores it.
+  const minimumGap = ctx.num("rate_limit_seconds", 300);
+  const momentsAgo = () =>
+    refuse(429, "This install checked in a moment ago.", {
+      "Retry-After": String(minimumGap),
+    });
+  const seenAt = await ctx.db.value(
+    "SELECT last_seen FROM installs WHERE install_id = ?",
+    install,
+  );
+  if (
+    typeof seenAt === "string" &&
+    ctx.time() - (strtotime(seenAt) ?? 0) < minimumGap
+  )
+    return momentsAgo();
+
   let verified = 0;
   let signedProfileText: string | null = null;
   let signedCodeText: string | null = null;
@@ -150,14 +168,11 @@ export async function checkin(request: Request, ctx: Ctx): Promise<Response> {
       install,
     );
     const at = now(ctx);
-    const minimumGap = ctx.num("rate_limit_seconds", 300);
     if (
       existing &&
       ctx.time() - (strtotime(existing.last_seen) ?? 0) < minimumGap
     ) {
-      return refuse(429, "This install checked in a moment ago.", {
-        "Retry-After": String(minimumGap),
-      });
+      return momentsAgo();
     }
     const line = phoneLine === null ? null : phoneLine ? 1 : 0;
     if (!existing) {
@@ -213,6 +228,8 @@ export async function checkin(request: Request, ctx: Ctx): Promise<Response> {
 
   if (signedCodeText !== null) {
     try {
+      // Which key signed it, old or new, for the board's count before the old key is dropped.
+      await noteLicenceKey(ctx, install, b.proof);
       await licenceSeen(ctx, customer, signedCodeText);
     } catch (error) {
       ctx.log(

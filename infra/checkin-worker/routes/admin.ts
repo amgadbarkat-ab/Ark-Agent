@@ -23,10 +23,11 @@ import {
 } from "../ctx";
 import {
   actionLog,
+  licenceEvidence,
   now,
   sealLineToken,
   serverCatalogue,
-  signLicense,
+  signRow,
 } from "../lib";
 import { h, isoC, isoZ, phpTrim, str } from "../php";
 
@@ -303,21 +304,13 @@ export async function admin(request: Request, ctx: Ctx): Promise<Response> {
         subscription,
       );
       if (row && row.status === "active" && row.plan && row.period_end) {
-        const addons = row.addons ? str(row.addons).split(",") : [];
-        const signed = await signLicense(
-          ctx,
-          str(row.customer_id),
-          str(row.plan),
-          Number(row.seats),
-          addons,
-          Number(row.period_end),
-          row.max_agents === null ? null : Number(row.max_agents),
-        );
+        const signed = await signRow(ctx, row, await licenceEvidence(ctx, row));
         if (signed) {
           await db.run(
-            "UPDATE licenses SET license_key = ?, valid_until = ?, updated_at = ? WHERE subscription_id = ?",
+            "UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ? WHERE subscription_id = ?",
             signed.key,
             signed.valid_until,
+            signed.signer,
             now(ctx),
             subscription,
           );
