@@ -15,3 +15,10 @@ CREATE TABLE IF NOT EXISTS maintenance (
   name TEXT PRIMARY KEY,
   at INTEGER NOT NULL
 );
+
+-- Stripe events whose handling started and has not finished; finished ones are in stripe_events. One
+-- that was cut off is handled again when Stripe sends it again.
+CREATE TABLE IF NOT EXISTS stripe_events_open (event_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+
+-- Automatic top-ups that were started and have no invoice at Stripe yet.
+CREATE TABLE IF NOT EXISTS topup_open (customer_id TEXT PRIMARY KEY, at INTEGER NOT NULL);

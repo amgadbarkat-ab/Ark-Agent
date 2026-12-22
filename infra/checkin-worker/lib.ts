@@ -22,6 +22,7 @@ import {
   randomBytes,
   secretbox,
   secretboxOpen,
+  sha256Hex,
   toBase64,
   utf8,
 } from "./crypto";
@@ -316,26 +317,24 @@ export async function requestAllowed(
   const at = ctx.time();
   await db.run("DELETE FROM request_log WHERE at < ?", at - 3600);
   const address = await ctx.addressKey();
-  const count = (who: string) =>
-    db
-      .value(
-        "SELECT COUNT(*) FROM request_log WHERE kind = ? AND who = ?",
-        kind,
-        who,
-      )
-      .then(Number);
-  if ((await count(`install:${install}`)) >= perInstall) return false;
-  if ((await count(address)) >= perAddress) return false;
-  await db.run(
-    "INSERT INTO request_log (kind, who, at) VALUES (?, ?, ?), (?, ?, ?)",
+  const mine = `install:${install}`;
+  // Counted and written in one statement: two requests at once cannot both be the last allowed.
+  const count = "SELECT COUNT(*) FROM request_log WHERE kind = ? AND who = ?";
+  const written = await db.run(
+    `INSERT INTO request_log (kind, who, at) SELECT ?, who, ? FROM (SELECT ? AS who UNION ALL SELECT ?)
+      WHERE (${count}) < ? AND (${count}) < ?`,
     kind,
-    `install:${install}`,
     at,
+    mine,
+    address,
+    kind,
+    mine,
+    perInstall,
     kind,
     address,
-    at,
+    perAddress,
   );
-  return true;
+  return written.changes > 0;
 }
 
 /** ark_address_allowed */
@@ -954,9 +953,10 @@ export async function phonePost(
   const at = now(ctx);
   const [, inserted] = await ctx.db.batch([
     [
-      "INSERT OR IGNORE INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, 0, ?)",
+      "INSERT OR IGNORE INTO phone_accounts (customer_id, balance_mils, updated_at) SELECT ?, 0, ? WHERE NOT EXISTS (SELECT 1 FROM phone_ledger WHERE ref = ?)",
       customerId,
       at,
+      ref,
     ],
     [
       `INSERT OR IGNORE INTO phone_ledger (customer_id, ref, kind, minutes, mils, written_off_mils, at)
@@ -1062,6 +1062,9 @@ export async function phoneView(
   };
 }
 
+/** An automatic top-up started this many seconds ago with no invoice was cut off. */
+const TOPUP_CUT_OFF = 600;
+
 /** ark_phone_auto_topup */
 export async function phoneAutoTopup(
   ctx: Ctx,
@@ -1076,11 +1079,16 @@ export async function phoneAutoTopup(
     "SELECT auto_topup, stripe_customer, auto_topup_at FROM phone_accounts WHERE customer_id = ?",
     customerId,
   );
+  if (!row || !Number(row.auto_topup) || !row.stripe_customer) return;
+  // One at a time, until it is paid; one that was cut off before its invoice existed starts again.
+  const cutOff = ctx.time() - TOPUP_CUT_OFF;
   if (
-    !row ||
-    !Number(row.auto_topup) ||
-    !row.stripe_customer ||
-    row.auto_topup_at
+    row.auto_topup_at &&
+    !(await db.value(
+      "SELECT 1 FROM topup_open WHERE customer_id = ? AND at < ?",
+      customerId,
+      cutOff,
+    ))
   )
     return;
   const block = str(field(ctx.cfg("stripe_buy", {}), "block") ?? "");
@@ -1091,12 +1099,53 @@ export async function phoneAutoTopup(
     )) ?? "",
   );
   if (block === "" || subscription === "") return;
-  const mark = await db.run(
-    "UPDATE phone_accounts SET auto_topup_at = ? WHERE customer_id = ? AND auto_topup_at IS NULL",
-    now(ctx),
-    customerId,
-  );
-  if (mark.changes === 0) return;
+  const [mark] = row.auto_topup_at
+    ? await db.batch([
+        [
+          "UPDATE topup_open SET at = ? WHERE customer_id = ? AND at < ?",
+          ctx.time(),
+          customerId,
+          cutOff,
+        ],
+      ])
+    : await db.batch([
+        [
+          "UPDATE phone_accounts SET auto_topup_at = ? WHERE customer_id = ? AND auto_topup_at IS NULL",
+          now(ctx),
+          customerId,
+        ],
+        [
+          "INSERT OR REPLACE INTO topup_open (customer_id, at) SELECT ?, ? WHERE changes() = 1",
+          customerId,
+          ctx.time(),
+        ],
+      ]);
+  if (!mark || mark.changes === 0) return;
+  // Its own occasion at Stripe: started again, it finds what the first start made.
+  const before = ctx.stripeOnce;
+  ctx.stripeOnce = `topup-${customerId}-${str(
+    await db.value(
+      "SELECT auto_topup_at FROM phone_accounts WHERE customer_id = ?",
+      customerId,
+    ),
+  )}`;
+  try {
+    await phoneTopupInvoice(ctx, customerId, block, subscription, row);
+    await db.run("DELETE FROM topup_open WHERE customer_id = ?", customerId);
+  } finally {
+    ctx.stripeOnce = before;
+  }
+}
+
+/** The automatic top-up's invoice at Stripe; when it cannot be made, the failure is noted. */
+async function phoneTopupInvoice(
+  ctx: Ctx,
+  customerId: string,
+  block: string,
+  subscription: string,
+  row: { stripe_customer: string | null },
+): Promise<void> {
+  const db = ctx.db;
   const customer = str(row.stripe_customer);
   const item = await stripeApi(ctx, "/v1/invoiceitems", {
     customer,
@@ -1191,14 +1240,24 @@ export async function stripeApi(
   const base = ctx
     .text("stripe_api_base", "https://api.stripe.com")
     .replace(/\/+$/, "");
+  const body = httpBuildQuery(form);
+  // The same request for the same occasion (a Stripe event, a top-up) is done once at Stripe, however
+  // often it is sent: handling that was cut off and starts again repeats nothing.
+  const once: Record<string, string> =
+    method === "POST" && ctx.stripeOnce !== null
+      ? {
+          "Idempotency-Key": `ark-${await sha256Hex(`${ctx.stripeOnce}\n${path}\n${body}`)}`,
+        }
+      : {};
   try {
     const response = await ctx.fetch(`${base}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/x-www-form-urlencoded",
+        ...once,
       },
-      body: httpBuildQuery(form),
+      body,
       signal: AbortSignal.timeout(15_000),
     });
     const decoded = jsonDecode(await response.text());

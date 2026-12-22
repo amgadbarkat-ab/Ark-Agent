@@ -277,6 +277,9 @@ jobs:
             sudo apt-get install -y -qq php-cli php-sqlite3
           fi
           bash infra/blackark-checkin/test.sh
+          # The same checks on its Cloudflare Worker, and on one.com passing on to it (Move 2).
+          CHECKIN_TARGET=worker bash infra/blackark-checkin/test.sh
+          CHECKIN_TARGET=forward bash infra/blackark-checkin/test.sh
 
   startup:
     name: startup (${{ matrix.os }})

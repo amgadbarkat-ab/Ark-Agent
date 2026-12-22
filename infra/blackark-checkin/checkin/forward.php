@@ -54,10 +54,13 @@ function ark_forward(string $to, string $secret): void
     }
     $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
     $path = (string) ($_SERVER['REQUEST_URI'] ?? '');
-    if (strpos($path, '/checkin') !== 0 || preg_match('/^[A-Z]{3,10}$/', $method) !== 1) {
+    // `forward_from` is only for trying the forwarder in a folder of its own first: that folder's path.
+    $from = rtrim((string) ark_config('forward_from', '/checkin'), '/');
+    if (strpos($path, $from) !== 0 || preg_match('/^[A-Z]{3,10}$/', $method) !== 1) {
         http_response_code(404);
         exit;
     }
+    $path = '/checkin' . substr($path, strlen($from));
     $body = (string) file_get_contents('php://input', false, null, 0, ARK_FORWARD_MAX_BODY + 1);
     if (strlen($body) > ARK_FORWARD_MAX_BODY) {
         http_response_code(413);
@@ -78,8 +81,8 @@ function ark_forward(string $to, string $secret): void
     ];
     foreach (['CONTENT_TYPE' => 'Content-Type', 'HTTP_ACCEPT' => 'Accept', 'HTTP_ACCEPT_LANGUAGE' => 'Accept-Language', 'HTTP_COOKIE' => 'Cookie',
         'HTTP_STRIPE_SIGNATURE' => 'Stripe-Signature', 'HTTP_X_ARK_TIME' => 'X-Ark-Time', 'HTTP_X_ARK_NONCE' => 'X-Ark-Nonce',
-        'HTTP_X_ARK_SIGNATURE' => 'X-Ark-Signature'] as $from => $name) {
-        $value = $_SERVER[$from] ?? '';
+        'HTTP_X_ARK_SIGNATURE' => 'X-Ark-Signature'] as $field => $name) {
+        $value = $_SERVER[$field] ?? '';
         if (is_string($value) && $value !== '' && strpbrk($value, "\r\n") === false) {
             $headers[] = "$name: $value";
         }

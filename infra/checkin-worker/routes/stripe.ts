@@ -41,6 +41,9 @@ function reply(status: number, message = "ok"): Response {
   return answer(status, phpJson({ result: message }), JSON_HEADERS);
 }
 
+/** An event started this many seconds ago and not finished was cut off. */
+const EVENT_CUT_OFF = 120;
+
 /** customer_id_from */
 function customerIdFrom(reference: unknown, customer: unknown): string {
   const ref =
@@ -51,26 +54,35 @@ function customerIdFrom(reference: unknown, customer: unknown): string {
     .toLowerCase()}`;
 }
 
-/** upsert: the row, then each field set one by one, as the PHP did. */
+/** upsert: the row and all its fields in one statement, so nobody reads it half written. */
 async function upsert(
   ctx: Ctx,
   subscription: string,
   fields: Record<string, Param>,
+  /** Hold the purchase for BlackArk to check, unless it was already released, refused or stopped. */
+  hold = false,
 ): Promise<void> {
-  await ctx.db.run(
-    "INSERT OR IGNORE INTO licenses (subscription_id, updated_at) VALUES (?, ?)",
-    subscription,
-    now(ctx),
-  );
-  for (const [column, value] of Object.entries(fields)) {
-    if (!/^[a-z_]+$/.test(column)) throw new Error("not a column");
-    await ctx.db.run(
-      `UPDATE licenses SET ${column} = ?, updated_at = ? WHERE subscription_id = ?`,
-      value,
-      now(ctx),
-      subscription,
-    );
+  const columns = Object.keys(fields);
+  if (columns.some((column) => !/^[a-z_]+$/.test(column)))
+    throw new Error("not a column");
+  const names = ["subscription_id", "updated_at", ...columns];
+  const values = [subscription, now(ctx), ...Object.values(fields)];
+  if (hold) {
+    names.push("held");
+    values.push(1);
   }
+  const set = ["updated_at", ...columns].map(
+    (column) => `${column} = excluded.${column}`,
+  );
+  if (hold)
+    set.push(
+      "held = CASE WHEN licenses.held = 0 THEN 1 ELSE licenses.held END",
+    );
+  await ctx.db.run(
+    `INSERT INTO licenses (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})
+      ON CONFLICT (subscription_id) DO UPDATE SET ${set.join(", ")}`,
+    ...values,
+  );
 }
 
 /** stopped: BlackArk refused this purchase (3) or stopped this licence (4). */
@@ -83,6 +95,12 @@ async function stopped(ctx: Ctx, subscription: string): Promise<boolean> {
   );
   return held === 3 || held === 4;
 }
+
+/** Another Stripe customer with a running licence under the same customer id as this `licenses` row. */
+const OTHER_PAYER = `SELECT 1 FROM licenses AS other WHERE other.customer_id = licenses.customer_id
+  AND other.subscription_id != licenses.subscription_id AND other.stripe_customer IS NOT NULL
+  AND other.stripe_customer != licenses.stripe_customer AND other.status = 'active'
+  AND other.held IN (0, 2) AND other.plan IS NOT NULL`;
 
 /** issue: signs a key once the row has its customer and its plan, unless it is held or stopped. */
 export async function issue(ctx: Ctx, subscription: string): Promise<void> {
@@ -101,15 +119,11 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
   const held = intOf(row.held ?? 0);
   if (held !== 0 && held !== 2) return;
   if (held === 0 && row.stripe_customer) {
-    const other = Number(
-      await db.value(
-        "SELECT COUNT(*) FROM licenses WHERE customer_id = ? AND subscription_id != ? AND stripe_customer IS NOT NULL AND stripe_customer != ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL",
-        str(row.customer_id),
-        subscription,
-        str(row.stripe_customer),
-      ),
+    const other = await db.value(
+      `SELECT 1 FROM licenses WHERE subscription_id = ? AND EXISTS (${OTHER_PAYER})`,
+      subscription,
     );
-    if (other > 0) {
+    if (other) {
       await upsert(ctx, subscription, { held: 1 });
       ctx.log(
         `ark-licence: purchase held, customer id ${row.customer_id} is paid for by another Stripe customer.`,
@@ -137,13 +151,20 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
     maxAgents,
     await licenceEvidence(ctx, row),
   );
+  // Signing took a moment: the key is kept only if the row is still what was signed and nothing holds
+  // or stops it now.
   if (signed)
-    await upsert(ctx, subscription, {
-      license_key: signed.key,
-      valid_until: signed.valid_until,
-      signer: signed.signer,
-      signer_retry_at: null,
-    });
+    await db.run(
+      `UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ?
+        WHERE subscription_id = ? AND customer_id = ? AND status = 'active' AND held IN (0, 2)
+          AND (held = 2 OR stripe_customer IS NULL OR NOT EXISTS (${OTHER_PAYER}))`,
+      signed.key,
+      signed.valid_until,
+      signed.signer,
+      now(ctx),
+      subscription,
+      str(row.customer_id),
+    );
 }
 
 type Licence = {
@@ -305,27 +326,52 @@ export async function stripeWebhook(
     typeof event.type !== "string"
   )
     return reply(400, "Not an event.");
-  const seen = await ctx.db.run(
-    "INSERT OR IGNORE INTO stripe_events (event_id, received_at) VALUES (?, ?)",
+  // Started and finished are recorded apart: an event whose handling was cut off (the Worker stopped,
+  // not an error it could catch) is handled again when Stripe sends it again, rather than answered
+  // "Already taken". Each credit is taken once by its own reference, and Stripe takes a repeated
+  // request of ours once by its key (lib.ts stripeApi).
+  const taken = await ctx.db.run(
+    `INSERT INTO stripe_events_open (event_id, at) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM stripe_events WHERE event_id = ?)
+      ON CONFLICT (event_id) DO UPDATE SET at = excluded.at WHERE stripe_events_open.at < ?`,
     event.id,
-    now(ctx),
+    at,
+    event.id,
+    at - EVENT_CUT_OFF,
   );
-  if (seen.changes === 0) return reply(200, "Already taken.");
+  if (taken.changes === 0) {
+    const done = await ctx.db.value(
+      "SELECT 1 FROM stripe_events WHERE event_id = ?",
+      event.id,
+    );
+    // Not finished yet: Stripe asks again, and hears then.
+    return done
+      ? reply(200, "Already taken.")
+      : reply(409, "This event is being handled.");
+  }
+  const eventId = event.id;
+  const release = () =>
+    ctx.db.run("DELETE FROM stripe_events_open WHERE event_id = ?", eventId);
+  ctx.stripeOnce = `event-${event.id}`;
   try {
     const response = await handle(
       ctx,
       event as Row & { id: string; type: string },
       at,
     );
-    if (response.status >= 500)
-      await ctx.db.run(
-        "DELETE FROM stripe_events WHERE event_id = ?",
-        event.id,
-      );
+    if (response.status >= 500) await release();
+    else
+      await ctx.db.batch([
+        [
+          "INSERT OR IGNORE INTO stripe_events (event_id, received_at) VALUES (?, ?)",
+          event.id,
+          now(ctx),
+        ],
+        ["DELETE FROM stripe_events_open WHERE event_id = ?", event.id],
+      ]);
     return response;
   } catch (error) {
-    // Taken back, so Stripe's retry is handled rather than answered "Already taken".
-    await ctx.db.run("DELETE FROM stripe_events WHERE event_id = ?", event.id);
+    // Taken back at once, so Stripe's retry is handled.
+    await release();
     throw error;
   }
 }
@@ -849,24 +895,23 @@ async function handle(
       await creditPhone(ctx, object);
       if (subscription === "") return reply(200, "Not a subscription.");
       const stripeCustomer = str(object.customer ?? "");
-      await upsert(ctx, subscription, {
-        customer_id: customerIdFrom(
-          object.client_reference_id ?? null,
-          object.customer ?? "",
-        ),
-        session_id: str(object.id ?? ""),
-        session_at: at,
-        stripe_customer: /^cus_[A-Za-z0-9]+$/.test(stripeCustomer)
-          ? stripeCustomer
-          : null,
-      });
-      // A licence not bought through a link blackark.uk signed is held for BlackArk to check (H2).
-      if (field(object, "metadata", "proven") !== "1") {
-        await db.run(
-          "UPDATE licenses SET held = 1 WHERE subscription_id = ? AND held = 0",
-          subscription,
-        );
-      }
+      await upsert(
+        ctx,
+        subscription,
+        {
+          customer_id: customerIdFrom(
+            object.client_reference_id ?? null,
+            object.customer ?? "",
+          ),
+          session_id: str(object.id ?? ""),
+          session_at: at,
+          stripe_customer: /^cus_[A-Za-z0-9]+$/.test(stripeCustomer)
+            ? stripeCustomer
+            : null,
+        },
+        // A licence not bought through a link blackark.uk signed is held for BlackArk to check (H2).
+        field(object, "metadata", "proven") !== "1",
+      );
       await issue(ctx, subscription);
       return reply(200);
     }

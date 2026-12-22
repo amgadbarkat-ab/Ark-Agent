@@ -1,4 +1,4 @@
-# blackark.uk's check-in (Move 2, #149) on Cloudflare Workers + D1 in the EU. Deploy steps: README.md.
+# blackark.uk's check-in (Move 2, #149) on Cloudflare Workers + D1 in the EU. Deploy steps: private operations notes.
 # NOT DEPLOYED until Amgad's yes; COO deploys.
 #
 # Written by hand: wrangler is not a dependency of this repository. COO runs it pinned, from this

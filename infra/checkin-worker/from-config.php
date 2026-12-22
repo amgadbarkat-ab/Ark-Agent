@@ -1,7 +1,7 @@
 <?php
 /**
- * one.com's config.php as the check-in Worker's secrets, as JSON for `wrangler secret bulk` (README,
- * "The move"). Runs on the operator's own computer and goes straight into wrangler, never to a file or
+ * one.com's config.php as the check-in Worker's secrets, as JSON for `wrangler secret bulk` (the
+ * operations notes). Runs on the operator's own computer and goes straight into wrangler, never to a file or
  * a screen:
  *
  *   php infra/checkin-worker/from-config.php <config.php> | npx --yes wrangler@4.174.0 secret bulk
@@ -30,7 +30,7 @@ const ARK_WORKER_SECRETS = [
     'mail_secret' => 'MAIL_SECRET',
 ];
 const ARK_WORKER_LEFT = ['admin_password_hash', 'admin_lock_user', 'admin_lock_hash', 'admin_allow_http', 'audit_copy_secret',
-    'data_dir', 'mail_outbox_dir', 'license_secret_key', 'forward_to'];
+    'data_dir', 'mail_outbox_dir', 'license_secret_key', 'forward_to', 'forward_from'];
 
 function ark_stop(string $why): void
 {

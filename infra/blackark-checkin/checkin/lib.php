@@ -2184,13 +2184,13 @@ function ark_action_log(PDO $db, string $actor, string $action, string $target, 
  * 1. Limits and nonces after their hour, day or 15 minutes; pending trial codes after a day; self-serve
  *    trials 2 years after they end (the one-trial rule).
  * 2. A cancelled 24/7 support plan or private server order 1 week after it was cancelled.
- * 3. A customer's phone records (balance, ledger, meter events, numbers, the in-app add-on) 1 week
+ * 3. A customer's phone records (balance, calls, meter events, numbers, the in-app add-on) 1 week
  *    after the phone line ends: the latest of the add-on's end, the end of every licence carrying
  *    phone, each number's cancellation, the last check-in of an install with a phone line and the
  *    last movement on the balance. Never while prepaid money is left on the balance.
  * 4. A customer's check-ins, the licences seen at them, and the team and sub-profile records 1 week
  *    after the customer's service ends (every trial and licence end, every check-in, anything that
- *    still runs). Licence rows stay: they are the payment record.
+ *    still runs). Licence rows and the phone ledger's credits stay: they are the payment record.
  */
 const ARK_KEEP_AFTER_END = 7 * 86400;
 
@@ -2268,7 +2268,7 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
             $balance = (int) $r['balance_mils'];
             $phone[] = $when($r['updated_at'], $now);
         }
-        foreach ($read('phone_ledger', 'MAX(at) AS at') as $r) {
+        foreach ($read('phone_ledger', 'MAX(at) AS at', ' AND mils <= 0') as $r) {
             $phone[] = $when($r['at']);
         }
         foreach ($read('meter_events', 'MAX(at) AS at') as $r) {
@@ -2277,9 +2277,13 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         $phone = array_filter($phone, fn ($v) => $v !== null);
         $phoneEnd = $phone ? max($phone) : null;
         if ($phoneEnd !== null && $phoneEnd < $cutoff && $balance <= 0) {
-            foreach (['phone_accounts', 'phone_ledger', 'meter_events', 'phone_numbers', 'phone_addons'] as $table) {
+            // The ledger's credits stay: they are the payment record. The balance is looked at again
+            // inside each delete, and goes last.
+            $still = isset($tables['phone_accounts']) ? 'SELECT 1 FROM phone_accounts WHERE customer_id = ? AND (balance_mils > 0 OR updated_at >= ?)' : null;
+            foreach (['phone_ledger' => ' AND mils <= 0', 'meter_events' => '', 'phone_numbers' => '', 'phone_addons' => '', 'phone_accounts' => ''] as $table => $only) {
                 if (isset($tables[$table])) {
-                    $db->prepare("DELETE FROM $table WHERE customer_id = ?")->execute([$customer]);
+                    $db->prepare("DELETE FROM $table WHERE customer_id = ?$only" . ($still === null ? '' : " AND NOT EXISTS ($still)"))
+                        ->execute($still === null ? [$customer] : [$customer, $customer, gmdate('Y-m-d\TH:i:s\Z', $cutoff)]);
                 }
             }
         }
@@ -2298,8 +2302,10 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         foreach ($read('selfserve_trials', 'until') as $r) {
             $ends[] = $when($r['until']);
         }
-        foreach ($read('subprofile_plans', 'status, updated_at') as $r) {
-            $ends[] = $running($r['status'], ['active', 'checkout']) ? $now : $when($r['updated_at'], $now);
+        foreach ($read('subprofile_plans', 'status, paid, subscription_id, updated_at') as $r) {
+            // Ended only once Stripe says so, or when nothing was ever bought.
+            $over = $running($r['status'], ['canceled', 'cancelled', 'incomplete_expired']) || ($r['subscription_id'] === null && (int) $r['paid'] === 0);
+            $ends[] = $over ? $when($r['updated_at'], $now) : $now;
         }
         foreach ($read('subprofile_free', 'until') as $r) {
             $ends[] = $when($r['until']);
@@ -2316,9 +2322,11 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         }
         $ends = array_filter($ends, fn ($v) => $v !== null);
         if ($ends && max($ends) < $cutoff) {
-            foreach (['installs', 'licences_seen', 'subprofile_plans', 'subprofile_free', 'team_asked', 'team_bindings', 'team_digests', 'team_changes'] as $table) {
+            foreach (['licences_seen', 'subprofile_plans', 'subprofile_free', 'team_asked', 'team_bindings', 'team_digests', 'team_changes', 'installs'] as $table) {
                 if (isset($tables[$table])) {
-                    $db->prepare("DELETE FROM $table WHERE customer_id = ?")->execute([$customer]);
+                    $db->prepare("DELETE FROM $table WHERE customer_id = ? AND NOT EXISTS (SELECT 1 FROM installs WHERE customer_id = ? AND last_seen >= ?
+                        UNION ALL SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due'))")
+                        ->execute([$customer, $customer, gmdate('Y-m-d\TH:i:s\Z', $cutoff), $customer]);
                 }
             }
         }

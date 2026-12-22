@@ -96,11 +96,14 @@ export async function phone(request: Request, ctx: Ctx): Promise<Response> {
       }
     }
   }
-  await meterFlush(ctx, 50);
+  // The relay waits 3 seconds at most: it hears the balance first, and the rest follows.
   const view = await phoneView(ctx, customer);
-  if (view.state !== "ok") {
-    await phoneLowEmail(ctx, customer, view);
-    await phoneAutoTopup(ctx, customer);
-  }
+  await ctx.afterwards(async () => {
+    await meterFlush(ctx, 50);
+    if (view.state !== "ok") {
+      await phoneLowEmail(ctx, customer, view);
+      await phoneAutoTopup(ctx, customer);
+    }
+  });
   return reply(200, view);
 }

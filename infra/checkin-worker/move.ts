@@ -1,6 +1,6 @@
 /**
  * Moving blackark.uk's check-in data between one.com's SQLite file and the Worker's D1 (Move 2). Runs
- * on the operator's own computer; the files hold customer data and never leave it. README, "The move".
+ * on the operator's own computer; the files hold customer data and never leave it. See README.md.
  *
  *   bun infra/checkin-worker/move.ts to-d1   checkins.sqlite import.sql   one.com's file -> SQL for D1
  *   bun infra/checkin-worker/move.ts compare checkins.sqlite export.sql   is D1 (its export) the same?
@@ -31,10 +31,12 @@ export const LEFT = new Set([
   "renew_requests",
   "request_log",
   "servers_requests",
+  "stripe_events_open",
   "support_reply_reads",
   "support_requests",
   "support_unverified",
   "team_requests",
+  "topup_open",
 ]);
 
 type Value = string | number | bigint | null | Uint8Array;
@@ -157,6 +159,40 @@ export function compare(
   return { same, lines };
 }
 
+/**
+ * What D1 has and one.com's file does not: the PHP makes many tables only when it first needs them,
+ * and an older file may lack a column.
+ */
+function complete(d1: Database, file: Database): void {
+  const wanted = schema();
+  const there = new Set(names(file));
+  for (const [table, cols] of plan(d1)) {
+    if (!there.has(table)) {
+      const made = wanted
+        .query(
+          "SELECT sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL ORDER BY type = 'table' DESC",
+        )
+        .all(table) as { sql: string }[];
+      for (const { sql } of made) file.exec(sql);
+      continue;
+    }
+    const has = new Set(columns(file, table));
+    for (const column of cols.filter((name) => !has.has(name))) {
+      const about = (
+        wanted.query(`PRAGMA table_info("${table}")`).all() as {
+          name: string;
+          type: string;
+          notnull: number;
+          dflt_value: string | null;
+        }[]
+      ).find((one) => one.name === column);
+      file.exec(
+        `ALTER TABLE "${table}" ADD COLUMN "${column}" ${about?.type ?? ""}${about?.notnull ? " NOT NULL" : ""}${about?.dflt_value ? ` DEFAULT ${about.dflt_value}` : ""}`,
+      );
+    }
+  }
+}
+
 /** D1's rows in place of one.com's own, table by table, all or nothing; what stayed there stays. */
 export function backInto(
   d1: Database,
@@ -164,6 +200,7 @@ export function backInto(
 ): { same: boolean; lines: string[] } {
   let result = { same: false, lines: [] as string[] };
   const work = file.transaction(() => {
+    complete(d1, file);
     for (const [table] of plan(d1)) file.exec(`DELETE FROM "${table}"`);
     file.exec(toSql(d1));
     result = compare(d1, file);

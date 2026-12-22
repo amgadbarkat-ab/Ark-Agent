@@ -666,6 +666,10 @@ export const ACTION_HANDLERS: Record<
   },
 };
 
+/** The answer was lost, not the request: doing it again could credit a customer twice. */
+const UNSURE =
+  "No answer from blackark.uk that this board can trust. It may have been done: refresh this page and look before you do it again.";
+
 /** The HMAC both sides use: "<time>.<nonce>.<body>" with the shared secret. */
 function sign(secret: string, time: string, nonce: string, body: string) {
   return createHmac("sha256", secret)
@@ -697,6 +701,8 @@ function depsFrom(options: ManageOptions): Deps {
           "x-ark-signature": sign(options.blackark.secret, time, nonce, text),
         },
         body: text,
+      }).catch(() => {
+        throw new Error(UNSURE);
       });
       const answer = await response.text();
       const back = response.headers.get("x-ark-signature") ?? "";
@@ -709,7 +715,9 @@ function depsFrom(options: ManageOptions): Deps {
         throw new Error(
           response.status === 403
             ? "blackark.uk refused this board's signature."
-            : "blackark.uk's answer was not signed.",
+            : response.status === 503
+              ? "blackark.uk is paused for a moment. Nothing was changed: try again later."
+              : UNSURE,
         );
       return JSON.parse(answer) as Record<string, unknown>;
     },

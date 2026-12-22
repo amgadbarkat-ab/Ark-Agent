@@ -90,6 +90,8 @@ export type CtxInit = {
   fetch?: Fetch;
   now?: () => number;
   log?: (line: string) => void;
+  /** Lets work go on after the answer (waitUntil); without it, the answer waits for it. */
+  later?: (work: Promise<unknown>) => void;
 };
 
 export class Ctx {
@@ -101,7 +103,10 @@ export class Ctx {
   readonly mailer: Mailer;
   readonly fetch: Fetch;
   readonly log: (line: string) => void;
+  /** What a request to Stripe is for: the same one for the same occasion is done once (stripeApi). */
+  stripeOnce: string | null = null;
   private readonly clock: () => number;
+  private readonly later: ((work: Promise<unknown>) => void) | undefined;
 
   constructor(init: CtxInit) {
     this.config = init.config;
@@ -113,6 +118,7 @@ export class Ctx {
     this.fetch = init.fetch ?? ((input, options) => fetch(input, options));
     this.clock = init.now ?? (() => Math.floor(Date.now() / 1000));
     this.log = init.log ?? ((line) => console.log(line));
+    this.later = init.later;
   }
 
   /** lib.php ark_config: the setting when it is there (even null), else the default. */
@@ -132,6 +138,21 @@ export class Ctx {
   num(key: string, fallback: number): number {
     const value = Number(this.cfg<unknown>(key, fallback));
     return Number.isFinite(value) ? Math.trunc(value) : 0;
+  }
+
+  /** Work the caller need not wait for. */
+  async afterwards(work: () => Promise<unknown>): Promise<void> {
+    if (!this.later) {
+      await work();
+      return;
+    }
+    this.later(
+      work().catch((error) =>
+        this.log(
+          `ark-later: ${error instanceof Error ? error.message : error}`,
+        ),
+      ),
+    );
   }
 
   /** PHP's time(). */

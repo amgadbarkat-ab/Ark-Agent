@@ -9,7 +9,7 @@
  * 1. Limits and nonces: their hour, day or 15 minutes (they are also cleared as requests come).
  * 2. Pending trial codes after a day; self-serve trials 2 years after they end (the one-trial rule).
  * 3. A cancelled 24/7 support plan or private server order 1 week after it was cancelled.
- * 4. A customer's phone records (balance, ledger, meter events, numbers, the in-app add-on) 1 week
+ * 4. A customer's phone records (balance, calls, meter events, numbers, the in-app add-on) 1 week
  *    after their phone line ends: the latest of the add-on's end, the end of every licence that
  *    carries phone, each number's cancellation, the last check-in of an install with a phone line,
  *    and the last movement on the balance. Never while prepaid money is left on the balance.
@@ -17,11 +17,12 @@
  *    after the customer's service ends: the latest of every trial and licence end, every check-in,
  *    and anything still running (an active licence, sub-profile plan, support plan or server, or
  *    the phone line).
- * Licence rows stay: they are the payment record (kept as the law requires).
+ * Licence rows and the phone ledger's credits stay: they are the payment record (kept as the law
+ * requires). What is deleted is checked again inside the delete itself.
  */
 import type { Ctx, Param } from "./ctx";
 import { intOf } from "./lib";
-import { str, strtotime } from "./php";
+import { isoZ, str, strtotime } from "./php";
 
 export const KEEP_AFTER_END = 7 * 86400;
 const SWEEP_EVERY = 3600;
@@ -54,13 +55,13 @@ const READS = {
   phone_accounts:
     "SELECT customer_id, balance_mils, updated_at FROM phone_accounts",
   phone_ledger:
-    "SELECT customer_id, MAX(at) AS at FROM phone_ledger GROUP BY customer_id",
+    "SELECT customer_id, MAX(at) AS at FROM phone_ledger WHERE mils <= 0 GROUP BY customer_id",
   meter_events:
     "SELECT customer_id, MAX(at) AS at FROM meter_events GROUP BY customer_id",
   phone_numbers: "SELECT customer_id, status, updated_at FROM phone_numbers",
   phone_addons: "SELECT customer_id, status, updated_at FROM phone_addons",
   subprofile_plans:
-    "SELECT customer_id, status, updated_at FROM subprofile_plans",
+    "SELECT customer_id, status, paid, subscription_id, updated_at FROM subprofile_plans",
   subprofile_free: "SELECT customer_id, until FROM subprofile_free",
   support_plans: "SELECT customer_id, status, updated_at FROM support_plans",
   private_servers:
@@ -148,9 +149,21 @@ export async function retentionSweep(
   });
 
   const deletes: Array<[string, ...Param[]]> = [];
-  const forget = (customer: string, names: string[]) => {
-    for (const name of names)
-      deletes.push([`DELETE FROM ${name} WHERE customer_id = ?`, customer]);
+  const since = isoZ(cutoff);
+  /** Deletes the customer's rows in `names`, unless `still` finds that the service goes on. */
+  const forget = (
+    customer: string,
+    names: Array<[string, string?]>,
+    still: string,
+    ...params: Param[]
+  ) => {
+    for (const [name, only = ""] of names)
+      deletes.push([
+        `DELETE FROM ${name} WHERE customer_id = ?${only} AND NOT EXISTS (${still})`,
+        customer,
+        customer,
+        ...params,
+      ]);
   };
   const running = (status: unknown, ...on: string[]) =>
     on.includes(str(status));
@@ -194,13 +207,19 @@ export async function retentionSweep(
       phoneEnds.push(when(row.at));
     const phoneEnd = latest(phoneEnds);
     if (phoneEnd !== null && phoneEnd < cutoff && balance <= 0)
-      forget(customer, [
-        "phone_accounts",
-        "phone_ledger",
-        "meter_events",
-        "phone_numbers",
-        "phone_addons",
-      ]);
+      // The balance last: the others look at it.
+      forget(
+        customer,
+        [
+          ["phone_ledger", " AND mils <= 0"],
+          ["meter_events"],
+          ["phone_numbers"],
+          ["phone_addons"],
+          ["phone_accounts"],
+        ],
+        "SELECT 1 FROM phone_accounts WHERE customer_id = ? AND (balance_mils > 0 OR updated_at >= ?)",
+        since,
+      );
 
     // The customer's service end (5).
     const ends: Array<number | null> = [
@@ -220,11 +239,13 @@ export async function retentionSweep(
     for (const row of rows("licences_seen"))
       ends.push(when(row.valid_until), when(row.last_seen, now));
     for (const row of rows("selfserve_trials")) ends.push(when(row.until));
+    // Ended only once Stripe says so, or when nothing was ever bought.
     for (const row of rows("subprofile_plans"))
       ends.push(
-        running(row.status, "active", "checkout")
-          ? now
-          : when(row.updated_at, now),
+        running(row.status, "canceled", "cancelled", "incomplete_expired") ||
+          (row.subscription_id === null && intOf(row.paid) === 0)
+          ? when(row.updated_at, now)
+          : now,
       );
     for (const row of rows("subprofile_free")) ends.push(when(row.until));
     for (const row of [...rows("support_plans"), ...rows("private_servers")])
@@ -237,16 +258,22 @@ export async function retentionSweep(
       ends.push(when(row.at, now));
     const end = latest(ends);
     if (end !== null && end < cutoff)
-      forget(customer, [
-        "installs",
-        "licences_seen",
-        "subprofile_plans",
-        "subprofile_free",
-        "team_asked",
-        "team_bindings",
-        "team_digests",
-        "team_changes",
-      ]);
+      forget(
+        customer,
+        [
+          ["licences_seen"],
+          ["subprofile_plans"],
+          ["subprofile_free"],
+          ["team_asked"],
+          ["team_bindings"],
+          ["team_digests"],
+          ["team_changes"],
+          ["installs"],
+        ],
+        "SELECT 1 FROM installs WHERE customer_id = ? AND last_seen >= ? UNION ALL SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due')",
+        since,
+        customer,
+      );
   }
   if (deletes.length > 0) await db.batch(deletes);
 }

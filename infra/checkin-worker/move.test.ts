@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hmacHex, sha256Hex } from "./crypto";
-import { compare, LEFT, load, plan, toSql } from "./move";
+import { backInto, compare, LEFT, load, plan, toSql } from "./move";
 import { migrate } from "./standins";
 import { sodiumKeyPair, testWorker } from "./test-helpers";
 import { SECRETS } from "./worker";
@@ -111,6 +111,29 @@ describe("moving the data", () => {
     expect(back.query("SELECT COUNT(*) AS n FROM audit_copy").get()).toEqual({
       n: 1,
     });
+  });
+
+  test("the way back into a file that lacks tables and a column makes them first", () => {
+    const source = onecom();
+    // The PHP makes most tables only when it first needs them.
+    const file = new Database(":memory:");
+    file.exec(
+      "CREATE TABLE installs (install_id TEXT PRIMARY KEY, customer_id TEXT NOT NULL)",
+    );
+    expect(backInto(source, file).same).toBe(true);
+    file.exec(
+      "INSERT INTO phone_ledger (customer_id, ref, kind, mils, at) VALUES ('demo-shop', 'r2', 'incoming', -1, 'b')",
+    );
+    expect(file.query("SELECT MAX(id) AS id FROM phone_ledger").get()).toEqual({
+      id: 42,
+    });
+    // Only what goes back is made, not what is the Worker's own.
+    const made = (
+      file
+        .query("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as { name: string }[]
+    ).map((row) => row.name);
+    for (const table of LEFT) expect(made).not.toContain(table);
   });
 
   test("what is left behind is only limits, nonces, sign-ins and the audit copy", () => {

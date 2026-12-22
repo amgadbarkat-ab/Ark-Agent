@@ -372,7 +372,13 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
         code: "expired",
       });
     }
-    if (Number(row.tries) >= CODE_TRIES)
+    // The try is taken before the code is looked at, so many at once are still five.
+    const attempt = await db.run(
+      "UPDATE selfserve_pending SET tries = tries + 1 WHERE email_key = ? AND tries < ?",
+      emailKey,
+      CODE_TRIES,
+    );
+    if (attempt.changes === 0)
       return reply(400, {
         error: "Too many wrong codes. Try again tomorrow.",
         code: "expired",
@@ -381,10 +387,6 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       typed.length !== 6 ||
       !hashEquals(str(row.code_hash), await codeHash(typed))
     ) {
-      await db.run(
-        "UPDATE selfserve_pending SET tries = tries + 1 WHERE email_key = ?",
-        emailKey,
-      );
       return reply(400, {
         error: "That code is not right. Check the email and try again.",
         code: "wrong",

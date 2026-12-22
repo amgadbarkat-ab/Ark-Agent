@@ -23,7 +23,7 @@ import type {
 
 export interface Env {
   DB: D1Database;
-  /** Every setting that is not a secret, as JSON with config.php's names (README, "Settings"). */
+  /** Every setting that is not a secret, as JSON with config.php's names. */
   CHECKIN_CONFIG?: string | Record<string, unknown>;
   /** The licence signer (infra/licence-signer), as a service binding; or `signer_url` in the settings. */
   SIGNER?: Fetcher;
@@ -113,7 +113,12 @@ export function route(pathname: string): { handler?: Handler; brand?: string } {
 export function createWorker(platform: Platform = {}) {
   const settings = (env: Env) =>
     platform.config ? platform.config(env) : configFromEnv(env);
-  const contextFor = (config: Config, env: Env, caller: Caller): Ctx => {
+  const contextFor = (
+    config: Config,
+    env: Env,
+    caller: Caller,
+    context?: ExecutionContext,
+  ): Ctx => {
     const log = platform.log ?? ((line: string) => console.log(line));
     const signer = makeSigner({
       config,
@@ -140,6 +145,7 @@ export function createWorker(platform: Platform = {}) {
       fetch: platform.fetch,
       now: platform.now,
       log,
+      later: context ? (work) => context.waitUntil(work) : undefined,
     });
   };
 
@@ -181,9 +187,12 @@ export function createWorker(platform: Platform = {}) {
           body: ["GET", "HEAD"].includes(request.method) ? undefined : body,
         });
       }
-      const ctx = contextFor(config, env, caller);
+      const ctx = contextFor(config, env, caller, context);
       try {
-        const response = await found.handler(asked, ctx);
+        const answered = found.handler(asked, ctx);
+        // Finished even if the caller hangs up: a payment is never left half handled.
+        context?.waitUntil(answered.catch(() => undefined));
+        const response = await answered;
         if (
           platform.sweepAfterCheckin &&
           found.handler === routes[""] &&

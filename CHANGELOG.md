@@ -12,7 +12,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Nothing changes for an installed app:** every address stays, and blackark.uk on one.com passes each request on. The domain, website and email stay at one.com.
 - **Records are deleted one week after a customer's service ends,** phone records included, as the privacy notice says. Paid licence rows stay, as payment records, and so does any prepaid phone balance.
-- **For BlackArk:** the steps, the rehearsal and the way back are in `infra/checkin-worker/README.md`. One setting on one.com switches it on, and off again.
+- **A payment notice or an automatic phone top-up that is cut off half-way is taken up again,** and done once.
+- **Purchases, limits and codes are recorded and checked in one step,** and what is deleted is checked again at that moment. A customer's payments stay on the phone ledger.
+- **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again.
+- **For BlackArk:** one setting on one.com switches it on, and off again. The steps are with BlackArk's operations notes.
 
 ### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
 
