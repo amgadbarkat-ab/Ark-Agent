@@ -18,7 +18,13 @@ import {
   refreshSources,
 } from "./cron";
 import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
-import { liveChat, notifyWaiting, sweepChats, type Webhook } from "./livechat";
+import {
+  handOverUnanswered,
+  liveChat,
+  notifyWaiting,
+  sweepChats,
+  type Webhook,
+} from "./livechat";
 import { graphMailbox, graphSender } from "./mail";
 import { manageExtension } from "./manage";
 import { appOrders } from "./orders";
@@ -232,6 +238,8 @@ export default {
         operatorToken: env.OPERATOR_TOKEN ?? null,
         webhook: webhookFrom(env),
         calendar,
+        mailer: replyMailer(env),
+        notify: env.MAIL_USER ?? null,
         later: context ? (work) => context.waitUntil(work) : undefined,
       }),
       // Managing every customer (Amgad, 4 Dec 2026): blackark.uk and Stripe, owner and admin only.
@@ -289,7 +297,14 @@ export default {
     if (controller.cron === "*/10 * * * *") {
       context.waitUntil(refreshSources(sql, sourcesFrom(env), now));
     } else if (controller.cron === "*/5 * * * *") {
-      context.waitUntil(notifyWaiting(sql, webhookFrom(env), now()));
+      // A chat nobody answered becomes a case first, so the assistant is not told of it again.
+      context.waitUntil(
+        handOverUnanswered(sql, now(), {
+          calendar: { holidays: holidaysFrom(env.BOARD_HOLIDAYS) },
+          mailer: replyMailer(env),
+          notify: env.MAIL_USER ?? null,
+        }).then(() => notifyWaiting(sql, webhookFrom(env), now())),
+      );
       if (
         !env.MAIL_USER ||
         !env.MS_TENANT_ID ||

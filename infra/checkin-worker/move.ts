@@ -23,7 +23,6 @@ export const LEFT = new Set([
   "audit_copy",
   "audit_copy_nonces",
   "board_nonces",
-  "chat_unverified",
   "export_nonces",
   "login_failures",
   "mail_nonces",

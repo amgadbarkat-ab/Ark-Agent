@@ -4,10 +4,10 @@ import { readAudit } from "./audit";
 import { casesExtension, getCase, notes, reachOf } from "./cases";
 import { signIntake } from "./intake";
 import {
+  handOverUnanswered,
   liveChat,
   messagesOf,
   notifyWaiting,
-  openNow,
   sweepChats,
 } from "./livechat";
 import { Browser, ORIGIN, type TestBoard, testBoard } from "./test-helpers";
@@ -36,7 +36,24 @@ const afterOn = (page: string) =>
 
 type Sent = { url: string; body: string; headers: Headers };
 
-async function setup(role: "support" | "read-only" = "support") {
+/** The id in the newest notice: what the support bot has to go by. */
+const ticketIn = (hooks: Sent[]) =>
+  (JSON.parse(hooks.at(-1)?.body ?? "{}") as { id: string }).id;
+
+async function setup(
+  role: "support" | "read-only" = "support",
+  /** Without it the support bot is not connected. */
+  operatorToken: string | null = TOKEN,
+) {
+  const mails: Array<{ to: string; subject: string; text: string }> = [];
+  const desk = {
+    mailer: {
+      send: async (mail: { to: string; subject: string; text: string }) => {
+        mails.push(mail);
+      },
+    },
+    notify: "desk@example.com",
+  };
   const hooks: Sent[] = [];
   const hook = { status: 200 };
   const send = (async (url: string, init: RequestInit) => {
@@ -51,7 +68,8 @@ async function setup(role: "support" | "read-only" = "support") {
     casesExtension(sql, {}),
     liveChat(sql, {
       secret: SECRET,
-      operatorToken: TOKEN,
+      operatorToken,
+      ...desk,
       webhook: HOOK,
       now: () => clock.now,
       fetch: send,
@@ -67,8 +85,6 @@ async function setup(role: "support" | "read-only" = "support") {
   ): Promise<{
     status: number;
     body: {
-      open: boolean;
-      assistant: boolean;
       chat: { id: number; status: string; case: number | null } | null;
       messages: Array<{ id: string; from: string; text: string }>;
     };
@@ -133,29 +149,57 @@ async function setup(role: "support" | "read-only" = "support") {
       ...fields,
     });
   };
-  return { t, browser, app, write, bot, act, hooks, hook };
+  /** The support bot answers the newest notice's chat. */
+  const answer = async (text: string) => {
+    const path = `/operator/chats/${ticketIn(hooks)}`;
+    const chat = await bot("GET", path);
+    return bot("POST", `${path}/reply`, {
+      id: randomUUID(),
+      text,
+      after: chat.body.messages.at(-1).id,
+    });
+  };
+  /** A person answers a case, on the case's page. */
+  const onCase = async (number: number, body: string) => {
+    const page = await browser.get(`/cases/${number}`);
+    return browser.post(`/cases/${number}`, {
+      csrf: Browser.csrfFrom(page.text),
+      action: "reply",
+      body,
+    });
+  };
+  return {
+    t,
+    browser,
+    app,
+    write,
+    bot,
+    act,
+    answer,
+    onCase,
+    hooks,
+    hook,
+    mails,
+    desk,
+  };
 }
 
 describe("a customer writes from the app", () => {
-  test("the message is on the board, the answer is in the app, and nothing names the staff", async () => {
-    const { app, write, browser, act } = await setup();
+  test("the message is on the board, and the answer is in the app", async () => {
+    const { app, write, browser, answer } = await setup();
     const first = await write("The line <b>does not</b> answer");
     expect(first.status).toBe(200);
     expect(first.body.chat).toEqual({ id: 1, status: "open", case: null });
-    expect(first.body.assistant).toBe(true);
     const list = await browser.get("/livechat");
-    expect(list.text).toContain("Waiting for BlackArk");
+    expect(list.text).toContain("Waiting for the assistant");
     expect(list.text).toContain("&lt;b&gt;does not&lt;/b&gt;");
     expect(list.text).not.toContain("<b>does not</b>");
-    expect(
-      (await act(1, { action: "reply", body: "Which number?" })).status,
-    ).toBe(303);
+    expect((await answer("Which number?")).status).toBe(200);
     const seen = await app({});
     expect(seen.body.messages.map((m) => [m.from, m.text])).toEqual([
       ["customer", "The line <b>does not</b> answer"],
-      ["blackark", "Which number?"],
+      ["assistant", "Which number?"],
     ]);
-    expect(JSON.stringify(seen.body)).not.toContain("maria");
     expect((await browser.get("/livechat")).text).toContain("Answered");
   });
 
@@ -192,12 +236,19 @@ describe("a customer writes from the app", () => {
       { person: "anna@example.com" },
       { language: "de" },
       { plan: "none" },
-      { customerId: "unverified", plan: "paid" },
+      { customerId: "unverified" },
       { message: { id: "1", text: "Hi" } },
       { message: { id: randomUUID(), text: "   " } },
       { message: { id: randomUUID(), text: "x".repeat(4001) } },
     ])
       expect((await app(bad)).status, JSON.stringify(bad)).toBe(400);
+  });
+
+  test("while the support bot is not connected the chat is closed, and nothing is kept", async () => {
+    const { t, app, write } = await setup("support", null);
+    expect((await write("Hello")).status).toBe(503);
+    expect((await app({})).status).toBe(503);
+    expect(await t.sql.all("SELECT id FROM chats")).toEqual([]);
   });
 
   test("limits: messages in ten minutes, and new chats a day", async () => {
@@ -207,13 +258,12 @@ describe("a customer writes from the app", () => {
     expect((await write("one more")).status).toBe(429);
     t.clock.now += 11 * 60_000;
     expect((await write("later")).status).toBe(200);
-    const early = { customerId: "unverified", plan: "none" };
-    const install = { ...early, installId: randomUUID() };
-    expect((await write("a", { ...install, person: ANNA })).status).toBe(200);
-    expect((await write("b", { ...install, person: BILL })).status).toBe(200);
-    expect(
-      (await write("c", { ...install, person: "c".repeat(64) })).status,
-    ).toBe(429);
+    for (const person of ["b", "c", "d", "e"])
+      expect((await write("x", { person: person.repeat(64) })).status).toBe(
+        200,
+      );
+    expect((await write("x", { person: "f".repeat(64) })).status).toBe(429);
+    t.clock.now += DAY;
     await act(1, { action: "close" });
     expect((await write("again")).body.chat?.status).toBe("open");
   });
@@ -227,40 +277,29 @@ describe("a customer writes from the app", () => {
 });
 
 describe("the Live chat page", () => {
-  test("a double click sends one reply, and the audit log has no words", async () => {
-    const { t, write, browser } = await setup();
-    await write("Secret words");
-    const page = (await browser.get("/livechat/1")).text;
-    const form = {
-      csrf: Browser.csrfFrom(page),
-      once: /name="once" value="([0-9a-f]{32})"/.exec(page)?.[1] ?? "",
-      after: afterOn(page),
-      action: "reply",
-      body: "My own words",
-    };
-    await browser.post("/livechat/1", form);
-    await browser.post("/livechat/1", form);
-    expect(await messagesOf(t.sql, 1)).toHaveLength(2);
-    const log = JSON.stringify(await readAudit(t.sql, 500, 0));
-    expect(log).toContain("chat.reply");
-    expect(log).not.toContain("own words");
-    expect(log).not.toContain("Secret words");
+  test("people do not answer in the chat itself", async () => {
+    const { t, write, act, browser } = await setup();
+    await write("Hi");
+    expect((await act(1, { action: "reply", body: "Hello" })).status).toBe(400);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(1);
+    expect((await browser.get("/livechat/1")).text).toContain(
+      "turn the chat into a support case",
+    );
   });
 
-  test("a read-only account reads and cannot answer", async () => {
+  test("a read-only account reads and changes nothing", async () => {
     const { t, write, browser, act } = await setup("read-only");
     await write("Hi");
-    expect((await browser.get("/livechat/1")).text).toContain("not answer");
-    for (const action of ["reply", "close", "case"])
-      expect(
-        (await act(1, { action, body: "x", subject: "x" })).status,
-        action,
-      ).toBe(403);
+    expect((await browser.get("/livechat/1")).text).toContain(
+      "not change them",
+    );
+    for (const action of ["close", "case"])
+      expect((await act(1, { action, subject: "x" })).status, action).toBe(403);
     expect(await messagesOf(t.sql, 1)).toHaveLength(1);
   });
 
   test("a chat becomes one case, with the conversation, and the case's answers are read in the chat", async () => {
-    const { t, app, write, act, browser } = await setup();
+    const { t, app, write, act, onCase } = await setup();
     await write("It stopped");
     expect(
       (await act(1, { action: "case", subject: "Line stopped" })).location,
@@ -277,18 +316,14 @@ describe("the Live chat page", () => {
     const note = (await notes(t.sql, 1))[0]?.body ?? "";
     expect(note).toContain("/livechat/1");
     expect(note).not.toContain("It stopped");
-    const page = await browser.get("/cases/1");
-    await browser.post("/cases/1", {
-      csrf: Browser.csrfFrom(page.text),
-      action: "reply",
-      body: "Fixed today",
-    });
+    await onCase(1, "Fixed today");
     const seen = await app({});
     expect(seen.body.chat?.case).toBe(1);
     expect(seen.body.messages.at(-1)).toMatchObject({
       from: "blackark",
       text: "Fixed today",
     });
+    expect(JSON.stringify(seen.body)).not.toContain("maria");
   });
 
   test("bringing the page up to date does not keep an unattended session alive", async () => {
@@ -302,28 +337,7 @@ describe("the Live chat page", () => {
   });
 });
 
-/** The id in the newest notice: what the support bot has to go by. */
-const ticketIn = (hooks: Sent[]) =>
-  (JSON.parse(hooks.at(-1)?.body ?? "{}") as { id: string }).id;
-
 describe("nothing a customer writes is lost", () => {
-  test("a message that lands while BlackArk answers keeps the chat waiting", async () => {
-    const { write, browser } = await setup();
-    await write("First");
-    const page = (await browser.get("/livechat/1")).text;
-    await write("Second, just before the answer");
-    await browser.post("/livechat/1", {
-      csrf: Browser.csrfFrom(page),
-      once: "a".repeat(32),
-      after: afterOn(page),
-      action: "reply",
-      body: "Answer to the first",
-    });
-    expect((await browser.get("/livechat")).text).toContain(
-      "Waiting for BlackArk",
-    );
-  });
-
   test("a chat is not closed over a message nobody read, and writing after a close opens a new one", async () => {
     const { t, write, browser, act } = await setup();
     await write("First");
@@ -355,23 +369,6 @@ describe("a flood", () => {
     expect(hooks.length).toBe(30);
     // Another customer still gets through.
     expect((await write("y", { customerId: "other-shop" })).status).toBe(200);
-  });
-
-  test("before activation, one stranger cannot use up everybody's hour", async () => {
-    const { t, write } = await setup();
-    const early = { customerId: "unverified", plan: "none" };
-    const strangers = [randomUUID(), randomUUID(), randomUUID()];
-    let taken = 0;
-    for (let round = 0; round < 5; round++) {
-      for (const installId of strangers)
-        for (let i = 0; i < 20; i++)
-          if ((await write("x", { ...early, installId })).status === 200)
-            taken += 1;
-      t.clock.now += 11 * 60_000;
-    }
-    expect(taken).toBe(120);
-    const someone = { ...early, installId: randomUUID() };
-    expect((await write("I need help", someone)).status).toBe(200);
   });
 
   test("many messages in a waiting chat are one notice, and an hour has a ceiling", async () => {
@@ -540,7 +537,7 @@ describe("the notice that a chat waits", () => {
     expect(await again()).toEqual([1, 1]);
     expect(await again()).toEqual([0, 0]);
     await write("Still there?");
-    await act(1, { action: "reply", body: "Yes" });
+    await act(1, { action: "case", subject: "Hello" });
     expect(await again()).toEqual([0, 0]);
   });
 
@@ -558,11 +555,144 @@ describe("the notice that a chat waits", () => {
   });
 });
 
+describe("a person takes over", () => {
+  test("a message with no answer for 10 minutes becomes one urgent case, due within the hour, and BlackArk hears of it", async () => {
+    const { t, app, write, mails, desk } = await setup();
+    const asked = t.clock.now;
+    await write("Private words");
+    const run = () => handOverUnanswered(t.sql, t.clock.now, desk);
+    t.clock.now += 9 * 60_000;
+    // Writing again does not start the ten minutes again.
+    await write("Anybody?");
+    expect(await run()).toBe(0);
+    t.clock.now += 2 * 60_000;
+    expect(await run()).toBe(1);
+    expect(await run()).toBe(0);
+    expect(await getCase(t.sql, 1)).toMatchObject({
+      customer_id: "demo-shop",
+      priority: "urgent",
+      status: "new",
+      subject: "Live chat #1",
+      sla_due_at: new Date(asked + 60 * 60_000).toISOString(),
+    });
+    expect((await app({})).body.chat).toEqual({
+      id: 1,
+      status: "open",
+      case: 1,
+    });
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toMatchObject({ to: "desk@example.com" });
+    expect(mails[0]?.subject).toContain("case #1");
+    const all = JSON.stringify([
+      mails,
+      await notes(t.sql, 1),
+      await readAudit(t.sql, 500, 0),
+    ]);
+    expect(all).not.toContain("Private words");
+  });
+
+  test("an answered chat is left alone, and its next unanswered message starts the ten minutes", async () => {
+    const { t, write, answer, desk } = await setup();
+    await write("Hi");
+    await answer("Hello");
+    t.clock.now += 60 * 60_000;
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(0);
+    await write("One more thing");
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(0);
+    t.clock.now += 11 * 60_000;
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(1);
+  });
+
+  test("the assistant hands over a chat, once, and then can no longer answer it", async () => {
+    const { t, write, bot, hooks, mails } = await setup();
+    await write("I want a refund");
+    const path = `/operator/chats/${ticketIn(hooks)}`;
+    const last = (await bot("GET", path)).body.messages.at(-1).id;
+    expect((await bot("GET", `${path}/case`)).status).toBe(405);
+    expect((await bot("POST", `${path}/case`, {}, "x".repeat(41))).status).toBe(
+      401,
+    );
+    expect((await bot("POST", `${path}/case`)).body).toEqual({
+      ok: true,
+      repeated: false,
+    });
+    expect((await bot("POST", `${path}/case`)).body).toEqual({
+      ok: true,
+      repeated: true,
+    });
+    expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
+    expect(mails).toHaveLength(1);
+    expect((await bot("GET", path)).body.person).toBe(true);
+    const late = await bot("POST", `${path}/reply`, {
+      id: randomUUID(),
+      text: "Of course, here is your money",
+      after: last,
+    });
+    expect(late.status).toBe(409);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(1);
+  });
+
+  test("the chat goes on with the person: a new message opens the case again, once, and the assistant is not told", async () => {
+    const { t, app, write, bot, onCase, hooks, mails } = await setup();
+    await write("Help");
+    await bot("POST", `/operator/chats/${ticketIn(hooks)}/case`);
+    await onCase(1, "What do you see?");
+    expect((await getCase(t.sql, 1))?.status).toBe("waiting");
+    t.clock.now += 60_000;
+    await write("A red light");
+    await write("And a sound");
+    expect(await getCase(t.sql, 1)).toMatchObject({
+      status: "open",
+      sla_due_at: new Date(t.clock.now + 60 * 60_000).toISOString(),
+    });
+    expect(mails).toHaveLength(2);
+    expect(hooks).toHaveLength(1);
+    t.clock.now += 60 * 60_000;
+    expect(await handOverUnanswered(t.sql, t.clock.now)).toBe(0);
+    expect((await app({})).body.messages.map((m) => m.from)).toEqual([
+      "customer",
+      "blackark",
+      "customer",
+      "customer",
+    ]);
+  });
+
+  test("after its case is solved, writing again starts a new chat with the assistant", async () => {
+    const { t, write, act, hooks } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    await t.sql.run("UPDATE cases SET status = 'solved' WHERE number = 1");
+    expect((await write("Something else")).body.chat).toEqual({
+      id: 2,
+      status: "open",
+      case: null,
+    });
+    expect(hooks).toHaveLength(2);
+  });
+
+  test("an email that cannot be sent is noted on the case", async () => {
+    const { t, write } = await setup();
+    await write("Help");
+    t.clock.now += 11 * 60_000;
+    await handOverUnanswered(t.sql, t.clock.now, {
+      notify: "desk@example.com",
+      mailer: {
+        send: async () => {
+          throw new Error("down");
+        },
+      },
+    });
+    expect(JSON.stringify(await notes(t.sql, 1))).toContain(
+      "could not be sent",
+    );
+  });
+});
+
 describe("what is kept, and for how long", () => {
-  test("an answered chat closes after a quiet week, an unanswered one after two, and both go a week later", async () => {
-    const { t, app, write, act } = await setup();
+  test("an answered chat closes after a quiet week and goes a week later; one that waits stays until it is a case", async () => {
+    const { t, app, write, answer } = await setup();
     await write("Answered");
-    await act(1, { action: "reply", body: "Done" });
+    await answer("Done");
     await write("Never answered", { person: BILL });
     const days = async (n: number) => {
       t.clock.now += n * DAY;
@@ -573,37 +703,28 @@ describe("what is kept, and for how long", () => {
         ),
       );
     };
-    expect(await days(8)).toEqual(["closed", "open"]);
-    expect(await days(6)).toEqual(["closed", "open"]);
-    expect(await days(2)).toEqual(["gone", "closed"]);
-    expect(await days(8)).toEqual(["gone", "gone"]);
-    expect(await t.sql.all("SELECT * FROM chat_messages")).toEqual([]);
+    expect(await days(6)).toEqual(["open", "open"]);
+    expect(await days(2)).toEqual(["closed", "open"]);
+    expect(await days(8)).toEqual(["gone", "open"]);
   });
 
   test("a chat that became a case stays while the case is open, and goes a week after it", async () => {
     const { t, app, write, act } = await setup();
     await write("It stopped");
     await act(1, { action: "case", subject: "Line stopped" });
-    await act(1, { action: "close" });
     t.clock.now += 60 * DAY;
     await sweepChats(t.sql, t.clock.now);
-    expect((await app({})).body.messages.length).toBe(1);
+    expect((await app({})).body.chat?.status).toBe("open");
     await t.sql.run(
       "UPDATE cases SET status = 'closed', updated_at = ? WHERE number = 1",
       new Date(t.clock.now).toISOString(),
     );
     t.clock.now += 6 * DAY;
     await sweepChats(t.sql, t.clock.now);
-    expect((await app({})).body.chat).not.toBeNull();
+    expect((await app({})).body.chat?.status).toBe("closed");
     t.clock.now += 2 * DAY;
     await sweepChats(t.sql, t.clock.now);
     expect((await app({})).body.chat).toBeNull();
+    expect(await t.sql.all("SELECT * FROM chat_messages")).toEqual([]);
   });
-});
-
-test("open now: 09:00 to 18:00 in Athens on business days", () => {
-  expect(openNow(Date.parse("2026-12-22T07:30:00Z"))).toBe(true);
-  expect(openNow(Date.parse("2026-12-22T06:30:00Z"))).toBe(false);
-  expect(openNow(Date.parse("2026-12-22T16:30:00Z"))).toBe(false);
-  expect(openNow(Date.parse("2026-12-26T10:00:00Z"))).toBe(false);
 });

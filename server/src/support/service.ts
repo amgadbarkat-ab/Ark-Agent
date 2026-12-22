@@ -24,10 +24,12 @@
  * activation) and gives the replies to this install's cases. Nothing else is sent to ask, and the
  * replies are not kept here: each person sees only those to their own requests.
  *
- * LIVE CHAT (Amgad, 19 Dec 2026). blackark.uk/checkin/support/chat/ takes one message, or none to see
- * what is new, with the same proof. What goes: the person's words, their language, the app version,
- * the customer and install ids, and an id made here that keeps one person's chat from a colleague's
- * and says nothing about them. The chat is kept by BlackArk's board, not on this computer.
+ * LIVE CHAT (Amgad, 19 and 22 Dec 2026), for customers with 24/7 Priority Support.
+ * blackark.uk/checkin/support/chat/ takes one message, or none to see what is new, with the same
+ * proof, and checks itself that 24/7 support is paid. What goes: the person's words, their language,
+ * the app version, the customer and install ids, and an id made here that keeps one person's chat
+ * from a colleague's and says nothing about them. BlackArk's AI assistant answers, and people where
+ * it cannot. The chat is kept by BlackArk's board, not on this computer.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { arch, release, type } from "node:os";
@@ -110,10 +112,6 @@ export type SupportReplyCase = {
 
 /** One person's live chat with BlackArk, as the app shows it. */
 export type SupportChatView = {
-  /** Whether BlackArk's hours are now: Monday to Friday, 09:00 to 18:00 in Athens. */
-  open: boolean;
-  /** Whether BlackArk's automated assistant may answer, or only people. */
-  assistant: boolean;
   /** none: nothing written yet. */
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
@@ -140,6 +138,8 @@ export class SupportChatError extends Error {
 
 const REPLIES_FRESH_MS = 2 * 60 * 1000;
 const PRIORITY_FRESH_MS = 60 * 1000;
+/** Whether the chat is this customer's is asked at most this often; sooner after no answer. */
+const CHAT_FRESH_MS = 10 * 60 * 1000;
 
 /**
  * 24/7 Priority Support (Amgad, 24 Nov 2026): the offer exactly as BlackArk sells it, this customer's
@@ -163,6 +163,8 @@ export type PriorityView = {
   offer: PriorityOffer | null;
   plan: PriorityPlan | null;
   buyUrl: string | null;
+  /** The live chat: not open, part of what 24/7 support offers, or this customer's. */
+  chat: "off" | "offered" | "on";
   /** A sentence for the app when BlackArk could not be asked. */
   error: string | null;
 };
@@ -218,6 +220,7 @@ export function readPriorityAnswer(
     },
     plan,
     buyUrl,
+    chat: body.chat === "on" || body.chat === "offered" ? body.chat : "off",
   };
 }
 
@@ -296,6 +299,8 @@ export function createSupportService(
     at: number;
     answer: Omit<PriorityView, "available" | "error">;
   } | null = null;
+  /** When blackark.uk last did not say whether the chat is this customer's. */
+  let chatUnknownAt = Number.NEGATIVE_INFINITY;
   /** The last answer, for two minutes: blackark.uk allows each install 60 asks an hour. */
   let replyCache: { at: number; cases: SupportReplyCase[] } | null = null;
   const system = options.system ?? systemDescription;
@@ -521,6 +526,7 @@ export function createSupportService(
           offer: null,
           plan: null,
           buyUrl: null,
+          chat: "off",
           error: null,
         };
       const at = now().getTime();
@@ -549,9 +555,32 @@ export function createSupportService(
       }
       return {
         available: true,
-        ...(priorityCache?.answer ?? { offer: null, plan: null, buyUrl: null }),
+        ...(priorityCache?.answer ?? {
+          offer: null,
+          plan: null,
+          buyUrl: null,
+          chat: "off" as const,
+        }),
         error: "BlackArk could not be reached. Try again in a few minutes.",
       };
+    },
+
+    /**
+     * Whether the chat is shown: open, and this customer has 24/7 Priority Support. Only for what the
+     * screens show; blackark.uk checks it again on every message.
+     */
+    async chatAvailable(): Promise<boolean> {
+      if (!options.secret) return false;
+      const at = now().getTime();
+      const known = priorityCache?.answer.chat === "on";
+      if (
+        (priorityCache && at - priorityCache.at < CHAT_FRESH_MS) ||
+        at - chatUnknownAt < PRIORITY_FRESH_MS
+      )
+        return known;
+      const view = await this.priority();
+      if (view.error) chatUnknownAt = at;
+      return view.chat === "on";
     },
 
     /**
@@ -564,12 +593,10 @@ export function createSupportService(
       message: SupportChatMessage | null = null,
     ): Promise<SupportChatView> {
       const who = await installIdentity(database);
-      if (!who && !options.beforeActivation)
-        throw new SupportUnavailableError();
+      if (!who) throw new SupportUnavailableError();
       const secret = options.secret;
       if (!secret)
         throw new SupportChatError(409, "The chat is not available here.");
-      const installId = who?.installId ?? (await unverifiedInstallId());
       let status = 0;
       let answer: unknown = null;
       try {
@@ -577,14 +604,14 @@ export function createSupportService(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            customerId: who?.customerId ?? UNVERIFIED_CUSTOMER,
-            installId,
+            customerId: who.customerId,
+            installId: who.installId,
             person: createHmac("sha256", secret)
-              .update(`support-chat:${installId}:${userId}`)
+              .update(`support-chat:${who.installId}:${userId}`)
               .digest("hex"),
             language,
             appVersion: options.version,
-            proof: who?.proof ?? null,
+            proof: who.proof,
             message,
           }),
           signal: AbortSignal.timeout(20_000),
@@ -598,6 +625,16 @@ export function createSupportService(
         throw new SupportChatError(
           429,
           "That is many messages in a short time. Wait a few minutes, then try again.",
+        );
+      if (status === 402)
+        throw new SupportChatError(
+          409,
+          "The chat comes with 24/7 Priority Support, which is not active now. Use Write to BlackArk instead.",
+        );
+      if (status === 503)
+        throw new SupportChatError(
+          502,
+          "The chat is not open now. Use Write to BlackArk instead.",
         );
       if (status === 400 || status === 403)
         throw new SupportChatError(
@@ -662,8 +699,6 @@ function readChatAnswer(raw: unknown): SupportChatView | null {
   if (!Array.isArray(body.messages)) return null;
   const chat = (body.chat ?? null) as Record<string, unknown> | null;
   return {
-    open: body.open === true,
-    assistant: body.assistant === true,
     status:
       chat === null ? "none" : chat.status === "closed" ? "closed" : "open",
     caseNumber: typeof chat?.case === "number" ? chat.case : null,

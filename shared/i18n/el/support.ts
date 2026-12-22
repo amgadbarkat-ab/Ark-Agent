@@ -97,28 +97,30 @@ export const EL_SUPPORT: Record<string, string> = {
     "Το θέμα έως 200 χαρακτήρες και η περιγραφή έως 8.000.",
   "The request could not be read. Write it again.":
     "Το αίτημα δεν διαβάστηκε. Γράψτε το ξανά.",
-  // Live chat (Amgad, 19 Dec 2026).
+  // Live chat (Amgad, 19 and 22 Dec 2026).
   "Chat with BlackArk": "Συνομιλία με την BlackArk",
-  "Write and get the answer here, in the same place.":
-    "Γράψτε και λάβετε την απάντηση εδώ, στο ίδιο σημείο.",
+  "BlackArk's AI assistant answers day and night.":
+    "Ο βοηθός τεχνητής νοημοσύνης της BlackArk απαντά μέρα και νύχτα.",
   "BlackArk answered. Open the chat to read it.":
     "Η BlackArk απάντησε. Ανοίξτε τη συνομιλία για να τη διαβάσετε.",
-  "BlackArk answers Monday to Friday, 09:00 to 18:00, Athens time. Write now and read the answer here later.":
-    "Η BlackArk απαντά Δευτέρα έως Παρασκευή, 09:00 με 18:00, ώρα Αθήνας. Γράψτε τώρα και διαβάστε την απάντηση εδώ αργότερα.",
-  "BlackArk's automated assistant or a person answers here. You can close this window and come back.":
-    "Εδώ απαντά ο αυτόματος βοηθός της BlackArk ή κάποιος συνεργάτης. Μπορείτε να κλείσετε το παράθυρο και να επιστρέψετε.",
+  "BlackArk's AI assistant answers here, day and night. It is not a person. What it cannot answer goes to a person at BlackArk, who also answers here.":
+    "Εδώ απαντά ο βοηθός τεχνητής νοημοσύνης της BlackArk, μέρα και νύχτα. Δεν είναι άνθρωπος. Ό,τι δεν μπορεί να απαντήσει πηγαίνει σε άνθρωπο της BlackArk, που απαντά επίσης εδώ.",
+  "It comes with a chat inside the app: BlackArk's AI assistant answers day and night, and a person where it cannot.":
+    "Περιλαμβάνει συνομιλία μέσα στην εφαρμογή: ο βοηθός τεχνητής νοημοσύνης της BlackArk απαντά μέρα και νύχτα, και άνθρωπος όπου δεν μπορεί εκείνος.",
   "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
     "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
-  "BlackArk answers here. You can close this window and come back.":
-    "Εδώ απαντά η BlackArk. Μπορείτε να κλείσετε το παράθυρο και να επιστρέψετε.",
-  "This is now case #{number}. BlackArk answers it here.":
-    "Αυτή είναι πλέον η υπόθεση #{number}. Η BlackArk απαντά εδώ.",
-  "BlackArk closed this chat. Write again to start a new one.":
-    "Η BlackArk έκλεισε αυτή τη συνομιλία. Γράψτε ξανά για να ξεκινήσετε νέα.",
+  "This is now case #{number}. A person at BlackArk answers it here.":
+    "Αυτή είναι πλέον η υπόθεση #{number}. Απαντά εδώ άνθρωπος της BlackArk.",
+  "This chat is closed. Write again to start a new one.":
+    "Αυτή η συνομιλία έκλεισε. Γράψτε ξανά για να ξεκινήσετε νέα.",
   "Your message": "Το μήνυμά σας",
   "Write a message. Never a password or a card number.":
     "Γράψτε μήνυμα. Ποτέ κωδικό πρόσβασης ή αριθμό κάρτας.",
-  "BlackArk's automated assistant": "Αυτόματος βοηθός της BlackArk",
+  "BlackArk's AI assistant": "Βοηθός τεχνητής νοημοσύνης της BlackArk",
+  "The chat comes with 24/7 Priority Support, which is not active now. Use Write to BlackArk instead.":
+    "Η συνομιλία περιλαμβάνεται στην υποστήριξη προτεραιότητας 24/7, που δεν είναι ενεργή τώρα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
+  "The chat is not open now. Use Write to BlackArk instead.":
+    "Η συνομιλία δεν είναι ανοιχτή τώρα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
   "BlackArk could not be reached.": "Η BlackArk δεν ήταν διαθέσιμη.",
   "BlackArk could not be reached. Check the internet connection and try again.":
     "Η BlackArk δεν ήταν διαθέσιμη. Ελέγξτε τη σύνδεση στο διαδίκτυο και δοκιμάστε ξανά.",

@@ -70,14 +70,14 @@ export const supportKeys = {
   replies: ["support", "replies"] as const,
   priority: ["support", "priority"] as const,
   chat: ["support", "chat"] as const,
+  chatAvailable: ["support", "chat-available"] as const,
 };
 
-/** The person's live chat with BlackArk (Amgad, 19 Dec 2026). Only they see it. */
+/**
+ * The person's live chat with BlackArk (Amgad, 19 and 22 Dec 2026), with 24/7 Priority Support. Only
+ * they see it. `assistant` is BlackArk's AI assistant, `blackark` a person.
+ */
 export type SupportChat = {
-  /** Whether BlackArk's hours are now. */
-  open: boolean;
-  /** Whether BlackArk's automated assistant may answer, or only people. */
-  assistant: boolean;
   status: "none" | "open" | "closed";
   /** The support case it became, if it did. */
   caseNumber: number | null;
@@ -118,6 +118,26 @@ export function supportChatQueryOptions(
 }
 
 /**
+ * Whether the chat is this customer's: open, and with 24/7 Priority Support paid. False when it is
+ * not known, so nothing is shown that might not answer.
+ */
+export function supportChatAvailableQueryOptions() {
+  return queryOptions({
+    queryKey: supportKeys.chatAvailable,
+    queryFn: async (): Promise<boolean> => {
+      const response = await tryClient("/api/support/chat/available").catch(
+        () => null,
+      );
+      if (response?.status !== 200) return false;
+      return (
+        ((await response.json()) as { available?: unknown }).available === true
+      );
+    },
+    staleTime: 60_000,
+  });
+}
+
+/**
  * 24/7 Priority Support (Amgad, 24 Nov 2026): the offer as BlackArk sells it, in Greek and English,
  * this customer's plan, and BlackArk's buy page (Stripe Checkout, in the browser).
  */
@@ -135,6 +155,8 @@ export type PriorityState = {
     paidUntil: string | null;
   } | null;
   buyUrl: string | null;
+  /** The live chat: not open, part of the offer, or this customer's. Absent from an older server. */
+  chat?: "off" | "offered" | "on";
   error: string | null;
 };
 

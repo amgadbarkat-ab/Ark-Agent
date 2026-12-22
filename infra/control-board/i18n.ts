@@ -11,22 +11,23 @@ export const EL: Record<string, string> = {
   "No chats.": "Δεν υπάρχουν συνομιλίες.",
   Updated: "Ενημερώθηκε",
   "Last message": "Τελευταίο μήνυμα",
-  "Waiting for BlackArk": "Περιμένει την BlackArk",
+  "Waiting for the assistant": "Περιμένει τον βοηθό",
+  "With a person": "Σε άνθρωπο",
   Answered: "Απαντήθηκε",
   "Support assistant": "Βοηθός υποστήριξης",
-  "Your reply": "Η απάντησή σας",
-  "The customer sees this in the app at once. Never ask for a password, a key or a card number.":
-    "Ο πελάτης το βλέπει αμέσως στην εφαρμογή. Μη ζητήσετε ποτέ κωδικό, κλειδί ή αριθμό κάρτας.",
+  "Subject (the customer sees it)": "Θέμα (το βλέπει ο πελάτης)",
+  "The AI assistant answers here. To answer yourself, turn the chat into a support case: your replies to the case are shown in the chat, and the assistant stops.":
+    "Εδώ απαντά ο βοηθός τεχνητής νοημοσύνης. Για να απαντήσετε εσείς, μετατρέψτε τη συνομιλία σε υπόθεση: οι απαντήσεις σας στην υπόθεση εμφανίζονται στη συνομιλία και ο βοηθός σταματά.",
+  "A person answers this chat now, on its case. Your replies there are shown in the chat.":
+    "Σε αυτή τη συνομιλία απαντά πλέον άνθρωπος, στην υπόθεσή της. Οι απαντήσεις σας εκεί εμφανίζονται στη συνομιλία.",
   "Turn into a support case": "Μετατροπή σε υπόθεση",
   "Close the chat": "Κλείσιμο συνομιλίας",
   "This chat is closed. The customer starts a new one by writing again.":
     "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
-  "This chat is closed. Your reply was not sent.":
-    "Η συνομιλία έκλεισε. Η απάντησή σας δεν στάλθηκε.",
   "Not closed: the customer wrote meanwhile, or it was closed already.":
     "Δεν έκλεισε: ο πελάτης έγραψε στο μεταξύ ή είχε ήδη κλείσει.",
-  "Your role can read chats but not answer them.":
-    "Ο ρόλος σας μπορεί να διαβάζει τις συνομιλίες, αλλά όχι να απαντά.",
+  "Your role can read chats but not change them.":
+    "Ο ρόλος σας μπορεί να διαβάζει τις συνομιλίες, αλλά όχι να τις αλλάζει.",
   // The licence signer (Move 1, 17 Dec 2026).
   "Licence signer": "Υπογραφή αδειών",
   "The licence signer's record could not be read.":

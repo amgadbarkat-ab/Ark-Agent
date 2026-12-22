@@ -1,5 +1,5 @@
 import { IconLayoutSidebar } from "@tabler/icons-react";
-
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useOptionalSidebar } from "@/components/ui/sidebar";
 import {
@@ -115,11 +115,14 @@ export function SidebarToggle({ className }: { className?: string }) {
  * The band keeps its height even when `SidebarToggle` draws nothing, which on a desktop window is
  * most of the time. That is deliberate: reserving it means the screen beneath does not jump by 48px
  * each time the sidebar is collapsed and the toggle reappears.
+ *
+ * `children` are the screen's own controls, at the band's other end.
  */
-export function SidebarToggleBar() {
+export function SidebarToggleBar({ children }: { children?: ReactNode }) {
   return (
     <div className="h-12 shrink-0 flex items-center px-3">
       <SidebarToggle />
+      <div className="ml-auto flex items-center">{children}</div>
     </div>
   );
 }

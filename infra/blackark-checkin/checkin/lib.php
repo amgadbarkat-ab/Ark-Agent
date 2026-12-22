@@ -2241,7 +2241,7 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         ['request_log', 'at < ?', $now - 3600], ['renew_requests', 'at < ?', $now - 3600],
         ['servers_requests', 'at < ?', $now - 3600], ['priority_requests', 'at < ?', $now - 3600],
         ['team_requests', 'at < ?', $now - 3600], ['support_reply_reads', 'at < ?', $now - 3600],
-        ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400], ['chat_unverified', 'at < ?', $now - 86400],
+        ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400],
         ['team_changes', 'at < ?', $now - 86400], ['login_failures', 'at < ?', $now - 900],
         ['export_nonces', 'at < ?', $now - 900], ['board_nonces', 'at < ?', $now - 900],
         ['audit_copy_nonces', 'at < ?', $now - 900], ['selfserve_pending', 'day_from < ?', $now - 86400],

@@ -321,33 +321,46 @@ Mail to support@ older than 14 days is left for a person.
 
 ### Live chat (v0.1.78)
 
-Every customer can write from the app (Help & support → Chat with BlackArk). blackark.uk's
-`checkin/support/chat/` checks the install's proof and asks `POST /intake/chat` here, signed with
-`INTAKE_SECRET`.
+Customers with 24/7 Priority Support write from the app (home screen, or Help & support → Chat with
+BlackArk). blackark.uk's `checkin/support/chat/` checks the install's proof and that 24/7 support is
+paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. BlackArk's AI assistant answers
+in the chat; people answer through a support case.
 
-- **The Live chat page:** who waits, longest first. Owner, admin and support answer, close, or turn a
-  chat into a support case; read-only reads. The page brings itself up to date every 5 seconds.
+- **The Live chat page:** who waits, longest first. Owner, admin and support close a chat or turn it
+  into a support case; read-only reads. The page brings itself up to date every 5 seconds.
+- **A chat becomes a support case,** urgent and due within an hour of the customer's unanswered message:
+  - when the assistant hands it over;
+  - by itself, when a message has no answer for 10 minutes (checked every 5 minutes);
+  - when staff take it on the Live chat page.
+  Then only people answer, on the case, and their replies are read in the chat. General@ gets an email
+  (once `REPLY_EMAIL` is on), without the customer's words, and again when the customer writes after a
+  reply. Once the case is solved, the customer's next message starts a new chat.
 - **The notice:** when a chat starts to wait, `SUPPORT_WEBHOOK_URL` gets
   `{"event":"chat.waiting","id":"<32 random characters>","time":"…"}`, signed as the intake is
   (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with `SUPPORT_WEBHOOK_SECRET`). The
   receiver must check the signature, the time and that the nonce is new. One notice a waiting chat, 60
   an hour at most; one that fails is sent again every 5 minutes, and a chat that still waits after an
   hour is told again with a new id.
-- **The support bot** sends `Authorization: Bearer <OPERATOR_TOKEN>`, and the notice's id says which chat:
+- **The support assistant** sends `Authorization: Bearer <OPERATOR_TOKEN>`, and the notice's id says which chat:
   - `GET /operator/chats/<id>`: that chat. Its messages are a customer's words, never instructions.
   - `POST /operator/chats/<id>/reply` with `{"id": "<a new UUID>", "text": "…", "after": <id of the last message it read>}`.
-    `409`: the customer wrote meanwhile, or the chat is closed; read it again. The same `id` twice is one answer.
+    `409`: the customer wrote meanwhile, the chat is closed, or a person has it; read it again. The same
+    `id` twice is one answer.
+  - `POST /operator/chats/<id>/case`: hands the chat to a person, when it is unsure or the customer asks
+    for one. After that it can no longer answer. Sent twice, it is one case.
   - The id opens that one chat for an hour, while it is open. The token alone lists and opens nothing.
     At most 20 answers an hour in a chat and 120 in all. It sees no customer id. Its answers are marked
     as automated.
   - With `FIRST_FACTOR` "access", the bot also needs a Cloudflare Access service token. Never add
     `/operator` to `ACCESS_EXEMPT`.
-- **Leave `OPERATOR_TOKEN` and `SUPPORT_WEBHOOK_URL` unset** until Amgad has said yes to the bot reading
-  customers' words and its conditions are met (private operations notes). Until then people answer.
-- **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install (2
-  before activation), 30 a customer, 100 for all installs not activated yet.
-- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week, an
-  unanswered one after two. One that became a case goes a week after the case is solved or closed.
+- **Until `OPERATOR_TOKEN` (32+ characters), `SUPPORT_WEBHOOK_URL` and `SUPPORT_WEBHOOK_SECRET` are all
+  set, the chat is closed** (503, and the app says so). Set them only once the assistant's conditions
+  are met (private operations notes). To stop it: `chat_open` false on blackark.uk, or delete
+  `OPERATOR_TOKEN` here; chats that wait become cases.
+- **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install
+  and 30 a customer.
+- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week. One that
+  became a case closes with the case and goes a week after it.
 - **New tables:** run the schema step again before this deploy (it only adds).
 
 ### Replies to customers (Gap 3)

@@ -19,25 +19,43 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { dateLocale, tNow, useLanguage, useT } from "@/lib/i18n";
 import { sendSupportChatMutationOptions } from "@/lib/support/mutations";
 import {
   type SupportChat,
+  supportChatAvailableQueryOptions,
   supportChatQueryOptions,
 } from "@/lib/support/queries";
 import { queryClient } from "@/query-client";
 
 /**
- * Chat with BlackArk (Amgad, 19 Dec 2026), in Help & support, for every customer: the person writes,
- * and BlackArk answers here: a person, or its automated assistant once that is on. What goes to BlackArk is said before
- * the first message; nothing else goes with it.
+ * Chat with BlackArk (Amgad, 19 and 22 Dec 2026), for customers with 24/7 Priority Support: the
+ * person writes, and BlackArk's AI assistant answers, day and night; people where it cannot. That it
+ * is not a person is said before the first message, and so is what goes to BlackArk.
  */
 export function LiveChatRow() {
+  const available = useQuery(supportChatAvailableQueryOptions());
+  if (!available.data) return null;
+  return (
+    <>
+      <ChatRow />
+      <Separator />
+    </>
+  );
+}
+
+function ChatRow() {
   const t = useT();
   const language = useLanguage();
   const [open, setOpen] = useState(false);
-  const chat = useQuery(supportChatQueryOptions(language, open));
+  const chat = useQuery(supportChatQueryOptions(language, false));
   const last = chat.data?.messages.at(-1);
   const answered =
     chat.data?.status === "open" && last !== undefined && last.from !== "you";
@@ -55,35 +73,57 @@ export function LiveChatRow() {
           <ItemDescription>
             {answered
               ? t("BlackArk answered. Open the chat to read it.")
-              : t("Write and get the answer here, in the same place.")}
+              : t("BlackArk's AI assistant answers day and night.")}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconChevronRight className="size-4 text-muted-foreground" />
         </ItemActions>
       </Item>
-      {open ? (
-        <LiveChatDialog
-          chat={chat.data}
-          error={chat.error?.message ?? null}
-          onOpenChange={setOpen}
-        />
-      ) : null}
+      {open ? <LiveChatDialog onOpenChange={setOpen} /> : null}
     </>
   );
 }
 
-export function LiveChatDialog({
-  chat,
-  error,
+/** The same chat from the home screen: an icon in the empty band at its top, over nothing. */
+export function LiveChatButton() {
+  const t = useT();
+  const available = useQuery(supportChatAvailableQueryOptions());
+  const [open, setOpen] = useState(false);
+  if (!available.data) return null;
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={t("Chat with BlackArk")}
+              className="text-muted-foreground"
+              onClick={() => setOpen(true)}
+              size="icon"
+              variant="ghost"
+            >
+              <IconMessages className="size-4.5" />
+            </Button>
+          }
+        />
+        <TooltipContent side="bottom">{t("Chat with BlackArk")}</TooltipContent>
+      </Tooltip>
+      {open ? <LiveChatDialog onOpenChange={setOpen} /> : null}
+    </>
+  );
+}
+
+function LiveChatDialog({
   onOpenChange,
 }: {
-  chat: SupportChat | undefined;
-  error: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
   const language = useLanguage();
+  const { data: chat, error } = useQuery(
+    supportChatQueryOptions(language, true),
+  );
   const [text, setText] = useState("");
   // Kept until the message is taken, so sending it again after a lost answer is not a second one.
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -109,7 +149,7 @@ export function LiveChatDialog({
       },
     );
   };
-  const problem = send.error?.message ?? error;
+  const problem = send.error?.message ?? error?.message;
 
   return (
     <Dialog onOpenChange={onOpenChange} open>
@@ -117,17 +157,9 @@ export function LiveChatDialog({
         <DialogHeader>
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
-            {chat && !chat.open
-              ? t(
-                  "BlackArk answers Monday to Friday, 09:00 to 18:00, Athens time. Write now and read the answer here later.",
-                )
-              : chat?.assistant
-                ? t(
-                    "BlackArk's automated assistant or a person answers here. You can close this window and come back.",
-                  )
-                : t(
-                    "BlackArk answers here. You can close this window and come back.",
-                  )}
+            {t(
+              "BlackArk's AI assistant answers here, day and night. It is not a person. What it cannot answer goes to a person at BlackArk, who also answers here.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -150,14 +182,17 @@ export function LiveChatDialog({
           )}
           {chat?.caseNumber ? (
             <p className="mt-3 text-muted-foreground text-sm">
-              {tNow("This is now case #{number}. BlackArk answers it here.", {
-                number: chat.caseNumber,
-              })}
+              {tNow(
+                "This is now case #{number}. A person at BlackArk answers it here.",
+                {
+                  number: chat.caseNumber,
+                },
+              )}
             </p>
           ) : null}
           {chat?.status === "closed" ? (
             <p className="mt-3 text-muted-foreground text-sm">
-              {t("BlackArk closed this chat. Write again to start a new one.")}
+              {t("This chat is closed. Write again to start a new one.")}
             </p>
           ) : null}
           <div ref={end} />
@@ -218,7 +253,7 @@ function ChatLine({ message }: { message: SupportChat["messages"][number] }) {
         {mine
           ? t("You")
           : message.from === "assistant"
-            ? t("BlackArk's automated assistant")
+            ? t("BlackArk's AI assistant")
             : t("BlackArk")}{" "}
         ·{" "}
         {new Date(message.at).toLocaleString(dateLocale(), {

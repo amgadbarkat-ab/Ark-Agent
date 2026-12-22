@@ -1,16 +1,18 @@
 <?php
 /**
- * https://blackark.uk/checkin/support/chat/ — the app's live support chat (Amgad, 19 Dec 2026).
+ * https://blackark.uk/checkin/support/chat/ — the app's live support chat (Amgad, 19 and 22 Dec 2026).
+ *
+ * ONLY FOR CUSTOMERS WHO PAY FOR 24/7 PRIORITY SUPPORT, and only while `chat_open` is true in config.php:
+ * both are decided here, on every request. Anybody else gets 402, and a chat that is not open 503.
  *
  * The app posts one message, or none to see what is new, with its install id and the same proof it
- * sends with a support request: the install's BlackArk-signed trial profile, activation code or
- * licence key; before activation, customer "unverified" and no proof. `person` is an id the app's
- * server makes for whoever is signed in: it says nothing about them, and keeps one person's chat
- * from a colleague's. This server checks the proof, adds the plan, and asks the Control Board
- * (`intake_url` with /intake/app replaced by /intake/chat), signed with `intake_secret`.
+ * sends with a support request. `person` is an id the app's server makes for whoever is signed in: it
+ * says nothing about them, and keeps one person's chat from a colleague's. This server checks the proof
+ * and the plan, and asks the Control Board (`intake_url` with /intake/app replaced by /intake/chat),
+ * signed with `intake_secret`.
  *
  * Nothing of the chat is kept here: only the install id and a keyed hash of the internet address, for
- * the limits: for an hour, or for a day before activation. The board has its own limits for messages and new chats.
+ * the limits, for an hour. The board has its own limits for messages and new chats.
  */
 
 declare(strict_types=1);
@@ -22,7 +24,6 @@ header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
 
 const CHAT_MAX_BODY = 1048576; // the signed profile can be large; a message is capped below
-const CHAT_UNVERIFIED_PER_DAY = 3; // installs that may write from one address before activation
 
 function chat_answer(int $status, array $body): void
 {
@@ -33,6 +34,9 @@ function chat_answer(int $status, array $body): void
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     chat_answer(405, ['error' => 'POST only.']);
+}
+if (ark_config('chat_open', false) !== true) {
+    chat_answer(503, ['error' => 'The chat is not open.']);
 }
 $intakeUrl = (string) ark_config('intake_url', '');
 $chatUrl = (string) preg_replace('#/intake/app$#', '/intake/chat', $intakeUrl);
@@ -52,11 +56,9 @@ $uuid = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D';
 $is = static fn ($value, string $pattern): bool => is_string($value) && preg_match($pattern, $value) === 1;
 $customer = $in['customerId'] ?? null;
 $install = $in['installId'] ?? null;
-$unverified = $customer === 'unverified' && ($in['proof'] ?? null) === null;
 $message = $in['message'] ?? null;
 if (
     !$is($customer, '/^[a-z0-9][a-z0-9-]{1,63}$/D') ||
-    ($customer === 'unverified' && !$unverified) ||
     !$is($install, $uuid) ||
     !$is($in['person'] ?? null, '/^[0-9a-f]{32,64}$/D') ||
     !$is($in['appVersion'] ?? null, '/^[0-9A-Za-z.+-]{1,40}$/D') ||
@@ -68,36 +70,22 @@ if (
 }
 $db = ark_db();
 // Per address first, before any signature is checked: the install id is whatever the caller says.
-if (!ark_address_allowed($db, $unverified ? 'chat-new' : 'chat', $unverified ? 600 : (int) ark_config('chat_per_address_per_hour', 6000))) {
+if (!ark_address_allowed($db, 'chat', (int) ark_config('chat_per_address_per_hour', 6000))) {
     chat_answer(429, ['error' => 'Too many requests.']);
 }
-$plan = 'none';
-if (!$unverified) {
-    $ok = ark_install_proof_ok($in['proof'] ?? null, $customer);
-    if ($ok === null) {
-        chat_answer(503, ['error' => 'This server cannot check signatures.']);
-    }
-    if ($ok !== true) {
-        chat_answer(403, ['error' => 'Not signed for this customer.']);
-    }
-    $licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
-    $licence->execute([$customer, ark_now()]);
-    $plan = $licence->fetchColumn() ? 'paid' : 'trial';
+$ok = ark_install_proof_ok($in['proof'] ?? null, $customer);
+if ($ok === null) {
+    chat_answer(503, ['error' => 'This server cannot check signatures.']);
 }
-if ($unverified && $message !== null) {
-    // Nobody vouches for an install before activation: one address may write from three a day.
-    $db->exec('CREATE TABLE IF NOT EXISTS chat_unverified (address_hash TEXT NOT NULL, install_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (address_hash, install_id))');
-    $db->prepare('DELETE FROM chat_unverified WHERE at < ?')->execute([time() - 86400]);
-    $from = ark_address_key();
-    // The limit is written in, not bound: PDO binds a number as text, and every text is above any count.
-    $db->prepare('INSERT OR IGNORE INTO chat_unverified (address_hash, install_id, at) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM chat_unverified WHERE address_hash = ?) < ' . CHAT_UNVERIFIED_PER_DAY)
-        ->execute([$from, $install, time(), $from]);
-    $known = $db->prepare('SELECT 1 FROM chat_unverified WHERE address_hash = ? AND install_id = ?');
-    $known->execute([$from, $install]);
-    if (!$known->fetchColumn()) {
-        chat_answer(429, ['error' => 'Too many requests today.']);
-    }
+if ($ok !== true) {
+    chat_answer(403, ['error' => 'Not signed for this customer.']);
 }
+if ((ark_support_plan_view($db, $customer)['status'] ?? '') !== 'active') {
+    chat_answer(402, ['error' => 'The chat comes with 24/7 Priority Support.']);
+}
+$licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
+$licence->execute([$customer, ark_now()]);
+$plan = $licence->fetchColumn() ? 'paid' : 'trial';
 if (!ark_request_allowed($db, 'chat-install', $install, (int) ark_config('chat_per_install_per_hour', 3000), PHP_INT_MAX)) {
     chat_answer(429, ['error' => 'Too many requests.']);
 }
@@ -129,6 +117,10 @@ foreach ($headers as $line) {
         $status = (int) $match[1];
     }
 }
+if ($status === 503) {
+    // The support bot is not connected there: closed, as if the switch were off.
+    chat_answer(503, ['error' => 'The chat is not open.']);
+}
 if ($status === 400 || $status === 429) {
     // The board refused this message itself; the same again would not help.
     chat_answer($status, ['error' => $status === 429 ? 'Too many messages.' : 'Not a chat message.']);
@@ -151,8 +143,6 @@ foreach (array_slice($body['messages'], -200) as $one) {
 }
 $chat = is_array($body['chat'] ?? null) ? $body['chat'] : null;
 chat_answer(200, [
-    'open' => ($body['open'] ?? null) === true,
-    'assistant' => ($body['assistant'] ?? null) === true,
     'chat' => $chat === null ? null : [
         'status' => ($chat['status'] ?? null) === 'closed' ? 'closed' : 'open',
         'case' => is_int($chat['case'] ?? null) ? $chat['case'] : null,

@@ -113,7 +113,6 @@ export async function retentionSweep(
     ["DELETE FROM support_reply_reads WHERE at < ?", now - 3600],
     ["DELETE FROM support_requests WHERE at < ?", now - 86400],
     ["DELETE FROM support_unverified WHERE at < ?", now - 86400],
-    ["DELETE FROM chat_unverified WHERE at < ?", now - 86400],
     ["DELETE FROM team_changes WHERE at < ?", now - 86400],
     ["DELETE FROM login_failures WHERE at < ?", now - 900],
     ["DELETE FROM export_nonces WHERE at < ?", now - 900],

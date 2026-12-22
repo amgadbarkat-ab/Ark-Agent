@@ -92,6 +92,7 @@ return [
   'board_secret' => 'board-secret-for-tests-0123456789abcdef0',
   'intake_url' => 'http://127.0.0.1:18767/intake/app',
   'intake_secret' => 'intake-secret-for-tests-0123456789abcdef',
+  'chat_open' => true,
   'audit_copy_secret' => 'audit-copy-secret-for-tests-0123456789abcdef',
   // On here only, to test it; written to a folder instead of sent.
   'phone_low_email' => true,
@@ -254,14 +255,19 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
         echo '{}';
         exit;
     }
+    if ($text === 'bot-off') {
+        http_response_code(503);
+        echo '{}';
+        exit;
+    }
     if ($text === 'board-down') {
         http_response_code(500);
         exit('oops');
     }
-    echo json_encode(['open' => true, 'chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
+    echo json_encode(['chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
         'messages' => $text === null ? [] : [
             ['id' => 'm1', 'at' => '2026-12-22T10:00:00.000Z', 'from' => 'customer', 'text' => $text],
-            ['id' => 'm2', 'at' => '2026-12-22T10:00:05.000Z', 'from' => 'blackark', 'text' => 'Καλημέρα σας.', 'author' => 'maria'],
+            ['id' => 'm2', 'at' => '2026-12-22T10:00:05.000Z', 'from' => 'assistant', 'text' => 'Καλημέρα σας.', 'author' => 'support-bot'],
             ['id' => 'x', 'at' => '2026-12-22T10:00:06.000Z', 'from' => 'staff', 'text' => 'internal'],
         ]], JSON_UNESCAPED_UNICODE);
     exit;
@@ -781,31 +787,20 @@ expect "the 61st replies request from one install in an hour is refused" 429 -X 
 [[ "$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo implode(",", array_column($db->query("PRAGMA table_info(support_reply_reads)")->fetchAll(), "name"));' "$work/checkin/data/checkins.sqlite")" == "install_id,at" ]] \
   && { pass=$((pass+1)); echo "ok   replies keep only the install id and the time, never the address"; } || { fail=$((fail+1)); echo "FAIL replies store more than install id and time"; }
 
-# The live support chat (19 Dec 2026): the same proof as a request, then one person's chat, trimmed.
+# The live support chat (19 and 22 Dec 2026): the same proof as a request, and only with 24/7 support paid.
 chat_url="http://127.0.0.1:$port/checkin/support/chat/"
 person="$(printf 'a%.0s' $(seq 64))"
 chat_body() { printf '{"customerId":"%s","installId":"%s","person":"%s","language":"el","appVersion":"0.1.78","proof":%s,"message":%s}' "$1" "$2" "$person" "$3" "$4"; }
 chat_msg() { printf '{"id":"5e6f7a8b-0000-4000-8000-0000000000d1","text":"%s"}' "$1"; }
 ask_chat() { curl -s -o "$work/chat.out" -w '%{http_code}' -X POST -H 'content-type: application/json' --data "$1" "$chat_url"; }
+chat_proof="$(profile_proof "$good")"
 expect "the chat refuses GET" 405 "$chat_url"
-got="$(ask_chat "$(chat_body unverified "$replied" null "$(chat_msg 'Δεν ανοίγει')")")"
-[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"open":true,"assistant":false,"chat":{"status":"open","case":null},"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Δεν ανοίγει"},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"blackark","text":"Καλημέρα σας."}]}' \
-  && "$(cat "$work/board/chat.json")" == "{\"customerId\":\"unverified\",\"installId\":\"$replied\",\"person\":\"$person\",\"language\":\"el\",\"plan\":\"none\",\"appVersion\":\"0.1.78\",\"message\":{\"id\":\"5e6f7a8b-0000-4000-8000-0000000000d1\",\"text\":\"Δεν ανοίγει\"}}" ]] \
-  && { pass=$((pass+1)); echo "ok   the chat before activation: the message reaches the board, and the answer comes back without anything the app does not show"; } || { fail=$((fail+1)); echo "FAIL chat unverified: $got $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
-got="$(ask_chat "$(chat_body demo-shop "$inst" "$(profile_proof "$good")" null)")"
-[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"open":true,"assistant":false,"chat":null,"messages":[]}' ]] && grep -q '"plan":"\(paid\|trial\)"' "$work/board/chat.json" \
-  && { pass=$((pass+1)); echo "ok   with the install's signed profile, the board hears the plan blackark.uk has on file"; } || { fail=$((fail+1)); echo "FAIL chat signed: $got $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
+expect "a chat without 24/7 support is refused" 402 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" null)" "$chat_url"
 expect "a chat with a profile signed for another customer is refused" 403 -X POST --data "$(chat_body demo-shop "$inst" "$(profile_proof "$other")" null)" "$chat_url"
 expect "a chat for a customer with no proof is refused" 403 -X POST --data "$(chat_body demo-shop "$inst" null null)" "$chat_url"
-expect "a chat: unverified with a proof is refused" 400 -X POST --data "$(chat_body unverified "$inst" "$(profile_proof "$good")" null)" "$chat_url"
-expect "a chat: an empty message is refused" 400 -X POST --data "$(chat_body unverified "$replied" null "$(chat_msg '  ')")" "$chat_url"
-expect "a chat: the board's own limit is passed on" 429 -X POST --data "$(chat_body unverified "$replied" null "$(chat_msg too-many)")" "$chat_url"
-expect "a chat: a board that is down is said to be" 502 -X POST --data "$(chat_body unverified "$replied" null "$(chat_msg board-down)")" "$chat_url"
-for n in 1 2 3; do chat_new[$n]="$(ask_chat "$(chat_body unverified "1b2c3d4e-0000-4000-8000-0000000000f$n" null "$(chat_msg hello)")")"; done
-[[ "${chat_new[*]}" == "200 200 429" && "$(ask_chat "$(chat_body unverified "$replied" null "$(chat_msg again)")")" == 200 ]] \
-  && { pass=$((pass+1)); echo "ok   before activation, one address writes from at most three installs a day; those three go on"; } || { fail=$((fail+1)); echo "FAIL chat installs per address: ${chat_new[*]}"; }
-[[ "$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT COUNT(*) FROM chat_unverified WHERE address_hash LIKE \"%127.0.0.1%\"")->fetchColumn(), " ", $db->query("SELECT COUNT(*) FROM request_log WHERE kind LIKE \"chat%\" AND who LIKE \"%127.0.0.1%\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")" == "0 0" ]] && ! grep -aq 'Δεν ανοίγει' "$work/checkin/data/checkins.sqlite" \
-  && { pass=$((pass+1)); echo "ok   nothing of a chat, and no address, is kept on blackark.uk"; } || { fail=$((fail+1)); echo "FAIL a chat is stored"; }
+expect "a chat before activation is refused" 403 -X POST --data "$(chat_body unverified "$inst" null null)" "$chat_url"
+expect "a chat: an empty message is refused" 400 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg '  ')")" "$chat_url"
+[[ ! -e "$work/board/chat.json" ]] && { pass=$((pass+1)); echo "ok   none of them reached the board"; } || { fail=$((fail+1)); echo "FAIL a refused chat reached the board"; }
 
 # The Control Board's off-site audit copy (#149): signed, append-only, only a batch that continues
 # the chain; driven by the board's own client (cron.ts) against a throwaway board store.
@@ -1221,10 +1216,27 @@ php -r '$lines = array_values(array_filter(explode("\n", file_get_contents($argv
 plan="$(curl -s -X POST --data "$(pri_body demo-shop "$(profile_proof "$good")")" "$priority")"
 php -r 'exit(json_decode($argv[1], true)["plan"]["status"] === "active" ? 0 : 1);' "$plan" \
   && { pass=$((pass+1)); echo "ok   the app shows 24/7 support as active"; } || { fail=$((fail+1)); echo "FAIL plan active: $plan"; }
+# The live chat, now that 24/7 support is paid: to the board and back, trimmed to what the app shows.
+php -r 'exit(json_decode($argv[1], true)["chat"] === "on" ? 0 : 1);' "$plan" \
+  && { pass=$((pass+1)); echo "ok   the app hears that the chat is this customer's"; } || { fail=$((fail+1)); echo "FAIL chat on: $plan"; }
+got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg 'Το κουδούνι σιωπά')")")"
+[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":{"status":"open","case":null},"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Το κουδούνι σιωπά"},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"assistant","text":"Καλημέρα σας."}]}' ]] \
+  && grep -Eq "^\{\"customerId\":\"demo-shop\",\"installId\":\"$inst\",\"person\":\"$person\",\"language\":\"el\",\"plan\":\"(paid|trial)\",\"appVersion\":\"0.1.78\",\"message\":\{\"id\":\"5e6f7a8b-0000-4000-8000-0000000000d1\",\"text\":\"Το κουδούνι σιωπά\"\}\}$" "$work/board/chat.json" \
+  && { pass=$((pass+1)); echo "ok   the chat: the message reaches the board, and the answer comes back without anything the app does not show"; } || { fail=$((fail+1)); echo "FAIL chat: $got $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
+got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")"
+[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":null,"messages":[]}' ]] \
+  && { pass=$((pass+1)); echo "ok   a look at the chat sends no message"; } || { fail=$((fail+1)); echo "FAIL chat look: $got $(cat "$work/chat.out")"; }
+expect "a chat: the board's own limit is passed on" 429 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg too-many)")" "$chat_url"
+expect "a chat: closed while the board's assistant is not connected" 503 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg bot-off)")" "$chat_url"
+expect "a chat: a board that is down is said to be" 502 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg board-down)")" "$chat_url"
+[[ "$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT COUNT(*) FROM request_log WHERE kind LIKE \"chat%\" AND who LIKE \"%127.0.0.1%\"")->fetchColumn();' "$db")" == "0" ]] && ! grep -aq 'Το κουδούνι σιωπά' "$db" \
+  && { pass=$((pass+1)); echo "ok   nothing of a chat, and no address, is kept on blackark.uk"; } || { fail=$((fail+1)); echo "FAIL a chat is stored"; }
 send_event '{"id":"evt_sup_2","type":"invoice.payment_failed","data":{"object":{"subscription":"sub_sup_1"}}}' >/dev/null
 plan="$(curl -s -X POST --data "$(pri_body demo-shop "$(profile_proof "$good")")" "$priority")"
 php -r 'exit(json_decode($argv[1], true)["plan"]["status"] === "past_due" ? 0 : 1);' "$plan" && grep -q '"event":"payment_failed"' "$orders" \
   && { pass=$((pass+1)); echo "ok   a failed renewal shows as past due in the app and updates the board's order"; } || { fail=$((fail+1)); echo "FAIL past_due: $plan"; }
+php -r 'exit(json_decode($argv[1], true)["chat"] === "offered" ? 0 : 1);' "$plan" && [[ "$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")" == 402 ]] \
+  && { pass=$((pass+1)); echo "ok   while the renewal is unpaid the chat is only offered, and refused"; } || { fail=$((fail+1)); echo "FAIL chat past due: $plan"; }
 touch "$work/board/board_down"
 sup_end=$(( $(date +%s) + 31*86400 ))
 send_event '{"id":"evt_sup_3","type":"invoice.paid","data":{"object":{"subscription":"sub_sup_1","lines":{"data":[{"price":{"id":"price_sup247"},"quantity":1,"period":{"end":'"$sup_end"'}}]}}}}' >/dev/null

@@ -66,8 +66,11 @@ if ($ok !== true) {
 }
 
 ark_board_flush($db, 5);
+$plan = ark_support_plan_view($db, $customer);
 priority_answer(200, [
     'offer' => ark_support_247_offer(),
-    'plan' => ark_support_plan_view($db, $customer),
+    'plan' => $plan,
+    // The live chat (support/chat/): not open yet, part of what 24/7 support offers, or this customer's.
+    'chat' => ark_config('chat_open', false) !== true ? 'off' : (($plan['status'] ?? '') === 'active' ? 'on' : 'offered'),
     'buyUrl' => ark_buy_url($customer, '&support=247'),
 ]);
