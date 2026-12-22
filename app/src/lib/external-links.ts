@@ -60,6 +60,12 @@ export function openInBrowser(address: string): boolean {
   return true;
 }
 
+/** A page of BlackArk's, in the person's own browser: the desktop's opener, or a new tab. */
+export function openPage(address: string): void {
+  if (!openInBrowser(address))
+    window.open(address, "_blank", "noopener,noreferrer");
+}
+
 export function installExternalLinks(): void {
   if (typeof document === "undefined") return;
   // The capture phase, so a link inside a dialog or a menu that stops the click from bubbling still counts.

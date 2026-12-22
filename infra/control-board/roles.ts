@@ -8,6 +8,7 @@
  * | Cases: read | yes | yes | yes | yes |
  * | Cases: open, change, add a note | yes | yes | yes | no |
  * | Live chat: read / close, turn into a case | yes | yes | yes | read |
+ * | Training: read the order and its goal / download, stage, delete the package | yes | yes | read | read |
  * | Audit log | yes | yes | no | no |
  * | Accounts: add, disable, reset support and read-only | yes | yes | no | no |
  * | Accounts: add, disable, reset owner and admin | yes | no | no | no |

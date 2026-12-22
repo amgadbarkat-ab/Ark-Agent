@@ -66,6 +66,9 @@ const READS = {
   support_plans: "SELECT customer_id, status, updated_at FROM support_plans",
   private_servers:
     "SELECT customer_id, status, updated_at FROM private_servers",
+  // An ended one reads as a cancelled plan does: the service went on until then.
+  training_orders:
+    "SELECT customer_id, CASE status WHEN 'ended' THEN 'cancelled' ELSE status END AS status, updated_at FROM training_orders",
   team_asked: "SELECT customer_id, at FROM team_asked",
   team_bindings: "SELECT customer_id, at FROM team_bindings",
   team_digests: "SELECT customer_id, at FROM team_digests",
@@ -127,6 +130,10 @@ export async function retentionSweep(
     ],
     [
       "DELETE FROM private_servers WHERE status = 'cancelled' AND updated_at < ?",
+      cutoff,
+    ],
+    [
+      "DELETE FROM training_orders WHERE status = 'ended' AND updated_at < ?",
       cutoff,
     ],
   ];
@@ -248,7 +255,11 @@ export async function retentionSweep(
           : now,
       );
     for (const row of rows("subprofile_free")) ends.push(when(row.until));
-    for (const row of [...rows("support_plans"), ...rows("private_servers")])
+    for (const row of [
+      ...rows("support_plans"),
+      ...rows("private_servers"),
+      ...rows("training_orders"),
+    ])
       ends.push(row.status !== "cancelled" ? now : when(row.updated_at, now));
     for (const row of [
       ...rows("team_asked"),

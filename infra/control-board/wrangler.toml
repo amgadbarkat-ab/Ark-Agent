@@ -57,6 +57,14 @@ database_id = "<set by: wrangler d1 create blackark-board>"
 # binding = "AUDIT_BUCKET"
 # bucket_name = "blackark-board-audit"
 
+# "Train your agents": the packages customers paid to have trained. Private: no public address, no
+# custom domain. In the EU: made with `wrangler r2 bucket create blackark-training --jurisdiction eu`.
+# Without it the board takes no package and says so.
+# [[r2_buckets]]
+# binding = "TRAINING_BUCKET"
+# bucket_name = "blackark-training"
+# jurisdiction = "eu"
+
 [triggers]
 # Sources every 10 minutes, the support mailbox every 5, and the nightly audit check and copy
 # (02:17 UTC). Three of the free plan's five Cron Triggers.

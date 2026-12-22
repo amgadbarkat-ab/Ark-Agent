@@ -53,7 +53,7 @@ const found = (pattern: RegExp) =>
     ...new Set([...php.matchAll(pattern)].map((match) => match[1] as string)),
   ].sort();
 
-const board = ["board.ts", "manage.ts", "pages.ts"]
+const board = ["board.ts", "manage.ts", "pages.ts", "training.ts"]
   .map((file) => readFileSync(join(import.meta.dir, file), "utf8"))
   .join("\n");
 
@@ -154,7 +154,10 @@ describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
     }
     const handled = Object.keys(ACTION_HANDLERS).sort();
     expect(handled).toEqual(
-      ACTIONS.filter((action) => action !== "cases.write").sort(),
+      // The board does these two itself: cases.ts and livechat.ts, and training.ts.
+      ACTIONS.filter(
+        (action) => action !== "cases.write" && action !== "training.write",
+      ).sort(),
     );
   });
 

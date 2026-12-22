@@ -175,6 +175,10 @@ export async function board(request: Request, ctx: Ctx): Promise<Response> {
         "SELECT subscription_id, status, started_at, paid_until FROM support_plans WHERE customer_id = ? ORDER BY started_at",
         customer,
       );
+      const trainingRows = await db.all<Row>(
+        "SELECT subscription_id, agents, status, ordered_at, paid_until FROM training_orders WHERE customer_id = ? ORDER BY ordered_at",
+        customer,
+      );
       const plan = await db.first<Row>(
         "SELECT subscription_id, paid, status FROM subprofile_plans WHERE customer_id = ?",
         customer,
@@ -239,6 +243,13 @@ export async function board(request: Request, ctx: Ctx): Promise<Response> {
           subscriptionId: row.subscription_id,
           status: row.status,
           startedAt: atC(row.started_at),
+          paidUntil: atC(row.paid_until),
+        })),
+        training: trainingRows.map((row) => ({
+          subscriptionId: row.subscription_id,
+          agents: intOf(row.agents),
+          status: row.status,
+          orderedAt: atC(row.ordered_at),
           paidUntil: atC(row.paid_until),
         })),
         phoneAddon: addon

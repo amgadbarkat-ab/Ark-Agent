@@ -140,6 +140,11 @@ return [
         'block' => '',
         // One more phone number (Amgad, 4 Dec 2026): its monthly Stripe price. Empty: not sold.
         'number' => '',
+        // "Train your agents" (Amgad, 19 Dec 2026): EUR 15, 25, 50 and 100 a month, tax exclusive. Only the
+        // check-in Worker sells it (Move 2). Leave all four empty until it opens: the app then shows nothing.
+        // 1 employee, up to 5, up to 10, up to 20: price_1UoORVKhgJyODeuaPI5K8Ucr,
+        // price_1UoORWKhgJyODeua1Dst0H8P, price_1UoORYKhgJyODeuanQbXaRlT, price_1UoORaKhgJyODeuak6STba59.
+        'training' => ['one' => '', 'five' => '', 'ten' => '', 'twenty' => ''],
         // The annual plan at 20% off (Amgad, 1 Dec 2026, #192): yearly recurring prices in EUR, tax
         // exclusive, 12 months less 20%. The buy page offers "Annual (−20%)" only once every tier
         // below has its price (and, for a checkout with the phone, `phone_annual`). No refunds; the

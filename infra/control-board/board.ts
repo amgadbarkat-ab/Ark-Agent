@@ -143,6 +143,7 @@ const ACCESS_EXEMPT = new Set([
   "/intake/order",
   "/intake/team",
   "/intake/chat",
+  "/intake/training",
 ]);
 
 const SECURITY_HEADERS: Record<string, string> = {

@@ -62,6 +62,11 @@ function nav(frame: Frame): Html {
       "Live chat",
       frame.cases === true && can(account.role, "cases.read"),
     ],
+    [
+      "/training",
+      "Training",
+      frame.cases === true && can(account.role, "cases.read"),
+    ],
     ["/billing", "Billing", true],
     ["/numbers", "Phone numbers", true],
     ["/servers", "Private servers", true],

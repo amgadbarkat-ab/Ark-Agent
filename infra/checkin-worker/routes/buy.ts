@@ -32,6 +32,7 @@ import {
   rawurlencode,
   str,
 } from "../php";
+import { runningTraining, trainingFromLink, trainingPrice } from "../training";
 
 const HEADERS = {
   ...SECURITY_HEADERS,
@@ -126,6 +127,11 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
       "Η πληρωμή ολοκληρώθηκε. Η τηλεφωνική απάντηση ενεργοποιείται μόλις επιβεβαιωθεί η πληρωμή, σε λίγα λεπτά, και τα 23,40 € χρόνου ομιλίας προστίθενται στο υπόλοιπο. Το ArkAgent το δείχνει μόνο του στις Ρυθμίσεις, Τηλεφωνική γραμμή.",
       "Thank you. Phone answering is switched on as soon as the payment is confirmed, within a few minutes, and the €23.40 of talk time is added to the balance. ArkAgent shows it by itself in Settings, Phone line.",
     );
+  if (done === "training")
+    return thanks(
+      "Η πληρωμή ολοκληρώθηκε. Το ArkAgent στέλνει στην BlackArk ό,τι είδατε πριν πληρώσετε, μόλις επιβεβαιωθεί η πληρωμή, σε λίγα λεπτά. Κρατήστε το ArkAgent ανοιχτό.",
+      "Thank you. ArkAgent sends BlackArk what you saw before you paid, as soon as the payment is confirmed, within a few minutes. Keep ArkAgent open.",
+    );
   if (done === "support")
     return thanks(
       "Η πληρωμή ολοκληρώθηκε. Η υποστήριξη 24/7 είναι ενεργή μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Βοήθεια και υποστήριξη.",
@@ -148,7 +154,13 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
   }
   const base = ctx.base();
   const cancelUrl = ctx.text("buy_cancel_url", "https://blackark.uk/");
-  const proven = await buyTokenOk(ctx, customer, get("e"), get("t"));
+  // A training link is signed for one package, not only for the customer (training.ts).
+  const training = has(query, "training")
+    ? await trainingFromLink(ctx, customer, query)
+    : null;
+  const proven = has(query, "training")
+    ? training !== null
+    : await buyTokenOk(ctx, customer, get("e"), get("t"));
   const topupOnly =
     has(query, "topup") &&
     !has(query, "support") &&
@@ -198,6 +210,57 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
         ],
       },
       "a 24/7 support checkout",
+    );
+  }
+
+  if (has(query, "training")) {
+    // Only from the app's own link, whatever `buy_requires_token` says.
+    if (training === null) {
+      return page(
+        403,
+        "ArkAgent",
+        "Αυτός ο σύνδεσμος αγοράς έληξε ή δεν προέρχεται από το ArkAgent. Ανοίξτε ξανά την «Εκπαίδευση» μέσα στο ArkAgent.",
+        'This buy link has run out or did not come from ArkAgent. Open "Train your agents" in ArkAgent again.',
+      );
+    }
+    if (await runningTraining(ctx, customer)) {
+      return page(
+        200,
+        "ArkAgent",
+        "Μια εκπαίδευση είναι ήδη ενεργή για αυτό το ArkAgent. Δεν χρειάζεται νέα αγορά.",
+        "A training is already running for this ArkAgent. Nothing more to buy.",
+      );
+    }
+    const found = await trainingPrice(ctx, training.agents);
+    if (found === null) return notYet();
+    const meta = {
+      kind: "training",
+      customer_id: customer,
+      request_id: training.request,
+      agents: String(training.agents),
+      package_sha256: training.sha256,
+      cancel_hash: training.cancelHash,
+      proven: "1",
+    };
+    return checkout(
+      ctx,
+      {
+        mode: "subscription",
+        client_reference_id: customer,
+        success_url: `${base}/buy/?done=training`,
+        cancel_url: cancelUrl,
+        metadata: meta,
+        subscription_data: { metadata: meta },
+        line_items: [{ price: found.price, quantity: 1 }],
+        billing_address_collection: "required",
+        custom_text: {
+          submit: {
+            message:
+              "Charged every month until you cancel, in ArkAgent or by writing to BlackArk. Cancelling ends it with the paid month.",
+          },
+        },
+      },
+      "a training checkout",
     );
   }
 

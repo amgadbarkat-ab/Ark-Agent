@@ -322,9 +322,15 @@ function PayloadView({ payload }: { payload: SupportPayload }) {
               "It proves to BlackArk that this request comes from your computer. Nothing in it was written by you.",
             )}
           </p>
-          <pre className="mt-1 max-h-32 overflow-auto break-all rounded bg-muted p-2 text-xs whitespace-pre-wrap">
-            {proof}
-          </pre>
+          {payload.proof.signature === "" ? (
+            <p className="mt-1 text-muted-foreground">
+              {t("Only your administrator can read it in full.")}
+            </p>
+          ) : (
+            <pre className="mt-1 max-h-32 overflow-auto break-all rounded bg-muted p-2 text-xs whitespace-pre-wrap">
+              {proof}
+            </pre>
+          )}
         </details>
       )}
     </div>
