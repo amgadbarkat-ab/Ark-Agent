@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { approvalKeys } from "@/lib/approvals/queries";
 import { client } from "@/lib/client";
 import { tNow } from "@/lib/i18n";
 import { agentAllowanceQueryOptions } from "@/lib/trial/queries";
@@ -129,7 +130,13 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: () => invalidateAgents(queryClient),
+    // The requests too: what it was waiting on the person for is closed with it.
+    onSuccess: async () => {
+      await Promise.all([
+        invalidateAgents(queryClient),
+        queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+      ]);
+    },
   });
 }
 

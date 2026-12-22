@@ -1,11 +1,13 @@
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { visibleAgentProfiles } from "../accounts/visibility";
+import { closeWaitingApprovals } from "../approvals/close";
 import type { CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
 import {
   agentPreferences,
   agentProfiles,
   agents,
+  approvals,
   deploymentPackages,
 } from "../db/schema";
 import {
@@ -818,6 +820,16 @@ export function createAgentProfileStore(
             .update(agentProfiles)
             .set({ deletedAt, isPrimary: false, updatedAt: deletedAt })
             .where(eq(agentProfiles.agentId, id));
+
+          // What it asked a person for, and what a colleague asked to change about it, go with it.
+          await closeWaitingApprovals(
+            transaction,
+            or(
+              eq(approvals.requestedByAgentId, id),
+              eq(approvals.targetAgentId, id),
+            ),
+            "The digital employee was deleted.",
+          );
 
           /*
            * A team is never left leaderless while it has anyone in it: the one that has been there

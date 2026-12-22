@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
-import { approvals } from "../db/schema";
+import {
+  agentProfiles,
+  approvals,
+  channels,
+  intelligenceChannelMappings,
+} from "../db/schema";
 
 /**
  * What a digital employee wants done that waits for a person: one place, the person's "Needs you".
@@ -276,6 +281,36 @@ export function createApprovalStore(
         ),
       );
 
+  /** Whether the ask comes from something the person has deleted while its run was still going. */
+  const deletedMeanwhile = async (input: ApprovalInput) => {
+    const [employee] = await database
+      .select({ id: agentProfiles.agentId })
+      .from(agentProfiles)
+      .where(
+        and(
+          eq(agentProfiles.agentId, input.requestedByAgentId),
+          isNotNull(agentProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (employee || !input.threadId) return Boolean(employee);
+    const [conversation] = await database
+      .select({ id: channels.id })
+      .from(channels)
+      .innerJoin(
+        intelligenceChannelMappings,
+        eq(intelligenceChannelMappings.channelId, channels.id),
+      )
+      .where(
+        and(
+          eq(intelligenceChannelMappings.threadId, input.threadId),
+          isNotNull(channels.deletedAt),
+        ),
+      )
+      .limit(1);
+    return Boolean(conversation);
+  };
+
   return {
     async request(input) {
       if (!executors[input.kind]) {
@@ -286,6 +321,11 @@ export function createApprovalStore(
       const summary = input.summary.trim().slice(0, MAX_SUMMARY);
       if (!summary) {
         throw new ApprovalRefusedError("A request has to say what it changes.");
+      }
+      if (await deletedMeanwhile(input)) {
+        throw new ApprovalRefusedError(
+          "The person has deleted this conversation, or you, so there is nobody to ask here. Stop.",
+        );
       }
       await lapse(input.ownerUserId);
       const id = input.key

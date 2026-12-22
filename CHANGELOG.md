@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Requests that wait for you (v0.1.79)
+
+- **Deleting a conversation closes the requests that were waiting for you in it.** They used to stay under Needs you for up to a week, and approving one could still run it.
+- **Deleting a digital employee closes its requests too,** and the changes others had asked to make to it.
+
 ### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
 
 - **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
