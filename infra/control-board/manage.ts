@@ -228,7 +228,7 @@ async function firstItem(deps: Deps, subscription: string): Promise<string> {
 }
 
 export const ACTION_HANDLERS: Record<
-  Exclude<ActionId, "cases.write">,
+  Exclude<ActionId, "cases.write" | "training.write">,
   Handler
 > = {
   "blackark.licence.issue": {

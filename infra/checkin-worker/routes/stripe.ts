@@ -6,6 +6,7 @@
  * further phone numbers, Ark Private Server orders, and the phone add-on bought in the app.
  */
 
+import { trainingTier } from "../../../shared/training";
 import { hashEquals, hmacHex } from "../crypto";
 import { answer, bodyRaw, type Ctx, JSON_HEADERS, type Param } from "../ctx";
 import {
@@ -36,6 +37,7 @@ import {
   type Row,
   str,
 } from "../php";
+import { paidUntilAtStripe, REQUEST_ID, tellBoard } from "../training";
 
 function reply(status: number, message = "ok"): Response {
   return answer(status, phpJson({ result: message }), JSON_HEADERS);
@@ -541,6 +543,86 @@ async function handle(
         return reply(200, "Support cancelled.");
       default:
         return reply(200, "Support event ignored.");
+    }
+  }
+
+  // ---- Train your agents (19 Dec 2026) ----------------------------------------------------------
+  const trainingRow =
+    subscription !== ""
+      ? await db.first<Row>(
+          "SELECT * FROM training_orders WHERE subscription_id = ?",
+          subscription,
+        )
+      : null;
+  const trainingMeta = metaOf(object, "training");
+  if (trainingRow !== null || trainingMeta.kind === "training") {
+    const change = async (sql: string, ...values: Param[]) => {
+      if (trainingRow === null) return;
+      await db.run(
+        `UPDATE training_orders SET ${sql}, updated_at = ? WHERE subscription_id = ? AND status <> 'ended'`,
+        ...values,
+        at,
+        subscription,
+      );
+      await tellBoard(ctx, subscription);
+    };
+    switch (type) {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded": {
+        const customer = phpTrim(
+          str(object.client_reference_id ?? ""),
+        ).toLowerCase();
+        const wanted = str(trainingMeta.request_id ?? "");
+        const agents = intOf(trainingMeta.agents);
+        if (
+          !paidStatus(object) ||
+          !/^sub_[A-Za-z0-9_]+$/.test(subscription) ||
+          !CUSTOMER_ID.test(customer) ||
+          trainingMeta.customer_id !== customer ||
+          trainingMeta.proven !== "1" ||
+          !REQUEST_ID.test(wanted) ||
+          trainingTier(agents) === null
+        ) {
+          return reply(200, "Training not paid yet, or not complete.");
+        }
+        // The invoice's own notice may have come first, when there was no order to write it on.
+        await db.run(
+          "INSERT OR IGNORE INTO training_orders (subscription_id, customer_id, request_id, agents, status, session_id, ordered_at, paid_until, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)",
+          subscription,
+          customer,
+          wanted,
+          agents,
+          str(object.id ?? ""),
+          at,
+          await paidUntilAtStripe(ctx, subscription),
+          at,
+        );
+        await tellBoard(ctx, subscription);
+        return reply(200, "Training ordered.");
+      }
+      case "invoice.paid":
+        await change(
+          "paid_until = MAX(COALESCE(paid_until, 0), ?), status = CASE status WHEN 'past_due' THEN 'active' ELSE status END",
+          maxPeriodEnd(object),
+        );
+        return reply(200, "Training paid.");
+      case "invoice.payment_failed":
+        await change(
+          "status = CASE status WHEN 'active' THEN 'past_due' ELSE status END",
+        );
+        return reply(200, "Training payment failed.");
+      case "customer.subscription.updated":
+        // Cancelled, or taken up again, on the board or at Stripe.
+        if (object.cancel_at_period_end === true)
+          await change("status = 'ending'");
+        else if (trainingRow?.status === "ending" && object.status === "active")
+          await change("status = 'active'");
+        return reply(200, "Training changed.");
+      case "customer.subscription.deleted":
+        await change("status = 'ended'");
+        return reply(200, "Training ended.");
+      default:
+        return reply(200, "Training event ignored.");
     }
   }
 

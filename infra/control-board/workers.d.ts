@@ -34,6 +34,8 @@ export interface R2Bucket {
     value: string,
     options?: { httpMetadata?: { contentType?: string } },
   ): Promise<unknown>;
+  get(key: string): Promise<{ text(): Promise<string> } | null>;
+  delete(key: string): Promise<void>;
 }
 
 export interface ScheduledController {

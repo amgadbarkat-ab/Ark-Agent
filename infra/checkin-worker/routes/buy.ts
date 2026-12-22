@@ -32,6 +32,7 @@ import {
   rawurlencode,
   str,
 } from "../php";
+import { REQUEST_ID, runningTraining, trainingPrice } from "../training";
 
 const HEADERS = {
   ...SECURITY_HEADERS,
@@ -126,6 +127,11 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
       "Η πληρωμή ολοκληρώθηκε. Η τηλεφωνική απάντηση ενεργοποιείται μόλις επιβεβαιωθεί η πληρωμή, σε λίγα λεπτά, και τα 23,40 € χρόνου ομιλίας προστίθενται στο υπόλοιπο. Το ArkAgent το δείχνει μόνο του στις Ρυθμίσεις, Τηλεφωνική γραμμή.",
       "Thank you. Phone answering is switched on as soon as the payment is confirmed, within a few minutes, and the €23.40 of talk time is added to the balance. ArkAgent shows it by itself in Settings, Phone line.",
     );
+  if (done === "training")
+    return thanks(
+      "Η πληρωμή ολοκληρώθηκε. Το ArkAgent στέλνει στην BlackArk ό,τι είδατε πριν πληρώσετε, μόλις επιβεβαιωθεί η πληρωμή, σε λίγα λεπτά. Κρατήστε το ArkAgent ανοιχτό.",
+      "Thank you. ArkAgent sends BlackArk what you saw before you paid, as soon as the payment is confirmed, within a few minutes. Keep ArkAgent open.",
+    );
   if (done === "support")
     return thanks(
       "Η πληρωμή ολοκληρώθηκε. Η υποστήριξη 24/7 είναι ενεργή μόλις το επιβεβαιώσει η Stripe, σε λίγα λεπτά. Το ArkAgent το δείχνει στις Ρυθμίσεις, Βοήθεια και υποστήριξη.",
@@ -198,6 +204,61 @@ export async function buy(request: Request, ctx: Ctx): Promise<Response> {
         ],
       },
       "a 24/7 support checkout",
+    );
+  }
+
+  if (has(query, "training")) {
+    // Only from the app's own link: what is trained is the package that install made.
+    if (!proven) {
+      return page(
+        403,
+        "ArkAgent",
+        "Αυτός ο σύνδεσμος αγοράς έληξε ή δεν προέρχεται από το ArkAgent. Ανοίξτε ξανά την «Εκπαίδευση» μέσα στο ArkAgent.",
+        'This buy link has run out or did not come from ArkAgent. Open "Train your agents" in ArkAgent again.',
+      );
+    }
+    const agentsText = get("training") ?? "";
+    const wanted = get("request") ?? "";
+    if (!/^[1-9][0-9]?$/.test(agentsText) || !REQUEST_ID.test(wanted))
+      return notAvailable();
+    if (await runningTraining(ctx, customer)) {
+      return page(
+        200,
+        "ArkAgent",
+        "Μια εκπαίδευση είναι ήδη ενεργή για αυτό το ArkAgent. Δεν χρειάζεται νέα αγορά.",
+        "A training is already running for this ArkAgent. Nothing more to buy.",
+      );
+    }
+    const agents = Number(agentsText);
+    if (agents > 20) return notAvailable();
+    const found = await trainingPrice(ctx, agents);
+    if (found === null) return notYet();
+    const meta = {
+      kind: "training",
+      customer_id: customer,
+      request_id: wanted,
+      agents: agentsText,
+      proven: "1",
+    };
+    return checkout(
+      ctx,
+      {
+        mode: "subscription",
+        client_reference_id: customer,
+        success_url: `${base}/buy/?done=training`,
+        cancel_url: cancelUrl,
+        metadata: meta,
+        subscription_data: { metadata: meta },
+        line_items: [{ price: found.price, quantity: 1 }],
+        billing_address_collection: "required",
+        custom_text: {
+          submit: {
+            message:
+              "Charged every month until you cancel, in ArkAgent or by writing to BlackArk. Cancelling ends it with the paid month.",
+          },
+        },
+      },
+      "a training checkout",
     );
   }
 

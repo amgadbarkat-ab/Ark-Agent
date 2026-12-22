@@ -229,6 +229,30 @@ export const SCHEMA: string[] = [
     body TEXT NOT NULL,
     UNIQUE (chat_id, client_id)
   )`,
+  // "Train your agents" (training.ts). The package is in the bucket under package_key; the goal, context
+  // and names come out of it and are emptied with it, a week after the subscription ends.
+  `CREATE TABLE IF NOT EXISTS training_orders (
+    subscription_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    agents INTEGER NOT NULL,
+    payment TEXT NOT NULL CHECK (payment IN ('active', 'past_due', 'ending', 'ended')),
+    stage TEXT NOT NULL CHECK (stage IN ('ordered', 'received', 'training', 'delivered')),
+    ordered_at TEXT NOT NULL,
+    paid_until TEXT,
+    ended_at TEXT,
+    goal TEXT,
+    context TEXT,
+    months INTEGER,
+    agent_names TEXT,
+    package_key TEXT,
+    package_bytes INTEGER,
+    received_at TEXT,
+    deleted_at TEXT,
+    case_number INTEGER REFERENCES cases (number),
+    updated_at TEXT NOT NULL
+  )`,
+  "CREATE INDEX IF NOT EXISTS training_orders_customer ON training_orders (customer_id, ordered_at)",
   // Each customer's team as their app last sent it: administrator and sub-profiles.
   `CREATE TABLE IF NOT EXISTS customer_teams (
     customer_id TEXT PRIMARY KEY,
