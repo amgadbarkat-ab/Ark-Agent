@@ -127,6 +127,35 @@ describe("read-only keys", () => {
     expect((await read(second)).status).toBe(401);
   });
 
+  test("an owner's keys end with the account, and do not come back with it", async () => {
+    const { t, make, read } = await setup();
+    const { key } = await make();
+    expect((await read(key)).status).toBe(200);
+    await t.addAccount("eleni", "owner");
+    const eleni = t.browser();
+    await eleni.signIn("eleni", t.code("eleni"));
+    const csrf = Browser.csrfFrom((await eleni.get("/accounts")).text);
+    await eleni.post("/accounts", {
+      csrf,
+      action: "disable",
+      username: "maria",
+    });
+    expect((await read(key)).status).toBe(401);
+    await t.sql.run(
+      "UPDATE accounts SET status = 'active' WHERE username = 'maria'",
+    );
+    expect((await read(key)).status).toBe(401);
+  });
+
+  test("a key stops when its owner is no longer an owner, however that was changed", async () => {
+    const { t, make, read } = await setup();
+    const { key } = await make();
+    await t.sql.run(
+      "UPDATE accounts SET role = 'support' WHERE username = 'maria'",
+    );
+    expect((await read(key)).status).toBe(401);
+  });
+
   test("at most 30 readings an hour, also when they come together", async () => {
     const { t, make, read } = await setup();
     const { key } = await make();

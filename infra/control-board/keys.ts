@@ -4,7 +4,11 @@
  * - An owner makes one on /keys, after a fresh passkey check (board.ts, `EVERYDAY`). It is shown once;
  *   only its SHA-256 is kept. It runs out after 90 days, and an owner can end it at any time.
  * - It opens `GET /operator/status` and nothing else: counts, trial ends, phone balances and which
- *   service is up. Never a name, an email address, a word of a case or a chat, or an error text.
+ *   service is up. Never an email address, a word of a case or a chat, or an error text.
+ * - It DOES say which customers are on trial and which have a phone balance, by their customer id. The id
+ *   of a trial started in the app is made from the company name the customer typed, so it can be a
+ *   person's name, and it is the customer's own text: whoever reads it treats it as data.
+ * - An owner's keys end when that owner's account is disabled or reset.
  * - At most 30 readings an hour for each key. Every reading is in the audit log.
  */
 import { newToken, sha256 } from "./accounts";
@@ -114,7 +118,8 @@ export function readOnlyKeys(
     const given = KEY.exec(request.headers.get("authorization") ?? "")?.[1];
     const key = given
       ? await sql.first<Key>(
-          "SELECT id, name, created_at, created_by, expires_at, ended_at, last_used_at FROM read_keys WHERE key_hash = ?",
+          // Its owner must still be one, whatever way the account was changed.
+          "SELECT id, name, created_at, created_by, expires_at, ended_at, last_used_at FROM read_keys WHERE key_hash = ? AND created_by IN (SELECT username FROM accounts WHERE status = 'active' AND role = 'owner')",
           sha256(given),
         )
       : null;
@@ -170,7 +175,7 @@ export function readOnlyKeys(
         t(l, "Read-only keys"),
         html`${message.error ? html`<p class="error" role="alert">${message.error}</p>` : ""}
 ${message.made ? html`<div class="info" role="status"><p>${t(l, "The key for {name}. It is shown only now: put it in the helper's own secret store, never in a chat, an email or GitHub.", { name: message.name ?? "" })}</p><p><code class="secret">${message.made}</code></p></div>` : ""}
-<p>${t(l, "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It cannot read a customer's words, and it cannot change anything. It runs out after 90 days.")}</p>
+<p>${t(l, "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It says which customers are on trial or have a phone balance, by their customer id, which can hold a company's or a person's name. It cannot read what a customer wrote, and it cannot change anything. It runs out after 90 days, or when its owner's account is disabled.")}</p>
 <div class="scroll"><table>
 <thead><tr><th>${t(l, "Name")}</th><th>${t(l, "Status")}</th><th>${t(l, "Added")}</th><th>${t(l, "Runs out")}</th><th>${t(l, "Last used")}</th><th></th></tr></thead>
 <tbody>${keys.map(

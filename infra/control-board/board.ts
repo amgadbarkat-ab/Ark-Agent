@@ -1118,7 +1118,7 @@ export function createBoard(options: BoardOptions) {
           );
         }
         if (action === "disable") {
-          await disableAccount(sql, target);
+          await disableAccount(sql, target, context.now);
           await context.audit("account.disable", username);
           return show();
         }
