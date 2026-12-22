@@ -7148,6 +7148,8 @@ export function createPluginStore(options: PluginStoreOptions) {
     async disconnectAccount(input: {
       serverId: string;
       userId: string;
+      /** Set when their data is being erased: who asked for that, which is not always the person. */
+      removedBy?: string;
     }): Promise<{ atVendor: AtVendor } | null> {
       const { serverId, userId } = input;
       if (!userId) return null;
@@ -7173,10 +7175,10 @@ export function createPluginStore(options: PluginStoreOptions) {
             targetType: "mcp_server",
             targetId: serverId,
             payload: {
-              actor: userId,
+              actor: input.removedBy ?? userId,
               server: serverId,
               owner: userId,
-              reason: "self",
+              reason: input.removedBy ? "person_removed" : "self",
               vendorRevocationRequested: atVendor.get(id) === "ended",
             },
           });

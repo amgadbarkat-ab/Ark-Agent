@@ -285,6 +285,37 @@ describe("a grant ends at Google as well as here", () => {
     ).toBeNull();
   });
 
+  test("an account ended because the person's data is erased names who asked for that", async () => {
+    await servers({ gmail: "one-app" });
+    await connect(ANNA, GMAIL);
+    await store.disconnectAccount({
+      serverId: GMAIL,
+      userId: ANNA,
+      removedBy: "staff-1",
+    });
+    await connect(ANNA, GMAIL);
+    await store.disconnectAccount({ serverId: GMAIL, userId: ANNA });
+    const rows = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "mcp.account_disconnected"),
+          gte(auditEvents.createdAt, began),
+        ),
+      )
+      .orderBy(auditEvents.createdAt);
+    expect(
+      rows.map(({ payload }) => {
+        const said = payload as Record<string, unknown>;
+        return [said.actor, said.owner, said.reason];
+      }),
+    ).toEqual([
+      ["staff-1", ANNA, "person_removed"],
+      [ANNA, ANNA, "self"],
+    ]);
+  });
+
   test("both accounts disconnected at the same moment still end at Google", async () => {
     await servers({ drive: "one-app", gmail: "one-app" });
     await connect(ANNA, DRIVE);

@@ -756,20 +756,23 @@ describe("removing a person", () => {
       ],
     ] as const) {
       const ann = await furnished("ann");
-      const seen: Array<{ user: string; tokens: number }> = [];
+      const seen: Array<{ user: string; tokens: number; by: string }> = [];
       const { deps } = dependencies({
         revokeIntegration: async () => {},
-        endAccount: async ({ userId }) => {
+        endAccount: async ({ userId, removedBy }) => {
           const [left] = await database
             .select({ n: count() })
             .from(credentials)
             .where(eq(credentials.id, ann.tokenId));
-          seen.push({ user: userId, tokens: left?.n ?? 0 });
+          seen.push({ user: userId, tokens: left?.n ?? 0, by: removedBy });
           return answer();
         },
       });
-      const result = await erasePerson(deps, ann.id, { requestedBy: "self" });
-      expect(seen).toEqual([{ user: ann.id, tokens: 1 }]);
+      const result = await erasePerson(deps, ann.id, {
+        requestedBy: "staff",
+        staffId: "staff-1",
+      });
+      expect(seen).toEqual([{ user: ann.id, tokens: 1, by: "staff-1" }]);
       expect(result.followUp).toHaveLength(reported);
       expect((await rowsFor(ann.id, ann.tenantId, ann.coworkerId)).users).toBe(
         0,

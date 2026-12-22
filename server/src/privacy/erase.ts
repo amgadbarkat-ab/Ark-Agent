@@ -75,6 +75,8 @@ export type ErasureDependencies = {
   endAccount?: (account: {
     userId: string;
     serverId: string;
+    /** Who asked for the erasure, for the record of it. */
+    removedBy: string;
   }) => Promise<{ atVendor: "ended" | "shared" | "standing" } | null>;
 };
 
@@ -83,6 +85,8 @@ export async function erasePerson(
   userId: string,
   options: {
     requestedBy: "self" | "staff";
+    /** The staff member, when it is one. */
+    staffId?: string;
   },
 ): Promise<ErasureResult> {
   const { database, accounts, billing, conversations } = dependencies;
@@ -217,7 +221,11 @@ export async function erasePerson(
       .where(eq(mcpUserCredentials.userId, userId));
     for (const { serverId } of own) {
       const ended = await dependencies
-        .endAccount({ userId, serverId })
+        .endAccount({
+          userId,
+          serverId,
+          removedBy: options.staffId ?? userId,
+        })
         .catch(() => ({ atVendor: "standing" as const }));
       if (ended?.atVendor === "standing")
         followUp.push(
