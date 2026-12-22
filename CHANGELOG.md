@@ -13,6 +13,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Deleting a conversation closes the requests that were waiting for you in it.** They used to stay under Needs you for up to a week, and approving one could still run it.
 - **Deleting a digital employee closes its requests too,** and the changes others had asked to make to it.
 
+### Security (v0.1.79)
+
+- **Node is 24.24.0,** in the digital employees' computers, in the all-in-one image and in the Windows app, with Node's own security fixes up to December 2026.
+
 ### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
 
 - **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
