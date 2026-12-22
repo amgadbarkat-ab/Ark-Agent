@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### A new look, in light and in dark (v0.1.78)
+
+- **The app follows your computer's light or dark setting,** also when it changes during the day. Settings → Appearance has System, Light and Dark. If you had chosen Light before, it stays Light. If you had Dark, the app now follows the computer; choose Dark to keep it dark everywhere.
+- **New colours:** warm ivory in light, deep blue in dark, and orange for the main action and for what is selected. Text and the edges of fields and buttons are easier to see in both.
+- **Clearer sizes** on the welcome, home, settings and plan screens, and on the cards of digital employees.
+- **On a phone, nothing is cut off** in the Appearance and Language rows or next to the Digital Team title, also in Greek.
+- **Settings → Plan says how many digital employees your licence covers,** instead of "nobody pays and there is no limit".
+
 ### Train your agents (v0.1.78; built, not switched on)
 
 - **Digital Team → Train your agents,** for the administrator. Choose 1 to 20 digital employees, write the goal and something about the business, and BlackArk's development team trains them, by the month, until you cancel. €15 a month for one, €25 for up to 5, €50 for up to 10, €100 for up to 20, excluding VAT.
@@ -25,6 +33,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
 - The desktop's set-up window and BlackArk's own pages keep the company's typeface.
+
+### The Mac app no longer depends on one kind of build machine
+
+- **The app for Macs with an Apple chip is the same,** and the build now checks that it is. A release builds it on GitHub's Intel Macs, so a shortage of the other kind no longer holds up everybody's installers.
 
 ### Chat with BlackArk, inside the app (v0.1.78)
 
@@ -57,6 +69,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### The phone line says "connected" only while it is
 
 - **Saving the phone settings reconnects the line, and the app now shows that** ("connecting" for a moment) instead of "connected" throughout. Two quick saves no longer leave two connections competing for the same number.
+
+### Privacy notice: what the app asks BlackArk while you use it
+
+- **The notice now says that the app asks whether 24/7 support, the chat and Train your agents are open to you,** and what goes with the question: the customer id, the computer's id, the app version and the signed proof. Never a name or anything you wrote.
 
 ### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
 

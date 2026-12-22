@@ -125,7 +125,7 @@ export const Channel = memo(function Channel({
             type="button"
             className="flex flex-row py-2 px-2 gap-2 items-center w-full hover:bg-foreground/5 rounded-lg [contain-intrinsic-size:auto_3.25rem] [content-visibility:auto]"
             activeProps={{
-              className: "bg-foreground/5",
+              className: "bg-sidebar-accent text-sidebar-accent-foreground",
             }}
           >
             <ChannelItemContent
