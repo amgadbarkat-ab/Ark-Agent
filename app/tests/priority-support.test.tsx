@@ -133,3 +133,21 @@ test("before activation: nothing to order yet, and it says why", async () => {
     ),
   ).toBeTruthy();
 });
+
+test("the chat is named as part of the offer only once it is open, and not to who has it", async () => {
+  const base = { available: true, offer, plan: null, buyUrl: BUY, error: null };
+  for (const [chat, shown] of [
+    ["off", false],
+    ["offered", true],
+    ["on", false],
+  ] as const) {
+    serve({ ...base, chat });
+    const screen = render(inClient(<PrioritySupportSection />));
+    await screen.findByText(offer.scope.en, {}, SLOW);
+    expect(
+      screen.queryByText(/It comes with a chat inside the app/) !== null,
+      chat,
+    ).toBe(shown);
+    cleanup();
+  }
+});

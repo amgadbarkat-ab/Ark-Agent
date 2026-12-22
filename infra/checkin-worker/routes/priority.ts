@@ -58,9 +58,17 @@ export async function priority(request: Request, ctx: Ctx): Promise<Response> {
   if (!(await paidOrRecent(ctx, body.proof ?? null, customer)))
     return reply(403);
   await boardFlush(ctx, 5);
+  const plan = await supportPlanView(ctx, customer);
   return reply(200, {
     offer: support247Offer(),
-    plan: await supportPlanView(ctx, customer),
+    plan,
+    // The live chat (support/chat/): not open yet, part of what 24/7 support offers, or this customer's.
+    chat:
+      ctx.cfg<unknown>("chat_open", false) !== true
+        ? "off"
+        : plan?.status === "active"
+          ? "on"
+          : "offered",
     buyUrl: await buyUrl(ctx, customer, "&support=247"),
   });
 }

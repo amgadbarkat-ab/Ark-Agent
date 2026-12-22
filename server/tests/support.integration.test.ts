@@ -488,6 +488,7 @@ describe("Help & support (#149)", () => {
       plan: null,
       buyUrl:
         "https://blackark.example/checkin/buy/?customer=demo-shop&support=247",
+      chat: "off",
       error: null,
     });
     expect(sent[0]?.url).toBe(
@@ -537,6 +538,7 @@ describe("Help & support (#149)", () => {
       offer: null,
       plan: null,
       buyUrl: null,
+      chat: "off",
       error: null,
     });
     expect(sent).toHaveLength(0);
@@ -555,9 +557,8 @@ describe("Help & support (#149)", () => {
   });
 });
 
-describe("live chat with BlackArk (19 Dec 2026)", () => {
+describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
   const answer = {
-    open: true,
     chat: { status: "open", case: 4 },
     messages: [
       { id: "m1", at: "2026-11-18T10:00:00Z", from: "customer", text: "Γεια" },
@@ -579,8 +580,6 @@ describe("live chat with BlackArk (19 Dec 2026)", () => {
     ]);
     const view = await service.chat("maria@shop.example", "el", message);
     expect(view).toEqual({
-      open: true,
-      assistant: false,
       status: "open",
       caseNumber: 4,
       messages: [
@@ -615,34 +614,81 @@ describe("live chat with BlackArk (19 Dec 2026)", () => {
     expect(sent[1]?.body.message).toBeNull();
   });
 
-  test("says why when there is no answer, and needs a trial or licence where that is the rule", async () => {
-    await expect(harness([]).service.chat("a", "en")).rejects.toThrow(
-      "activated",
-    );
-    const { service } = harness(
-      [
-        "unreachable",
-        { status: 502 },
-        { status: 200, body: { messages: "no" } },
-        { status: 429 },
-        { status: 403 },
-      ],
-      { beforeActivation: true },
-    );
+  test("says why when there is no answer, and needs an activated install, on a desktop too", async () => {
+    for (const beforeActivation of [false, true]) {
+      const { service, sent } = harness([], { beforeActivation });
+      await expect(service.chat("a", "en")).rejects.toThrow("activated");
+      expect(await service.chatAvailable()).toBe(false);
+      expect(sent.length).toBe(0);
+    }
+    await importTrial();
+    const { service } = harness([
+      "unreachable",
+      { status: 502 },
+      { status: 200, body: { messages: "no" } },
+      { status: 429 },
+      { status: 403 },
+      { status: 402 },
+      { status: 503 },
+    ]);
     for (const words of [
       "could not be reached",
       "could not be reached",
       "could not be reached",
       "many messages",
       "did not accept",
+      "comes with 24/7 Priority Support",
+      "not open now",
     ])
       await expect(service.chat("a", "en", message)).rejects.toThrow(words);
   });
 
-  test("over HTTP: only a proper message, for the signed-in person", async () => {
-    const { service, sent } = harness([{ status: 200, body: answer }], {
-      beforeActivation: true,
+  test("is shown only when BlackArk says that it is this customer's, asked every ten minutes", async () => {
+    await importTrial();
+    const priority = (chat?: string) => ({
+      status: 200,
+      body: {
+        offer: {
+          monthlyCents: 10000,
+          vat: "excluded",
+          scope: { el: "24/7", en: "24/7" },
+        },
+        plan: null,
+        buyUrl: "https://blackark.example/checkin/buy/",
+        ...(chat ? { chat } : {}),
+      },
     });
+    const clock = { now: Date.parse("2026-12-22T10:00:00Z") };
+    const { service, sent } = harness(
+      [
+        priority(),
+        priority("offered"),
+        priority("on"),
+        "unreachable",
+        priority("off"),
+      ],
+      { now: () => new Date(clock.now) },
+    );
+    const later = (minutes: number) => {
+      clock.now += minutes * 60_000;
+      return service.chatAvailable();
+    };
+    expect(await later(0)).toBe(false);
+    expect(await later(5)).toBe(false);
+    expect(sent.length).toBe(1);
+    expect(await later(5)).toBe(false);
+    expect(await later(10)).toBe(true);
+    // Not reachable: as it was, and not asked again at once.
+    expect(await later(10)).toBe(true);
+    expect(await later(0)).toBe(true);
+    expect(sent.length).toBe(4);
+    expect(await later(2)).toBe(false);
+    expect(sent.length).toBe(5);
+  });
+
+  test("over HTTP: only a proper message, for the signed-in person", async () => {
+    await importTrial();
+    const { service, sent } = harness([{ status: 200, body: answer }]);
     const app = supportRoutes(async (context, next) => {
       context.set("actor", { id: "user-1" } as never);
       await next();
@@ -664,6 +710,6 @@ describe("live chat with BlackArk (19 Dec 2026)", () => {
       ((await good.json()) as { chat: { messages: unknown[] } }).chat.messages
         .length,
     ).toBe(2);
-    expect(sent[0]?.body).toMatchObject({ customerId: "unverified", message });
+    expect(sent[0]?.body).toMatchObject({ customerId: "demo-shop", message });
   });
 });

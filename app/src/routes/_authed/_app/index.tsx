@@ -5,6 +5,7 @@ import { AgentCard } from "@/components/agents/agent-card";
 import { ArkAgentPortrait } from "@/components/brand/arkagent-portrait";
 import { Composer, toAgentOptions } from "@/components/channels/composer";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { LiveChatButton } from "@/components/settings/live-chat";
 import {
   Carousel,
   CarouselContent,
@@ -48,7 +49,9 @@ function RouteComponent() {
 
   return (
     <>
-      <SidebarToggleBar />
+      <SidebarToggleBar>
+        <LiveChatButton />
+      </SidebarToggleBar>
       <div className="flex-1 flex flex-col items-center justify-center w-full p-4 mt-8">
         <div className="flex flex-col items-center">
           {/* The company's character over the one prompt that starts everything, in its own light. */}

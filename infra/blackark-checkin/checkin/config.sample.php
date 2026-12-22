@@ -213,6 +213,9 @@ return [
     // Make it with: php -r 'echo bin2hex(random_bytes(32));'   Empty: Help & support answers 503
     // and the app keeps the request until it is set.
     'intake_secret' => '',
+    // The live chat for customers with 24/7 Priority Support (Amgad, 22 Dec 2026). true opens it,
+    // only once the support assistant is connected and its conditions are met; false closes it at once.
+    'chat_open' => false,
 
     // ---- The Control Board's audit copy (#149) ---------------------------------------------------
     // The secret the board signs its nightly audit batches with (checkin/audit-copy/), and this

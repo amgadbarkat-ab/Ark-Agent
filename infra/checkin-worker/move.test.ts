@@ -69,6 +69,16 @@ describe("moving the data", () => {
     expect(() => plan(column)).toThrow("Unknown column in installs: surprise.");
   });
 
+  test("a table that one earlier check-in made does not stop it", () => {
+    const source = onecom();
+    source.exec(
+      "CREATE TABLE chat_unverified (address_hash TEXT NOT NULL, install_id TEXT NOT NULL, at INTEGER NOT NULL)",
+    );
+    source.exec("INSERT INTO chat_unverified VALUES ('h', 'one', 1)");
+    expect(toSql(source)).not.toContain("chat_unverified");
+    expect(compare(source, load(toSql(source), true)).same).toBe(true);
+  });
+
   test("the way back: D1's data in a file the PHP reads", () => {
     const dir = mkdtempSync(join(tmpdir(), "move-"));
     const exported = join(dir, "export.sql");
@@ -144,8 +154,10 @@ describe("moving the data", () => {
         name: string;
       }[]
     ).map((row) => row.name);
+    // These two only an earlier or one.com's own check-in makes.
     for (const table of LEFT)
-      if (table !== "mail_nonces") expect(all).toContain(table);
+      if (table !== "mail_nonces" && table !== "chat_unverified")
+        expect(all).toContain(table);
     for (const kept of [
       "installs",
       "licenses",

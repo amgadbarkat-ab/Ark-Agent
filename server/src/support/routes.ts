@@ -6,6 +6,7 @@
  * - POST /requests   send it (kept and sent again later if BlackArk cannot be reached)
  * - GET  /replies    BlackArk's replies to the person's own requests (Gap 3); `available` false
  *                    when they cannot be fetched now
+ * - GET  /chat/available  whether the live chat is this customer's (24/7 Priority Support)
  * - GET  /chat       the person's live chat with BlackArk (?language=el or en)
  * - POST /chat       sends one message in it: an id made by the app, and the words
  * - GET  /priority   24/7 Priority Support: the offer, this customer's plan and BlackArk's buy page
@@ -120,6 +121,10 @@ export function supportRoutes(
       return { status: 409 as const, message: error.message };
     throw error;
   };
+
+  app.get("/chat/available", async (context) =>
+    context.json({ available: await service.chatAvailable() }),
+  );
 
   app.get("/chat", async (context) => {
     const language = chatLanguage.safeParse(context.req.query("language"));

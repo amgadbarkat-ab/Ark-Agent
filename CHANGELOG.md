@@ -28,12 +28,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Chat with BlackArk, inside the app (v0.1.78)
 
-- **Settings → Help & support → Chat with BlackArk,** for every customer. Write a message and read the answer in the same place. Close the window and come back whenever you like.
-- **People at BlackArk answer.** Outside business hours the app says when.
+- **Comes with 24/7 Priority Support.** A customer who pays for that add-on gets a chat icon at the top of the home screen, and Chat with BlackArk in Settings → Help & support. Other customers see that it is part of the add-on.
+- **BlackArk's AI assistant answers, day and night.** The app says that it is not a person, and marks its answers.
+- **A person answers where the assistant cannot.** The assistant hands the chat over, and a message with no answer for 10 minutes becomes an urgent support request by itself. BlackArk's answers show in the same chat.
 - **Before your first message the app says what goes to BlackArk:** your words, your language, the customer id, this computer's random id and the app version. Never your conversations, mail, files or keys. Only you see your chat, not your colleagues.
-- **A chat can become a support request,** and BlackArk's answers to it still show in the chat.
 - **Chats are deleted 1 week after they are closed.** The privacy notice lists the chat.
-- **For BlackArk:** the Control Board has a Live chat page. It is ready for a support bot, which is not switched on: people answer.
+- **Not open yet:** the chat stays hidden until BlackArk's assistant is connected and approved. Write to BlackArk works as before, for everyone.
+- **For BlackArk:** the Control Board's Live chat page shows every chat. Staff read it, close it or take it over as a support case. blackark.uk checks that 24/7 support is paid on every message, and one setting there (`chat_open`) opens and closes the chat.
 
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 

@@ -3,10 +3,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { LiveChatRow } from "@/components/settings/live-chat";
+import { LiveChatButton, LiveChatRow } from "@/components/settings/live-chat";
 import { queryClient } from "@/query-client";
 
-/** Chat with BlackArk (Amgad, 19 Dec 2026): write, see the answer, never lose or double a message. */
+/** Chat with BlackArk (Amgad, 19 and 22 Dec 2026), with 24/7 support: write, see the answer, never lose or double a message. */
 
 beforeAll(() => GlobalRegistrator.register());
 const originalFetch = global.fetch;
@@ -25,11 +25,14 @@ type Message = { id: string; at: string; from: string; text: string };
 
 /** The app server: keeps one message per id, and fails the next `lost` sends after taking them. */
 function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
-  const state = { messages, lost: 0, sent: [] as string[] };
+  const state = { messages, lost: 0, sent: [] as string[], asked: 0, on: true };
   const taken = new Set<string>();
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/api/support/chat/available"))
+      return Response.json({ available: state.on });
     if (!String(input).includes("/api/support/chat"))
       return new Response(null, { status: 404 });
+    state.asked += 1;
     if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       state.sent.push(body.id);
@@ -55,8 +58,6 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
     }
     return Response.json({
       chat: {
-        open: true,
-        assistant: false,
         status: state.messages.length ? "open" : "none",
         caseNumber: null,
         messages: [...state.messages],
@@ -74,7 +75,9 @@ async function open() {
     </QueryClientProvider>,
   );
   const user = userEvent.setup({ document });
-  await user.click(screen.getByRole("button", { name: /Chat with BlackArk/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Chat with BlackArk/ }, SLOW),
+  );
   await screen.findByLabelText("Your message", {}, SLOW);
   return { screen, user };
 }
@@ -114,7 +117,7 @@ test("a lost answer keeps the words, and sending again is the same message", asy
   expect(server.messages.length).toBe(1);
 });
 
-test("answers say whether the assistant or BlackArk wrote them, and are text, never HTML", async () => {
+test("answers say whether the AI assistant or a person wrote them, and are text, never HTML", async () => {
   serve(
     [
       { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
@@ -126,17 +129,16 @@ test("answers say whether the assistant or BlackArk wrote them, and are text, ne
       },
       { id: "r3", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
     ],
-    { caseNumber: 12, status: "closed", open: false },
+    { caseNumber: 12, status: "closed" },
   );
   const { screen } = await open();
   expect(
-    await screen.findByText(/BlackArk's automated assistant ·/, {}, SLOW),
+    await screen.findByText(/BlackArk's AI assistant ·/, {}, SLOW),
   ).toBeTruthy();
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
-  expect(screen.getByText(/This is now case #12/)).toBeTruthy();
-  expect(screen.getByText(/BlackArk closed this chat/)).toBeTruthy();
-  expect(screen.getByText(/Monday to Friday, 09:00 to 18:00/)).toBeTruthy();
+  expect(screen.getByText(/case #12. A person at BlackArk/)).toBeTruthy();
+  expect(screen.getByText(/This chat is closed/)).toBeTruthy();
 });
 
 test("the row says when BlackArk answered", async () => {
@@ -152,16 +154,47 @@ test("the row says when BlackArk answered", async () => {
   expect(await screen.findByText(/BlackArk answered/, {}, SLOW)).toBeTruthy();
 });
 
-test("the automated assistant is named only when it may answer", async () => {
+test("before the first message it says that an AI assistant answers, not a person", async () => {
   serve();
-  const first = await open();
-  expect(first.screen.getByText(/^BlackArk answers here/)).toBeTruthy();
-  expect(first.screen.queryByText(/automated/)).toBeNull();
-  cleanup();
-  queryClient.clear();
-  serve([], { assistant: true });
   const { screen } = await open();
   expect(
-    await screen.findByText(/automated assistant or a person/, {}, SLOW),
+    screen.getByText(/AI assistant answers here.*not a person/),
   ).toBeTruthy();
+});
+
+test("without 24/7 support neither the row nor the home button is there, and no chat is asked for", async () => {
+  const server = serve();
+  server.on = false;
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatRow />
+      <LiveChatButton />
+    </QueryClientProvider>,
+  );
+  await waitFor(
+    () =>
+      expect(
+        queryClient.getQueryData<boolean>(["support", "chat-available"]),
+      ).toBe(false),
+    SLOW,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(server.asked).toBe(0);
+});
+
+test("the home button opens the chat, and asks for nothing until then", async () => {
+  const server = serve();
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatButton />
+    </QueryClientProvider>,
+  );
+  const button = await screen.findByRole(
+    "button",
+    { name: "Chat with BlackArk" },
+    SLOW,
+  );
+  expect(server.asked).toBe(0);
+  await userEvent.setup({ document }).click(button);
+  expect(await screen.findByLabelText("Your message", {}, SLOW)).toBeTruthy();
 });

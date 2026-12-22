@@ -86,6 +86,13 @@ export function PrioritySupportSection() {
                     {data.offer.scope.en}
                   </span>
                 ) : null}
+                {data.chat === "offered" ? (
+                  <span className="mt-2 block">
+                    {t(
+                      "It comes with a chat inside the app: BlackArk's AI assistant answers day and night, and a person where it cannot.",
+                    )}
+                  </span>
+                ) : null}
               </ItemDescription>
             </ItemContent>
           </Item>

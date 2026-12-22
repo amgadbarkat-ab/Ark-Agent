@@ -96,7 +96,6 @@ function HelpPage() {
         ) : (
           <PageRows>
             <LiveChatRow />
-            <Separator />
             <Item
               render={<button onClick={() => setWriting(true)} type="button" />}
               size="sm"

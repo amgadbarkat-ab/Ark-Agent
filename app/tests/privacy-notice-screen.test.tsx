@@ -47,7 +47,10 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).toContain(
     "Train your agents: while the training runs, and for 1 week after it ends",
   );
-  expect(text).toContain("Chat with BlackArk, only when you write in it");
+  expect(text).toContain(
+    "Chat with BlackArk, part of 24/7 Priority Support, only when you write in it",
+  );
+  expect(text).toContain("BlackArk's AI assistant reads your messages");
   expect(text).toContain(
     "Chat with BlackArk: until 1 week after the chat is closed",
   );
