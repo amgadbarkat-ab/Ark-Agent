@@ -31,6 +31,12 @@ on:
         required: false
         default: ""
         type: string
+      # The same for the release's container-images.json, the list of images the apps run.
+      images_sha256:
+        description: SHA-256 of the release's container-images.json, for release builds
+        required: false
+        default: ""
+        type: string
     secrets:
       OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET:
         required: false
@@ -175,13 +181,15 @@ jobs:
         working-directory: desktop
       # A release build without its source fingerprint would quietly be an unlocked app
       # (v0.1.70 review, M3): it stops here instead.
-      - name: A release build carries its source fingerprint
+      - name: A release build carries its fingerprints
         if: inputs.channel == 'release'
         shell: bash
         env:
           SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          IMAGES_SHA256: ${{ inputs.images_sha256 }}
         run: |
           [[ "$SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::release build without source_sha256"; exit 1; }
+          [[ "$IMAGES_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::release build without images_sha256"; exit 1; }
       - run: bun run tauri build --config src-tauri/tauri.build-version.conf.json $EXTRA_CONFIG
         shell: bash
         working-directory: desktop
@@ -192,6 +200,7 @@ jobs:
           # download from there and the repository is private. Unset builds fall back to GitHub.
           ARK_RELEASE_BASE_URL: ${{ vars.ARK_RELEASE_BASE_URL }}
           ARK_SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          ARK_IMAGES_SHA256: ${{ inputs.images_sha256 }}
           OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_ID }}
           OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET: ${{ secrets.OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET }}
           OPENBOT_GOOGLE_MODEL_OAUTH_QUOTA_PROJECT: ${{ vars.OPENBOT_GOOGLE_MODEL_OAUTH_QUOTA_PROJECT }}

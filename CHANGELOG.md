@@ -8,6 +8,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Tighter checks on what the app runs and on licences (v0.1.78 security fixes, 22 Dec 2026)
+
+- **The app starts ArkAgent's own container images only as its release published them.** Each release build now carries the fingerprint of its release's image list, next to the one it already carries for its source. It checks the list when it downloads it, before every start and each time it reads it, and downloads it again if it differs. Only images in ArkAgent's own registry, named by digest, are accepted.
+- **BlackArk's licence signer checks who is asking before anything else,** answers its health check without touching its records, and counts licences signed by hand apart from those re-signed automatically, with lower daily limits.
+- **A licence that was re-signed automatically follows its subscription:** once the subscription ends, it is neither signed again nor confirmed.
+- **Licences signed with the old key** keep renewing onto the new key.
+- **blackark.uk** refuses copies, backups and archives of its own files, checks every part of what the signer returns, and answers a repeated check-in sooner.
+- **A release's files cannot be replaced once its installers are out:** running the whole release again now stops instead, because those installers accept only the files they were built with.
+- **For BlackArk:** deploy the licence signer first, then upload the check-in the same day.
+
 ### Security: two library updates (22 Dec 2026)
 
 - **The library that reads HTML inside chat messages moves to its fixed version** (parse5 8.1, through hast-util-raw 9.2 and hast-util-from-html 2.1). A specially made message could have used up the app window's processor time. Nothing could be read or changed through it, and messages look the same as before.

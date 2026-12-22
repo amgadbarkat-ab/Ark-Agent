@@ -24,9 +24,9 @@
  * ark_sign_confirmation, ark_sign_addons) and the app reads (shared/activation.ts,
  * server/src/trial/activation.ts).
  */
+import { boardAllowed, callerRefusal } from "./caller";
 import {
   base64UrlToText,
-  hmacHex,
   type SigningKey,
   sameSecret,
   signedBy,
@@ -59,6 +59,8 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 /** How long Stripe's word on a subscription is kept for a confirmation or an add-on grant. */
 const STRIPE_CACHE_MS = 10 * 60_000;
+/** When every licence of the old key has had time to be signed again, unless OLD_KEY_OPEN_UNTIL says. */
+const OLD_KEY_SETTLED = Date.UTC(2027, 0, 15);
 /** Confirmations and add-on grants are kept in the record this long; licences for good. */
 const ROUTINE_KEPT_MS = 90 * DAY;
 
@@ -79,6 +81,13 @@ function count(text: string | undefined, fallback: number): number {
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
+function refusal(error: Refused): Response {
+  return json(error.status, {
+    error: error.message,
+    ...(error.code ? { code: error.code } : {}),
+  });
+}
+
 type Row = {
   kind: "licence" | "confirm" | "addons";
   path: "stripe" | "admin" | "licence";
@@ -97,10 +106,19 @@ class Refused extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** For blackark.uk to tell refusals apart; most need none. */
+    readonly code?: "no_subscription" | "no_plan" | "daily_limit",
   ) {
     super(message);
   }
 }
+
+/**
+ * What blackark.uk's check-in calls itself when it asks by the admin path with nobody at the board
+ * behind it (lib.php ark_licence_evidence): counted and checked apart from a person's word.
+ */
+const automatic = (actor: string | null | undefined) =>
+  actor === "blackark.uk" || Boolean(actor?.startsWith("blackark.uk "));
 
 export function createSigner(options: {
   sql: SqlStorage;
@@ -147,6 +165,9 @@ export function createSigner(options: {
     return signingKey;
   };
 
+  const settled = Date.parse(env.OLD_KEY_OPEN_UNTIL ?? "");
+  const oldKeySettled = Number.isFinite(settled) ? settled : OLD_KEY_SETTLED;
+
   const legacyKeys = (env.LEGACY_PUBLIC_KEYS ?? "")
     .split(/[\s,]+/)
     .filter(Boolean);
@@ -162,13 +183,21 @@ export function createSigner(options: {
     const at = now();
     let over = false;
     if (row.path === "admin") {
-      const [found] = sql
-        .exec<{ n: number }>(
-          "SELECT COUNT(*) AS n FROM signings WHERE path = 'admin' AND at > ? AND outcome IN ('signed', 'pending')",
+      // Two counts: what the board's people ask for, and what the check-in re-signs by itself, so
+      // neither can use up the other's day.
+      const own = automatic(row.actor);
+      const today = sql
+        .exec<{ actor: string | null }>(
+          "SELECT actor FROM signings WHERE path = 'admin' AND at > ? AND outcome IN ('signed', 'pending')",
           at - DAY,
         )
-        .toArray();
-      over = (found?.n ?? 0) >= count(env.LIMIT_ADMIN_PER_DAY, 20);
+        .toArray()
+        .filter((one) => automatic(one.actor) === own);
+      over =
+        today.length >=
+        (own
+          ? count(env.LIMIT_RESIGN_PER_DAY, 10)
+          : count(env.LIMIT_ADMIN_PER_DAY, 5));
     } else {
       const routine = row.kind !== "licence";
       const [found] = sql
@@ -210,6 +239,12 @@ export function createSigner(options: {
       sql.exec(
         "DELETE FROM signings WHERE kind != 'licence' AND at < ?",
         at - ROUTINE_KEPT_MS,
+      );
+    if (over && row.path === "admin")
+      throw new Refused(
+        429,
+        "The day's limit of licences signed by hand is reached.",
+        "daily_limit",
       );
     if (over) throw new Refused(429, "Too many requests for this customer.");
     return id;
@@ -256,6 +291,7 @@ export function createSigner(options: {
       if (hit) return JSON.parse(hit.body) as Subscription | null;
     }
     const found = await stripe().subscription(id);
+    sql.exec("DELETE FROM stripe_cache WHERE at < ?", now() - DAY);
     sql.exec(
       "INSERT INTO stripe_cache (id, at, body) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at, body = excluded.body",
       id,
@@ -280,7 +316,12 @@ export function createSigner(options: {
     if (typeof id !== "string" || !id.startsWith("sub_"))
       throw new Refused(403, "No Stripe subscription named.");
     const sub = await subscription(id, cached);
-    if (!sub) throw new Refused(403, "Stripe has no such subscription.");
+    if (!sub)
+      throw new Refused(
+        403,
+        "Stripe has no such subscription.",
+        "no_subscription",
+      );
     if (!states.includes(sub.status))
       throw new Refused(403, `The subscription is ${sub.status || "unknown"}.`);
     const proof = sub.metadataCustomer ? null : await session(sessionId);
@@ -419,7 +460,7 @@ export function createSigner(options: {
       );
       const paid = bought(sub, prices);
       if (paid.plan === null)
-        throw new Refused(403, "The subscription pays for no plan.");
+        throw new Refused(403, "The subscription pays for no plan.", "no_plan");
       if (paid.plan !== ask.plan)
         throw new Refused(403, "Another plan is paid for.");
       if (paid.seats !== ask.seats)
@@ -468,10 +509,10 @@ export function createSigner(options: {
       throw new Refused(403, "Not a licence key.");
     const signer = await key();
     const trusted = [...(signer ? [signer.publicKey] : []), ...legacyKeys];
-    let ok = false;
+    let by: string | null = null;
     for (const one of trusted)
-      if (await signedBy(one, payload, signature)) ok = true;
-    if (!ok) throw new Refused(403, "The licence key is not BlackArk's.");
+      if (await signedBy(one, payload, signature)) by ??= one;
+    if (!by) throw new Refused(403, "The licence key is not BlackArk's.");
     let code: Record<string, unknown>;
     try {
       code = JSON.parse(base64UrlToText(payload) ?? "") as Record<
@@ -485,7 +526,7 @@ export function createSigner(options: {
       throw new Refused(403, "The licence key is not this customer's.");
     const until = Date.parse(String(code.validUntil));
     if (!(until > now())) throw new Refused(403, "The licence key has ended.");
-    return { nonce: String(code.nonce ?? "") };
+    return { nonce: String(code.nonce ?? ""), own: by === signer?.publicKey };
   }
 
   async function confirm(body: Record<string, unknown>) {
@@ -498,22 +539,34 @@ export function createSigner(options: {
       const held = await heldLicence(body.licence, customer);
       // The subscription behind a licence this Worker signed is its own record's, whatever is asked.
       const [ours] = sql
-        .exec<{ subscription: string | null; path: string }>(
-          "SELECT subscription, path FROM signings WHERE licence_nonce = ? AND kind = 'licence' AND outcome = 'signed' LIMIT 1",
+        .exec<{
+          subscription: string | null;
+          path: string;
+          actor: string | null;
+        }>(
+          "SELECT subscription, path, actor FROM signings WHERE licence_nonce = ? AND kind = 'licence' AND outcome = 'signed' LIMIT 1",
           held.nonce,
         )
         .toArray();
+      // Signed by hand: a person's word stands on its own. One the check-in re-signed by itself is
+      // still the subscription's, so Stripe is asked below.
+      const byHand = ours?.path === "admin" && !automatic(ours.actor);
       const behind = ours
-        ? ours.path === "stripe"
-          ? ours.subscription
-          : null
+        ? byHand
+          ? null
+          : ours.subscription
         : typeof body.subscriptionId === "string"
           ? body.subscriptionId
           : null;
       if (behind?.startsWith("sub_")) {
         if (ours) {
           const sub = await subscription(behind, true);
-          if (!sub || !["active", "past_due"].includes(sub.status))
+          // Re-signed because Stripe has no such subscription: that is no reason to stop it now.
+          const unknown = !sub && ours.path === "admin";
+          if (
+            !unknown &&
+            (!sub || !["active", "past_due"].includes(sub.status))
+          )
             throw new Refused(403, "The subscription is no longer paid.");
         } else
           await standing(
@@ -523,7 +576,14 @@ export function createSigner(options: {
             body.sessionId,
             true,
           );
-      }
+      } else if (!ours && !held.own && now() >= oldKeySettled)
+        // An old key's licence with no record here and no subscription: blackark.uk re-signs it first
+        // (renew/), and the confirmation is for that one. While the change-over runs, one that is
+        // still waiting its turn keeps its confirmations.
+        throw new Refused(
+          403,
+          "This old licence has to be signed again first.",
+        );
       sql.exec(
         "UPDATE signings SET subscription = ? WHERE id = ?",
         behind ?? null,
@@ -596,7 +656,7 @@ export function createSigner(options: {
         finish(id, error.status >= 500 ? "error" : "refused", {
           why: error.message,
         });
-        return json(error.status, { error: error.message });
+        return refusal(error);
       }
       if (error instanceof StripeUnreachable) {
         finish(id, "error", { why: error.message });
@@ -633,20 +693,9 @@ export function createSigner(options: {
         error: "The signer is not set up. Nothing was signed.",
       });
     const body = await request.text();
-    const time = request.headers.get("x-ark-time") ?? "";
+    const why = await callerRefusal(request.headers, body, env, now());
+    if (why) return json(403, { error: why });
     const nonce = request.headers.get("x-ark-nonce") ?? "";
-    const signature = request.headers.get("x-ark-signature") ?? "";
-    if (
-      !/^\d{1,12}$/.test(time) ||
-      !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) ||
-      !(await sameSecret(
-        await hmacHex(secret, `${time}.${nonce}.${body}`),
-        signature,
-      ))
-    )
-      return json(403, { error: "Bad signature." });
-    if (Math.abs(now() / 1000 - Number(time)) > 300)
-      return json(403, { error: "Stale request." });
     sql.exec("DELETE FROM caller_nonces WHERE at < ?", now() - 15 * 60_000);
     const [seen] = sql
       .exec("SELECT 1 FROM caller_nonces WHERE nonce = ?", nonce)
@@ -675,25 +724,12 @@ export function createSigner(options: {
       if (parsed.kind === "addons") return await addons(parsed);
       return json(400, { error: "Unknown kind." });
     } catch (error) {
-      if (error instanceof Refused)
-        return json(error.status, { error: error.message });
+      if (error instanceof Refused) return refusal(error);
       throw error;
     }
   }
 
   // ---- The Control Board's read-only list -----------------------------------------------------
-
-  async function boardAllowed(request: Request): Promise<boolean> {
-    const header = request.headers.get("authorization") ?? "";
-    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    const board = env.BOARD_TOKEN?.trim() ?? "";
-    if (!token || board.length < 32) return false;
-    // A board token set to a token that signs would let the board sign: it opens nothing.
-    for (const other of [env.ADMIN_TOKEN, env.CALLER_SECRET])
-      if (other?.trim() && (await sameSecret(board, other.trim())))
-        return false;
-    return sameSecret(token, board);
-  }
 
   async function board(): Promise<Response> {
     const signer = await key();
@@ -748,16 +784,9 @@ export function createSigner(options: {
       const path = new URL(request.url).pathname;
       if (path === "/sign" && request.method === "POST") return sign(request);
       if (path === "/board/signings" && request.method === "GET")
-        return (await boardAllowed(request))
+        return (await boardAllowed(request.headers, env))
           ? board()
           : new Response("Not found.", { status: 404 });
-      if (path === "/health" && request.method === "GET") {
-        const signer = await key();
-        return json(200, {
-          ok: signer !== null,
-          publicKey: signer?.publicKey ?? null,
-        });
-      }
       return new Response("Not found.", { status: 404 });
     },
   };

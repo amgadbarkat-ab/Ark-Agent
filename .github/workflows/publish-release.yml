@@ -425,6 +425,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       source_sha256: ${{ steps.publish.outputs.source_sha256 }}
+      images_sha256: ${{ steps.publish.outputs.images_sha256 }}
     permissions:
       contents: write
     steps:
@@ -534,12 +535,28 @@ jobs:
           # Its fingerprint goes into the desktop apps built next, which run only this file
           # (desktop/src-tauri/src/source_lock.rs; Amgad, 8 Dec 2026).
           echo "source_sha256=$(sha256sum source.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # And the image list's, for the same reason: the apps start only the images it names.
+          echo "images_sha256=$(sha256sum container-images.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar tzf source.tar.gz > source-listing.txt
           grep -qx "ark-${VERSION}/app/dist/index.html" source-listing.txt
           grep -qx "ark-${VERSION}/app/dist/.openbot-prebuilt" source-listing.txt
           jq -n --arg tag "$VERSION" '{tag_name: $tag}' > latest.json
 
           if gh release view "$VERSION" >/dev/null 2>&1; then
+            # Installers already on the release accept only the two files they were built with, so
+            # those are never replaced by others (Security Engineer, 22 Dec 2026).
+            # The names are read on their own first: a call that fails stops the job here.
+            gh release view "$VERSION" --json assets --jq '.assets[].name' > attached.txt
+            if grep -qE '\.(exe|dmg|AppImage|deb|rpm)$' attached.txt; then
+              mkdir -p published
+              gh release download "$VERSION" --dir published --pattern container-images.json --pattern source.tar.gz
+              for file in container-images.json source.tar.gz; do
+                if ! cmp -s "$file" "published/$file"; then
+                  echo "::error::$VERSION already has installers built for another $file. Release a new version, or re-run only the failed jobs."
+                  exit 1
+                fi
+              done
+            fi
             gh release edit "$VERSION" --title "$VERSION" --notes-file notes.md
             gh release upload "$VERSION" container-images.json source.tar.gz latest.json --clobber
           else
@@ -561,6 +578,7 @@ jobs:
       channel: release
       # The release's own source.tar.gz: the apps run only that file (source_lock.rs).
       source_sha256: ${{ needs.github-release.outputs.source_sha256 }}
+      images_sha256: ${{ needs.github-release.outputs.images_sha256 }}
     permissions:
       contents: read
     secrets:

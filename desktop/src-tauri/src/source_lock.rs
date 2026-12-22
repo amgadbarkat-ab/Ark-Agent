@@ -9,6 +9,9 @@
 //!   the deployment takes from it is compared with what is on disk. A file that differs is put back
 //!   from the archive before anything runs.
 //!
+//! It carries a second fingerprint for the release's `container-images.json`, the list of container
+//! images it runs (`ARK_IMAGES_SHA256`; v0.1.78): the list is kept and read only when it matches.
+//!
 //! A build without the fingerprint (a developer's machine, a branch build in CI) is not locked and
 //! behaves as before.
 
@@ -19,6 +22,11 @@ use sha2::{Digest, Sha256};
 /// The fingerprint this build carries, when it is a release build.
 pub fn built_in() -> Option<&'static str> {
     fingerprint_from(option_env!("ARK_SOURCE_SHA256"))
+}
+
+/// The fingerprint of the release's image list, when this is a release build.
+pub fn images_built_in() -> Option<&'static str> {
+    fingerprint_from(option_env!("ARK_IMAGES_SHA256"))
 }
 
 fn fingerprint_from(value: Option<&'static str>) -> Option<&'static str> {
