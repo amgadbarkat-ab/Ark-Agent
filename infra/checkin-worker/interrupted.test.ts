@@ -125,7 +125,11 @@ describe("an automatic top-up", () => {
         } as never,
       );
       expect(response.status).toBe(200);
-      await new Promise((done) => setTimeout(done, 50));
+      // What goes on after the relay has its answer; at most a second, for a Stripe that never answers.
+      await Promise.race([
+        Promise.allSettled(later.splice(0)),
+        new Promise((done) => setTimeout(done, 1000)),
+      ]);
     };
     const made = (path: string) =>
       asked.filter((one) => one.path === path && one.method === "POST");
