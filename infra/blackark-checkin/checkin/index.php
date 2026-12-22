@@ -210,4 +210,11 @@ if ($signedProfileText !== null) {
     }
 }
 
+// Records past their time (task #24): at most once an hour, never in the way of the check-in.
+try {
+    ark_retention_sweep($db ?? ark_db());
+} catch (Throwable $error) {
+    error_log('ark-retention: ' . $error->getMessage());
+}
+
 http_response_code(204);

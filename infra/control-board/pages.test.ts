@@ -128,6 +128,23 @@ describe("Overview", () => {
     }
   });
 
+  test("warns when payments stopped half-way at blackark.uk", async () => {
+    const { t, browser } = await signedIn();
+    expect((await browser.get("/")).text).not.toContain("stopped half-way");
+    t.sources.unfinished = { stripeEvents: 2, topups: 0 };
+    await t.refresh();
+    const page = (await browser.get("/")).text;
+    expect(page).toContain(
+      "Payment messages from Stripe that stopped half-way: 2.",
+    );
+    expect(page).not.toContain("Automatic phone top-ups that stopped");
+    t.sources.unfinished = { stripeEvents: 0, topups: 1 };
+    await t.refresh();
+    expect((await browser.get("/")).text).toContain(
+      "Automatic phone top-ups that stopped half-way: 1.",
+    );
+  });
+
   test("warns when the export itself was made more than a day ago", async () => {
     const { t, browser } = await signedIn();
     t.sources.exportAgeMs = 2 * 86_400_000;

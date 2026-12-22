@@ -77,6 +77,9 @@ const PAID: Invoice = {
   amount_paid: 14000,
 };
 
+/** While set, what the forwarder answers in place of blackark.uk's own signed answer. */
+let unsigned: { status: number; body: string } | null = null;
+
 function fakes(
   invoice: Invoice = PAID,
   blackarkLogs = true,
@@ -93,6 +96,8 @@ function fakes(
     sent.push({ url, method: init?.method ?? "GET", body, headers });
     if (url === BLACKARK) {
       const request = JSON.parse(body) as { action: string };
+      if (unsigned && request.action !== "customer")
+        return new Response(unsigned.body, { status: unsigned.status });
       const answer = JSON.stringify(
         request.action === "customer"
           ? DETAIL
@@ -206,6 +211,31 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
       customerId: "demo-shop",
     });
     expect(read?.headers.get("x-ark-signature")).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("an answer that was lost is not called undone; only a pause is", async () => {
+    const { browser } = await setup();
+    const credit = async () => {
+      const done = await act(browser, {
+        action: "blackark.phone.credit",
+        euros: "5",
+        note: "Goodwill",
+      });
+      const page = done.location ? await browser.get(done.location) : done;
+      return page.text;
+    };
+    try {
+      unsigned = { status: 503, body: '{"error":"Updating.","paused":true}' };
+      expect(await credit()).toContain("Nothing was changed");
+      for (const status of [502, 503]) {
+        unsigned = { status, body: '{"error":"No answer."}' };
+        const text = await credit();
+        expect(text).toContain("It may have been done");
+        expect(text).not.toContain("Nothing was changed");
+      }
+    } finally {
+      unsigned = null;
+    }
   });
 
   test("support staff see the record but no action, and cannot post one", async () => {

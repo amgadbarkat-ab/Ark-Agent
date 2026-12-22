@@ -30,6 +30,8 @@
 
 declare(strict_types=1);
 define('ARK_CHECKIN', true);
+// The board's off-site copy stays with this provider after Move 2 (forward.php).
+define('ARK_STAYS_HERE', true);
 require dirname(__DIR__) . '/lib.php';
 
 header('Content-Type: application/json; charset=utf-8');

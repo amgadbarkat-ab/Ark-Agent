@@ -218,6 +218,10 @@ export const EL: Record<string, string> = {
   "No check-in data yet.": "Δεν υπάρχουν ακόμη στοιχεία check-in.",
   "The check-in data is more than a day old: last updated {time}.":
     "Τα στοιχεία check-in είναι παλαιότερα από μία ημέρα: τελευταία ενημέρωση {time}.",
+  "Payment messages from Stripe that stopped half-way: {count}. Look for failed webhook events in Stripe and send them again.":
+    "Μηνύματα πληρωμής από το Stripe που σταμάτησαν στη μέση: {count}. Δείτε στο Stripe τα συμβάντα webhook που απέτυχαν και στείλτε τα ξανά.",
+  "Automatic phone top-ups that stopped half-way: {count}. Look at the customer's invoices in Stripe before you add any credit by hand.":
+    "Αυτόματες ανανεώσεις χρόνου τηλεφώνου που σταμάτησαν στη μέση: {count}. Δείτε τα τιμολόγια του πελάτη στο Stripe πριν προσθέσετε υπόλοιπο με το χέρι.",
   "Last updated": "Τελευταία ενημέρωση",
   Installs: "Εγκαταστάσεις",
   Install: "Εγκατάσταση",

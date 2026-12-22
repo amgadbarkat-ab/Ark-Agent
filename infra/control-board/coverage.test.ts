@@ -38,6 +38,15 @@ function phpFiles(dir: string): string[] {
 const php = phpFiles(checkin)
   .map((path) => readFileSync(path, "utf8"))
   .join("\n");
+/** The tables only its Cloudflare Worker has (Move 2). */
+const migrations = join(import.meta.dir, "..", "checkin-worker", "migrations");
+const workerTables = readdirSync(migrations)
+  .flatMap((file) => [
+    ...readFileSync(join(migrations, file), "utf8").matchAll(
+      /CREATE TABLE IF NOT EXISTS ([a-z_]+)/g,
+    ),
+  ])
+  .map((match) => match[1] as string);
 
 const found = (pattern: RegExp) =>
   [
@@ -71,6 +80,8 @@ function check(
 describe("the Control Board covers everything (Amgad, 4 Dec 2026)", () => {
   test("every blackark.uk table", () => {
     check("table", found(/CREATE TABLE IF NOT EXISTS ([a-z_]+)/g), TABLES);
+    expect(workerTables).toContain("stripe_events_open");
+    check("Worker table", workerTables, TABLES);
   });
 
   test("every kind of order the buy page opens", () => {

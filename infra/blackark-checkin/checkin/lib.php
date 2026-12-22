@@ -42,6 +42,12 @@ function ark_config(string $key, $default = null)
     return array_key_exists($key, $CONFIG) ? $CONFIG[$key] : $default;
 }
 
+// Move 2 (27 Dec 2026): with `forward_to` set, the answer is the Cloudflare Worker's (forward.php).
+if ((string) ark_config('forward_to', '') !== '' && !defined('ARK_STAYS_HERE')) {
+    require __DIR__ . '/forward.php';
+    ark_forward((string) ark_config('forward_to'), (string) ark_config('forward_secret', ''));
+}
+
 function ark_db(): PDO
 {
     static $pdo = null;
@@ -1179,32 +1185,45 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         return;
     }
     $customer = (string) $row['stripe_customer'];
-    $item = ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'price' => $block]);
-    $invoice = is_array($item) && isset($item['id']) ? ark_stripe_api('/v1/invoices', array_merge([
+    // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
+    // Stripe, and a draft left behind is never charged.
+    $invoice = ark_stripe_api('/v1/invoices', array_merge([
         'customer' => $customer,
         'subscription' => $subscription,
-        'pending_invoice_items_behavior' => 'include',
+        'pending_invoice_items_behavior' => 'exclude',
+        'auto_advance' => 'false',
         'collection_method' => 'charge_automatically',
         'metadata' => ['kind' => 'phone_topup', 'customer_id' => $customerId, 'phone_blocks' => '1'],
-    ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
+    ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : []));
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
-    if (preg_match('/^in_[A-Za-z0-9_]+$/', $id) !== 1) {
-        $itemId = is_array($item) ? (string) ($item['id'] ?? '') : '';
-        if (preg_match('/^ii_[A-Za-z0-9_]+$/', $itemId) === 1) {
-            // Left pending, it would be charged with the next subscription invoice, and never credited.
-            ark_stripe_api('/v1/invoiceitems/' . $itemId, [], 'DELETE');
-        }
-        $reason = ark_stripe_failure(is_array($item) && isset($item['id']) ? $invoice : $item);
+    $draft = preg_match('/^in_[A-Za-z0-9_]+$/', $id) === 1;
+    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'invoice' => $id, 'price' => $block]) : null;
+    $added = is_array($item) && isset($item['id']);
+    $final = $added ? ark_stripe_api('/v1/invoices/' . $id . '/finalize', []) : null;
+    if (!is_array($final) || !isset($final['id'])) {
+        $reason = ark_stripe_failure($added ? $final : ($draft ? $item : $invoice));
         error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created: ' . $reason);
-        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
-            ->execute([ark_now(), $reason, $customerId]);
+        // Tried again at the next low point, unless the invoice may be a real one by now: its deletion
+        // is only taken for a draft.
+        // The block goes first: it must not wait at Stripe for the customer's next invoice.
+        $taken = $added ? ark_stripe_api('/v1/invoiceitems/' . rawurlencode((string) $item['id']), [], 'DELETE') : null;
+        $gone = $draft ? ark_stripe_api('/v1/invoices/' . $id, [], 'DELETE') : null;
+        $again = !$added || ($taken['deleted'] ?? false) === true || ($gone['deleted'] ?? false) === true;
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = CASE WHEN ? THEN NULL ELSE auto_topup_at END, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([$again ? 1 : 0, ark_now(), $reason, $customerId]);
         ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
         return;
     }
     $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
         ->execute([$customerId]);
-    ark_stripe_api('/v1/invoices/' . $id . '/finalize', []);
-    ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
+    $paid = ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
+    if (is_array($paid) && !isset($paid['id'])) {
+        // The card was refused: shown on the board, and not tried again on every call. The next block
+        // the customer pays switches automatic top-ups on again.
+        $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([ark_now(), ark_stripe_failure($paid), $customerId]);
+        ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
+    }
 }
 
 /** Why a Stripe call did not give what was asked, in Stripe's own code and words, for the board. */
@@ -2167,4 +2186,162 @@ function ark_action_log(PDO $db, string $actor, string $action, string $target, 
     )');
     $db->prepare('INSERT INTO board_actions (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)')
         ->execute([time(), $actor, $action, $target, json_encode($detail, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)]);
+}
+
+/**
+ * Deleting what blackark.uk no longer needs (task #24; Security Engineer P-b): records are kept for 1
+ * week after a customer's service ends, phone records included, then deleted, as the privacy notice
+ * says (docs/legal/privacy-notice.md). The Cloudflare Worker does the same (infra/checkin-worker,
+ * retention.ts); test.sh checks both. Run at most once an hour, after a stored check-in.
+ *
+ * 1. Limits and nonces after their hour, day or 15 minutes; pending trial codes after a day; self-serve
+ *    trials 2 years after they end (the one-trial rule).
+ * 2. A cancelled 24/7 support plan or private server order 1 week after it was cancelled.
+ * 3. A customer's phone records (balance, calls, meter events, numbers, the in-app add-on) 1 week
+ *    after the phone line ends: the latest of the add-on's end, the end of every licence carrying
+ *    phone, each number's cancellation, the last check-in of an install with a phone line and the
+ *    last movement on the balance. Never while prepaid money is left on the balance.
+ * 4. A customer's check-ins, the licences seen at them, and the team and sub-profile records 1 week
+ *    after the customer's service ends (every trial and licence end, every check-in, anything that
+ *    still runs). Licence rows and the phone ledger's credits stay: they are the payment record.
+ */
+const ARK_KEEP_AFTER_END = 7 * 86400;
+
+function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
+{
+    $now = time();
+    $db->exec('CREATE TABLE IF NOT EXISTS maintenance (name TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+    if ($onlyIfDue) {
+        $last = $db->query("SELECT at FROM maintenance WHERE name = 'retention'")->fetchColumn();
+        if ($last !== false && $now - (int) $last < 3600) {
+            return;
+        }
+    }
+    $db->prepare("INSERT INTO maintenance (name, at) VALUES ('retention', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at")
+        ->execute([$now]);
+    $tables = array_flip($db->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(PDO::FETCH_COLUMN));
+    $cutoff = $now - ARK_KEEP_AFTER_END;
+    $sweeps = [
+        ['request_log', 'at < ?', $now - 3600], ['renew_requests', 'at < ?', $now - 3600],
+        ['servers_requests', 'at < ?', $now - 3600], ['priority_requests', 'at < ?', $now - 3600],
+        ['team_requests', 'at < ?', $now - 3600], ['support_reply_reads', 'at < ?', $now - 3600],
+        ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400],
+        ['team_changes', 'at < ?', $now - 86400], ['login_failures', 'at < ?', $now - 900],
+        ['export_nonces', 'at < ?', $now - 900], ['board_nonces', 'at < ?', $now - 900],
+        ['audit_copy_nonces', 'at < ?', $now - 900], ['selfserve_pending', 'day_from < ?', $now - 86400],
+        ['selfserve_trials', 'until < ?', $now - 730 * 86400],
+        ['support_plans', "status = 'cancelled' AND updated_at < ?", $cutoff],
+        ['private_servers', "status = 'cancelled' AND updated_at < ?", $cutoff],
+    ];
+    foreach ($sweeps as [$table, $where, $value]) {
+        if (isset($tables[$table])) {
+            $db->prepare("DELETE FROM $table WHERE $where")->execute([$value]);
+        }
+    }
+    // An ISO date or Unix time as Unix seconds; $fallback when it is neither.
+    $when = static function ($value, ?int $fallback = null): ?int {
+        if ($value === null || $value === '') {
+            return $fallback;
+        }
+        if (is_int($value) || ctype_digit((string) $value)) {
+            return (int) $value;
+        }
+        $at = strtotime((string) $value);
+        return $at === false ? $fallback : $at;
+    };
+    $owners = array_values(array_filter(['installs', 'licences_seen', 'phone_accounts', 'phone_ledger', 'meter_events',
+        'phone_numbers', 'phone_addons', 'subprofile_plans', 'subprofile_free', 'team_asked', 'team_bindings', 'team_digests'],
+        fn ($t) => isset($tables[$t])));
+    $customers = $owners ? $db->query(implode(' UNION ', array_map(fn ($t) => "SELECT customer_id FROM $t", $owners)))->fetchAll(PDO::FETCH_COLUMN) : [];
+    foreach ($customers as $customer) {
+        $read = function (string $table, string $columns, string $where = '') use ($db, $tables, $customer): array {
+            if (!isset($tables[$table])) {
+                return [];
+            }
+            $query = $db->prepare("SELECT $columns FROM $table WHERE customer_id = ?$where");
+            $query->execute([$customer]);
+            return $query->fetchAll();
+        };
+        $running = fn ($status, array $on) => in_array((string) $status, $on, true);
+        $phone = [];
+        foreach ($read('phone_addons', 'status, updated_at') as $r) {
+            $phone[] = $running($r['status'], ['active', 'past_due']) ? $now : $when($r['updated_at'], $now);
+        }
+        foreach ($read('licenses', 'status, valid_until, updated_at', " AND (',' || addons || ',') LIKE '%,phone,%'") as $r) {
+            $phone[] = $running($r['status'], ['active', 'past_due']) ? $now : $when($r['valid_until'], $when($r['updated_at'], $now));
+        }
+        foreach ($read('phone_numbers', 'status, updated_at') as $r) {
+            $phone[] = $r['status'] !== 'cancelled' ? $now : $when($r['updated_at'], $now);
+        }
+        foreach ($read('installs', 'last_seen', ' AND phone_line = 1') as $r) {
+            $phone[] = $when($r['last_seen'], $now);
+        }
+        $balance = 0;
+        foreach ($read('phone_accounts', 'balance_mils, updated_at') as $r) {
+            $balance = (int) $r['balance_mils'];
+            $phone[] = $when($r['updated_at'], $now);
+        }
+        foreach ($read('phone_ledger', 'MAX(at) AS at', ' AND mils <= 0') as $r) {
+            $phone[] = $when($r['at']);
+        }
+        foreach ($read('meter_events', 'MAX(at) AS at') as $r) {
+            $phone[] = $when($r['at']);
+        }
+        $phone = array_filter($phone, fn ($v) => $v !== null);
+        $phoneEnd = $phone ? max($phone) : null;
+        if ($phoneEnd !== null && $phoneEnd < $cutoff && $balance <= 0) {
+            // The ledger's credits stay: they are the payment record. The balance is looked at again
+            // inside each delete, and goes last.
+            $still = isset($tables['phone_accounts']) ? 'SELECT 1 FROM phone_accounts WHERE customer_id = ? AND (balance_mils > 0 OR updated_at >= ?)' : null;
+            foreach (['phone_ledger' => ' AND mils <= 0', 'meter_events' => '', 'phone_numbers' => '', 'phone_addons' => '', 'phone_accounts' => ''] as $table => $only) {
+                if (isset($tables[$table])) {
+                    $db->prepare("DELETE FROM $table WHERE customer_id = ?$only" . ($still === null ? '' : " AND NOT EXISTS ($still)"))
+                        ->execute($still === null ? [$customer] : [$customer, $customer, gmdate('Y-m-d\TH:i:s\Z', $cutoff)]);
+                }
+            }
+        }
+        $ends = [$phoneEnd !== null && $balance > 0 ? $now : $phoneEnd];
+        foreach ($read('installs', 'ends_at, last_seen') as $r) {
+            $ends[] = $when($r['ends_at']);
+            $ends[] = $when($r['last_seen'], $now);
+        }
+        foreach ($read('licenses', 'status, valid_until, period_end, updated_at') as $r) {
+            $ends[] = $running($r['status'], ['active', 'past_due']) ? $now : $when($r['valid_until'], $when($r['period_end'], $when($r['updated_at'], $now)));
+        }
+        foreach ($read('licences_seen', 'valid_until, last_seen') as $r) {
+            $ends[] = $when($r['valid_until']);
+            $ends[] = $when($r['last_seen'], $now);
+        }
+        foreach ($read('selfserve_trials', 'until') as $r) {
+            $ends[] = $when($r['until']);
+        }
+        foreach ($read('subprofile_plans', 'status, paid, subscription_id, updated_at') as $r) {
+            // Ended only once Stripe says so, or when nothing was ever bought.
+            $over = $running($r['status'], ['canceled', 'cancelled', 'incomplete_expired']) || ($r['subscription_id'] === null && (int) $r['paid'] === 0);
+            $ends[] = $over ? $when($r['updated_at'], $now) : $now;
+        }
+        foreach ($read('subprofile_free', 'until') as $r) {
+            $ends[] = $when($r['until']);
+        }
+        foreach (['support_plans', 'private_servers'] as $table) {
+            foreach ($read($table, 'status, updated_at') as $r) {
+                $ends[] = $r['status'] !== 'cancelled' ? $now : $when($r['updated_at'], $now);
+            }
+        }
+        foreach (['team_asked', 'team_bindings', 'team_digests'] as $table) {
+            foreach ($read($table, 'at') as $r) {
+                $ends[] = $when($r['at'], $now);
+            }
+        }
+        $ends = array_filter($ends, fn ($v) => $v !== null);
+        if ($ends && max($ends) < $cutoff) {
+            foreach (['licences_seen', 'subprofile_plans', 'subprofile_free', 'team_asked', 'team_bindings', 'team_digests', 'team_changes', 'installs'] as $table) {
+                if (isset($tables[$table])) {
+                    $db->prepare("DELETE FROM $table WHERE customer_id = ? AND NOT EXISTS (SELECT 1 FROM installs WHERE customer_id = ? AND last_seen >= ?
+                        UNION ALL SELECT 1 FROM licenses WHERE customer_id = ? AND status IN ('active', 'past_due'))")
+                        ->execute([$customer, $customer, gmdate('Y-m-d\TH:i:s\Z', $cutoff), $customer]);
+                }
+            }
+        }
+    }
 }

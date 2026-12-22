@@ -114,14 +114,20 @@ function customer_id_from($reference, $customer): string
     return 'stripe-' . strtolower(preg_replace('/[^A-Za-z0-9]/', '', (string) $customer));
 }
 
-function upsert(PDO $db, string $subscription, array $fields): void
+/**
+ * The row and all its fields in one statement, so nobody reads it half written. With `$hold`, the
+ * purchase is held for BlackArk to check, unless it was already released, refused or stopped.
+ */
+function upsert(PDO $db, string $subscription, array $fields, bool $hold = false): void
 {
-    $db->prepare('INSERT OR IGNORE INTO licenses (subscription_id, updated_at) VALUES (?, ?)')
-        ->execute([$subscription, ark_now()]);
-    foreach ($fields as $column => $value) {
-        $db->prepare("UPDATE licenses SET $column = ?, updated_at = ? WHERE subscription_id = ?")
-            ->execute([$value, ark_now(), $subscription]);
+    $names = array_merge(['subscription_id', 'updated_at'], array_keys($fields), $hold ? ['held'] : []);
+    $values = array_merge([$subscription, ark_now()], array_values($fields), $hold ? [1] : []);
+    $set = array_map(fn ($column) => "$column = excluded.$column", array_merge(['updated_at'], array_keys($fields)));
+    if ($hold) {
+        $set[] = 'held = CASE WHEN licenses.held = 0 THEN 1 ELSE licenses.held END';
     }
+    $db->prepare('INSERT INTO licenses (' . implode(', ', $names) . ') VALUES (' . implode(', ', array_fill(0, count($names), '?')) . ')
+        ON CONFLICT (subscription_id) DO UPDATE SET ' . implode(', ', $set))->execute($values);
 }
 
 /** Whether BlackArk refused this purchase (3) or stopped this licence (4): no payment undoes that. */
@@ -170,8 +176,18 @@ function issue(PDO $db, string $subscription): void
     // With the licence signer (17 Dec 2026) it checks all of this with Stripe itself. When it cannot
     // sign, the key on file stays, and works until its own end (fail closed).
     $signed = ark_sign_license((string) $row['customer_id'], (string) $row['plan'], (int) $row['seats'], $addons, (int) $row['period_end'], $maxAgents, ark_licence_evidence($db, $row));
+    // Signing took a moment: the key is kept only if the row is still what was signed and nothing holds
+    // or stops it now.
     if ($signed) {
-        upsert($db, $subscription, ['license_key' => $signed['key'], 'valid_until' => $signed['valid_until'], 'signer' => $signed['signer'], 'signer_retry_at' => null]);
+        $db->prepare("UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ?
+            WHERE subscription_id = ? AND customer_id = ? AND status = 'active' AND held IN (0, 2)
+              AND plan IS ? AND CAST(seats AS TEXT) IS CAST(? AS TEXT) AND CAST(max_agents AS TEXT) IS CAST(? AS TEXT)
+              AND addons IS ? AND CAST(period_end AS TEXT) IS CAST(? AS TEXT)
+              AND (held = 2 OR stripe_customer IS NULL OR NOT EXISTS (SELECT 1 FROM licenses AS other WHERE other.customer_id = licenses.customer_id
+                AND other.subscription_id != licenses.subscription_id AND other.stripe_customer IS NOT NULL AND other.stripe_customer != licenses.stripe_customer
+                AND other.status = 'active' AND other.held IN (0, 2) AND other.plan IS NOT NULL))")
+            ->execute([$signed['key'], $signed['valid_until'], $signed['signer'], ark_now(), $subscription, (string) $row['customer_id'],
+                $row['plan'], $row['seats'], $row['max_agents'], $row['addons'], $row['period_end']]);
     }
 }
 
@@ -274,7 +290,17 @@ $subprofileMeta = (array) ($object['metadata'] ?? []);
 if (($subprofileMeta['kind'] ?? '') !== 'subprofiles') {
     $subprofileMeta = (array) ($object['subscription_details']['metadata'] ?? ($object['parent']['subscription_details']['metadata'] ?? []));
 }
+ark_subprofile_table($db);
+// What team/ finds at Stripe when it next asks is written down now: the app may never ask again.
+if ($event['type'] === 'customer.subscription.deleted' && $subscription !== '') {
+    $db->prepare("UPDATE subprofile_plans SET status = 'canceled', updated_at = ? WHERE subscription_id = ?")
+        ->execute([time(), $subscription]);
+}
 if (($subprofileMeta['kind'] ?? '') === 'subprofiles') {
+    if ($event['type'] === 'checkout.session.completed' && preg_match('/^sub_[A-Za-z0-9_]+$/', $subscription) === 1) {
+        $db->prepare("UPDATE subprofile_plans SET subscription_id = ?, item_id = NULL, status = 'none', updated_at = ? WHERE session_id = ? AND subscription_id IS NOT ?")
+            ->execute([$subscription, time(), (string) ($object['id'] ?? ''), $subscription]);
+    }
     reply(200, 'Sub-profiles: team/ reads them from Stripe.');
 }
 
@@ -671,17 +697,14 @@ switch ($event['type']) {
             'session_at' => time(),
             // The buyer's Stripe customer, for every buyer (v0.1.49): the phone usage meters need it.
             'stripe_customer' => preg_match('/^cus_[A-Za-z0-9]+$/', (string) ($object['customer'] ?? '')) === 1 ? (string) $object['customer'] : null,
-        ]);
+        ],
         /*
          * A licence bought through a buy link blackark.uk did not sign (v0.1.57; the Security
-         * Engineer's review, F-D): anybody who knows a customer id can make one, so no key is signed
-         * until BlackArk has checked it (admin page, "Held purchases"). A checkout with no `proven`
-         * mark (an old Payment Link, with `?client_reference_id=` anyone can set) is held too
-         * (Security Engineer, 5 Dec 2026, H2); one BlackArk already released stays released.
+         * Engineer's review, F-D) is held in the same step: no key is signed until BlackArk has checked
+         * it (admin page, "Held purchases"). A checkout with no `proven` mark is held too (Security
+         * Engineer, 5 Dec 2026, H2); one BlackArk already released stays released.
          */
-        if ((($object['metadata']['proven'] ?? null)) !== '1') {
-            $db->prepare('UPDATE licenses SET held = 1 WHERE subscription_id = ? AND held = 0')->execute([$subscription]);
-        }
+        ($object['metadata']['proven'] ?? null) !== '1');
         issue($db, $subscription);
         reply(200);
     case 'invoice.paid':

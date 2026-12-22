@@ -37,8 +37,8 @@ console.log(JSON.stringify({
   trialCode: (() => { const p = encodeBase64Url(JSON.stringify({ v: 1, customer: "demo-shop", nonce: "trial-nonce-1", action: "trial", plan: "team", until: "2099-01-01T00:00:00Z", issuedAt: "2026-12-15T00:00:00Z" })); return { kind: "code", payload: p, signature: signText(privateKey, p) }; })(),
 }));
 TS
-cp "$work/sign.ts" "$repo/.checkin-sign.ts"
-keys="$(cd "$repo" && bun .checkin-sign.ts)"; rm -f "$repo/.checkin-sign.ts"
+cp "$work/sign.ts" "$repo/.checkin-sign.$$.ts"
+keys="$(cd "$repo" && bun .checkin-sign.$$.ts)"; rm -f "$repo/.checkin-sign.$$.ts"
 json() { php -r '$d = json_decode($argv[1], true); echo json_encode($d[$argv[2]]);' "$keys" "$1"; }
 public_key="$(php -r '$d = json_decode($argv[1], true); echo $d["publicKey"];' "$keys")"
 
@@ -185,10 +185,11 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
     $body = file_get_contents('php://input');
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
-} elseif (preg_match('#^/fakestripe/v1/invoiceitems/ii_[A-Za-z0-9_]+$#', $path)) {
+} elseif (preg_match('#^/fakestripe/v1/(invoices/in|invoiceitems/ii)_[A-Za-z0-9_]+$#', $path)) {
     echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
-} elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')
-    && str_contains(file_get_contents('php://input'), 'automatic_tax')) {
+} elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')) {
+    echo json_encode(['id' => 'in_noaddr']);
+} elseif ($path === '/fakestripe/v1/invoices/in_noaddr/finalize') {
     // An older customer with no address: Stripe cannot work out the VAT and refuses the invoice.
     http_response_code(400);
     echo json_encode(['error' => ['code' => 'customer_tax_location_invalid', 'message' => 'The customer\'s location is not recognized.']]);
@@ -253,11 +254,28 @@ http_response_code(201);
 echo '{"case":7}';
 BOARD
 php -S "127.0.0.1:18767" "$work/board/router.php" >/dev/null 2>&1 & board_pid=$!
-trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} ${mailer:+"$mailer"} "${fake:-0}" "${board_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 port=18765
-# The tests change config.php while it runs: opcache must see that at once.
-php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+# The twin test (Move 2): CHECKIN_TARGET=worker runs every check below against the Cloudflare Worker
+# (infra/checkin-worker), served by its harness on the same port, with the same config.php and the
+# same SQLite file; anything else runs them against this PHP. Both must pass the same checks.
+# CHECKIN_TARGET=forward is what customers meet after the move: the PHP passes every request on to the
+# Worker (forward.php), and the same checks must pass through it.
+if [[ "${CHECKIN_TARGET:-php}" == forward ]]; then
+  php -r '$c = require $argv[1]; $c["forward_to"] = "http://127.0.0.1:18764"; $c["forward_secret"] = "forward-secret-for-tests-0123456789abcdef"; $c["mail_url"] = "http://127.0.0.1:18763/checkin/mail/"; $c["mail_secret"] = "mail-secret-for-tests-0123456789abcdef01"; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php"
+  (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" 18764) >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & twin=$!
+  for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18764/checkin/" -o /dev/null && break; sleep 0.1; done
+  # A second one for mail/: the Worker asks it while the request that led to it still waits, and PHP's
+  # test server answers one at a time.
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:18763" -t "$work" >/dev/null 2>&1 & mailer=$!
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+elif [[ "${CHECKIN_TARGET:-php}" == worker ]]; then
+  (cd "$repo" && exec bun infra/checkin-worker/twin.ts "$work/checkin" "$port") >"${CHECKIN_TWIN_LOG:-/dev/null}" 2>&1 & server=$!
+else
+  # The tests change config.php while it runs: opcache must see that at once.
+  php -d opcache.revalidate_freq=0 -S "127.0.0.1:$port" -t "$work" >/dev/null 2>&1 & server=$!
+fi
 for _ in $(seq 1 50); do curl -s "http://127.0.0.1:$port/checkin/" -o /dev/null && break; sleep 0.1; done
 
 pass=0; fail=0
@@ -365,7 +383,7 @@ invoice='{"id":"evt_2","type":"invoice.paid","data":{"object":{"subscription":"s
 page="$(curl -s "http://127.0.0.1:$port/checkin/key/?session_id=cs_test_abcdefghijkl")"
 key="$(grep -o 'ARK1-[A-Za-z0-9_.-]*' <<<"$page" | head -1)"
 [[ -n "$key" ]] && { pass=$((pass+1)); echo "ok   the key page shows the key after payment"; } || { fail=$((fail+1)); echo "FAIL key page"; }
-cat > "$repo/.checkin-verify.ts" <<'TS'
+cat > "$repo/.checkin-verify.$$.ts" <<'TS'
 import { readActivationCode } from "./shared/activation";
 import { publicKeyFromBase64, signedByAny } from "./shared/trial-sign";
 const [key, pub, end] = process.argv.slice(2);
@@ -375,7 +393,7 @@ const code = read.code as { action: string; customer: string; plan: string; addo
 const graceOk = Date.parse(code.validUntil) === (Number(end) + 7 * 86400) * 1000;
 console.log(ok && code.action === "license" && code.customer === "demo-shop" && code.plan === "team" && code.addons?.join() === "phone" && graceOk && code.renewUrl === "https://blackark.example/checkin/renew/" ? "valid" : `invalid ${JSON.stringify(code)} ${ok}`);
 TS
-verdict="$(cd "$repo" && bun .checkin-verify.ts "$key" "$license_public" "$end")"; rm -f "$repo/.checkin-verify.ts"
+verdict="$(cd "$repo" && bun .checkin-verify.$$.ts "$key" "$license_public" "$end")"; rm -f "$repo/.checkin-verify.$$.ts"
 [[ "$verdict" == valid ]] && { pass=$((pass+1)); echo "ok   the app reads the key: signed, demo-shop, team, phone, period end + 7 days"; } || { fail=$((fail+1)); echo "FAIL key check: $verdict"; }
 t="$(date +%s)"; sig="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2], "whsec_test");' "$t" "$invoice")"
 again="$(curl -s -X POST -H "stripe-signature: t=$t,v1=$sig" --data "$invoice" "$stripe")"
@@ -517,7 +535,8 @@ got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
 [[ "$(sent_count /fakestripe/v1/invoiceitems)" == 1 && "$(sent_count /fakestripe/v1/invoices)" == 1 && "$(sent_count /fakestripe/v1/invoices/in_test_1/pay)" == 1 ]] \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=sub_2' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'kind%5D=phone_topup' \
-  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&price=price_block5h' \
+  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'pending_invoice_items_behavior=exclude&auto_advance=false' \
+  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&invoice=in_test_1&price=price_block5h' \
   && { pass=$((pass+1)); echo "ok   automatic top-up (chosen at checkout): one invoice for one block on the saved card"; } || { fail=$((fail+1)); echo "FAIL auto top-up: $(cat "$work/fake/sent.log")"; }
 eml="$work/outbox/demo-phone.eml"
 # One part of the multipart email (text/plain or text/html), decoded.
@@ -586,7 +605,7 @@ eml="$work/outbox/demo-gulf.eml"
 
 # Automatic top-up once VAT is on (Security Engineer v0.1.71, F2c): an older customer with no address
 # is refused by Stripe. The failure is kept on the account for the board, the block is not marked as
-# tried so the next low point tries again, the pending item is taken back, and the low email goes out.
+# tried so the next low point tries again, the draft invoice is deleted, and the low email goes out.
 noaddr='{"id":"evt_na1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_noaddr1","client_reference_id":"demo-noaddr","customer":"cus_noaddr","subscription":"sub_noaddr","payment_status":"paid","customer_details":{"email":"owner@noaddr.example","address":{"country":"GR"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
 send_event "$noaddr" >/dev/null
 na_call() { relay_call "{\"action\":\"charge\",\"customerId\":\"demo-noaddr\",\"callId\":\"CA$(printf '%032d' "$1")\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":$2}]}"; }
@@ -597,9 +616,9 @@ row="$(na_row)"
 [[ "$(field "$got" state)" == '"low"' && "$(na_invoices)" == 1 ]] \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep 'customer=cus_noaddr' | grep -q 'automatic_tax' \
   && php -r '$r = json_decode($argv[1], true); exit($r[0] === null && is_string($r[1]) && $r[1] !== "" && str_contains((string) $r[2], "customer_tax_location_invalid") ? 0 : 1);' "$row" \
-  && grep -qx '/fakestripe/v1/invoiceitems/ii_noaddr' "$work/fake/deleted.log" \
+  && [[ "$(paste -sd' ' "$work/fake/deleted.log")" == '/fakestripe/v1/invoiceitems/ii_noaddr /fakestripe/v1/invoices/in_noaddr' ]] \
   && ! grep -q '^/fakestripe/v1/invoices/[^ ]*/pay .*noaddr' "$work/fake/sent.log" \
-  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its pending item is taken back"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
+  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its block and draft invoice are taken back"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
 eml="$work/outbox/demo-noaddr.eml"
 [[ -f "$eml" ]] && grep -q '^To: owner@noaddr.example' "$eml" && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-noaddr$' \
   && { pass=$((pass+1)); echo "ok   and the customer gets the low-balance email with the top-up link, to top up by hand"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up email"; }
@@ -645,7 +664,7 @@ seen="$(php -r '$d = json_decode(file_get_contents($argv[1]), true); $o = []; fo
   && { pass=$((pass+1)); echo "ok   the export has no email, country, licence key, Stripe id, call id or IP"; } || { fail=$((fail+1)); echo "FAIL export leaks: $(grep -o -e 'owner@[a-z.]*' -e 'ARK1-.\{8\}' -e 'cus_[0-9]*' -e 'sub_[0-9]*' "$work/export.b" | head -3)"; }
 [[ "$(export_call "$t" "$n" "$(sign_export "$t" "$n" "$want")")" == 409 ]] \
   && { pass=$((pass+1)); echo "ok   the same signed request sent again is refused (replay)"; } || { fail=$((fail+1)); echo "FAIL export replay"; }
-cat > "$repo/.checkin-export.ts" <<'TS'
+cat > "$repo/.checkin-export.$$.ts" <<'TS'
 import { checkinExport } from "./infra/control-board/sources";
 const [url, secret] = process.argv.slice(2);
 const data = await checkinExport({ url, secret }).load();
@@ -653,7 +672,7 @@ console.log(`${data.installs.length} ${data.phone.length}`);
 const bad = await checkinExport({ url, secret: "a-different-secret-0123456789abcdefgh" }).load().then(() => "read", (e: Error) => e.message);
 console.log(bad);
 TS
-board="$(cd "$repo" && bun .checkin-export.ts "$export_url" "$export_secret" 2>&1)"; rm -f "$repo/.checkin-export.ts"
+board="$(cd "$repo" && bun .checkin-export.$$.ts "$export_url" "$export_secret" 2>&1)"; rm -f "$repo/.checkin-export.$$.ts"
 [[ "$(head -1 <<<"$board")" =~ ^[0-9]+\ [1-9][0-9]*$ && "$(tail -1 <<<"$board")" == "The check-in export answered 403." ]] \
   && { pass=$((pass+1)); echo "ok   the Control Board's own client reads the export, and is refused with a wrong secret"; } || { fail=$((fail+1)); echo "FAIL board client: $board"; }
 
@@ -746,7 +765,7 @@ copy_url="http://127.0.0.1:$port/checkin/audit-copy/"
 expect "the audit copy refuses GET" 405 "$copy_url"
 expect "the audit copy refuses an unsigned request" 403 -X POST --data '{"prevHash":"0","entries":[]}' "$copy_url"
 mkdir -p "$work/boardstore"
-cat > "$repo/.checkin-audit-copy.ts" <<'TS'
+cat > "$repo/.checkin-audit-copy.$$.ts" <<'TS'
 import { appendAudit, type AuditRow, rowHash } from "./infra/control-board/audit";
 import { blackarkCopy, copyAudit, signCopy } from "./infra/control-board/cron";
 import { openLocalStore } from "./infra/control-board/sql-sqlite";
@@ -791,7 +810,7 @@ const other = blackarkCopy({ url, secret: "a-different-secret-0123456789abcdefgh
 await add(null);
 say(`wrong-secret ${await copyAudit(sql, other, Date.now()).then(String, (e: Error) => e.message)}`);
 TS
-copied="$(cd "$repo" && bun .checkin-audit-copy.ts "$copy_url" 'audit-copy-secret-for-tests-0123456789abcdef' "$work/boardstore" 2>&1)"; rm -f "$repo/.checkin-audit-copy.ts"
+copied="$(cd "$repo" && bun .checkin-audit-copy.$$.ts "$copy_url" 'audit-copy-secret-for-tests-0123456789abcdef' "$work/boardstore" 2>&1)"; rm -f "$repo/.checkin-audit-copy.$$.ts"
 line() { grep "^$1 " <<<"$copied" | head -1 | cut -d' ' -f2-; }
 [[ "$(line first)" == 5 && "$(line again)" == 0 && "$(line new)" == 2 ]] \
   && { pass=$((pass+1)); echo "ok   the board's client copies its entries (Greek, quotes, newlines and all), then only what is new"; } || { fail=$((fail+1)); echo "FAIL audit copy client: $copied"; }
@@ -878,13 +897,13 @@ send_event '{"id":"evt_own1","type":"checkout.session.completed","data":{"object
 send_event '{"id":"evt_own2","type":"invoice.paid","data":{"object":{"subscription":"sub_9b","lines":{"data":[{"price":{"id":"price_phone"},"quantity":1,"period":{"end":'"$tend"'}},{"price":{"id":"price_team"},"quantity":1,"period":{"end":'"$tend"'}}]}}}}' >/dev/null
 own_row="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT held FROM licenses WHERE subscription_id = \"sub_9b\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
 [[ "$own_row" == "0" ]] && { pass=$((pass+1)); echo "ok   the same Stripe customer buying again under its own id is not held"; } || { fail=$((fail+1)); echo "FAIL own purchase held: $own_row"; }
-cat > "$repo/.checkin-tier.ts" <<'TS'
+cat > "$repo/.checkin-tier.$$.ts" <<'TS'
 import { readActivationCode } from "./shared/activation";
 const read = readActivationCode(process.argv[2] ?? "");
 console.log(read.code.action === "license" ? `${read.code.seats}x${read.code.maxAgents}` : "no");
 TS
 tierkey="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo $db->query("SELECT license_key FROM licenses WHERE customer_id = \"demo-tier\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
-read_back="$(cd "$repo" && bun .checkin-tier.ts "$tierkey")"; rm -f "$repo/.checkin-tier.ts"
+read_back="$(cd "$repo" && bun .checkin-tier.$$.ts "$tierkey")"; rm -f "$repo/.checkin-tier.$$.ts"
 [[ "$read_back" == "5x20" ]] && { pass=$((pass+1)); echo "ok   the app reads the signed tier: 5 seats x 20"; } || { fail=$((fail+1)); echo "FAIL app read: $read_back"; }
 
 # The buy page lets the customer choose the tier (v0.1.49), in Greek and English, per seat.
@@ -1677,6 +1696,28 @@ invoices="$(grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log")"
 [[ -n "$invoices" ]] && ! grep -qv 'automatic_tax%5Benabled%5D=true' <<<"$invoices" \
   && { pass=$((pass+1)); echo "ok   an automatic phone top-up's invoice adds VAT the same way"; } || { fail=$((fail+1)); echo "FAIL top-up invoice tax: $invoices"; }
 
+# Records are kept 1 week after a customer's service ends, phone records included, then deleted (task
+# #24, the privacy notice). The sweep runs at most once an hour after a check-in; here it is due.
+db="$work/checkin/data/checkins.sqlite"
+php -r '$d = new PDO("sqlite:" . $argv[1]); $old = time() - 30 * 86400; $iso = gmdate("Y-m-d\TH:i:s\Z", $old);
+  $d->exec("UPDATE maintenance SET at = 0 WHERE name = \"retention\"");
+  $d->prepare("INSERT INTO installs (install_id, customer_id, version, status, days_left, ends_at, verified, first_seen, last_seen) VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)")->execute(["5e6f7a8b-0000-4000-8000-000000000001", "demo-gone", "0.1.60", "ended", $iso, $iso, $iso]);
+  $d->prepare("INSERT INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, ?, ?)")->execute(["demo-gone-phone", 0, $iso]);
+  $d->prepare("INSERT INTO phone_ledger (customer_id, ref, kind, minutes, mils, at) VALUES (?, ?, ?, 1, -129, ?)")->execute(["demo-gone-phone", "call:gone:incoming", "incoming", $iso]);
+  $d->prepare("INSERT INTO meter_events (identifier, customer_id, kind, minutes, at) VALUES (?, ?, ?, 1, ?)")->execute(["call_gone_incoming", "demo-gone-phone", "incoming", $old]);
+  $d->prepare("INSERT INTO phone_accounts (customer_id, balance_mils, updated_at) VALUES (?, ?, ?)")->execute(["demo-gone-prepaid", 5000, $iso]);
+  $d->prepare("INSERT INTO support_plans (subscription_id, customer_id, status, started_at, updated_at) VALUES (?, ?, ?, ?, ?)")->execute(["sub_gone_support", "demo-gone", "cancelled", $old, $old]);' "$db"
+post '{"customerId":"demo-sweep","installId":"5e6f7a8b-0000-4000-8000-000000000002","version":"0.1.73","status":"trial","daysLeft":20}' >/dev/null
+left="$(php -r '$d = new PDO("sqlite:" . $argv[1]); $n = fn ($q) => (int) $d->query($q)->fetchColumn();
+  echo implode(" ", [$n("SELECT COUNT(*) FROM installs WHERE customer_id = \"demo-gone\""),
+    $n("SELECT COUNT(*) FROM phone_accounts WHERE customer_id = \"demo-gone-phone\"") + $n("SELECT COUNT(*) FROM phone_ledger WHERE customer_id = \"demo-gone-phone\"") + $n("SELECT COUNT(*) FROM meter_events WHERE customer_id = \"demo-gone-phone\""),
+    $n("SELECT COUNT(*) FROM support_plans WHERE subscription_id = \"sub_gone_support\""),
+    $n("SELECT balance_mils FROM phone_accounts WHERE customer_id = \"demo-gone-prepaid\""),
+    $n("SELECT COUNT(*) FROM installs WHERE customer_id = \"demo-shop\"") > 0 ? "kept" : "lost",
+    $n("SELECT COUNT(*) FROM phone_accounts WHERE customer_id = \"demo-phone\"") > 0 ? "kept" : "lost"]);' "$db")"
+[[ "$left" == "0 0 0 5000 kept kept" ]] \
+  && { pass=$((pass+1)); echo "ok   a week after a service ends its check-ins, phone records and cancelled orders are deleted; prepaid money and running services stay"; } \
+  || { fail=$((fail+1)); echo "FAIL retention sweep: $left"; }
 # ---- The licence signer (Move 1; Amgad, 16-17 Dec 2026) ------------------------------------------
 # The real signer's code (infra/licence-signer, on a local port with a Stripe stand-in read from a
 # file), with blackark.uk's old key on file first and then `signer_url` set and the old private key
@@ -1696,7 +1737,7 @@ LICENCE_SIGNING_KEY="$signer_seed" CALLER_SECRET="$signer_secret" ADMIN_TOKEN="$
   STRIPE_PRICES="$(php -r '$c = require $argv[1]; echo json_encode($c["stripe_prices"]);' "$work/checkin/config.php")" \
   RENEW_URL='https://blackark.example/checkin/renew/' LEGACY_PUBLIC_KEYS="$license_public" \
   bun "$repo/infra/licence-signer/local.ts" 18768 "$work/signer" > "$work/signer/out.log" 2>&1 & signer_pid=$!
-trap 'kill "${server:-0}" "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${server:-0}" ${twin:+"$twin"} ${mailer:+"$mailer"} "${fake:-0}" "${board_pid:-0}" "${signer_pid:-0}" 2>/dev/null || true; rm -rf "$work"' EXIT
 for _ in $(seq 1 100); do curl -s "http://127.0.0.1:18768/health" -o /dev/null && break; sleep 0.1; done
 sig_key() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT license_key FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1"; }
 sig_col() { php -r '$d = new PDO("sqlite:" . $argv[1]); $q = $d->prepare("SELECT " . $argv[3] . " FROM licenses WHERE subscription_id = ?"); $q->execute([$argv[2]]); echo $q->fetchColumn();' "$db" "$1" "$2"; }

@@ -27,6 +27,15 @@ return [
     // Refuse check-ins that carry no signed profile. On (v0.1.57): every install sends one since v0.1.38.
     'require_proof' => true,
 
+    // ---- Move 2: passing everything on to the check-in Worker (forward.php; 27 Dec 2026) ----------
+    // Empty: answered here. 'pause': 503 while the data moves. The Worker's https address: passed on.
+    // 'forward_to' => '',
+    // The Worker's FORWARD_SECRET: at least 32 random characters.
+    // 'forward_secret' => '',
+
+    // The Worker's emails still leave from here (mail/): its MAIL_SECRET, at least 32 random characters.
+    // 'mail_secret' => '',
+
     // The shortest gap between two check-ins of one install, in seconds.
     'rate_limit_seconds' => 300,
 
