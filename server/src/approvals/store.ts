@@ -8,6 +8,7 @@ import {
   channels,
   intelligenceChannelMappings,
 } from "../db/schema";
+import { closeWaitingApprovals } from "./close";
 
 /**
  * What a digital employee wants done that waits for a person: one place, the person's "Needs you".
@@ -281,8 +282,11 @@ export function createApprovalStore(
         ),
       );
 
-  /** Whether the ask comes from something the person has deleted while its run was still going. */
-  const deletedMeanwhile = async (input: ApprovalInput) => {
+  /** Whether the conversation or the digital employee an ask belongs to has been deleted. */
+  const deletedMeanwhile = async (input: {
+    requestedByAgentId: string;
+    threadId?: string | null;
+  }) => {
     const [employee] = await database
       .select({ id: agentProfiles.agentId })
       .from(agentProfiles)
@@ -430,6 +434,21 @@ export function createApprovalStore(
 
     async decide(ownerUserId, id, decision) {
       await lapse(ownerUserId);
+      // Asked in the moment something was being deleted, or left from before a delete closed them.
+      const [waiting] = await readOne(id);
+      if (
+        waiting?.ownerUserId === ownerUserId &&
+        waiting.status === "pending" &&
+        (await deletedMeanwhile(waiting))
+      ) {
+        await database.transaction((transaction) =>
+          closeWaitingApprovals(
+            transaction,
+            eq(approvals.id, id),
+            "What it was about was deleted.",
+          ),
+        );
+      }
       // Claimed before anything runs: the condition is the lock, and exactly one caller gets a row back.
       const claimed = await database
         .update(approvals)

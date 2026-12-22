@@ -256,7 +256,16 @@ export function startCallBridge(input: CallBridgeInput) {
     onTool(name, callId, rawArgs);
   };
 
+  // What this call may use: what the speech model is shown, and what is carried out when it asks.
+  const tools = input.outgoing
+    ? TOOLS.filter((tool) => tool.name === "end_call")
+    : TOOLS;
+
   const onTool = (name: string, callId: string, rawArgs: string) => {
+    if (!tools.some((tool) => tool.name === name)) {
+      answerTool(callId, `There is no tool called ${name}.`);
+      return;
+    }
     let args: Record<string, unknown> = {};
     try {
       args = JSON.parse(rawArgs || "{}");
@@ -342,9 +351,7 @@ export function startCallBridge(input: CallBridgeInput) {
             },
             output: { format: { type: "audio/pcmu" }, voice: input.voice },
           },
-          tools: input.outgoing
-            ? TOOLS.filter((tool) => tool.name === "end_call")
-            : TOOLS,
+          tools,
           tool_choice: "auto",
         },
       }),

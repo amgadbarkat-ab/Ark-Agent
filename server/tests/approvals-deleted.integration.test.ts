@@ -160,6 +160,25 @@ describe("deleting a conversation", () => {
     });
   });
 
+  test("one that outlived the deletion cannot be approved", async () => {
+    const owner = await person();
+    const ana = await employee(owner, "Ana");
+    const chat = await conversation(owner, ana.id);
+    const { store, ask, applied } = inbox();
+    const left = await ask(owner, ana, { threadId: chat.threadId });
+    // As a deletion left it before this was closed with the conversation.
+    await database
+      .update(channels)
+      .set({ deletedAt: new Date() })
+      .where(eq(channels.id, chat.id));
+
+    await expect(
+      store.decide(owner.id, left.id, "approve"),
+    ).rejects.toBeInstanceOf(ApprovalNotPendingError);
+    expect(applied).toEqual([]);
+    expect(await store.pendingCount(owner.id)).toBe(0);
+  });
+
   test("a run still finishing there cannot ask for anything new", async () => {
     const owner = await person();
     const ana = await employee(owner, "Ana");
