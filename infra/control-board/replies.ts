@@ -95,7 +95,7 @@ const ESCAPES: Record<string, string> = {
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ESCAPES[c] as string);
 
-const FONT = "Geist,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const FONT = "Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 /**
  * The same words in BlackArk's look: the same template as blackark.uk's low-balance email

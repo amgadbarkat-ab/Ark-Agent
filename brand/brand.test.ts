@@ -51,13 +51,18 @@ describe("the brand pack", () => {
       "GeistMono-Regular.woff2",
       "GeistMono-Medium.woff2",
       "LICENSE.txt",
+      "Inter-Variable-Latin.woff2",
+      "Inter-Variable-LatinExt.woff2",
+      "Inter-Variable-Greek.woff2",
+      "Inter-Variable-GreekExt.woff2",
     ]) {
       expect(existsSync(join(root, "brand", "fonts", file))).toBe(true);
     }
     // A font shipped without its licence is not ours to ship.
-    expect(text("brand", "fonts", "LICENSE.txt")).toContain(
-      "SIL OPEN FONT LICENSE",
-    );
+    for (const licence of ["LICENSE.txt", "Inter-LICENSE.txt"])
+      expect(text("brand", "fonts", licence)).toContain(
+        "SIL OPEN FONT LICENSE",
+      );
   });
 
   test("the mark is drawn in the company's two colours and nothing else", () => {

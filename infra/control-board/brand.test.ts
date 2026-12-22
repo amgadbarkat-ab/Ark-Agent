@@ -22,7 +22,26 @@ describe("the board's brand assets", () => {
     ["/favicon-32.png", "official/favicon-32.png", "image/png"],
     ["/favicon-192.png", "official/favicon-192.png", "image/png"],
     ["/apple-touch-icon.png", "official/apple-touch-icon.png", "image/png"],
-    ["/fonts/geist.woff2", "fonts/Geist-Variable.woff2", "font/woff2"],
+    [
+      "/fonts/inter-latin.woff2",
+      "fonts/Inter-Variable-Latin.woff2",
+      "font/woff2",
+    ],
+    [
+      "/fonts/inter-latin-ext.woff2",
+      "fonts/Inter-Variable-LatinExt.woff2",
+      "font/woff2",
+    ],
+    [
+      "/fonts/inter-greek.woff2",
+      "fonts/Inter-Variable-Greek.woff2",
+      "font/woff2",
+    ],
+    [
+      "/fonts/inter-greek-ext.woff2",
+      "fonts/Inter-Variable-GreekExt.woff2",
+      "font/woff2",
+    ],
     ["/fonts/geist-mono.woff2", "fonts/GeistMono-Variable.woff2", "font/woff2"],
   ] as const) {
     test(`${path} is brand/${file}, served by the board before sign-in`, async () => {
@@ -73,7 +92,10 @@ describe("the board's pages, in the company's look", () => {
     );
     expect(fonts.sort()).toEqual([
       "/fonts/geist-mono.woff2",
-      "/fonts/geist.woff2",
+      "/fonts/inter-greek-ext.woff2",
+      "/fonts/inter-greek.woff2",
+      "/fonts/inter-latin-ext.woff2",
+      "/fonts/inter-latin.woff2",
     ]);
     expect(css).toContain("#FF7A1A".toLowerCase());
     const board = current;
@@ -95,13 +117,10 @@ describe("the board's pages, in the company's look", () => {
     expect(policy).not.toContain("data:");
   });
 
-  test("Greek is never drawn half in Geist: Geist has only λ μ π ω ώ Ω, so its faces leave Greek out", async () => {
+  test("English, Greek and names from the rest of Europe are all drawn in Inter, each letter by one file", async () => {
     const css = await (await anonymous("/board.css")).text();
-    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(
-      (m) => m[1] ?? "",
-    );
-    expect(faces.length).toBe(2);
-    for (const face of faces) {
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => {
+      const face = m[1] ?? "";
       const range = face.match(/unicode-range:\s*([^;]+);/)?.[1] ?? "";
       const spans = range.split(",").map((part) => {
         const [from = "", to = from] = part
@@ -110,14 +129,23 @@ describe("the board's pages, in the company's look", () => {
           .split("-");
         return [parseInt(from, 16), parseInt(to, 16)] as const;
       });
-      const covers = (code: number) =>
-        spans.some(([from, to]) => code >= from && code <= to);
-      expect(covers("A".charCodeAt(0))).toBe(true);
-      expect(covers("€".charCodeAt(0))).toBe(true);
-      expect(covers("·".charCodeAt(0))).toBe(true);
-      for (const greek of "λμπωώΩαά")
-        expect(covers(greek.charCodeAt(0))).toBe(false);
-      expect(covers(0x1f00)).toBe(false); // Greek Extended
-    }
+      return {
+        family: face.match(/font-family:\s*"([^"]+)"/)?.[1] ?? "",
+        covers: (code: number) =>
+          spans.some(([from, to]) => code >= from && code <= to),
+      };
+    });
+    const drawing = (family: string, letter: string) =>
+      faces.filter(
+        (face) =>
+          face.family === family && face.covers(letter.codePointAt(0) ?? 0),
+      ).length;
+    for (const letter of "Aé€·–ΩώλΆϊἀŁőș")
+      expect([letter, drawing("Inter", letter)]).toEqual([letter, 1]);
+    // Geist Mono has only a few Greek letters, so it leaves Greek to the system font.
+    expect(drawing("Geist Mono", "A")).toBe(1);
+    for (const letter of "λμπωώΩαἀ")
+      expect([letter, drawing("Geist Mono", letter)]).toEqual([letter, 0]);
+    expect(css).toContain('--sans: "Inter"');
   });
 });

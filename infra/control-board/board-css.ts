@@ -2,17 +2,41 @@
  * string, because a Worker has no files to read at run time.
  *
  * The look is blackark.uk's (BlackArk Visual Identity v3, Ember; brand/brand-tokens.css): one dark theme,
- * the ember accent, Geist and Geist Mono. The fonts are the board's own copies of brand/fonts, served at
+ * the ember accent, with Inter as in the app (Amgad, 22 Dec 2026) and Geist Mono. The fonts are the board's own copies of brand/fonts, served at
  * /fonts/ (brand-assets.ts); nothing is loaded from another site. */
 export const CSS = `/* BlackArk Control Board. Served as /board.css; the CSP allows styles and fonts from this server only. */
+/* Inter, as in the app: it has Greek in the same design. A browser loads only the files a page needs. */
 @font-face {
-  font-family: "Geist";
-  src: url("/fonts/geist.woff2") format("woff2");
+  font-family: "Inter";
+  src: url("/fonts/inter-latin.woff2") format("woff2");
   font-weight: 400 700;
   font-style: normal;
   font-display: swap;
-  /* Not Greek: Geist has only a few Greek letters (λ μ π ω), so a Greek word would mix two typefaces. */
-  unicode-range: U+0000-036F, U+0400-1EFF, U+2000-10FFFF;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-greek.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter-greek-ext.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1F00-1FFF;
 }
 @font-face {
   font-family: "Geist Mono";
@@ -20,6 +44,7 @@ export const CSS = `/* BlackArk Control Board. Served as /board.css; the CSP all
   font-weight: 400 500;
   font-style: normal;
   font-display: swap;
+  /* Not Greek: Geist Mono has only a few Greek letters (λ μ π ω), so a Greek word would mix two typefaces. */
   unicode-range: U+0000-036F, U+0400-1EFF, U+2000-10FFFF;
 }
 :root {
@@ -41,7 +66,7 @@ export const CSS = `/* BlackArk Control Board. Served as /board.css; the CSP all
   --grad: linear-gradient(105deg, #ffb067 0%, #ff7a1a 38%, #f2551b 78%, #e5481a 100%);
   --button: linear-gradient(105deg, #ff9a3c, #ff7a1a 55%, #f2551b);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 32px -16px rgba(0, 0, 0, 0.65);
-  --sans: "Geist", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --sans: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   /* What the board's states mean, in the brand's colours. Every one is at least 4.5:1 on paper. */
   --ok: #3fb97a;

@@ -1186,7 +1186,7 @@ export function createBoard(options: BoardOptions) {
         ? BRAND_ASSETS[url.pathname]
         : undefined;
       if (asset && (request.method === "GET" || request.method === "HEAD")) {
-        // The company's favicons and the Geist fonts, from brand/, served by the board itself.
+        // The company's favicons and the fonts, from brand/, served by the board itself.
         return new Response(Buffer.from(asset.base64, "base64"), {
           headers: {
             "content-type": asset.type,
