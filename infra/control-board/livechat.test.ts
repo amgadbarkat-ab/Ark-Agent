@@ -4,14 +4,16 @@ import { readAudit } from "./audit";
 import { casesExtension, getCase, notes, reachOf } from "./cases";
 import { signIntake } from "./intake";
 import {
+  caseChat,
   handOverUnanswered,
   liveChat,
   messagesOf,
   notifyWaiting,
+  sendAlerts,
   sweepChats,
 } from "./livechat";
 import { Browser, ORIGIN, type TestBoard, testBoard } from "./test-helpers";
-import { type Env, webhookFrom } from "./worker";
+import { chatRounds, type Env, webhookFrom } from "./worker";
 
 const SECRET = "intake-secret-for-tests-0123456789abcdef";
 const TOKEN = "operator-token-for-tests-0123456789abcdef";
@@ -46,9 +48,11 @@ async function setup(
   operatorToken: string | null = TOKEN,
 ) {
   const mails: Array<{ to: string; subject: string; text: string }> = [];
+  const post = { down: false };
   const desk = {
     mailer: {
       send: async (mail: { to: string; subject: string; text: string }) => {
+        if (post.down) throw new Error("down");
         mails.push(mail);
       },
     },
@@ -65,7 +69,7 @@ async function setup(
     return new Response(null, { status: hook.status });
   }) as unknown as typeof fetch;
   const t = await testBoard((sql, clock) => [
-    casesExtension(sql, {}),
+    casesExtension(sql, { chat: caseChat(sql) }),
     liveChat(sql, {
       secret: SECRET,
       operatorToken,
@@ -86,6 +90,7 @@ async function setup(
     status: number;
     body: {
       chat: { id: number; status: string; case: number | null } | null;
+      canWrite: boolean;
       messages: Array<{ id: string; from: string; text: string }>;
     };
   }> => {
@@ -97,6 +102,7 @@ async function setup(
       plan: "paid",
       appVersion: "0.1.78",
       message: null,
+      open: true,
       ...body,
     });
     const time = String(Math.floor(t.clock.now / 1000));
@@ -164,6 +170,7 @@ async function setup(
     const page = await browser.get(`/cases/${number}`);
     return browser.post(`/cases/${number}`, {
       csrf: Browser.csrfFrom(page.text),
+      after: afterOn(page.text),
       action: "reply",
       body,
     });
@@ -181,6 +188,7 @@ async function setup(
     hook,
     mails,
     desk,
+    post,
   };
 }
 
@@ -244,11 +252,19 @@ describe("a customer writes from the app", () => {
       expect((await app(bad)).status, JSON.stringify(bad)).toBe(400);
   });
 
-  test("while the support bot is not connected the chat is closed, and nothing is kept", async () => {
-    const { t, app, write } = await setup("support", null);
-    expect((await write("Hello")).status).toBe(503);
-    expect((await app({})).status).toBe(503);
-    expect(await t.sql.all("SELECT id FROM chats")).toEqual([]);
+  test("while the support bot is not connected, or the chat is closed to this customer, no chat starts", async () => {
+    const { app, write } = await setup("support", null);
+    expect((await write("Hello")).status).toBe(409);
+    expect((await app({})).body).toEqual({
+      chat: null,
+      canWrite: false,
+      messages: [],
+    });
+    current?.cleanup();
+    const other = await setup();
+    expect((await other.write("Hello", { open: false })).status).toBe(409);
+    expect((await other.app({ open: "yes" })).status).toBe(400);
+    expect(await other.t.sql.all("SELECT id FROM chats")).toEqual([]);
   });
 
   test("limits: messages in ten minutes, and new chats a day", async () => {
@@ -636,7 +652,7 @@ describe("a person takes over", () => {
     const { t, app, write, bot, onCase, hooks, mails } = await setup();
     await write("Help");
     await bot("POST", `/operator/chats/${ticketIn(hooks)}/case`);
-    await onCase(1, "What do you see?");
+    expect((await onCase(1, "What do you see?")).status).toBe(303);
     expect((await getCase(t.sql, 1))?.status).toBe("waiting");
     t.clock.now += 60_000;
     await write("A red light");
@@ -647,6 +663,9 @@ describe("a person takes over", () => {
     });
     expect(mails).toHaveLength(2);
     expect(hooks).toHaveLength(1);
+    expect(
+      (await notes(t.sql, 1)).filter((one) => one.body.includes("wrote again")),
+    ).toHaveLength(1);
     t.clock.now += 60 * 60_000;
     expect(await handOverUnanswered(t.sql, t.clock.now)).toBe(0);
     expect((await app({})).body.messages.map((m) => m.from)).toEqual([
@@ -657,11 +676,78 @@ describe("a person takes over", () => {
     ]);
   });
 
-  test("after its case is solved, writing again starts a new chat with the assistant", async () => {
+  test("the case's page shows the chat; a reply to an older message leaves the case open, and BlackArk hears of it", async () => {
+    const { t, write, act, browser, mails } = await setup();
+    await write("It <b>stopped</b>");
+    await act(1, { action: "case", subject: "Help" });
+    const page = (await browser.get("/cases/1")).text;
+    expect(page).toContain("It &lt;b&gt;stopped&lt;/b&gt;");
+    await write("Wait, it is on fire");
+    const sent = await browser.post("/cases/1", {
+      csrf: Browser.csrfFrom(page),
+      after: afterOn(page),
+      action: "reply",
+      body: "Restart it",
+    });
+    expect(sent.status).toBe(409);
+    expect(sent.text).toContain("Your reply was sent");
+    expect(sent.text).toContain("on fire");
+    expect((await getCase(t.sql, 1))?.status).toBe("open");
+    expect(mails).toHaveLength(0);
+    // Owed, and it goes out with the next round.
+    expect(
+      await sendAlerts(t.sql, {
+        notify: "desk@example.com",
+        mailer: { send: async () => undefined },
+      }),
+    ).toBe(1);
+  });
+
+  test("a case is not solved or closed over a message nobody read, and one that is solved opens again", async () => {
+    const { t, write, act, browser, onCase, mails } = await setup();
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    const solve = async (page: string, status: string) =>
+      browser.post("/cases/1", {
+        csrf: Browser.csrfFrom(page),
+        after: afterOn(page),
+        action: "update",
+        status,
+        priority: "urgent",
+        plan: "paid",
+      });
+    const old = (await browser.get("/cases/1")).text;
+    await write("One more thing");
+    for (const status of ["solved", "closed"]) {
+      const answer = await solve(old, status);
+      expect(answer.status).toBe(409);
+      expect(answer.text).toContain("Still open");
+      expect((await getCase(t.sql, 1))?.status).toBe("open");
+    }
+    await onCase(1, "Done");
+    expect(
+      (await solve((await browser.get("/cases/1")).text, "solved")).status,
+    ).toBe(303);
+    expect((await getCase(t.sql, 1))?.status).toBe("solved");
+    expect((await write("It is back")).body.chat).toMatchObject({
+      id: 1,
+      case: 1,
+    });
+    expect((await getCase(t.sql, 1))?.status).toBe("open");
+    expect(mails).toHaveLength(1);
+    // Not closed at night while the customer waits.
+    await t.sql.run("UPDATE cases SET status = 'solved' WHERE number = 1");
+    await sweepChats(t.sql, t.clock.now);
+    expect(await t.sql.first<object>("SELECT status FROM chats")).toEqual({
+      status: "open",
+    });
+  });
+
+  test("after its case is closed, writing again starts a new chat with the assistant", async () => {
     const { t, write, act, hooks } = await setup();
     await write("Help");
     await act(1, { action: "case", subject: "Help" });
-    await t.sql.run("UPDATE cases SET status = 'solved' WHERE number = 1");
+    await t.sql.run("UPDATE cases SET status = 'closed' WHERE number = 1");
     expect((await write("Something else")).body.chat).toEqual({
       id: 2,
       status: "open",
@@ -670,21 +756,143 @@ describe("a person takes over", () => {
     expect(hooks).toHaveLength(2);
   });
 
-  test("an email that cannot be sent is noted on the case", async () => {
-    const { t, write } = await setup();
+  test("the customer asks for a person: one case, at once, whatever the assistant said", async () => {
+    const { t, app, write, answer, mails } = await setup();
+    expect((await app({ handOver: true })).body.chat).toBeNull();
+    expect(await t.sql.all("SELECT number FROM cases")).toEqual([]);
+    await write("Help");
+    await answer("Have you tried again?");
+    for (let i = 0; i < 2; i++)
+      expect((await app({ handOver: true })).body.chat?.case).toBe(1);
+    expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.text).toContain("asked for a person");
+    // And not somebody else's.
+    expect((await app({ handOver: true, person: BILL })).body.chat).toBeNull();
+  });
+
+  test("when the chat is switched off or no longer paid, a person who has it is still read and written to", async () => {
+    const { t, app, write, act, onCase } = await setup();
+    const off = { open: false };
+    await write("Help");
+    await act(1, { action: "case", subject: "Help" });
+    await onCase(1, "Try now");
+    const seen = await app(off);
+    expect(seen.body.canWrite).toBe(true);
+    expect(seen.body.messages.at(-1)?.text).toBe("Try now");
+    expect((await write("It works", off)).status).toBe(200);
+    // A chat with the assistant is read, and stops there.
+    await write("Hello", { person: BILL });
+    expect((await app({ ...off, person: BILL })).body).toMatchObject({
+      canWrite: false,
+      messages: [{ text: "Hello" }],
+    });
+    expect((await write("More", { ...off, person: BILL })).status).toBe(409);
+    expect(await t.sql.all("SELECT id FROM chats")).toHaveLength(2);
+  });
+});
+
+describe("BlackArk always hears of it", () => {
+  test("a hand-over is one step: stopped half-way, nothing of it is there, and the next round does all of it", async () => {
+    const { t, write, mails, desk } = await setup();
     await write("Help");
     t.clock.now += 11 * 60_000;
-    await handOverUnanswered(t.sql, t.clock.now, {
-      notify: "desk@example.com",
-      mailer: {
-        send: async () => {
-          throw new Error("down");
-        },
-      },
-    });
-    expect(JSON.stringify(await notes(t.sql, 1))).toContain(
-      "could not be sent",
-    );
+    const batch = t.sql.batch;
+    t.sql.batch = async () => {
+      throw new Error("stopped");
+    };
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(0);
+    t.sql.batch = batch;
+    expect(await t.sql.all("SELECT number FROM cases")).toEqual([]);
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(1);
+    expect((await reachOf(t.sql, 1))?.install_id).toBe(INSTALL);
+    expect(mails).toHaveLength(1);
+  });
+
+  test("an email that fails is sent again until it goes out, or a person has answered", async () => {
+    const { t, write, mails, desk, post, onCase } = await setup();
+    await write("Help");
+    post.down = true;
+    t.clock.now += 11 * 60_000;
+    expect(await handOverUnanswered(t.sql, t.clock.now, desk)).toBe(1);
+    expect(await sendAlerts(t.sql, desk)).toBe(0);
+    post.down = false;
+    expect(await sendAlerts(t.sql, desk)).toBe(1);
+    expect(await sendAlerts(t.sql, desk)).toBe(0);
+    expect(mails).toHaveLength(1);
+    await onCase(1, "Hello");
+    post.down = true;
+    await write("Again");
+    await onCase(1, "Yes?");
+    post.down = false;
+    expect(await sendAlerts(t.sql, desk)).toBe(0);
+  });
+
+  test("one chat that fails does not hold up the others, nor the assistant's notices", async () => {
+    const { t, write, desk, hook } = await setup();
+    hook.status = 500;
+    await write("First");
+    await write("Second", { person: BILL });
+    t.clock.now += 11 * 60_000;
+    const batch = t.sql.batch;
+    const lines: string[] = [];
+    let calls = 0;
+    t.sql.batch = async (statements) => {
+      calls += 1;
+      if (calls === 1) throw new Error("bad");
+      return batch.call(t.sql, statements);
+    };
+    expect(
+      await handOverUnanswered(t.sql, t.clock.now, desk, (l) => lines.push(l)),
+    ).toBe(1);
+    expect(lines.join()).toContain("#1 was not handed over");
+    // The whole round, with the hand-over broken at its first query.
+    t.sql.batch = batch;
+    const all = t.sql.all;
+    let first = true;
+    t.sql.all = (async (...given: Parameters<typeof all>) => {
+      if (first) {
+        first = false;
+        throw new Error("bad");
+      }
+      return all.apply(t.sql, given);
+    }) as typeof all;
+    const original = global.fetch;
+    let told = 0;
+    global.fetch = (async () => {
+      told += 1;
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    try {
+      await chatRounds(
+        t.sql,
+        {
+          SUPPORT_WEBHOOK_URL: HOOK.url,
+          SUPPORT_WEBHOOK_SECRET: HOOK.secret,
+        } as Env,
+        t.clock.now,
+        (line) => lines.push(line),
+      );
+    } finally {
+      global.fetch = original;
+      t.sql.all = all;
+    }
+    expect(told).toBe(1);
+    expect(lines.join()).toContain("hand-over failed");
+  });
+
+  test("one customer cannot use up the assistant: 40 answers an hour", async () => {
+    const { write, answer } = await setup();
+    let given = 0;
+    for (const person of ["a", "b", "c"]) {
+      for (let i = 0; i < 15; i++) {
+        await write(`${i}`, { person: person.repeat(64) });
+        if ((await answer("ok")).status === 200) given += 1;
+      }
+    }
+    expect(given).toBe(40);
+    await write("Hi", { customerId: "other-shop" });
+    expect((await answer("ok")).status).toBe(200);
   });
 });
 
@@ -709,9 +917,10 @@ describe("what is kept, and for how long", () => {
   });
 
   test("a chat that became a case stays while the case is open, and goes a week after it", async () => {
-    const { t, app, write, act } = await setup();
+    const { t, app, write, act, onCase } = await setup();
     await write("It stopped");
     await act(1, { action: "case", subject: "Line stopped" });
+    await onCase(1, "Fixed");
     t.clock.now += 60 * DAY;
     await sweepChats(t.sql, t.clock.now);
     expect((await app({})).body.chat?.status).toBe("open");

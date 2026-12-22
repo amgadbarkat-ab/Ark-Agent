@@ -2,8 +2,10 @@
 /**
  * https://blackark.uk/checkin/support/chat/ — the app's live support chat (Amgad, 19 and 22 Dec 2026).
  *
- * ONLY FOR CUSTOMERS WHO PAY FOR 24/7 PRIORITY SUPPORT, and only while `chat_open` is true in config.php:
- * both are decided here, on every request. Anybody else gets 402, and a chat that is not open 503.
+ * A NEW CHAT IS ONLY FOR CUSTOMERS WHO PAY FOR 24/7 PRIORITY SUPPORT, and only while `chat_open` is true in
+ * config.php: both are decided here, on every request, and the board hears it as `open`. Anybody else gets
+ * 402, and a chat that is not open 503. Reading a chat, and writing to the person who has it, always go on,
+ * so nobody loses an answer when a payment fails or the chat is switched off.
  *
  * The app posts one message, or none to see what is new, with its install id and the same proof it
  * sends with a support request. `person` is an id the app's server makes for whoever is signed in: it
@@ -35,9 +37,6 @@ function chat_answer(int $status, array $body): void
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     chat_answer(405, ['error' => 'POST only.']);
 }
-if (ark_config('chat_open', false) !== true) {
-    chat_answer(503, ['error' => 'The chat is not open.']);
-}
 $intakeUrl = (string) ark_config('intake_url', '');
 $chatUrl = (string) preg_replace('#/intake/app$#', '/intake/chat', $intakeUrl);
 $secret = (string) ark_config('intake_secret', '');
@@ -57,12 +56,14 @@ $is = static fn ($value, string $pattern): bool => is_string($value) && preg_mat
 $customer = $in['customerId'] ?? null;
 $install = $in['installId'] ?? null;
 $message = $in['message'] ?? null;
+$handOver = $in['handOver'] ?? false;
 if (
     !$is($customer, '/^[a-z0-9][a-z0-9-]{1,63}$/D') ||
     !$is($install, $uuid) ||
     !$is($in['person'] ?? null, '/^[0-9a-f]{32,64}$/D') ||
     !$is($in['appVersion'] ?? null, '/^[0-9A-Za-z.+-]{1,40}$/D') ||
     !in_array($in['language'] ?? null, ['el', 'en'], true) ||
+    !is_bool($handOver) ||
     ($message !== null && (!is_array($message) || !$is($message['id'] ?? null, $uuid)
         || !is_string($message['text'] ?? null) || trim($message['text']) === '' || strlen($message['text']) > 16000))
 ) {
@@ -80,9 +81,7 @@ if ($ok === null) {
 if ($ok !== true) {
     chat_answer(403, ['error' => 'Not signed for this customer.']);
 }
-if ((ark_support_plan_view($db, $customer)['status'] ?? '') !== 'active') {
-    chat_answer(402, ['error' => 'The chat comes with 24/7 Priority Support.']);
-}
+$paid = (ark_support_plan_view($db, $customer)['status'] ?? '') === 'active';
 $licence = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
 $licence->execute([$customer, ark_now()]);
 $plan = $licence->fetchColumn() ? 'paid' : 'trial';
@@ -97,6 +96,8 @@ $forward = json_encode([
     'language' => $in['language'],
     'plan' => $plan,
     'appVersion' => $in['appVersion'],
+    'open' => $paid && ark_config('chat_open', false) === true,
+    'handOver' => $handOver,
     'message' => $message === null ? null : ['id' => $message['id'], 'text' => trim($message['text'])],
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $time = (string) time();
@@ -117,9 +118,9 @@ foreach ($headers as $line) {
         $status = (int) $match[1];
     }
 }
-if ($status === 503) {
-    // The support bot is not connected there: closed, as if the switch were off.
-    chat_answer(503, ['error' => 'The chat is not open.']);
+if ($status === 409) {
+    // No new chat can start: without 24/7 support, or while the chat is closed or has no assistant.
+    chat_answer($paid ? 503 : 402, ['error' => $paid ? 'The chat is not open.' : 'The chat comes with 24/7 Priority Support.']);
 }
 if ($status === 400 || $status === 429) {
     // The board refused this message itself; the same again would not help.
@@ -147,5 +148,6 @@ chat_answer(200, [
         'status' => ($chat['status'] ?? null) === 'closed' ? 'closed' : 'open',
         'case' => is_int($chat['case'] ?? null) ? $chat['case'] : null,
     ],
+    'canWrite' => ($body['canWrite'] ?? null) === true,
     'messages' => $messages,
 ]);

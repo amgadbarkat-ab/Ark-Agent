@@ -33,7 +33,8 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
     if (!String(input).includes("/api/support/chat"))
       return new Response(null, { status: 404 });
     state.asked += 1;
-    if (init?.method === "POST") {
+    if (String(input).endsWith("/chat/person")) more.caseNumber = 12;
+    else if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       state.sent.push(body.id);
       if (!taken.has(body.id)) {
@@ -60,6 +61,7 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
       chat: {
         status: state.messages.length ? "open" : "none",
         caseNumber: null,
+        canWrite: true,
         messages: [...state.messages],
         ...more,
       },
@@ -197,4 +199,44 @@ test("the home button opens the chat, and asks for nothing until then", async ()
   expect(server.asked).toBe(0);
   await userEvent.setup({ document }).click(button);
   expect(await screen.findByLabelText("Your message", {}, SLOW)).toBeTruthy();
+});
+
+test("the person can ask for a person, once there is something to answer", async () => {
+  serve();
+  const { screen, user } = await open();
+  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
+  await user.type(screen.getByLabelText("Your message"), "Help{Enter}");
+  await user.click(
+    await screen.findByRole("button", { name: "Ask for a person" }, SLOW),
+  );
+  expect(
+    await screen.findByText(/case #12. A person at BlackArk/, {}, SLOW),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
+  expect(screen.getByLabelText("Your message")).toBeTruthy();
+});
+
+test("a chat that can only be read shows its answers and says where to write", async () => {
+  serve(
+    [
+      { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+      { id: "r2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
+    ],
+    { canWrite: false },
+  );
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatRow />
+    </QueryClientProvider>,
+  );
+  await userEvent
+    .setup({ document })
+    .click(
+      await screen.findByRole("button", { name: /Chat with BlackArk/ }, SLOW),
+    );
+  expect(
+    await screen.findByText(/You can read this chat/, {}, SLOW),
+  ).toBeTruthy();
+  expect(screen.getByText("Done")).toBeTruthy();
+  expect(screen.queryByLabelText("Your message")).toBeNull();
 });

@@ -519,14 +519,18 @@ Amgad decided on 18 Nov: in-app Help & support is BlackArk's only support channe
 3. Give the same secret to the board: `npx wrangler secret put INTAKE_SECRET`.
 
 **The app's live chat (v0.1.78):** `…/checkin/support/chat/`, POST only, for customers with 24/7 Priority Support.
-- **Closed until `'chat_open' => true`** in config.php: 503, and the app shows nothing of it. Set it only
-  once the support assistant is connected on the board and its conditions are met. `false` closes it at
-  once.
-- The app sends one message, or none to see what is new, with the same proof as a request.
+- **No new chat starts until `'chat_open' => true`** in config.php (503, and the app shows nothing of it).
+  Set it only once the support assistant is connected on the board, its conditions are met, and the
+  privacy notice names the company that runs it. `false` stops new chats and new messages to the
+  assistant at once.
+- The app sends one message, or none to see what is new, with the same proof as a request, and
+  `"handOver": true` when the customer asks for a person.
 - **This server checks the proof and that 24/7 support is paid (`support_plans`, status active) on
-  every ask.** Without it: 402, and nothing reaches the board.
-- It then adds the plan and asks the board's `/intake/chat` (`intake_url` with `/intake/app`
-  replaced), signed with `intake_secret`. It passes back only what the app shows.
+  every ask,** and tells the board in `open`. Without it no new chat starts: 402.
+- Reading a chat, and writing to a person who already has it, go on whatever the plan or the switch
+  says, so nobody loses an answer. `canWrite` in the answer tells the app.
+- It adds the plan and asks the board's `/intake/chat` (`intake_url` with `/intake/app` replaced),
+  signed with `intake_secret`. It passes back only what the app shows.
 - `support/priority/` tells the app whether to show the chat: `"chat"` is `off`, `offered` or `on`.
 - Limits: 3,000 asks an hour per install and 6,000 per address (`chat_per_install_per_hour`,
   `chat_per_address_per_hour`). Nothing of the chat is kept here.

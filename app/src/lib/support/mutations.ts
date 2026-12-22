@@ -65,3 +65,17 @@ export function sendSupportChatMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey: supportKeys.chat }),
   });
 }
+
+/** The person wants a person at BlackArk to answer, not the assistant. */
+export function askForPersonMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (language: "el" | "en"): Promise<SupportChat> =>
+      client("/api/support/chat/person", "chat", {
+        method: "POST",
+        body: { language },
+        fallback: FALLBACK,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.chat }),
+  });
+}

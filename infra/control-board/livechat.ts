@@ -6,7 +6,7 @@
  * - `POST /intake/chat` (signed by blackark.uk, which checks that 24/7 support is paid): a message
  *   from the app, or a look at the chat. A chat belongs to one install, one customer id and one
  *   person of it; nobody else's chat ever comes back. The app's message id makes a repeat change
- *   nothing. Closed (503) while the assistant is not connected.
+ *   nothing.
  * - The webhook: when a chat starts to wait, SUPPORT_WEBHOOK_URL hears it, with the event, an id and
  *   the time only (Amgad, 22 Dec 2026), signed. It never carries words or whose chat it is. The id
  *   is random and opens that one chat for an hour.
@@ -15,7 +15,9 @@
  *   was not told of.
  * - A chat becomes a support case when the assistant hands it over, when staff take it on the Live
  *   chat page, or by itself when a message has no answer for 10 minutes. From then on only people
- *   answer, on the case; their replies are read in the chat.
+ *   answer, on the case; their replies are read in the chat. The customer can ask for one too.
+ * - Reading a chat always works, and so does writing to the person who has it: the off switch, an
+ *   ended plan or a missing assistant stop only new chats and the assistant.
  *
  * The words are the customer's: shown as text, never as HTML, and never in the audit log.
  */
@@ -28,14 +30,10 @@ import {
   redirect,
   respond,
 } from "./board";
-import type { Calendar } from "./business-hours";
 import {
-  addNote,
-  type Case,
+  type CaseChat,
   findBySource,
   getCase,
-  openCase,
-  setReach,
   UNVERIFIED_CUSTOMER,
 } from "./cases";
 import { type Html, html } from "./html";
@@ -58,6 +56,8 @@ const MAX_CUSTOMER_MESSAGES_PER_HOUR = 200;
 const MAX_NOTICES_PER_HOUR = 60;
 const MAX_ANSWERS_PER_HOUR = 120;
 const MAX_CHAT_ANSWERS_PER_HOUR = 20;
+/** So one customer cannot use up the assistant for the others. */
+const MAX_CUSTOMER_ANSWERS_PER_HOUR = 40;
 const HOUR_MS = 60 * 60 * 1000;
 /** How long a notice's id opens its chat; a chat that still waits then is told again. */
 const TICKET_MS = HOUR_MS;
@@ -83,7 +83,7 @@ export type Chat = {
   plan: "trial" | "paid";
   app_version: string;
   status: "open" | "closed";
-  /** 1 while the customer's last message has no answer. A chat that is a case waits on the case. */
+  /** 1 while the customer has written something that nobody answered. */
   waiting: number;
   /** When the support bot was last told that it waits; null: not since it started to. */
   notified_at: string | null;
@@ -124,6 +124,10 @@ type Asked = {
   language: "el" | "en";
   plan: Chat["plan"];
   appVersion: string;
+  /** Whether this customer may start a chat: 24/7 support is paid, and the chat is open. */
+  open: boolean;
+  /** The customer asks for a person. */
+  handOver: boolean;
   /** Null: only a look at the chat. */
   message: { id: string; text: string } | null;
 };
@@ -143,7 +147,9 @@ export function readChat(value: unknown): Asked | null {
     (plan !== "trial" && plan !== "paid") ||
     customerId === UNVERIFIED_CUSTOMER ||
     typeof appVersion !== "string" ||
-    !VERSION.test(appVersion)
+    !VERSION.test(appVersion) ||
+    typeof body.open !== "boolean" ||
+    (body.handOver !== undefined && typeof body.handOver !== "boolean")
   )
     return null;
   let message: Asked["message"] = null;
@@ -166,6 +172,8 @@ export function readChat(value: unknown): Asked | null {
     language,
     plan,
     appVersion,
+    open: body.open,
+    handOver: body.handOver === true,
     message,
   };
 }
@@ -180,7 +188,7 @@ const chatOf = (sql: Sql, asked: Asked) =>
   );
 
 /** `tell`: this message is new, so whoever answers the chat hears of it. */
-type Taken = { chat: Chat; tell: boolean } | "busy";
+type Taken = { chat: Chat; tell: boolean } | "busy" | "closed";
 
 /** Keeps one customer message, once; opens a chat when there is none open. */
 async function takeMessage(
@@ -201,14 +209,20 @@ async function takeMessage(
   );
   if (before) return { chat: before, tell: false };
   let chat = await chatOf(sql, asked);
-  // Its case is solved: the chat ended with it, and this message starts a new one.
-  if (chat?.status === "open" && (await caseIsOver(sql, chat))) {
-    await sql.run(
-      "UPDATE chats SET status = 'closed', ticket_hash = NULL WHERE id = ?",
-      chat.id,
-    );
-    chat = { ...chat, status: "closed" };
+  // Its case is closed: the chat ended with it, and this message starts a new one. A solved case
+  // opens again instead (below).
+  if (chat?.status === "open" && chat.case_number !== null) {
+    if ((await getCase(sql, chat.case_number))?.status === "closed") {
+      await sql.run(
+        "UPDATE chats SET status = 'closed', ticket_hash = NULL WHERE id = ?",
+        chat.id,
+      );
+      chat = { ...chat, status: "closed" };
+    }
   }
+  // Without the assistant, only a chat that a person has goes on.
+  if (!asked.open && !(chat?.status === "open" && chat.case_number !== null))
+    return "closed";
   if (!chat || chat.status === "closed") {
     const since = new Date(now - DAY_MS).toISOString();
     // Counted and opened in one statement, so two at once cannot both be the last allowed; the
@@ -238,6 +252,13 @@ async function takeMessage(
   }
   // Kept only in a chat that is still open, and the chat waits from the same moment: an answer or a
   // close that lands in between never hides a customer's message.
+  const id = chat.id;
+  const taken = `EXISTS (SELECT 1 FROM chat_messages WHERE chat_id = ? AND client_id = ? AND at = ?)`;
+  const mine: [number, string, string] = [id, asked.message.id, at];
+  // The person who has the chat hears of the first message since their answer: a note, an email,
+  // and the case is open and due again.
+  const again247 = `SELECT case_number FROM chats WHERE id = ? AND status = 'open' AND waiting = 0`;
+  const news = `The customer wrote again in live chat #${id}.`;
   await sql.batch([
     [
       `INSERT OR IGNORE INTO chat_messages (chat_id, client_id, at, sender, author, body)
@@ -248,8 +269,8 @@ async function takeMessage(
       asked.message.id,
       at,
       asked.message.text,
-      chat.id,
-      chat.id,
+      id,
+      id,
       new Date(now - BURST_MS).toISOString(),
       MAX_BURST,
       asked.customerId,
@@ -257,14 +278,44 @@ async function takeMessage(
       MAX_CUSTOMER_MESSAGES_PER_HOUR,
     ],
     [
-      `UPDATE chats SET notified_at = CASE WHEN waiting = 1 THEN notified_at END,
-              waiting = CASE WHEN case_number IS NULL THEN 1 ELSE 0 END, updated_at = ?, language = ?, plan = ?, app_version = ?
-        WHERE id = ? AND changes() = 1`,
+      `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
+       SELECT id, ?, ? FROM chats WHERE id = ? AND waiting = 0 AND case_number IS NOT NULL AND ${taken}`,
+      at,
+      news,
+      id,
+      ...mine,
+    ],
+    [
+      `INSERT INTO case_notes (case_number, at, author, body)
+       SELECT number, ?, 'live-chat', ? FROM cases WHERE number = (${again247}) AND ${taken}`,
+      at,
+      news,
+      id,
+      ...mine,
+    ],
+    [
+      `UPDATE cases SET sla_due_at = ? WHERE number = (${again247}) AND ${taken}`,
+      new Date(now + RESPONSE_MS).toISOString(),
+      id,
+      ...mine,
+    ],
+    [
+      `UPDATE cases SET status = 'open', updated_at = ?
+        WHERE number = (SELECT case_number FROM chats WHERE id = ?) AND status IN ('waiting', 'solved') AND ${taken}`,
+      at,
+      id,
+      ...mine,
+    ],
+    [
+      `UPDATE chats SET notified_at = CASE WHEN waiting = 1 THEN notified_at END, waiting = 1,
+              updated_at = ?, language = ?, plan = ?, app_version = ?
+        WHERE id = ? AND ${taken}`,
       at,
       asked.language,
       asked.plan,
       asked.appVersion,
-      chat.id,
+      id,
+      ...mine,
     ],
   ]);
   const kept = await sql.first(
@@ -281,13 +332,13 @@ async function takeMessage(
   return { chat: latest ?? chat, tell: true };
 }
 
-const caseIsOver = async (sql: Sql, chat: Chat) => {
-  const its = chat.case_number ? await getCase(sql, chat.case_number) : null;
-  return its?.status === "solved" || its?.status === "closed";
-};
-
 /** The chat as the app shows it: never a staff name, a note, or anybody else's words. */
-async function forApp(sql: Sql, chat: Chat | null) {
+async function forApp(
+  sql: Sql,
+  chat: Chat | null,
+  /** Whether a new chat may start. */
+  open: boolean,
+) {
   const shown = chat ? await messagesOf(sql, chat.id) : [];
   const messages = shown.map((one) => ({
     id: `m${one.id}`,
@@ -309,6 +360,8 @@ async function forApp(sql: Sql, chat: Chat | null) {
     chat: chat
       ? { id: chat.id, status: chat.status, case: chat.case_number }
       : null,
+    // A person who has the chat can always be written to.
+    canWrite: open || (chat?.status === "open" && chat.case_number !== null),
     messages: messages.slice(-MAX_SHOWN),
   };
 }
@@ -397,7 +450,7 @@ export async function notifyWaiting(
 /**
  * Nightly: an answered chat that is quiet for a week is closed, and deleted a week after. A chat that
  * became a case goes with the case: it closes when the case is solved or closed, and goes a week
- * after. One that still waits is never closed here: it becomes a case.
+ * after. One with a message that nobody answered is never closed here.
  */
 export async function sweepChats(sql: Sql, now: number): Promise<void> {
   const old = new Date(now - KEEP_CLOSED_MS).toISOString();
@@ -412,9 +465,10 @@ export async function sweepChats(sql: Sql, now: number): Promise<void> {
       new Date(now - QUIET_CLOSE_MS).toISOString(),
     ],
     [
-      `UPDATE chats SET status = 'closed', ticket_hash = NULL WHERE status = 'open'
+      `UPDATE chats SET status = 'closed', ticket_hash = NULL WHERE status = 'open' AND waiting = 0
           AND EXISTS (SELECT 1 FROM cases WHERE number = chats.case_number AND status IN ('solved', 'closed'))`,
     ],
+    [`DELETE FROM chat_alerts WHERE chat_id IN (${gone})`, old, old],
     [`DELETE FROM chat_messages WHERE chat_id IN (${gone})`, old, old],
     [`DELETE FROM chats WHERE id IN (${gone})`, old, old],
   ]);
@@ -473,7 +527,6 @@ async function answerChat(
 
 /** How the people at BlackArk hear of a case: the new-case email, once the board may send mail. */
 export type Desk = {
-  calendar?: Calendar;
   mailer?: ReplyMailer | null;
   /** Where it goes: General@blackark.uk. */
   notify?: string | null;
@@ -482,50 +535,25 @@ export type Desk = {
 /** The customer sees it in the app, so it says only what it is. */
 const SUBJECT = { en: "Live chat", el: "Ζωντανή συνομιλία" };
 
-/** Announces it by email, without the customer's words; the case is there whatever happens to it. */
-async function tellDesk(
-  sql: Sql,
-  desk: Desk,
-  number: number,
-  text: string,
-  now: number,
-): Promise<void> {
-  if (!desk.mailer || !desk.notify) return;
-  const subject = `Live chat needs a person: case #${number} (urgent)`;
-  const body = `${text}\n\nRead it and answer on the Control Board: /cases/${number}. The reply is shown in the customer's chat.`;
-  try {
-    await desk.mailer.send({
-      to: desk.notify,
-      subject,
-      text: body,
-      html: replyHtml(body, "en", subject),
-      language: "en",
-      caseNumber: number,
-    });
-  } catch {
-    await addNote(
-      sql,
-      number,
-      "live-chat",
-      "The email about this chat to BlackArk could not be sent.",
-      now,
-    );
-  }
-}
+/** Said to staff, never with the customer's words. */
+type Why = string;
 
 /**
- * Makes the chat a support case, once: urgent, and due within the hour that 24/7 support promises,
- * counted from the customer's first unanswered message. From then on only people answer.
+ * Makes the chat a support case, once, in one step: urgent, due within the hour that 24/7 support
+ * promises (counted from the customer's first unanswered message), with the way back to the customer
+ * and, unless staff took it themselves, the email to BlackArk owed. From then on only people answer.
+ * `unanswered`: only if the customer still has no answer. Null: there is no such open chat.
  */
 async function toCase(
   sql: Sql,
   chat: Chat,
   by: string,
-  why: string,
+  why: Why,
   now: number,
-  calendar: Calendar = {},
-  subject = `${SUBJECT[chat.language]} #${chat.id}`,
-): Promise<{ number: number; made: boolean }> {
+  options: { subject?: string; tell?: boolean; unanswered?: boolean } = {},
+): Promise<{ number: number; made: boolean } | null> {
+  const tell = options.tell ?? true;
+  const at = new Date(now).toISOString();
   const sourceRef = `chat:${chat.id}`;
   const since = await sql.first<{ at: string | null }>(
     `SELECT MIN(at) AS at FROM chat_messages WHERE chat_id = ? AND sender = 'customer'
@@ -533,61 +561,79 @@ async function toCase(
     chat.id,
     chat.id,
   );
-  let made: Case | null = null;
-  try {
-    made = (await findBySource(sql, sourceRef))
-      ? null
-      : await openCase(
-          sql,
-          {
-            customerId: chat.customer_id,
-            channel: "in-app",
-            language: chat.language,
-            priority: "urgent",
-            plan: chat.plan,
-            subject,
-            // Not copied: the conversation is read in the chat, and deleted with it.
-            note: `From live chat #${chat.id}. ${why} The conversation is on the Live chat page: /livechat/${chat.id}. Your reply to this case is shown in the chat.`,
-            sourceRef,
-          },
-          by,
-          now,
-          calendar,
-        );
-  } catch (error) {
-    // Two at the same moment: the other one's case is this chat's case.
-    if (!(await findBySource(sql, sourceRef))) throw error;
-  }
-  const its = made ?? ((await findBySource(sql, sourceRef)) as Case);
-  if (made) {
-    await setReach(sql, made.number, { installId: chat.install_id });
-    await sql.run(
-      "UPDATE cases SET sla_due_at = ? WHERE number = ?",
+  const its = "SELECT number FROM cases WHERE source_ref = ?";
+  const unlinked = `(SELECT case_number FROM chats WHERE id = ?) IS NULL`;
+  await sql.batch([
+    [
+      `INSERT OR IGNORE INTO cases (customer_id, channel, language, priority, plan, status, subject, sla_due_at, created_at, created_by, updated_at, source_ref)
+       SELECT customer_id, 'in-app', language, 'urgent', plan, 'new', ?, ?, ?, ?, ?, ? FROM chats
+        WHERE id = ? AND status = 'open' AND case_number IS NULL AND (? = 0 OR waiting = 1)`,
+      options.subject ?? `${SUBJECT[chat.language]} #${chat.id}`,
       new Date(
         (since?.at ? Date.parse(since.at) : now) + RESPONSE_MS,
       ).toISOString(),
-      made.number,
-    );
-  }
-  await sql.run(
-    "UPDATE chats SET case_number = ?, waiting = 0 WHERE id = ?",
-    its.number,
-    chat.id,
-  );
-  return { number: its.number, made: made !== null };
+      at,
+      by,
+      at,
+      sourceRef,
+      chat.id,
+      options.unanswered ? 1 : 0,
+    ],
+    [
+      // Not copied: the conversation is read in the chat, and deleted with it.
+      `INSERT INTO case_notes (case_number, at, author, body)
+       SELECT number, ?, ?, ? FROM cases WHERE source_ref = ? AND ${unlinked}`,
+      at,
+      by,
+      `From live chat #${chat.id} (/livechat/${chat.id}). ${why} Your reply to this case is shown in the chat.`,
+      sourceRef,
+      chat.id,
+    ],
+    [
+      `INSERT OR IGNORE INTO case_reach (case_number, install_id, email) SELECT number, ?, NULL FROM cases WHERE source_ref = ?`,
+      chat.install_id,
+      sourceRef,
+    ],
+    [
+      `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
+       SELECT ?, ?, ? FROM cases WHERE source_ref = ? AND ? = 1 AND ${unlinked}`,
+      chat.id,
+      at,
+      why,
+      sourceRef,
+      tell ? 1 : 0,
+      chat.id,
+    ],
+    [
+      // Handed over, a person owes an answer, whatever the assistant said last.
+      `UPDATE chats SET case_number = (${its}), waiting = CASE WHEN ? = 1 THEN 1 ELSE waiting END
+        WHERE id = ? AND case_number IS NULL AND EXISTS (${its})`,
+      sourceRef,
+      tell ? 1 : 0,
+      chat.id,
+      sourceRef,
+    ],
+  ]);
+  const made = await findBySource(sql, sourceRef);
+  if (!made) return null;
+  return {
+    number: made.number,
+    made: chat.case_number === null && made.created_at === at,
+  };
 }
 
-/** The assistant's own hand-over, or the board's when nobody answered. */
+/** Handed over by the assistant, by the customer, or by the board when nobody answered. */
 async function handOver(
   sql: Sql,
   chat: Chat,
   by: string,
-  why: string,
+  why: Why,
   now: number,
   desk: Desk,
+  unanswered = false,
 ): Promise<boolean> {
-  const { number, made } = await toCase(sql, chat, by, why, now, desk.calendar);
-  if (!made) return false;
+  const done = await toCase(sql, chat, by, why, now, { unanswered });
+  if (!done?.made) return false;
   await appendAudit(
     sql,
     {
@@ -595,12 +641,61 @@ async function handOver(
       action: "chat.case",
       target: `chat:${chat.id}`,
       outcome: "ok",
-      detail: `case #${number}`,
+      detail: `case #${done.number}`,
     },
     now,
   );
-  await tellDesk(sql, desk, number, why, now);
+  await sendAlerts(sql, desk, chat.id);
   return true;
+}
+
+/**
+ * The emails that BlackArk is owed: one a chat, tried every five minutes until it has gone out or a
+ * person has answered. It says which case, never the customer's words.
+ */
+export async function sendAlerts(
+  sql: Sql,
+  desk: Desk,
+  chat: number | null = null,
+): Promise<number> {
+  await sql.run(
+    "DELETE FROM chat_alerts WHERE chat_id IN (SELECT id FROM chats WHERE waiting = 0)",
+  );
+  if (!desk.mailer || !desk.notify) return 0;
+  let sent = 0;
+  for (const owed of await sql.all<{
+    chat_id: number;
+    at: string;
+    why: string;
+    number: number;
+  }>(
+    `SELECT a.chat_id, a.at, a.why, c.case_number AS number FROM chat_alerts a JOIN chats c ON c.id = a.chat_id
+      WHERE c.case_number IS NOT NULL AND (? IS NULL OR a.chat_id = ?) ORDER BY a.at LIMIT 20`,
+    chat,
+    chat,
+  )) {
+    const subject = `Live chat needs a person: case #${owed.number} (urgent)`;
+    const text = `${owed.why}\n\nRead it and answer on the Control Board: /cases/${owed.number}. The reply is shown in the customer's chat.`;
+    try {
+      await desk.mailer.send({
+        to: desk.notify,
+        subject,
+        text,
+        html: replyHtml(text, "en", subject),
+        language: "en",
+        caseNumber: owed.number,
+      });
+    } catch {
+      continue; // Still owed: tried again within five minutes.
+    }
+    sent += 1;
+    await sql.run(
+      "DELETE FROM chat_alerts WHERE chat_id = ? AND at = ?",
+      owed.chat_id,
+      owed.at,
+    );
+  }
+  return sent;
 }
 
 /** Every five minutes: a chat whose customer has had no answer for 10 minutes becomes a case. */
@@ -608,6 +703,7 @@ export async function handOverUnanswered(
   sql: Sql,
   now: number,
   desk: Desk = {},
+  log: (line: string) => void = () => undefined,
 ): Promise<number> {
   let made = 0;
   for (const { id } of await sql.all<{ id: number }>(
@@ -616,42 +712,68 @@ export async function handOverUnanswered(
               AND m.id > COALESCE((SELECT MAX(id) FROM chat_messages a WHERE a.chat_id = chats.id AND a.sender = 'assistant'), 0)) <= ?
       ORDER BY id LIMIT 50`,
     new Date(now - HAND_OVER_MS).toISOString(),
-  )) {
-    const chat = await getChat(sql, id);
-    if (
-      chat &&
-      (await handOver(
-        sql,
-        chat,
-        "live-chat",
-        "The assistant did not answer within 10 minutes.",
-        now,
-        desk,
-      ))
-    )
-      made += 1;
-  }
+  ))
+    try {
+      const chat = await getChat(sql, id);
+      const why = "The assistant did not answer within 10 minutes.";
+      if (
+        chat &&
+        (await handOver(sql, chat, "live-chat", why, now, desk, true))
+      )
+        made += 1;
+    } catch (error) {
+      // One that fails never holds up the others; it is tried again in five minutes.
+      log(
+        `control-board: live chat #${id} was not handed over: ${(error as Error)?.name}`,
+      );
+    }
   return made;
 }
 
-/** The customer wrote again in a chat that a person has: the case says so, and is due in an hour. */
-async function wroteOnCase(
-  sql: Sql,
-  number: number,
-  chat: number,
-  now: number,
-  desk: Desk,
-): Promise<void> {
-  const moved = await sql.run(
-    "UPDATE cases SET status = 'open', sla_due_at = ? WHERE number = ? AND status = 'waiting'",
-    new Date(now + RESPONSE_MS).toISOString(),
-    number,
-  );
-  // Told once: until a person answers, more messages are the same news.
-  if (moved.changes === 0) return;
-  const text = `The customer wrote again in live chat #${chat}.`;
-  await addNote(sql, number, "live-chat", `${text} /livechat/${chat}`, now);
-  await tellDesk(sql, desk, number, text, now);
+/** What the case page needs of the chat a case came from (cases.ts). */
+export function caseChat(sql: Sql): CaseChat {
+  const chatOfCase = (number: number) =>
+    sql.first<Chat>(
+      "SELECT * FROM chats WHERE case_number = ? ORDER BY id DESC LIMIT 1",
+      number,
+    );
+  return {
+    async show(l, number) {
+      const chat = await chatOfCase(number);
+      if (!chat) return null;
+      const messages = await messagesOf(sql, chat.id);
+      return {
+        last: messages.at(-1)?.id ?? 0,
+        part: html`<h2>${t(l, "Live chat")} <a href="/livechat/${chat.id}">#${chat.id}</a></h2>${thread(l, messages)}`,
+      };
+    },
+    async answered(number, after, now) {
+      const at = new Date(now).toISOString();
+      const unread = `SELECT id FROM chats WHERE case_number = ? AND ${UNREAD}`;
+      await sql.batch([
+        [
+          `UPDATE chats SET waiting = ${UNREAD}, updated_at = ? WHERE case_number = ?`,
+          after,
+          at,
+          number,
+        ],
+        [
+          `UPDATE cases SET status = 'open' WHERE number = ? AND status IN ('waiting', 'solved', 'closed') AND EXISTS (${unread})`,
+          number,
+          number,
+          after,
+        ],
+        [
+          `INSERT OR REPLACE INTO chat_alerts (chat_id, at, why)
+           SELECT id, ?, 'The customer wrote while BlackArk was answering.' FROM chats WHERE case_number = ? AND ${UNREAD}`,
+          at,
+          number,
+          after,
+        ],
+      ]);
+      return (await sql.first(unread, number, after)) === null;
+    },
+  };
 }
 
 // ---- Pages -------------------------------------------------------------------------------------
@@ -687,7 +809,7 @@ function stateTag(l: Lang, row: Chat): Html {
   if (row.status === "closed")
     return html`<span class="tag muted">${t(l, "closed")}</span>`;
   if (row.case_number)
-    return html`<span class="tag">${t(l, "With a person")}</span>`;
+    return html`<span class="tag${row.waiting ? " bad" : ""}">${t(l, row.waiting ? "Waiting for a person" : "With a person")}</span>`;
   return row.waiting
     ? html`<span class="tag bad">${t(l, "Waiting for the assistant")}</span>`
     : html`<span class="tag ok">${t(l, "Answered")}</span>`;
@@ -696,7 +818,11 @@ function stateTag(l: Lang, row: Chat): Html {
 function threadPart(l: Lang, row: Chat, messages: Message[]): Html {
   const after = String(messages.at(-1)?.id ?? 0);
   // Inside the part that brings itself up to date, so each form says what was on screen.
-  return html`${["case", "close"].map((form) => html`<input type="hidden" name="after" value="${after}" form="${form}">`)}<p>${stateTag(l, row)}</p><ol class="timeline">${messages.map(
+  return html`${["case", "close"].map((form) => html`<input type="hidden" name="after" value="${after}" form="${form}">`)}<p>${stateTag(l, row)}</p>${thread(l, messages)}`;
+}
+
+function thread(l: Lang, messages: Message[]): Html {
+  return html`<ol class="timeline">${messages.map(
     (one) =>
       html`<li><time datetime="${one.at}">${when(l, one.at)}</time> <strong>${t(l, SENDERS[one.sender])}</strong><br>${one.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}</li>`,
   )}</ol>`;
@@ -792,7 +918,7 @@ export function liveChat(
     if (signed instanceof Response) return signed;
     const asked = readChat(signed.json);
     if (!asked) return json(400, { error: "Not a chat message." });
-    if (!assistant) return json(503, { error: "The chat is not open." });
+    asked.open &&= assistant;
     let chat: Chat | null;
     if (asked.message) {
       const taken = await takeMessage(
@@ -801,17 +927,29 @@ export function liveChat(
         now(),
       );
       if (taken === "busy") return json(429, { error: "Too many messages." });
+      if (taken === "closed")
+        return json(409, { error: "No new chat can start now." });
       chat = await getChat(sql, taken.chat.id);
       if (taken.tell) {
         const { id, case_number } = taken.chat;
         const work = case_number
-          ? wroteOnCase(sql, case_number, id, now(), options)
+          ? sendAlerts(sql, options, id)
           : notifyChat(sql, webhook, id, now(), options.fetch);
         if (options.later) options.later(work);
         else await work;
       }
     } else chat = await chatOf(sql, asked);
-    return json(200, await forApp(sql, chat));
+    if (
+      asked.handOver &&
+      asked.open &&
+      chat?.status === "open" &&
+      !chat.case_number
+    ) {
+      const why = "The customer asked for a person.";
+      await handOver(sql, chat, "customer", why, now(), options);
+      chat = await getChat(sql, chat.id);
+    }
+    return json(200, await forApp(sql, chat, asked.open));
   }
 
   /** Milliseconds since the chat's notice was made; the hash is kept, so it is read by its time. */
@@ -896,14 +1034,20 @@ export function liveChat(
         error: `Give an id (a UUID), after (the last message read) and a text of at most ${MAX_MESSAGE} characters.`,
       });
     const hour = new Date(now() - HOUR_MS).toISOString();
-    const answers = await sql.first<{ here: number; everywhere: number }>(
-      `SELECT COALESCE(SUM(chat_id = ?), 0) AS here, COUNT(*) AS everywhere
-         FROM chat_messages WHERE sender = 'assistant' AND at > ?`,
+    const answers = await sql.first<{
+      here: number;
+      customer: number;
+      everywhere: number;
+    }>(
+      `SELECT COALESCE(SUM(m.chat_id = ?), 0) AS here, COALESCE(SUM(c.customer_id = ?), 0) AS customer, COUNT(*) AS everywhere
+         FROM chat_messages m JOIN chats c ON c.id = m.chat_id WHERE m.sender = 'assistant' AND m.at > ?`,
       row.id,
+      row.customer_id,
       hour,
     );
     if (
       (answers?.here ?? 0) >= MAX_CHAT_ANSWERS_PER_HOUR ||
+      (answers?.customer ?? 0) >= MAX_CUSTOMER_ANSWERS_PER_HOUR ||
       (answers?.everywhere ?? 0) >= MAX_ANSWERS_PER_HOUR
     )
       return json(429, { error: "Too many answers in an hour." });
@@ -1036,15 +1180,16 @@ export function liveChat(
       if (form.get("action") === "case") {
         const subject = (form.get("subject") ?? "").trim().slice(0, 200);
         if (!subject) return respond("", 400);
-        const { number } = await toCase(
+        const done = await toCase(
           sql,
           row,
           by,
           `${by} took it over.`,
           context.now,
-          options.calendar,
-          subject,
+          { subject, tell: false },
         );
+        if (!done) return again(t(lang, "This chat is closed."));
+        const { number } = done;
         await context.audit("chat.case", target, "ok", `case #${number}`);
         return redirect(`/cases/${number}`);
       }

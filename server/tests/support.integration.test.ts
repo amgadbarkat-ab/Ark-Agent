@@ -560,6 +560,7 @@ describe("Help & support (#149)", () => {
 describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
   const answer = {
     chat: { status: "open", case: 4 },
+    canWrite: true,
     messages: [
       { id: "m1", at: "2026-11-18T10:00:00Z", from: "customer", text: "Γεια" },
       { id: "m2", at: "2026-11-18T10:01:00Z", from: "blackark", text: "Hi" },
@@ -582,6 +583,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
     expect(view).toEqual({
       status: "open",
       caseNumber: 4,
+      canWrite: true,
       messages: [
         { id: "m1", at: "2026-11-18T10:00:00Z", from: "you", text: "Γεια" },
         { id: "m2", at: "2026-11-18T10:01:00Z", from: "blackark", text: "Hi" },
@@ -599,6 +601,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
         profile: trial.profile,
         signature: trial.signature,
       },
+      handOver: false,
       message,
     });
     expect(person).toMatch(/^[0-9a-f]{64}$/);
@@ -618,7 +621,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
     for (const beforeActivation of [false, true]) {
       const { service, sent } = harness([], { beforeActivation });
       await expect(service.chat("a", "en")).rejects.toThrow("activated");
-      expect(await service.chatAvailable()).toBe(false);
+      expect(await service.chatAvailable("a")).toBe(false);
       expect(sent.length).toBe(0);
     }
     await importTrial();
@@ -645,7 +648,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
 
   test("is shown only when BlackArk says that it is this customer's, asked every ten minutes", async () => {
     await importTrial();
-    const priority = (chat?: string) => ({
+    const priority = (chat?: string, plan: object | null = null) => ({
       status: 200,
       body: {
         offer: {
@@ -653,7 +656,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
           vat: "excluded",
           scope: { el: "24/7", en: "24/7" },
         },
-        plan: null,
+        plan,
         buyUrl: "https://blackark.example/checkin/buy/",
         ...(chat ? { chat } : {}),
       },
@@ -671,7 +674,7 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
     );
     const later = (minutes: number) => {
       clock.now += minutes * 60_000;
-      return service.chatAvailable();
+      return service.chatAvailable("a");
     };
     expect(await later(0)).toBe(false);
     expect(await later(5)).toBe(false);
@@ -684,11 +687,30 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
     expect(sent.length).toBe(4);
     expect(await later(2)).toBe(false);
     expect(sent.length).toBe(5);
+
+    // 24/7 support has ended: whoever has a chat can still read it, and nobody else sees one.
+    const ended = priority("offered", {
+      status: "cancelled",
+      startedAt: "2026-11-24T10:00:00Z",
+      paidUntil: null,
+    });
+    const after = harness([
+      ended,
+      { status: 200, body: { ...answer, canWrite: false } },
+      { status: 200, body: { chat: null, messages: [] } },
+    ]);
+    expect(await after.service.chatAvailable("maria")).toBe(true);
+    expect(await after.service.chatAvailable("nikos")).toBe(false);
+    expect(await after.service.chatAvailable("maria")).toBe(true);
+    expect(after.sent.length).toBe(3);
   });
 
   test("over HTTP: only a proper message, for the signed-in person", async () => {
     await importTrial();
-    const { service, sent } = harness([{ status: 200, body: answer }]);
+    const { service, sent } = harness([
+      { status: 200, body: answer },
+      { status: 200, body: answer },
+    ]);
     const app = supportRoutes(async (context, next) => {
       context.set("actor", { id: "user-1" } as never);
       await next();
@@ -711,5 +733,15 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
         .length,
     ).toBe(2);
     expect(sent[0]?.body).toMatchObject({ customerId: "demo-shop", message });
+    const person = await app.request("/chat/person", {
+      method: "POST",
+      body: JSON.stringify({ language: "el" }),
+    });
+    expect(person.status).toBe(200);
+    expect(sent[1]?.body).toMatchObject({
+      handOver: true,
+      language: "el",
+      message: null,
+    });
   });
 });

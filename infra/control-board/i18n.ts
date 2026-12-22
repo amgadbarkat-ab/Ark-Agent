@@ -49,6 +49,12 @@ export const EL: Record<string, string> = {
   "Last message": "Τελευταίο μήνυμα",
   "Waiting for the assistant": "Περιμένει τον βοηθό",
   "With a person": "Σε άνθρωπο",
+  "Waiting for a person": "Περιμένει άνθρωπο",
+  "This chat is closed.": "Η συνομιλία έκλεισε.",
+  "Your reply was sent. The customer wrote meanwhile: read the chat and answer again.":
+    "Η απάντησή σας στάλθηκε. Ο πελάτης έγραψε στο μεταξύ: διαβάστε τη συνομιλία και απαντήστε ξανά.",
+  "Still open: the customer wrote meanwhile. Read the chat and answer.":
+    "Μένει ανοιχτή: ο πελάτης έγραψε στο μεταξύ. Διαβάστε τη συνομιλία και απαντήστε.",
   Answered: "Απαντήθηκε",
   "Support assistant": "Βοηθός υποστήριξης",
   "Subject (the customer sees it)": "Θέμα (το βλέπει ο πελάτης)",

@@ -255,8 +255,8 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
         echo '{}';
         exit;
     }
-    if ($text === 'bot-off') {
-        http_response_code(503);
+    if ($text !== null && ($asked['open'] ?? null) !== true || $text === 'bot-off') {
+        http_response_code(409);
         echo '{}';
         exit;
     }
@@ -264,7 +264,7 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
         http_response_code(500);
         exit('oops');
     }
-    echo json_encode(['chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
+    echo json_encode(['canWrite' => $asked['open'], 'chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
         'messages' => $text === null ? [] : [
             ['id' => 'm1', 'at' => '2026-12-22T10:00:00.000Z', 'from' => 'customer', 'text' => $text],
             ['id' => 'm2', 'at' => '2026-12-22T10:00:05.000Z', 'from' => 'assistant', 'text' => 'Καλημέρα σας.', 'author' => 'support-bot'],
@@ -795,12 +795,14 @@ chat_msg() { printf '{"id":"5e6f7a8b-0000-4000-8000-0000000000d1","text":"%s"}' 
 ask_chat() { curl -s -o "$work/chat.out" -w '%{http_code}' -X POST -H 'content-type: application/json' --data "$1" "$chat_url"; }
 chat_proof="$(profile_proof "$good")"
 expect "the chat refuses GET" 405 "$chat_url"
-expect "a chat without 24/7 support is refused" 402 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" null)" "$chat_url"
 expect "a chat with a profile signed for another customer is refused" 403 -X POST --data "$(chat_body demo-shop "$inst" "$(profile_proof "$other")" null)" "$chat_url"
 expect "a chat for a customer with no proof is refused" 403 -X POST --data "$(chat_body demo-shop "$inst" null null)" "$chat_url"
 expect "a chat before activation is refused" 403 -X POST --data "$(chat_body unverified "$inst" null null)" "$chat_url"
 expect "a chat: an empty message is refused" 400 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg '  ')")" "$chat_url"
 [[ ! -e "$work/board/chat.json" ]] && { pass=$((pass+1)); echo "ok   none of them reached the board"; } || { fail=$((fail+1)); echo "FAIL a refused chat reached the board"; }
+expect "a new chat without 24/7 support is refused" 402 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg hello)")" "$chat_url"
+grep -q '"open":false' "$work/board/chat.json" \
+  && { pass=$((pass+1)); echo "ok   the board hears that this customer may not start a chat"; } || { fail=$((fail+1)); echo "FAIL chat open flag: $(cat "$work/board/chat.json")"; }
 
 # The Control Board's off-site audit copy (#149): signed, append-only, only a batch that continues
 # the chain; driven by the board's own client (cron.ts) against a throwaway board store.
@@ -1231,12 +1233,15 @@ php -r 'exit(json_decode($argv[1], true)["plan"]["status"] === "active" ? 0 : 1)
 php -r 'exit(json_decode($argv[1], true)["chat"] === "on" ? 0 : 1);' "$plan" \
   && { pass=$((pass+1)); echo "ok   the app hears that the chat is this customer's"; } || { fail=$((fail+1)); echo "FAIL chat on: $plan"; }
 got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg 'Το κουδούνι σιωπά')")")"
-[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":{"status":"open","case":null},"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Το κουδούνι σιωπά"},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"assistant","text":"Καλημέρα σας."}]}' ]] \
-  && grep -Eq "^\{\"customerId\":\"demo-shop\",\"installId\":\"$inst\",\"person\":\"$person\",\"language\":\"el\",\"plan\":\"(paid|trial)\",\"appVersion\":\"0.1.78\",\"message\":\{\"id\":\"5e6f7a8b-0000-4000-8000-0000000000d1\",\"text\":\"Το κουδούνι σιωπά\"\}\}$" "$work/board/chat.json" \
+[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":{"status":"open","case":null},"canWrite":true,"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Το κουδούνι σιωπά"},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"assistant","text":"Καλημέρα σας."}]}' ]] \
+  && grep -Eq "^\{\"customerId\":\"demo-shop\",\"installId\":\"$inst\",\"person\":\"$person\",\"language\":\"el\",\"plan\":\"(paid|trial)\",\"appVersion\":\"0.1.78\",\"open\":true,\"handOver\":false,\"message\":\{\"id\":\"5e6f7a8b-0000-4000-8000-0000000000d1\",\"text\":\"Το κουδούνι σιωπά\"\}\}$" "$work/board/chat.json" \
   && { pass=$((pass+1)); echo "ok   the chat: the message reaches the board, and the answer comes back without anything the app does not show"; } || { fail=$((fail+1)); echo "FAIL chat: $got $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
 got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")"
-[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":null,"messages":[]}' ]] \
+[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":null,"canWrite":true,"messages":[]}' ]] \
   && { pass=$((pass+1)); echo "ok   a look at the chat sends no message"; } || { fail=$((fail+1)); echo "FAIL chat look: $got $(cat "$work/chat.out")"; }
+asks="$(chat_body demo-shop "$inst" "$chat_proof" null)"
+[[ "$(ask_chat "${asks%\}},\"handOver\":true}")" == 200 ]] && grep -q '"handOver":true' "$work/board/chat.json" && [[ "$(ask_chat "${asks%\}},\"handOver\":1}")" == 400 ]] \
+  && { pass=$((pass+1)); echo "ok   asking for a person reaches the board"; } || { fail=$((fail+1)); echo "FAIL chat hand-over: $(cat "$work/board/chat.json")"; }
 expect "a chat: the board's own limit is passed on" 429 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg too-many)")" "$chat_url"
 expect "a chat: closed while the board's assistant is not connected" 503 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg bot-off)")" "$chat_url"
 expect "a chat: a board that is down is said to be" 502 -X POST --data "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg board-down)")" "$chat_url"
@@ -1246,8 +1251,9 @@ send_event '{"id":"evt_sup_2","type":"invoice.payment_failed","data":{"object":{
 plan="$(curl -s -X POST --data "$(pri_body demo-shop "$(profile_proof "$good")")" "$priority")"
 php -r 'exit(json_decode($argv[1], true)["plan"]["status"] === "past_due" ? 0 : 1);' "$plan" && grep -q '"event":"payment_failed"' "$orders" \
   && { pass=$((pass+1)); echo "ok   a failed renewal shows as past due in the app and updates the board's order"; } || { fail=$((fail+1)); echo "FAIL past_due: $plan"; }
-php -r 'exit(json_decode($argv[1], true)["chat"] === "offered" ? 0 : 1);' "$plan" && [[ "$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")" == 402 ]] \
-  && { pass=$((pass+1)); echo "ok   while the renewal is unpaid the chat is only offered, and refused"; } || { fail=$((fail+1)); echo "FAIL chat past due: $plan"; }
+[[ "$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")" == 200 && "$(cat "$work/chat.out")" == '{"chat":null,"canWrite":false,"messages":[]}' ]] \
+  && [[ "$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg hello)")")" == 402 ]] && php -r 'exit(json_decode($argv[1], true)["chat"] === "offered" ? 0 : 1);' "$plan" \
+  && { pass=$((pass+1)); echo "ok   while the renewal is unpaid the chat is only offered: it is read, and no new one starts"; } || { fail=$((fail+1)); echo "FAIL chat past due: $plan $(cat "$work/chat.out")"; }
 touch "$work/board/board_down"
 sup_end=$(( $(date +%s) + 31*86400 ))
 send_event '{"id":"evt_sup_3","type":"invoice.paid","data":{"object":{"subscription":"sub_sup_1","lines":{"data":[{"price":{"id":"price_sup247"},"quantity":1,"period":{"end":'"$sup_end"'}}]}}}}' >/dev/null

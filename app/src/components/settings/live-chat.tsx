@@ -27,7 +27,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { dateLocale, tNow, useLanguage, useT } from "@/lib/i18n";
-import { sendSupportChatMutationOptions } from "@/lib/support/mutations";
+import {
+  askForPersonMutationOptions,
+  sendSupportChatMutationOptions,
+} from "@/lib/support/mutations";
 import {
   type SupportChat,
   supportChatAvailableQueryOptions,
@@ -128,6 +131,7 @@ function LiveChatDialog({
   // Kept until the message is taken, so sending it again after a lost answer is not a second one.
   const [id, setId] = useState(() => crypto.randomUUID());
   const send = useMutation(sendSupportChatMutationOptions(queryClient));
+  const askPerson = useMutation(askForPersonMutationOptions(queryClient));
   const end = useRef<HTMLDivElement>(null);
   const messages = chat?.messages ?? [];
   const count = messages.length;
@@ -149,7 +153,8 @@ function LiveChatDialog({
       },
     );
   };
-  const problem = send.error?.message ?? error?.message;
+  const problem =
+    send.error?.message ?? askPerson.error?.message ?? error?.message;
 
   return (
     <Dialog onOpenChange={onOpenChange} open>
@@ -203,35 +208,57 @@ function LiveChatDialog({
               {problem}
             </p>
           ) : null}
-          <Textarea
-            aria-label={t("Your message")}
-            maxLength={4000}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={t(
-              "Write a message. Never a password or a card number.",
-            )}
-            rows={3}
-            value={text}
-          />
-          <Button
-            className="self-end"
-            disabled={!text.trim() || send.isPending}
-            onClick={submit}
-            size="sm"
-            type="button"
-          >
-            {send.isPending ? tNow("Sending…") : t("Send")}
-          </Button>
+          {chat && !chat.canWrite ? (
+            <p className="text-muted-foreground text-sm">
+              {t(
+                "You can read this chat. To write to BlackArk, use Write to BlackArk in Help & support.",
+              )}
+            </p>
+          ) : (
+            <>
+              <Textarea
+                aria-label={t("Your message")}
+                maxLength={4000}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    submit();
+                  }
+                }}
+                placeholder={t(
+                  "Write a message. Never a password or a card number.",
+                )}
+                rows={3}
+                value={text}
+              />
+              <div className="flex items-center justify-end gap-2">
+                {chat?.status === "open" && !chat.caseNumber && count > 0 ? (
+                  <Button
+                    disabled={askPerson.isPending}
+                    onClick={() => askPerson.mutate(language)}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("Ask for a person")}
+                  </Button>
+                ) : null}
+                <Button
+                  disabled={!text.trim() || send.isPending}
+                  onClick={submit}
+                  size="sm"
+                  type="button"
+                >
+                  {send.isPending ? tNow("Sending…") : t("Send")}
+                </Button>
+              </div>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

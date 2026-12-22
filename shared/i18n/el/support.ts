@@ -116,6 +116,9 @@ export const EL_SUPPORT: Record<string, string> = {
   "This chat is closed. Write again to start a new one.":
     "Αυτή η συνομιλία έκλεισε. Γράψτε ξανά για να ξεκινήσετε νέα.",
   "Your message": "Το μήνυμά σας",
+  "Ask for a person": "Ζητήστε άνθρωπο",
+  "You can read this chat. To write to BlackArk, use Write to BlackArk in Help & support.":
+    "Μπορείτε να διαβάσετε αυτή τη συνομιλία. Για να γράψετε στην BlackArk, χρησιμοποιήστε το «Γράψτε στην BlackArk» στη Βοήθεια και υποστήριξη.",
   "Write a message. Never a password or a card number.":
     "Γράψτε μήνυμα. Ποτέ κωδικό πρόσβασης ή αριθμό κάρτας.",
   "BlackArk's AI assistant": "Βοηθός τεχνητής νοημοσύνης της BlackArk",
