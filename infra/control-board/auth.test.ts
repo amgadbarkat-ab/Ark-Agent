@@ -253,28 +253,283 @@ describe("signing in with a passkey and the board's TOTP", () => {
   });
 });
 
+/** What refresh.js asks for once a minute. */
+const refresh = (browser: Browser, path: string) =>
+  browser.request(path, { headers: { "x-board-refresh": "1" } });
+
+describe("a sensitive action needs a fresh check", () => {
+  const LATER = 15 * 60_000 + 1;
+  const create = (csrf: string) => ({
+    csrf,
+    action: "create",
+    username: "nikos",
+    role: "support",
+  });
+  async function owner(t: TestBoard, name = "maria") {
+    await t.addAccount(name, "owner");
+    const browser = t.browser();
+    await browser.signIn(name, t.code(name));
+    return {
+      browser,
+      csrf: Browser.csrfFrom((await browser.get("/accounts")).text),
+    };
+  }
+  const accounts = async (t: TestBoard) =>
+    (await t.sql.all<{ username: string }>("SELECT username FROM accounts"))
+      .map((row) => row.username)
+      .sort();
+  const confirmWith = (
+    browser: Browser,
+    csrf: string,
+    key: VirtualAuthenticator,
+  ) =>
+    browser.passkeyForm(
+      "/confirm/options",
+      "/confirm?back=%2Faccounts",
+      csrf,
+      (publicKey) => key.signIn(publicKey),
+      {},
+    );
+  const keyOf = (t: TestBoard, name: string) =>
+    t.authenticators.get(name) as VirtualAuthenticator;
+
+  test("within 15 minutes of signing in it just works", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    t.clock.now += 15 * 60_000;
+    await browser.post("/accounts", create(csrf));
+    expect(await accounts(t)).toEqual(["maria", "nikos"]);
+  });
+
+  test("later nothing is done, and the passkey opens the next 15 minutes", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    t.clock.now += LATER;
+    const asked = await browser.post("/accounts", create(csrf));
+    expect(asked.location).toBe("/confirm?back=%2Faccounts");
+    expect(await accounts(t)).toEqual(["maria"]);
+    expect(await lastAudit(t)).toMatchObject({
+      actor: "maria",
+      outcome: "refused",
+      detail: "confirm first",
+    });
+    expect((await browser.get("/confirm?back=%2Faccounts")).text).toContain(
+      'data-passkey="/confirm/options"',
+    );
+    const done = await confirmWith(browser, csrf, keyOf(t, "maria"));
+    expect(done.location).toBe("/accounts");
+    expect(await lastAudit(t)).toMatchObject({
+      action: "confirm",
+      outcome: "ok",
+    });
+    expect(await accounts(t)).toEqual(["maria"]);
+    await browser.post("/accounts", create(csrf));
+    expect(await accounts(t)).toEqual(["maria", "nikos"]);
+    t.clock.now += LATER;
+    expect(
+      (await browser.post("/accounts", { ...create(csrf), username: "eleni" }))
+        .location,
+    ).toBe("/confirm?back=%2Faccounts");
+  });
+
+  test("somebody else's passkey, or a sign-in's challenge, does not confirm", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    await t.addAccount("eleni", "owner");
+    t.clock.now += LATER;
+    expect((await confirmWith(browser, csrf, keyOf(t, "eleni"))).status).toBe(
+      401,
+    );
+    // A challenge made for signing in, before anybody is known.
+    const page = await t.browser();
+    const pre = Browser.csrfFrom((await page.get("/login")).text);
+    const options = JSON.parse(
+      (await page.post("/login/options", { csrf: pre })).text,
+    );
+    const signed = await keyOf(t, "maria").signIn(options.publicKey as never);
+    expect(
+      (
+        await browser.post("/confirm?back=%2Faccounts", {
+          csrf,
+          challengeId: options.challengeId,
+          ...signed,
+        })
+      ).status,
+    ).toBe(401);
+    expect((await browser.post("/accounts", create(csrf))).location).toBe(
+      "/confirm?back=%2Faccounts",
+    );
+  });
+
+  test("a touch is not enough: the passkey must check the person", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    t.clock.now += LATER;
+    const options = await browser.post("/confirm/options", { csrf });
+    expect(JSON.parse(options.text).publicKey.userVerification).toBe(
+      "required",
+    );
+    const touched = await browser.passkeyForm(
+      "/confirm/options",
+      "/confirm?back=%2Faccounts",
+      csrf,
+      (publicKey) => keyOf(t, "maria").signIn(publicKey, { touch: true }),
+      {},
+    );
+    expect(touched.status).toBe(401);
+    expect((await browser.post("/accounts", create(csrf))).location).toBe(
+      "/confirm?back=%2Faccounts",
+    );
+    expect(await accounts(t)).toEqual(["maria"]);
+  });
+
+  test("a check's challenge cannot sign anybody in", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    const options = JSON.parse(
+      (await browser.post("/confirm/options", { csrf })).text,
+    );
+    const signed = await keyOf(t, "maria").signIn(options.publicKey as never);
+    const other = t.browser();
+    const pre = Browser.csrfFrom((await other.get("/login")).text);
+    t.clock.now += 60_000;
+    const answer = await other.post("/login", {
+      csrf: pre,
+      challengeId: options.challengeId,
+      ...signed,
+      code: t.code("maria"),
+    });
+    expect(answer.status).toBe(401);
+  });
+
+  test("five wrong tries lock it, also for the right passkey", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    await t.addAccount("eleni", "owner");
+    t.clock.now += LATER;
+    for (let i = 0; i < 5; i++)
+      expect((await confirmWith(browser, csrf, keyOf(t, "eleni"))).status).toBe(
+        401,
+      );
+    expect((await confirmWith(browser, csrf, keyOf(t, "maria"))).status).toBe(
+      429,
+    );
+  });
+
+  test("it needs the form's token, and only leads back into the board", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    expect(
+      (await browser.post("/confirm/options", { csrf: "wrong" })).status,
+    ).toBe(403);
+    expect(
+      (await browser.get("/confirm?back=https://evil.example")).text,
+    ).toContain('href="/"');
+    const done = await browser.passkeyForm(
+      "/confirm/options",
+      "/confirm?back=%2F%2Fevil.example",
+      csrf,
+      (publicKey) => keyOf(t, "maria").signIn(publicKey),
+      {},
+    );
+    expect(done.location).toBe("/");
+  });
+
+  test("a customer's actions and a training package ask too; signing out does not", async () => {
+    const t = await setup();
+    const { browser, csrf } = await owner(t);
+    t.clock.now += LATER;
+    expect(
+      (await browser.post("/customers/BA-1/act", { csrf, action: "refund" }))
+        .location,
+    ).toBe("/confirm?back=%2Fcustomers%2FBA-1%2Fmanage");
+    expect((await browser.get("/training/sub_1/package")).location).toBe(
+      "/confirm?back=%2Ftraining%2Fsub_1",
+    );
+    expect((await browser.post("/cases/7", { csrf })).status).toBe(404);
+    expect((await browser.post("/logout", { csrf })).location).toBe("/login");
+  });
+});
+
 describe("sessions", () => {
-  test("a session ends after 15 minutes without a request, and after 8 hours in any case", async () => {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+
+  test("a session ends after 5 hours without a click, and after 8 hours in any case", async () => {
     const t = await setup();
     await t.addAccount("maria", "support");
     const browser = t.browser();
     await browser.signIn("maria", t.code("maria"));
-    t.clock.now += 14 * 60_000;
+    t.clock.now += 5 * HOUR;
     expect((await browser.get("/")).status).toBe(200);
-    t.clock.now += 15 * 60_000 + 1;
-    const ended = await browser.get("/");
-    expect(ended.location).toBe("/login?ended=1");
+    t.clock.now += 3 * HOUR + 1;
+    expect((await browser.get("/")).location).toBe("/login?ended=1");
 
-    const long = t.browser();
-    t.clock.now += 60_000;
-    await long.signIn("maria", t.code("maria"));
-    for (let minutes = 10; minutes <= 8 * 60; minutes += 10) {
-      t.clock.now += 10 * 60_000;
-      if (minutes < 8 * 60)
-        expect((await long.get("/services")).status).toBe(200);
+    const idle = t.browser();
+    await idle.signIn("maria", t.code("maria"));
+    t.clock.now += 5 * HOUR + 1;
+    expect((await idle.get("/")).location).toBe("/login?ended=1");
+  });
+
+  test("a page that refreshes itself does not keep a session alive", async () => {
+    const t = await setup();
+    await t.addAccount("maria", "support");
+    const browser = t.browser();
+    await browser.signIn("maria", t.code("maria"));
+    for (let minute = 0; minute < 300; minute += 30) {
+      t.clock.now += 30 * MINUTE;
+      expect((await refresh(browser, "/")).status).toBe(200);
     }
     t.clock.now += 1;
-    expect((await long.get("/services")).status).toBe(303);
+    expect((await refresh(browser, "/")).status).toBe(303);
+  });
+
+  test("a page left open is one look in the audit log every half hour, not one a minute", async () => {
+    const t = await setup();
+    await t.addAccount("maria", "support");
+    const browser = t.browser();
+    await browser.signIn("maria", t.code("maria"));
+    const looks = async () =>
+      (await readAudit(t.sql, 200, 0)).filter((row) => row.action === "view")
+        .length;
+    await browser.get("/customers");
+    const first = await looks();
+    for (let minute = 1; minute <= 30; minute++) {
+      t.clock.now += MINUTE;
+      await refresh(browser, "/customers");
+    }
+    expect(await looks()).toBe(first);
+    t.clock.now += MINUTE;
+    await refresh(browser, "/customers");
+    expect(await looks()).toBe(first + 1);
+    // Another part of the page is a look of its own, and so is a page that does not refresh itself.
+    await refresh(browser, "/customers?plan=trial");
+    expect(await looks()).toBe(first + 2);
+    await t.sql.run(
+      "UPDATE accounts SET role = 'owner' WHERE username = 'maria'",
+    );
+    for (let i = 0; i < 2; i++) await refresh(browser, "/audit");
+    expect(await looks()).toBe(first + 4);
+    // Another page asked for with the same header is a look of its own.
+    await refresh(browser, "/billing");
+    expect(await looks()).toBe(first + 5);
+    await browser.get("/customers");
+    expect(await looks()).toBe(first + 6);
+  });
+
+  test("the pages people watch refresh themselves; the audit log, accounts and actions do not", async () => {
+    const t = await setup();
+    await t.addAccount("maria", "owner");
+    const browser = t.browser();
+    expect((await browser.get("/login")).text).not.toContain("/refresh.js");
+    await browser.signIn("maria", t.code("maria"));
+    for (const path of ["/", "/customers", "/billing", "/services", "/issues"])
+      expect((await browser.get(path)).text).toContain("/refresh.js");
+    for (const path of ["/audit", "/accounts"])
+      expect((await browser.get(path)).text).not.toContain("/refresh.js");
+    const script = await browser.get("/refresh.js");
+    expect(script.text).toContain('"x-board-refresh": "1"');
+    expect(() => new Function(script.text)).not.toThrow();
   });
 
   test("signing out ends the session, and needs the CSRF token", async () => {

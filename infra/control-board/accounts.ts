@@ -8,8 +8,11 @@
  *   cannot sign in again.
  * - After 5 failures for one account (or one address: 20) in 15 minutes, signing in is refused
  *   until the 15 minutes pass.
- * - A session ends after 15 minutes without a request, and after 8 hours in any case. Only the
- *   SHA-256 of its token is stored. Each session has its own CSRF token.
+ * - A session ends after 5 hours without a click, and after 8 hours in any case (Amgad, 20 Dec 2026).
+ *   A page bringing itself up to date is not a click. Only the SHA-256 of its token is stored. Each
+ *   session has its own CSRF token.
+ * - Everything but everyday support work also needs the first factor again when it is more than 15
+ *   minutes old (board.ts, `EVERYDAY`), so a computer left open cannot be used to refund or shut off.
  * - A new account, or a reset one, gets a one-time setup link valid 24 hours, where the person adds
  *   the TOTP key (and, with passkeys, registers a passkey).
  */
@@ -19,7 +22,9 @@ import { ROLES, type Role } from "./store";
 import { newTotpSecret, verifyTotp } from "./totp";
 import type { StoredPasskey } from "./webauthn";
 
-export const IDLE_MS = 15 * 60_000;
+export const IDLE_MS = 5 * 60 * 60_000;
+/** How long a sign-in, or a check that it is still the same person, counts for a sensitive action. */
+export const CONFIRMED_MS = 15 * 60_000;
 export const MAX_SESSION_MS = 8 * 60 * 60_000;
 export const LOCK_WINDOW_MS = 15 * 60_000;
 export const MAX_FAILURES = 5;
@@ -42,7 +47,13 @@ export type Account = {
   created_by: string | null;
 };
 
-export type Session = { account: Account; csrf: string; tokenHash: string };
+export type Session = {
+  account: Account;
+  csrf: string;
+  tokenHash: string;
+  /** When this person last proved who they are: at sign-in, or at a check since. */
+  confirmedAt: number;
+};
 
 export function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -358,22 +369,7 @@ export async function finishSignIn(
   code: string,
   now: number,
 ): Promise<{ token: string; csrf: string } | null> {
-  if (account.status !== "active" || !account.totp_secret) return null;
-  const step = verifyTotp(
-    account.totp_secret,
-    code.trim(),
-    now,
-    account.totp_last_step,
-  );
-  if (step === null) return null;
-  // Taken once: only one request can move the step past this value.
-  const moved = await sql.run(
-    "UPDATE accounts SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?",
-    step,
-    account.id,
-    step,
-  );
-  if (moved.changes === 0) return null;
+  if (!(await takeCode(sql, account, code, now))) return null;
   const token = newToken();
   const csrf = newToken();
   await sql.run(
@@ -385,6 +381,44 @@ export async function finishSignIn(
     now,
   );
   return { token, csrf };
+}
+
+/** Whether this is the person's TOTP code now, newer than the last one used. Taken once. */
+export async function takeCode(
+  sql: Sql,
+  account: Account,
+  code: string,
+  now: number,
+): Promise<boolean> {
+  if (account.status !== "active" || !account.totp_secret) return false;
+  const step = verifyTotp(
+    account.totp_secret,
+    code.trim(),
+    now,
+    account.totp_last_step,
+  );
+  if (step === null) return false;
+  // Taken once: only one request can move the step past this value.
+  const moved = await sql.run(
+    "UPDATE accounts SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?",
+    step,
+    account.id,
+    step,
+  );
+  return moved.changes > 0;
+}
+
+/** This session's person has just proved again who they are. */
+export async function confirmSession(
+  sql: Sql,
+  tokenHash: string,
+  now: number,
+): Promise<void> {
+  await sql.run(
+    "INSERT INTO session_checks (token_hash, at) VALUES (?, ?) ON CONFLICT (token_hash) DO UPDATE SET at = excluded.at",
+    tokenHash,
+    now,
+  );
 }
 
 /** The session for a cookie token, kept alive by this request (unless `touch` is false); null when absent or expired. */
@@ -401,8 +435,9 @@ export async function findSession(
     csrf: string;
     created_at: number;
     last_seen: number;
+    checked_at: number | null;
   }>(
-    "SELECT account_id, csrf, created_at, last_seen FROM sessions WHERE token_hash = ?",
+    "SELECT account_id, csrf, created_at, last_seen, (SELECT at FROM session_checks c WHERE c.token_hash = s.token_hash) AS checked_at FROM sessions s WHERE token_hash = ?",
     tokenHash,
   );
   if (!row) return null;
@@ -422,7 +457,12 @@ export async function findSession(
       tokenHash,
     );
   }
-  return { account, csrf: row.csrf, tokenHash };
+  return {
+    account,
+    csrf: row.csrf,
+    tokenHash,
+    confirmedAt: row.checked_at ?? row.created_at,
+  };
 }
 
 export async function endSession(sql: Sql, tokenHash: string): Promise<void> {

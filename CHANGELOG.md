@@ -51,6 +51,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Not open yet:** the chat stays hidden until BlackArk's assistant is connected and approved. Write to BlackArk works as before, for everyone.
 - **For BlackArk:** the Control Board's Live chat page shows every chat. Staff read it, close it or take it over as a support case; the case page shows the conversation, and a case is not solved over a message nobody read. The email that a person is needed is sent again until it goes out. blackark.uk checks that 24/7 support is paid on every message, and one setting there (`chat_open`) opens and closes the chat.
 
+### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
+
+- **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
+- **Pages bring themselves up to date once a minute,** and never while you type. An open page does not keep you signed in: when the time is up it leads to the sign-in.
+- **A change to a customer, a payment, an account or a training order asks for your passkey again** when your last check is more than 15 minutes old. Support cases and live chat do not.
+
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 
 - **Nothing changes for an installed app:** every address stays, and blackark.uk on one.com passes each request on. The domain, website and email stay at one.com.

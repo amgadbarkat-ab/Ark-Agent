@@ -24,8 +24,10 @@ import {
   type Account,
   activeOwners,
   addressKey,
+  CONFIRMED_MS,
   clearFailures,
   completeSetup,
+  confirmSession,
   createPendingAccount,
   disableAccount,
   endSession,
@@ -48,9 +50,10 @@ import {
   type Session,
   setSignCount,
   takeChallenge,
+  takeCode,
   validRole,
 } from "./accounts";
-import { appendAudit, countAudit, readAudit } from "./audit";
+import { appendAudit, countAudit, readAudit, viewedSince } from "./audit";
 import { CSS } from "./board-css";
 import { BRAND_ASSETS } from "./brand-assets";
 import { type Html, html } from "./html";
@@ -88,6 +91,26 @@ import {
 } from "./webauthn";
 
 export type FirstFactor = pages.FirstFactor;
+
+/**
+ * Everyday support work and signing out. EVERY other change, and a customer's training package, needs
+ * the person to have proved who they are in the last 15 minutes (`CONFIRMED_MS`): a new action is
+ * sensitive until it is named here.
+ */
+const EVERYDAY = /^\/(logout|cases(\/\d+)?|livechat\/[^/]+)$/;
+const sensitive = (method: string, path: string) =>
+  method === "POST"
+    ? !EVERYDAY.test(path) && !path.startsWith("/confirm")
+    : /^\/training\/[^/]+\/package$/.test(path);
+
+/**
+ * Pages that bring themselves up to date while somebody looks at them. Not the audit log (looking is
+ * itself a row there), nor a page of actions, where a button must not change under the pointer.
+ */
+const REFRESHING =
+  /^\/$|^\/(customers|cases|training|billing|numbers|servers|services|issues)$|^\/(customers|cases|training)\/(?!new$)[^/]+$/;
+/** Sent by refresh.js. It can only take away: such a request does not keep a session alive. */
+const REFRESH_HEADER = "x-board-refresh";
 
 export type BoardOptions = {
   sql: Sql;
@@ -339,6 +362,8 @@ export function createBoard(options: BoardOptions) {
   async function firstFactor(
     form: URLSearchParams,
     accessEmail: string | null,
+    /** Whose challenge it must be: null for a sign-in, where nobody is known yet. */
+    challengeOf: number | null = null,
   ): Promise<{
     account: Account | null;
     reason?: string;
@@ -358,7 +383,8 @@ export function createBoard(options: BoardOptions) {
       "sign-in",
       now(),
     );
-    if (!taken) return { account: null, reason: "challenge" };
+    if (!taken || taken.accountId !== challengeOf)
+      return { account: null, reason: "challenge" };
     const passkey = await findPasskey(sql, form.get("credentialId") ?? "");
     if (!passkey) return { account: null, reason: "unknown passkey" };
     const account = await findAccountById(sql, passkey.accountId);
@@ -370,7 +396,13 @@ export function createBoard(options: BoardOptions) {
           signature: form.get("signature") ?? "",
         },
         passkey,
-        { challenge: taken.challenge, origin: origin.origin, rpId },
+        {
+          challenge: taken.challenge,
+          origin: origin.origin,
+          rpId,
+          // A sign-in has the code as well. A check has only this, so a touch is not enough.
+          person: challengeOf !== null,
+        },
       );
       return { account, credential: { id: passkey.credentialId, count } };
     } catch (error) {
@@ -382,6 +414,61 @@ export function createBoard(options: BoardOptions) {
             : "passkey",
       };
     }
+  }
+
+  /** The signed-in person proves again who they are: their passkey, or behind Access their code. */
+  async function confirm(context: Context): Promise<Response> {
+    const { request, url, lang, frame, session } = context;
+    const { account } = session;
+    const mode = options.firstFactor;
+    const back = safeBack(url.searchParams.get("back"));
+    const show = (error?: string, status = 200) =>
+      respond(pages.confirmPage(frame, back, mode, error), status);
+    if (url.pathname === "/confirm/options") {
+      if (request.method !== "POST" || mode !== "passkey")
+        return respond("", 405);
+      const challenge = randomChallenge();
+      return json({
+        challengeId: await newChallenge(
+          sql,
+          "sign-in",
+          account.id,
+          challenge,
+          context.now,
+        ),
+        publicKey: signInOptions({ rpId, challenge, person: true }),
+      });
+    }
+    if (request.method === "GET") return show();
+    const form = context.form ?? new URLSearchParams();
+    const key = `account:${account.id}`;
+    if ((await failures(sql, key, context.now)) >= MAX_FAILURES) {
+      await context.audit("confirm", account.username, "refused", "locked");
+      return show(t(lang, "Too many attempts. Try again in 15 minutes."), 429);
+    }
+    let reason: string | null = null;
+    if (mode === "passkey") {
+      const first = await firstFactor(form, null, account.id);
+      if (first.credential)
+        await setSignCount(sql, first.credential.id, first.credential.count);
+      if (!first.account) reason = first.reason ?? "passkey";
+      else if (first.account.id !== account.id) reason = "another account";
+    } else if (
+      !(await takeCode(sql, account, form.get("code") ?? "", context.now))
+    )
+      reason = "code";
+    if (reason) {
+      await recordFailure(sql, [key], context.now);
+      await context.audit("confirm", account.username, "refused", reason);
+      return show(
+        t(lang, "That did not work. Check your passkey or code and try again."),
+        401,
+      );
+    }
+    await clearFailures(sql, key);
+    await confirmSession(sql, session.tokenHash, context.now);
+    await context.audit("confirm", account.username, "ok", mode);
+    return redirect(back);
   }
 
   async function handlePublic(
@@ -1103,8 +1190,12 @@ export function createBoard(options: BoardOptions) {
           },
         });
       }
-      if (url.pathname === "/webauthn.js") {
-        return new Response(BROWSER_SCRIPT, {
+      if (url.pathname === "/webauthn.js" || url.pathname === "/refresh.js") {
+        const script =
+          url.pathname === "/refresh.js"
+            ? pages.REFRESH_SCRIPT
+            : BROWSER_SCRIPT;
+        return new Response(script, {
           headers: {
             "content-type": "text/javascript; charset=utf-8",
             "cache-control": "max-age=3600",
@@ -1142,12 +1233,16 @@ export function createBoard(options: BoardOptions) {
         if (answer) return answer;
       }
 
+      // A page bringing itself up to date is not somebody at the desk.
+      const refreshing =
+        request.method === "GET" &&
+        REFRESHING.test(url.pathname) &&
+        request.headers.get(REFRESH_HEADER) === "1";
       const session = await findSession(
         sql,
         jar.get(SESSION_COOKIE) ?? "",
         now(),
-        // A page bringing itself up to date is not somebody at the desk.
-        !url.pathname.endsWith("/part"),
+        !refreshing && !url.pathname.endsWith("/part"),
       );
       // Behind Access, the session must belong to the person Access let through.
       if (
@@ -1167,8 +1262,15 @@ export function createBoard(options: BoardOptions) {
         account: session.account,
         csrf: session.csrf,
         cases: extensions.length > 0,
+        refreshes: REFRESHING.test(url.pathname),
       };
       const form = await readForm(request);
+      /** Which part of a page was looked at (a filter, a page number), so that another part is another look. */
+      const asked = [...url.searchParams]
+        .map(([key, value]) => `${key}=${value}`)
+        .join(" ")
+        .slice(0, 200);
+      const seen = (detail?: string) => detail ?? (asked || undefined);
       const context: Context = {
         request,
         url,
@@ -1177,8 +1279,28 @@ export function createBoard(options: BoardOptions) {
         frame,
         now: now(),
         form,
-        audit: (action, target, outcome = "ok", detail) =>
-          audit(session.account, action, target, outcome, detail),
+        audit: async (action, target, outcome = "ok", detail) => {
+          // The same page still open is one look, written once in half an hour, not once a minute.
+          if (
+            refreshing &&
+            action === "view" &&
+            (await viewedSince(
+              sql,
+              session.account.username,
+              target,
+              seen(detail),
+              now() - 30 * 60_000,
+            ))
+          )
+            return;
+          await audit(
+            session.account,
+            action,
+            target,
+            outcome,
+            action === "view" ? seen(detail) : detail,
+          );
+        },
         refuse: async () => {
           await audit(
             session.account,
@@ -1223,6 +1345,24 @@ export function createBoard(options: BoardOptions) {
         return respond("", 405);
       }
       try {
+        if (url.pathname === "/confirm" || url.pathname === "/confirm/options")
+          return await confirm(context);
+        if (
+          sensitive(request.method, url.pathname) &&
+          now() - session.confirmedAt > CONFIRMED_MS
+        ) {
+          await context.audit(
+            "refused",
+            `${request.method} ${url.pathname}`,
+            "refused",
+            "confirm first",
+          );
+          // Back to the page the button is on. Nothing was done, and nothing is done by itself after.
+          const back = url.pathname.replace(/\/(act|package)$/, (_, last) =>
+            last === "act" ? "/manage" : "",
+          );
+          return redirect(`/confirm?back=${encodeURIComponent(back)}`);
+        }
         return await handleSignedIn(context);
       } catch (error) {
         log(

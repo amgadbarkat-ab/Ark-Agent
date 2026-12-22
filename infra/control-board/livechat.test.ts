@@ -346,8 +346,8 @@ describe("the Live chat page", () => {
   test("bringing the page up to date does not keep an unattended session alive", async () => {
     const { t, write, browser } = await setup();
     await write("Hi");
-    for (let minute = 0; minute < 60; minute++) {
-      t.clock.now += 60_000;
+    for (let minute = 0; minute <= 5 * 60; minute += 10) {
+      t.clock.now += 10 * 60_000;
       await browser.get("/livechat/1/part");
     }
     expect((await browser.get("/livechat/1")).status).toBe(303);
