@@ -81,7 +81,7 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).not.toContain("multi-factor");
   // Amgad, 1 Dec: published as the notice, without the draft banner.
   expect(text).not.toContain("DRAFT");
-  expect(text).toContain("Last updated: 15 December 2026");
+  expect(text).toContain("Last updated: 22 December 2026");
   // Amgad's answers, 1 Dec: the contact, one week after the end, no DPO, the Greek authority.
   expect(text).toContain(
     "Questions and requests about your data: support@blackark.uk",
