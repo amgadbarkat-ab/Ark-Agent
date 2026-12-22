@@ -523,7 +523,8 @@ Amgad decided on 18 Nov: in-app Help & support is BlackArk's only support channe
 - This server checks the proof, adds the plan and asks the board's `/intake/chat` (`intake_url` with
   `/intake/app` replaced), signed with `intake_secret`. It passes back only what the app shows.
 - Limits: 3,000 asks an hour per install and 6,000 per address (`chat_per_install_per_hour`,
-  `chat_per_address_per_hour`). Nothing of the chat is kept here.
+  `chat_per_address_per_hour`). Before activation: 600 an hour per address, and one address may write
+  from three installs a day. Nothing of the chat is kept here.
 
 **BlackArk's replies (Gap 3):** `…/checkin/support/replies/`, POST only.
 - The app sends its install id and the same proof as a request (none before activation: customer

@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS board_nonces (nonce TEXT PRIMARY KEY, at INTEGER NOT 
 CREATE TABLE IF NOT EXISTS audit_copy_nonces (nonce TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS support_requests (install_id TEXT NOT NULL, request_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (install_id, request_id));
 CREATE TABLE IF NOT EXISTS support_unverified (install_id TEXT NOT NULL, request_id TEXT NOT NULL, address_hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (install_id, request_id));
+CREATE TABLE IF NOT EXISTS chat_unverified (address_hash TEXT NOT NULL, install_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (address_hash, install_id));
 CREATE TABLE IF NOT EXISTS support_reply_reads (install_id TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS servers_requests (install_id TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS priority_requests (install_id TEXT NOT NULL, at INTEGER NOT NULL);

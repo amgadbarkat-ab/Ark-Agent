@@ -211,6 +211,8 @@ export const SCHEMA: string[] = [
     status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
     waiting INTEGER NOT NULL,
     notified_at TEXT,
+    ticket_hash TEXT UNIQUE,
+    ticket_at TEXT,
     case_number INTEGER REFERENCES cases (number),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
