@@ -163,7 +163,7 @@ function LiveChatDialog({
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
             {t(
-              "BlackArk's AI assistant answers here, day and night. It is not a person. What it cannot answer goes to a person at BlackArk, who also answers here.",
+              "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
             )}
           </DialogDescription>
         </DialogHeader>

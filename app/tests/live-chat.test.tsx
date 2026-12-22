@@ -159,9 +159,7 @@ test("the row says when BlackArk answered", async () => {
 test("before the first message it says that an AI assistant answers, not a person", async () => {
   serve();
   const { screen } = await open();
-  expect(
-    screen.getByText(/AI assistant answers here.*not a person/),
-  ).toBeTruthy();
+  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
 });
 
 test("without 24/7 support neither the row nor the home button is there, and no chat is asked for", async () => {
