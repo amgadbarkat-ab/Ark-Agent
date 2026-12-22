@@ -58,8 +58,7 @@ async function resign(
     "SELECT * FROM licenses WHERE subscription_id = ?",
     subscription,
   );
-  if (!row || row.status !== "active" || !row.plan || !row.period_end)
-    return false;
+  if (row?.status !== "active" || !row.plan || !row.period_end) return false;
   const signed = await signRow(
     ctx,
     row,

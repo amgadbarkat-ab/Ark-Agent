@@ -92,8 +92,7 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
     subscription,
   );
   if (
-    !row ||
-    row.status !== "active" ||
+    row?.status !== "active" ||
     !row.customer_id ||
     !row.plan ||
     !row.period_end
