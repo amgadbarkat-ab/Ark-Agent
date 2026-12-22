@@ -1,0 +1,22 @@
+/**
+ * "Train your agents" (Amgad, 19 Dec 2026): a monthly service by BlackArk's development team, billed
+ * until cancelled. The price is the cheapest that covers the number of digital employees chosen.
+ * blackark.uk works the price out again itself before anything is charged.
+ */
+export const TRAINING_TIERS = [
+  { key: "one", upTo: 1, monthlyCents: 1500 },
+  { key: "five", upTo: 5, monthlyCents: 2500 },
+  { key: "ten", upTo: 10, monthlyCents: 5000 },
+  { key: "twenty", upTo: 20, monthlyCents: 10000 },
+] as const;
+
+export type TrainingTier = (typeof TRAINING_TIERS)[number];
+
+export const MAX_TRAINING_AGENTS = 20;
+export const MAX_TRAINING_MONTHS = 12;
+
+/** The tier for this many digital employees; null when it is not a number the service takes. */
+export function trainingTier(agents: number): TrainingTier | null {
+  if (!Number.isInteger(agents) || agents < 1) return null;
+  return TRAINING_TIERS.find((tier) => agents <= tier.upTo) ?? null;
+}
