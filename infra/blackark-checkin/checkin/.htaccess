@@ -25,6 +25,18 @@ DirectoryIndex index.php
   </IfModule>
 </FilesMatch>
 
+# Copies, backups and archives of the files here are refused too: any name that starts as one of the
+# private files does, with or without an ending, and the usual endings of copies, archives and data.
+<FilesMatch "(?i)(^[.#]*(lib|config|phone-emails|servers-catalogue)|\.(bak|old|orig|save|sw[a-z]|tmp|copy|dist|zip|gz|tgz|bz2|xz|7z|rar|tar|sql|sqlite|db|log|ini|env|json|ya?ml)[0-9]*([ .~_#-]|$)|[~#]$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
 <FilesMatch "\.(sqlite|sqlite-journal|sqlite-wal|sqlite-shm|md|txt|sh)$">
   <IfModule mod_authz_core.c>
     Require all denied
