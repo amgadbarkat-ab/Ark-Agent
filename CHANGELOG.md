@@ -8,6 +8,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### The app's type is Inter
+
+- **Every screen in the app is now set in Inter,** in English and in Greek. Before, English was in one typeface and Greek in whichever one the computer had. The font comes with the app; nothing is fetched from outside.
+- The desktop's set-up window and BlackArk's own pages keep the company's typeface.
+
 ### blackark.uk's check-in is ready to move to Cloudflare (Move 2; built, not switched on)
 
 - **Nothing changes for an installed app:** every address stays, and blackark.uk on one.com passes each request on. The domain, website and email stay at one.com.
