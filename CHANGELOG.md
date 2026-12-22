@@ -14,7 +14,9 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Records are deleted one week after a customer's service ends,** phone records included, as the privacy notice says. Paid licence rows stay, as payment records, and so does any prepaid phone balance.
 - **A payment notice or an automatic phone top-up that is cut off half-way is taken up again,** and done once.
 - **Purchases, limits and codes are recorded and checked in one step,** and what is deleted is checked again at that moment. A customer's payments stay on the phone ledger.
-- **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again.
+- **An automatic phone top-up is an invoice of its own,** with one block of phone time on it and nothing else.
+- **Sub-profiles that end at Stripe are noted at once,** so their records are deleted a week later like the rest.
+- **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again. It also warns when a payment stopped half-way.
 - **For BlackArk:** one setting on one.com switches it on, and off again. The steps are with BlackArk's operations notes.
 
 ### The phone line says "connected" only while it is

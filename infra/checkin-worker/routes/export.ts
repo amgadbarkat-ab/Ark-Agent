@@ -211,6 +211,14 @@ export async function exportRoute(
           "SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL",
         ),
       ),
+      // Payment work that began over an hour ago and has not finished.
+      paymentsUnfinished: intOf(
+        await db.value(
+          "SELECT (SELECT COUNT(*) FROM stripe_events_open WHERE at < ?) + (SELECT COUNT(*) FROM topup_open WHERE at < ?)",
+          ctx.time() - 3600,
+          ctx.time() - 3600,
+        ),
+      ),
     },
     { slashes: true, unicode: true },
   );

@@ -13,6 +13,10 @@ workers_dev = true
 # A setting added in the dashboard is kept by a deploy, not wiped (phone relay, 17 Dec 2026).
 keep_vars = true
 
+# Work that fails after the answer is only in the log, so the log is kept.
+[observability]
+enabled = true
+
 [triggers]
 # The nightly deletion (retention.ts), at 03:17 UTC.
 crons = ["17 3 * * *"]

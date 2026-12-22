@@ -181,10 +181,13 @@ function issue(PDO $db, string $subscription): void
     if ($signed) {
         $db->prepare("UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ?
             WHERE subscription_id = ? AND customer_id = ? AND status = 'active' AND held IN (0, 2)
+              AND plan IS ? AND CAST(seats AS TEXT) IS CAST(? AS TEXT) AND CAST(max_agents AS TEXT) IS CAST(? AS TEXT)
+              AND addons IS ? AND CAST(period_end AS TEXT) IS CAST(? AS TEXT)
               AND (held = 2 OR stripe_customer IS NULL OR NOT EXISTS (SELECT 1 FROM licenses AS other WHERE other.customer_id = licenses.customer_id
                 AND other.subscription_id != licenses.subscription_id AND other.stripe_customer IS NOT NULL AND other.stripe_customer != licenses.stripe_customer
                 AND other.status = 'active' AND other.held IN (0, 2) AND other.plan IS NOT NULL))")
-            ->execute([$signed['key'], $signed['valid_until'], $signed['signer'], ark_now(), $subscription, (string) $row['customer_id']]);
+            ->execute([$signed['key'], $signed['valid_until'], $signed['signer'], ark_now(), $subscription, (string) $row['customer_id'],
+                $row['plan'], $row['seats'], $row['max_agents'], $row['addons'], $row['period_end']]);
     }
 }
 
@@ -287,7 +290,17 @@ $subprofileMeta = (array) ($object['metadata'] ?? []);
 if (($subprofileMeta['kind'] ?? '') !== 'subprofiles') {
     $subprofileMeta = (array) ($object['subscription_details']['metadata'] ?? ($object['parent']['subscription_details']['metadata'] ?? []));
 }
+ark_subprofile_table($db);
+// What team/ finds at Stripe when it next asks is written down now: the app may never ask again.
+if ($event['type'] === 'customer.subscription.deleted' && $subscription !== '') {
+    $db->prepare("UPDATE subprofile_plans SET status = 'canceled', updated_at = ? WHERE subscription_id = ?")
+        ->execute([time(), $subscription]);
+}
 if (($subprofileMeta['kind'] ?? '') === 'subprofiles') {
+    if ($event['type'] === 'checkout.session.completed' && preg_match('/^sub_[A-Za-z0-9_]+$/', $subscription) === 1) {
+        $db->prepare("UPDATE subprofile_plans SET subscription_id = ?, item_id = NULL, status = 'none', updated_at = ? WHERE session_id = ? AND subscription_id IS NOT ?")
+            ->execute([$subscription, time(), (string) ($object['id'] ?? ''), $subscription]);
+    }
     reply(200, 'Sub-profiles: team/ reads them from Stripe.');
 }
 

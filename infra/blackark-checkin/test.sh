@@ -185,10 +185,11 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
     $body = file_get_contents('php://input');
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
-} elseif (preg_match('#^/fakestripe/v1/invoiceitems/ii_[A-Za-z0-9_]+$#', $path)) {
+} elseif (preg_match('#^/fakestripe/v1/invoices/in_[A-Za-z0-9_]+$#', $path)) {
     echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
-} elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')
-    && str_contains(file_get_contents('php://input'), 'automatic_tax')) {
+} elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')) {
+    echo json_encode(['id' => 'in_noaddr']);
+} elseif ($path === '/fakestripe/v1/invoices/in_noaddr/finalize') {
     // An older customer with no address: Stripe cannot work out the VAT and refuses the invoice.
     http_response_code(400);
     echo json_encode(['error' => ['code' => 'customer_tax_location_invalid', 'message' => 'The customer\'s location is not recognized.']]);
@@ -534,7 +535,8 @@ got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
 [[ "$(sent_count /fakestripe/v1/invoiceitems)" == 1 && "$(sent_count /fakestripe/v1/invoices)" == 1 && "$(sent_count /fakestripe/v1/invoices/in_test_1/pay)" == 1 ]] \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=sub_2' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'kind%5D=phone_topup' \
-  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&price=price_block5h' \
+  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'pending_invoice_items_behavior=exclude&auto_advance=false' \
+  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&invoice=in_test_1&price=price_block5h' \
   && { pass=$((pass+1)); echo "ok   automatic top-up (chosen at checkout): one invoice for one block on the saved card"; } || { fail=$((fail+1)); echo "FAIL auto top-up: $(cat "$work/fake/sent.log")"; }
 eml="$work/outbox/demo-phone.eml"
 # One part of the multipart email (text/plain or text/html), decoded.
@@ -603,7 +605,7 @@ eml="$work/outbox/demo-gulf.eml"
 
 # Automatic top-up once VAT is on (Security Engineer v0.1.71, F2c): an older customer with no address
 # is refused by Stripe. The failure is kept on the account for the board, the block is not marked as
-# tried so the next low point tries again, the pending item is taken back, and the low email goes out.
+# tried so the next low point tries again, the draft invoice is deleted, and the low email goes out.
 noaddr='{"id":"evt_na1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_noaddr1","client_reference_id":"demo-noaddr","customer":"cus_noaddr","subscription":"sub_noaddr","payment_status":"paid","customer_details":{"email":"owner@noaddr.example","address":{"country":"GR"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"},"custom_fields":[{"key":"autotopup","type":"dropdown","dropdown":{"value":"yes"}}]}}}'
 send_event "$noaddr" >/dev/null
 na_call() { relay_call "{\"action\":\"charge\",\"customerId\":\"demo-noaddr\",\"callId\":\"CA$(printf '%032d' "$1")\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":$2}]}"; }
@@ -614,9 +616,9 @@ row="$(na_row)"
 [[ "$(field "$got" state)" == '"low"' && "$(na_invoices)" == 1 ]] \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep 'customer=cus_noaddr' | grep -q 'automatic_tax' \
   && php -r '$r = json_decode($argv[1], true); exit($r[0] === null && is_string($r[1]) && $r[1] !== "" && str_contains((string) $r[2], "customer_tax_location_invalid") ? 0 : 1);' "$row" \
-  && grep -qx '/fakestripe/v1/invoiceitems/ii_noaddr' "$work/fake/deleted.log" \
+  && grep -qx '/fakestripe/v1/invoices/in_noaddr' "$work/fake/deleted.log" \
   && ! grep -q '^/fakestripe/v1/invoices/[^ ]*/pay .*noaddr' "$work/fake/sent.log" \
-  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its pending item is taken back"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
+  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its draft invoice is deleted"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
 eml="$work/outbox/demo-noaddr.eml"
 [[ -f "$eml" ]] && grep -q '^To: owner@noaddr.example' "$eml" && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-noaddr$' \
   && { pass=$((pass+1)); echo "ok   and the customer gets the low-balance email with the top-up link, to top up by hand"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up email"; }

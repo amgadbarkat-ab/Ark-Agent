@@ -141,6 +141,12 @@ export function ageWarning(
   return html`<p class="error" role="alert">${t(lang, "The check-in data is more than a day old: last updated {time}.", { time: when(lang, new Date(updatedAt).toISOString()) })}</p>`;
 }
 
+/** The warning when payment work at blackark.uk stopped half-way, or nothing. */
+export function unfinishedWarning(lang: Lang, count: number): Html {
+  if (!(count > 0)) return html``;
+  return html`<p class="error" role="alert">${t(lang, "Payments that stopped half-way at blackark.uk: {count}. Look for failed webhook events in Stripe and send them again.", { count: String(count) })}</p>`;
+}
+
 // ---- Sign-in and setup -------------------------------------------------------------------------
 
 export type FirstFactor = "access" | "passkey";

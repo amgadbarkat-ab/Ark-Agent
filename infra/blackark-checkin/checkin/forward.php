@@ -32,14 +32,19 @@ const ARK_FORWARD_BACK = ['allow', 'cache-control', 'content-language', 'content
     'location', 'permissions-policy', 'referrer-policy', 'retry-after', 'set-cookie', 'strict-transport-security',
     'www-authenticate', 'x-ark-nonce', 'x-ark-signature', 'x-ark-time', 'x-content-type-options', 'x-frame-options', 'x-robots-tag'];
 
-/** Every endpoint's callers ask again after a 503: the app, the relay, Stripe and the Control Board. */
-function ark_forward_unavailable(): void
+/**
+ * No answer to pass on; every caller asks again. 503 with `paused`: nothing was done, here or there.
+ * 502: the Worker's answer did not arrive, and it may have done what was asked.
+ */
+function ark_forward_unavailable(bool $paused): void
 {
-    http_response_code(503);
+    http_response_code($paused ? 503 : 502);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     header('Retry-After: 120');
-    exit('{"error":"blackark.uk is being updated. Please try again in a few minutes."}');
+    exit($paused
+        ? '{"error":"blackark.uk is being updated. Please try again in a few minutes.","paused":true}'
+        : '{"error":"blackark.uk did not answer. Please try again in a few minutes."}');
 }
 
 function ark_forward(string $to, string $secret): void
@@ -50,7 +55,7 @@ function ark_forward(string $to, string $secret): void
         if ($to !== 'pause') {
             error_log('ark-forward: forward_to or forward_secret is not valid.');
         }
-        ark_forward_unavailable();
+        ark_forward_unavailable(true);
     }
     $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
     $path = (string) ($_SERVER['REQUEST_URI'] ?? '');
@@ -99,7 +104,7 @@ function ark_forward(string $to, string $secret): void
     $lines = is_resource($stream) ? (array) (stream_get_meta_data($stream)['wrapper_data'] ?? []) : [];
     if (!$lines || preg_match('#^HTTP/\S+\s+(\d{3})#', (string) $lines[0], $match) !== 1) {
         error_log('ark-forward: the check-in Worker could not be reached.');
-        ark_forward_unavailable();
+        ark_forward_unavailable(false);
     }
     // Read to the length the answer names: a kept-open connection would hold the caller up otherwise.
     $length = null;
@@ -116,7 +121,7 @@ function ark_forward(string $to, string $secret): void
     // Cut short on the way: the caller asks again rather than acting on half an answer.
     if ($length !== null && $method !== 'HEAD' && strlen($answer) !== $length && !in_array($match[1], ['204', '304'], true)) {
         error_log('ark-forward: the check-in Worker\'s answer was cut short.');
-        ark_forward_unavailable();
+        ark_forward_unavailable(false);
     }
     http_response_code((int) $match[1]);
     header_remove('Content-Type');

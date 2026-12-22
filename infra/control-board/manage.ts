@@ -715,7 +715,7 @@ function depsFrom(options: ManageOptions): Deps {
         throw new Error(
           response.status === 403
             ? "blackark.uk refused this board's signature."
-            : response.status === 503
+            : response.status === 503 && /"paused":true\}$/.test(answer)
               ? "blackark.uk is paused for a moment. Nothing was changed: try again later."
               : UNSURE,
         );

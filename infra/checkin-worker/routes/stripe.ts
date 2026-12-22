@@ -157,6 +157,7 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
     await db.run(
       `UPDATE licenses SET license_key = ?, valid_until = ?, signer = ?, signer_retry_at = NULL, updated_at = ?
         WHERE subscription_id = ? AND customer_id = ? AND status = 'active' AND held IN (0, 2)
+          AND plan IS ? AND seats IS ? AND max_agents IS ? AND addons IS ? AND period_end IS ?
           AND (held = 2 OR stripe_customer IS NULL OR NOT EXISTS (${OTHER_PAYER}))`,
       signed.key,
       signed.valid_until,
@@ -164,6 +165,9 @@ export async function issue(ctx: Ctx, subscription: string): Promise<void> {
       now(ctx),
       subscription,
       str(row.customer_id),
+      ...[row.plan, row.seats, row.max_agents, row.addons, row.period_end].map(
+        (value) => (value ?? null) as Param,
+      ),
     );
 }
 
@@ -403,6 +407,26 @@ async function handle(
       field(object, "parent", "subscription_details", "subscription") ?? "",
     );
   }
+
+  // What team/ finds at Stripe when it next asks is written down now: the app may never ask again.
+  if (type === "customer.subscription.deleted" && subscription !== "")
+    await db.run(
+      "UPDATE subprofile_plans SET status = 'canceled', updated_at = ? WHERE subscription_id = ?",
+      at,
+      subscription,
+    );
+  if (
+    type === "checkout.session.completed" &&
+    metaOf(object, "subprofiles").kind === "subprofiles" &&
+    /^sub_[A-Za-z0-9_]+$/.test(subscription)
+  )
+    await db.run(
+      "UPDATE subprofile_plans SET subscription_id = ?, item_id = NULL, status = 'none', updated_at = ? WHERE session_id = ? AND subscription_id IS NOT ?",
+      subscription,
+      at,
+      str(object.id ?? ""),
+      subscription,
+    );
 
   // Sub-profiles bought on a checkout of their own: not a licence (M2, 5 Dec 2026).
   if (metaOf(object, "subprofiles").kind === "subprofiles")

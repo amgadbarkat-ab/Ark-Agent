@@ -373,6 +373,8 @@ export type StandIns = Sources & {
   checkinCalls: number;
   /** How long ago blackark.uk made the export it answers with (0: just now). */
   exportAgeMs: number;
+  /** Payment work that stopped half-way at blackark.uk, as the export counts it. */
+  paymentsUnfinished: number;
 };
 
 export function standIns(now: () => number): StandIns {
@@ -387,13 +389,17 @@ export function standIns(now: () => number): StandIns {
     stripeConnected: false,
     checkinCalls: 0,
     exportAgeMs: 0,
+    paymentsUnfinished: 0,
   };
   const checkins: CheckinSource = {
     async load() {
       state.checkinCalls += 1;
       if (state.checkinsDown)
         throw new Error("The check-in export answered 503.");
-      const data = demoExport(now());
+      const data = {
+        ...demoExport(now()),
+        paymentsUnfinished: state.paymentsUnfinished,
+      };
       return state.exportAgeMs
         ? {
             ...data,

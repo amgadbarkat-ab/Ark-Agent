@@ -128,6 +128,16 @@ describe("Overview", () => {
     }
   });
 
+  test("warns when payments stopped half-way at blackark.uk", async () => {
+    const { t, browser } = await signedIn();
+    expect((await browser.get("/")).text).not.toContain("stopped half-way");
+    t.sources.paymentsUnfinished = 2;
+    await t.refresh();
+    expect((await browser.get("/")).text).toContain(
+      "Payments that stopped half-way at blackark.uk: 2.",
+    );
+  });
+
   test("warns when the export itself was made more than a day ago", async () => {
     const { t, browser } = await signedIn();
     t.sources.exportAgeMs = 2 * 86_400_000;

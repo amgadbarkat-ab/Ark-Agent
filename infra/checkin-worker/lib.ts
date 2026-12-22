@@ -1062,7 +1062,7 @@ export async function phoneView(
   };
 }
 
-/** An automatic top-up started this many seconds ago with no invoice was cut off. */
+/** An automatic top-up started this many seconds ago and not finished was cut off. */
 const TOPUP_CUT_OFF = 600;
 
 /** ark_phone_auto_topup */
@@ -1080,7 +1080,7 @@ export async function phoneAutoTopup(
     customerId,
   );
   if (!row || !Number(row.auto_topup) || !row.stripe_customer) return;
-  // One at a time, until it is paid; one that was cut off before its invoice existed starts again.
+  // One at a time, until it is paid; one that was cut off is taken up again.
   const cutOff = ctx.time() - TOPUP_CUT_OFF;
   if (
     row.auto_topup_at &&
@@ -1130,54 +1130,62 @@ export async function phoneAutoTopup(
     ),
   )}`;
   try {
-    await phoneTopupInvoice(ctx, customerId, block, subscription, row);
-    await db.run("DELETE FROM topup_open WHERE customer_id = ?", customerId);
+    if (await phoneTopupInvoice(ctx, customerId, block, subscription, row))
+      await db.run("DELETE FROM topup_open WHERE customer_id = ?", customerId);
   } finally {
     ctx.stripeOnce = before;
   }
 }
 
-/** The automatic top-up's invoice at Stripe; when it cannot be made, the failure is noted. */
+/**
+ * The automatic top-up's invoice at Stripe; when it cannot be made, the failure is noted. False: it
+ * was made and Stripe's last answer was lost, so the same is asked for again later.
+ */
 async function phoneTopupInvoice(
   ctx: Ctx,
   customerId: string,
   block: string,
   subscription: string,
   row: { stripe_customer: string | null },
-): Promise<void> {
+): Promise<boolean> {
   const db = ctx.db;
   const customer = str(row.stripe_customer);
-  const item = await stripeApi(ctx, "/v1/invoiceitems", {
+  // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
+  // Stripe, and a draft left behind is never charged.
+  const invoice = await stripeApi(ctx, "/v1/invoices", {
     customer,
     subscription,
-    price: block,
+    pending_invoice_items_behavior: "exclude",
+    auto_advance: "false",
+    collection_method: "charge_automatically",
+    metadata: {
+      kind: "phone_topup",
+      customer_id: customerId,
+      phone_blocks: "1",
+    },
+    ...(stripeTax(ctx) ? { automatic_tax: { enabled: "true" } } : {}),
   });
-  const invoice =
-    item && item.id !== undefined
-      ? await stripeApi(ctx, "/v1/invoices", {
-          customer,
-          subscription,
-          pending_invoice_items_behavior: "include",
-          collection_method: "charge_automatically",
-          metadata: {
-            kind: "phone_topup",
-            customer_id: customerId,
-            phone_blocks: "1",
-          },
-          ...(stripeTax(ctx) ? { automatic_tax: { enabled: "true" } } : {}),
-        })
-      : null;
-  const id = invoice ? str(invoice.id ?? "") : "";
-  if (!/^in_[A-Za-z0-9_]+$/.test(id)) {
-    const itemId = item ? str(item.id ?? "") : "";
-    if (/^ii_[A-Za-z0-9_]+$/.test(itemId))
-      await stripeApi(ctx, `/v1/invoiceitems/${itemId}`, {}, "DELETE");
-    const reason = stripeFailure(
-      item && item.id !== undefined ? invoice : item,
-    );
+  const id = str(invoice?.id ?? "");
+  const draft = /^in_[A-Za-z0-9_]+$/.test(id);
+  const item = draft
+    ? await stripeApi(ctx, "/v1/invoiceitems", {
+        customer,
+        subscription,
+        invoice: id,
+        price: block,
+      })
+    : null;
+  const added = item !== null && item.id !== undefined;
+  const final = added
+    ? await stripeApi(ctx, `/v1/invoices/${id}/finalize`, {})
+    : null;
+  if (added && final === null) return false;
+  if (final === null || final.id === undefined) {
+    const reason = stripeFailure(added ? final : draft ? item : invoice);
     ctx.log(
       `ark-phone: automatic top-up for ${customerId} was not created: ${reason}`,
     );
+    if (draft) await stripeApi(ctx, `/v1/invoices/${id}`, {}, "DELETE");
     await db.run(
       "UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?",
       now(ctx),
@@ -1185,14 +1193,13 @@ async function phoneTopupInvoice(
       customerId,
     );
     await phoneLowEmail(ctx, customerId, await phoneView(ctx, customerId));
-    return;
+    return true;
   }
   await db.run(
     "UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?",
     customerId,
   );
-  await stripeApi(ctx, `/v1/invoices/${id}/finalize`, {});
-  await stripeApi(ctx, `/v1/invoices/${id}/pay`, {});
+  return (await stripeApi(ctx, `/v1/invoices/${id}/pay`, {})) !== null;
 }
 
 /** ark_stripe_failure */

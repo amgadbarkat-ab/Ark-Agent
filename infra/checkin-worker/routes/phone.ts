@@ -99,11 +99,12 @@ export async function phone(request: Request, ctx: Ctx): Promise<Response> {
   // The relay waits 3 seconds at most: it hears the balance first, and the rest follows.
   const view = await phoneView(ctx, customer);
   await ctx.afterwards(async () => {
-    await meterFlush(ctx, 50);
+    // Cloudflare stops this about 30 seconds after the answer: what matters most goes first.
     if (view.state !== "ok") {
       await phoneLowEmail(ctx, customer, view);
       await phoneAutoTopup(ctx, customer);
     }
+    await meterFlush(ctx, 50);
   });
   return reply(200, view);
 }

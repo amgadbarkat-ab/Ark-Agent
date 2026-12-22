@@ -1185,31 +1185,35 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         return;
     }
     $customer = (string) $row['stripe_customer'];
-    $item = ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'price' => $block]);
-    $invoice = is_array($item) && isset($item['id']) ? ark_stripe_api('/v1/invoices', array_merge([
+    // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
+    // Stripe, and a draft left behind is never charged.
+    $invoice = ark_stripe_api('/v1/invoices', array_merge([
         'customer' => $customer,
         'subscription' => $subscription,
-        'pending_invoice_items_behavior' => 'include',
+        'pending_invoice_items_behavior' => 'exclude',
+        'auto_advance' => 'false',
         'collection_method' => 'charge_automatically',
         'metadata' => ['kind' => 'phone_topup', 'customer_id' => $customerId, 'phone_blocks' => '1'],
-    ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : [])) : null;
+    ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : []));
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
-    if (preg_match('/^in_[A-Za-z0-9_]+$/', $id) !== 1) {
-        $itemId = is_array($item) ? (string) ($item['id'] ?? '') : '';
-        if (preg_match('/^ii_[A-Za-z0-9_]+$/', $itemId) === 1) {
-            // Left pending, it would be charged with the next subscription invoice, and never credited.
-            ark_stripe_api('/v1/invoiceitems/' . $itemId, [], 'DELETE');
-        }
-        $reason = ark_stripe_failure(is_array($item) && isset($item['id']) ? $invoice : $item);
+    $draft = preg_match('/^in_[A-Za-z0-9_]+$/', $id) === 1;
+    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'invoice' => $id, 'price' => $block]) : null;
+    $added = is_array($item) && isset($item['id']);
+    $final = $added ? ark_stripe_api('/v1/invoices/' . $id . '/finalize', []) : null;
+    if (!is_array($final) || !isset($final['id'])) {
+        $reason = ark_stripe_failure($added ? $final : ($draft ? $item : $invoice));
         error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created: ' . $reason);
-        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
-            ->execute([ark_now(), $reason, $customerId]);
+        // Tried again at the next low point, unless the invoice may be a real one by now: its deletion
+        // is only taken for a draft.
+        $gone = $draft ? ark_stripe_api('/v1/invoices/' . $id, [], 'DELETE') : null;
+        $again = !$added || ($gone['deleted'] ?? false) === true;
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = CASE WHEN ? THEN NULL ELSE auto_topup_at END, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([$again ? 1 : 0, ark_now(), $reason, $customerId]);
         ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
         return;
     }
     $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
         ->execute([$customerId]);
-    ark_stripe_api('/v1/invoices/' . $id . '/finalize', []);
     ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
 }
 

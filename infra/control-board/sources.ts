@@ -109,6 +109,8 @@ export type CheckinExport = {
     orderedAt: string | null;
     paidUntil: string | null;
   }[];
+  /** Payment work begun over an hour ago and not finished (the check-in Worker only). */
+  paymentsUnfinished?: number;
 };
 
 export interface CheckinSource {
