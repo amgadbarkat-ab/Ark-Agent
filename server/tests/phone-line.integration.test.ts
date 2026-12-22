@@ -107,9 +107,14 @@ const relay = createRelay({
   }) as typeof fetch,
   log: () => undefined,
 });
+/** While set, the relay answers nobody: what is seen meanwhile does not depend on speed. */
+let held: Promise<void> | null = null;
 const relayServer = Bun.serve({
   port: 0,
-  fetch: relay.fetch,
+  fetch: async (request, server) => {
+    await held;
+    return relay.fetch(request, server);
+  },
   websocket: relay.websocket,
 });
 base = `http://localhost:${relayServer.port}`;
@@ -430,6 +435,38 @@ describe("the phone line (#109)", () => {
     twilio.close();
     void recordAuditEvent;
   }, 20_000);
+
+  test("saving the settings again says connected only once the line is, however quickly it is saved", async () => {
+    const save = () =>
+      service.save(userId, {
+        relayUrl: base,
+        agentId,
+        speechModel: "gpt-realtime",
+        voice: "marin",
+        greeting: "Demo Clinic, καλημέρα σας.",
+        enabled: true,
+      });
+    for (let round = 0; round < 8; round++) {
+      // The old connection is closed for the new settings, and the new one is not open yet.
+      let release = () => {};
+      held = new Promise((done) => {
+        release = done;
+      });
+      await save();
+      const meanwhile = (await service.settings())?.status;
+      held = null;
+      release();
+      expect(meanwhile).toBe("connecting");
+      // Twice in a row: the first save's connection never takes over from the second's.
+      await Promise.all([save(), save()]);
+      await until(
+        async () => (await service.settings())?.status === "connected",
+      );
+      expect(relay.state.desks.size).toBe(1);
+      await Bun.sleep(20);
+      expect((await service.settings())?.status).toBe("connected");
+    }
+  });
 
   test("the centre information reaches every call as facts, and after hours the after-hours greeting is spoken (v0.1.74)", async () => {
     const facts =
