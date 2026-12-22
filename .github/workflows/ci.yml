@@ -287,7 +287,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # An Intel Mac: Apple-silicon runners can be missing for hours (22 Dec 2026), and every merge and
+        # release waits for this job. The test is about files and start-up, not the chip.
+        os: [macos-15-intel, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
