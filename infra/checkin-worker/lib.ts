@@ -1022,10 +1022,13 @@ export async function phoneCreditBlocks(
     count * phoneBlockMils(ctx),
   );
   if (credited)
-    await ctx.db.run(
-      "UPDATE phone_accounts SET auto_topup_at = NULL WHERE customer_id = ?",
-      customerId,
-    );
+    await ctx.db.batch([
+      [
+        "UPDATE phone_accounts SET auto_topup_at = NULL WHERE customer_id = ?",
+        customerId,
+      ],
+      ["DELETE FROM topup_open WHERE customer_id = ?", customerId],
+    ]);
   return credited;
 }
 
@@ -1185,6 +1188,14 @@ async function phoneTopupInvoice(
     ctx.log(
       `ark-phone: automatic top-up for ${customerId} was not created: ${reason}`,
     );
+    // The block first: it must not wait at Stripe for the customer's next invoice.
+    if (added)
+      await stripeApi(
+        ctx,
+        `/v1/invoiceitems/${rawurlencode(str(item.id))}`,
+        {},
+        "DELETE",
+      );
     if (draft) await stripeApi(ctx, `/v1/invoices/${id}`, {}, "DELETE");
     await db.run(
       "UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?",
@@ -1199,7 +1210,19 @@ async function phoneTopupInvoice(
     "UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?",
     customerId,
   );
-  return (await stripeApi(ctx, `/v1/invoices/${id}/pay`, {})) !== null;
+  const paid = await stripeApi(ctx, `/v1/invoices/${id}/pay`, {});
+  if (paid !== null && paid.id === undefined) {
+    // The card was refused: shown on the board, and not tried again on every call. The next block the
+    // customer pays switches automatic top-ups on again.
+    await db.run(
+      "UPDATE phone_accounts SET auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?",
+      now(ctx),
+      stripeFailure(paid),
+      customerId,
+    );
+    await phoneLowEmail(ctx, customerId, await phoneView(ctx, customerId));
+  }
+  return paid !== null;
 }
 
 /** ark_stripe_failure */

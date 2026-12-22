@@ -10,6 +10,7 @@ import { can } from "./roles";
 import type { Snapshot } from "./snapshots";
 import {
   CARRIERS,
+  type CheckinExport,
   type Health,
   type Install,
   type RelayLine,
@@ -142,9 +143,13 @@ export function ageWarning(
 }
 
 /** The warning when payment work at blackark.uk stopped half-way, or nothing. */
-export function unfinishedWarning(lang: Lang, count: number): Html {
-  if (!(count > 0)) return html``;
-  return html`<p class="error" role="alert">${t(lang, "Payments that stopped half-way at blackark.uk: {count}. Look for failed webhook events in Stripe and send them again.", { count: String(count) })}</p>`;
+export function unfinishedWarning(
+  lang: Lang,
+  open: CheckinExport["unfinished"],
+): Html {
+  const events = open?.stripeEvents ?? 0;
+  const topups = open?.topups ?? 0;
+  return html`${events > 0 ? html`<p class="error" role="alert">${t(lang, "Payment messages from Stripe that stopped half-way: {count}. Look for failed webhook events in Stripe and send them again.", { count: String(events) })}</p>` : ""}${topups > 0 ? html`<p class="error" role="alert">${t(lang, "Automatic phone top-ups that stopped half-way: {count}. Look at the customer's invoices in Stripe before you add any credit by hand.", { count: String(topups) })}</p>` : ""}`;
 }
 
 // ---- Sign-in and setup -------------------------------------------------------------------------

@@ -110,7 +110,7 @@ export type CheckinExport = {
     paidUntil: string | null;
   }[];
   /** Payment work begun over an hour ago and not finished (the check-in Worker only). */
-  paymentsUnfinished?: number;
+  unfinished?: { stripeEvents: number; topups: number };
 };
 
 export interface CheckinSource {

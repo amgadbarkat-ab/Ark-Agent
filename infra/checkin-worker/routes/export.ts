@@ -212,13 +212,20 @@ export async function exportRoute(
         ),
       ),
       // Payment work that began over an hour ago and has not finished.
-      paymentsUnfinished: intOf(
-        await db.value(
-          "SELECT (SELECT COUNT(*) FROM stripe_events_open WHERE at < ?) + (SELECT COUNT(*) FROM topup_open WHERE at < ?)",
-          ctx.time() - 3600,
-          ctx.time() - 3600,
+      unfinished: {
+        stripeEvents: intOf(
+          await db.value(
+            "SELECT COUNT(*) FROM stripe_events_open WHERE at < ?",
+            ctx.time() - 3600,
+          ),
         ),
-      ),
+        topups: intOf(
+          await db.value(
+            "SELECT COUNT(*) FROM topup_open WHERE at < ?",
+            ctx.time() - 3600,
+          ),
+        ),
+      },
     },
     { slashes: true, unicode: true },
   );

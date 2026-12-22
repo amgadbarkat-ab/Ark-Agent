@@ -16,7 +16,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Purchases, limits and codes are recorded and checked in one step,** and what is deleted is checked again at that moment. A customer's payments stay on the phone ledger.
 - **An automatic phone top-up is an invoice of its own,** with one block of phone time on it and nothing else.
 - **Sub-profiles that end at Stripe are noted at once,** so their records are deleted a week later like the rest.
-- **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again. It also warns when a payment stopped half-way.
+- **The Control Board says so when blackark.uk's answer is lost,** and asks you to look before doing the same thing again. It also warns when a payment stopped half-way, and shows when a card was refused for an automatic top-up.
 - **For BlackArk:** one setting on one.com switches it on, and off again. The steps are with BlackArk's operations notes.
 
 ### The phone line says "connected" only while it is

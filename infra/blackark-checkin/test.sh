@@ -185,7 +185,7 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
     $body = file_get_contents('php://input');
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
-} elseif (preg_match('#^/fakestripe/v1/invoices/in_[A-Za-z0-9_]+$#', $path)) {
+} elseif (preg_match('#^/fakestripe/v1/(invoices/in|invoiceitems/ii)_[A-Za-z0-9_]+$#', $path)) {
     echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
 } elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')) {
     echo json_encode(['id' => 'in_noaddr']);
@@ -616,9 +616,9 @@ row="$(na_row)"
 [[ "$(field "$got" state)" == '"low"' && "$(na_invoices)" == 1 ]] \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep 'customer=cus_noaddr' | grep -q 'automatic_tax' \
   && php -r '$r = json_decode($argv[1], true); exit($r[0] === null && is_string($r[1]) && $r[1] !== "" && str_contains((string) $r[2], "customer_tax_location_invalid") ? 0 : 1);' "$row" \
-  && grep -qx '/fakestripe/v1/invoices/in_noaddr' "$work/fake/deleted.log" \
+  && [[ "$(paste -sd' ' "$work/fake/deleted.log")" == '/fakestripe/v1/invoiceitems/ii_noaddr /fakestripe/v1/invoices/in_noaddr' ]] \
   && ! grep -q '^/fakestripe/v1/invoices/[^ ]*/pay .*noaddr' "$work/fake/sent.log" \
-  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its draft invoice is deleted"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
+  && { pass=$((pass+1)); echo "ok   a refused automatic top-up is kept on the account, not marked as tried, and its block and draft invoice are taken back"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up: $row / $(na_invoices) / $(cat "$work/fake/deleted.log" 2>/dev/null)"; }
 eml="$work/outbox/demo-noaddr.eml"
 [[ -f "$eml" ]] && grep -q '^To: owner@noaddr.example' "$eml" && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-noaddr$' \
   && { pass=$((pass+1)); echo "ok   and the customer gets the low-balance email with the top-up link, to top up by hand"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up email"; }

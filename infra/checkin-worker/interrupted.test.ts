@@ -1,6 +1,8 @@
 /** What was cut off half-way is done again, once; and a limit is counted and checked in one step. */
 import { describe, expect, test } from "bun:test";
 import { hmacHex } from "./crypto";
+import { Ctx } from "./ctx";
+import { phoneCreditBlocks } from "./lib";
 import { localD1 } from "./standins";
 import { testWorker } from "./test-helpers";
 import { createWorker } from "./worker";
@@ -133,7 +135,26 @@ describe("an automatic top-up", () => {
           "SELECT auto_topup_at IS NOT NULL AS tried, auto_topup_failure AS failure FROM phone_accounts",
         )
         .get() as { tried: number; failure: string | null };
-    return { charge, clock, asked, made, account };
+    const open = () =>
+      (db.query("SELECT COUNT(*) AS n FROM topup_open").get() as { n: number })
+        .n;
+    /** What Stripe's message that the invoice is paid does. */
+    const credit = () =>
+      phoneCreditBlocks(
+        new Ctx({
+          config: {},
+          db: d1,
+          caller: { ip: "", secure: true },
+          fetch: async () => Response.json({}),
+          mailer: { send: async () => undefined },
+          now: () => clock.now,
+          log: () => undefined,
+        } as never),
+        "demo-phone",
+        "in_1",
+        1,
+      );
+    return { charge, clock, asked, made, account, open, credit };
   };
   const works = (path: string) => ({
     id: path.endsWith("invoiceitems") ? "ii_1" : "in_1",
@@ -183,6 +204,30 @@ describe("an automatic top-up", () => {
     expect(t.made("/v1/invoices/in_1/pay").length).toBe(1);
   });
 
+  test("on a card that is refused is shown, and not tried on every call", async () => {
+    const t = setUp((path) =>
+      path.endsWith("/pay")
+        ? { error: { code: "card_declined", message: "Declined." } }
+        : works(path),
+    );
+    await t.charge();
+    expect(t.account()).toEqual({
+      tried: 1,
+      failure: "card_declined: Declined.",
+    });
+    t.clock.now += 6000;
+    await t.charge();
+    expect(t.made("/v1/invoices").length).toBe(1);
+  });
+
+  test("whose payment arrived is finished, even if the answer to it was lost", async () => {
+    const t = setUp((path) => (path.endsWith("/pay") ? null : works(path)));
+    await t.charge();
+    expect(t.open()).toBe(1);
+    await t.credit();
+    expect(t.open()).toBe(0);
+  });
+
   test("that Stripe refuses leaves no invoice behind, and is tried again", async () => {
     const t = setUp((path, method) =>
       path.endsWith("/finalize")
@@ -198,7 +243,7 @@ describe("an automatic top-up", () => {
     });
     expect(
       t.asked.filter((one) => one.method === "DELETE").map((one) => one.path),
-    ).toEqual(["/v1/invoices/in_1"]);
+    ).toEqual(["/v1/invoiceitems/ii_1", "/v1/invoices/in_1"]);
     t.clock.now += 60;
     await t.charge();
     const keys = t.made("/v1/invoices").map((one) => one.key);

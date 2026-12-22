@@ -1205,8 +1205,10 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         error_log('ark-phone: automatic top-up for ' . $customerId . ' was not created: ' . $reason);
         // Tried again at the next low point, unless the invoice may be a real one by now: its deletion
         // is only taken for a draft.
+        // The block goes first: it must not wait at Stripe for the customer's next invoice.
+        $taken = $added ? ark_stripe_api('/v1/invoiceitems/' . rawurlencode((string) $item['id']), [], 'DELETE') : null;
         $gone = $draft ? ark_stripe_api('/v1/invoices/' . $id, [], 'DELETE') : null;
-        $again = !$added || ($gone['deleted'] ?? false) === true;
+        $again = !$added || ($taken['deleted'] ?? false) === true || ($gone['deleted'] ?? false) === true;
         $db->prepare('UPDATE phone_accounts SET auto_topup_at = CASE WHEN ? THEN NULL ELSE auto_topup_at END, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
             ->execute([$again ? 1 : 0, ark_now(), $reason, $customerId]);
         ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
@@ -1214,7 +1216,14 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     }
     $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
         ->execute([$customerId]);
-    ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
+    $paid = ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
+    if (is_array($paid) && !isset($paid['id'])) {
+        // The card was refused: shown on the board, and not tried again on every call. The next block
+        // the customer pays switches automatic top-ups on again.
+        $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([ark_now(), ark_stripe_failure($paid), $customerId]);
+        ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
+    }
 }
 
 /** Why a Stripe call did not give what was asked, in Stripe's own code and words, for the board. */
