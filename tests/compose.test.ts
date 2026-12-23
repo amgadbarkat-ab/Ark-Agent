@@ -437,7 +437,7 @@ test("runs migrations after PostgreSQL becomes healthy", () => {
 test("builds the deployment image with Playwright's Chromium payload only", () => {
   for (const dockerfile of [rootDockerfile(), agentComputerDockerfile()]) {
     expect(dockerfile).toContain(
-      "FROM node:24.18.1-bookworm-slim AS node-toolchain",
+      "FROM node:24.24.0-bookworm-slim AS node-toolchain",
     );
     expect(dockerfile).toContain("FROM ubuntu:24.04");
     expect(dockerfile).not.toContain("mcr.microsoft.com/playwright");
@@ -453,8 +453,8 @@ test("builds the deployment image with Playwright's Chromium payload only", () =
         '" install --with-deps chromium',
     );
     // Node comes from the Node image, never from the distribution's `nodejs` or `npm` packages. The
-    // one place npm is named is the Node stage, which upgrades the copy that image carries so its
-    // bundled tar is not the critical one (see the next test); everything after that stage is the
+    // one place npm is named is the Node stage, which checks that the copy that image carries does not
+    // bundle the critical tar (see the next test); everything after that stage is the
     // distribution's territory and must not mention either.
     const { toolchain, rest } = splitAtToolchain(dockerfile);
     expect(toolchain).not.toMatch(/\bnodejs\b/);
@@ -485,18 +485,19 @@ function splitAtToolchain(dockerfile: string) {
   };
 }
 
-test("both computer images upgrade the npm that Node ships with, to the same pinned release", () => {
-  // The npm in node:24.18.1 bundles tar 7.5.15 (CVE-2026-59873, critical, fixed in 7.5.19), which
-  // the image scan in CI refuses. The pin must be exact, and must be checked in the build.
-  const pins = [];
+test("both computer images refuse a Node whose npm carries the critical tar", () => {
+  // CVE-2026-59873, fixed in tar 7.5.19: the image scan in CI refuses an older one. The Node these
+  // images use ships a fixed copy, and the build checks it, in the same words in both.
+  const checks = [];
   for (const dockerfile of [rootDockerfile(), agentComputerDockerfile()]) {
     const { toolchain } = splitAtToolchain(dockerfile);
-    const pin = toolchain.match(/npm install -g npm@(\d+\.\d+\.\d+)\b/)?.[1];
-    expect(pin).toBeDefined();
-    expect(toolchain).toContain("npm still bundles an old tar");
-    pins.push(pin);
+    const check = toolchain.match(/^RUN node -e .*$/m)?.[0];
+    expect(check).toContain("npm still bundles an old tar");
+    expect(check).toContain("patch < 19");
+    expect(check).toContain("process.exit(1)");
+    checks.push(check);
   }
-  expect(pins[0]).toBe(pins[1]);
+  expect(checks[0]).toBe(checks[1]);
 });
 
 test("takes Bun from the same immutable release in both computer images", () => {

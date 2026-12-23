@@ -3,6 +3,7 @@
  * short name and searched by `find_rows`, exactly as written.
  */
 import { afterAll, expect, test } from "bun:test";
+import { OUTSIDE_TEXT } from "../../shared/outside-text";
 import { createDatabase } from "../src/db/client";
 import { businessFiles } from "../src/db/schema";
 import {
@@ -32,7 +33,7 @@ test("an export is stored under its name and its rows are found as written", asy
     "list_data_files",
     {},
   );
-  expect(empty.text).toContain("No data files are uploaded yet");
+  expect(empty.text).toStartWith("No data files are uploaded yet");
 
   await saveBusinessFile({
     name: "Stock",
@@ -59,6 +60,9 @@ test("an export is stored under its name and its rows are found as written", asy
   );
   expect(found.text).toContain("W-102;Ροζέ 750ml;0");
   expect(found.text).not.toContain("W-101");
+  // What a supplier typed is information; what we say ourselves above is not under that note.
+  for (const text of [listed.text, found.text])
+    expect(text.startsWith(`${OUTSIDE_TEXT}\n`)).toBe(true);
 
   const missing = await callTool(
     { url: "builtin://business-files" },

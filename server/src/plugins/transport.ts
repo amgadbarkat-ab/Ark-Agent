@@ -1,3 +1,4 @@
+import { outsideText } from "../../../shared/outside-text";
 import * as boxnow from "./boxnow";
 import * as builtinRoutines from "./builtin-routines";
 import * as businessFiles from "./business-files";
@@ -8,6 +9,7 @@ import * as driveRest from "./google-drive-rest";
 import * as mailbox from "./mailbox";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
+import { McpServerError } from "./mcp";
 import * as graphRest from "./microsoft-graph-rest";
 import * as priceList from "./price-list";
 import * as priceWatch from "./price-watch";
@@ -192,22 +194,55 @@ export type TransportKind =
  */
 export type CuratedTransportKind = Exclude<TransportKind, "composio">;
 
+/**
+ * A mailbox, a calendar, a chat, a drive, a shop's orders, or a server this deployment does not run:
+ * what it holds was written by anybody who can reach the customer, so every answer starts with the note
+ * that says so (v0.1.79). `own` names the tools that answer in this deployment's words, such as "sent".
+ *
+ * An error is worded here for the services this deployment knows, so it goes without. Where anybody may be
+ * at the other end (`errorsToo`), the error is theirs as well.
+ *
+ * The business files put it on their rows themselves. Without it: the two couriers, whose answers are a
+ * parcel's code, place and time, and what the business itself typed into its price list and price watch.
+ */
+const written = (
+  transport: VendorTransport,
+  own: readonly string[],
+  errorsToo = false,
+): VendorTransport => ({
+  listNeedsCredential: transport.listNeedsCredential,
+  listTools: transport.listTools,
+  ...(transport.prepareCall ? { prepareCall: transport.prepareCall } : {}),
+  async callTool(connection, toolName, args) {
+    const result = await transport
+      .callTool(connection, toolName, args)
+      .catch((error: unknown) => {
+        if (errorsToo && error instanceof McpServerError && error.quotes)
+          return { text: error.message, isError: true, truncated: false };
+        throw error;
+      });
+    return (result.isError && !errorsToo) || own.includes(toolName)
+      ? result
+      : { ...result, text: outsideText(result.text) };
+  },
+});
+
 const TRANSPORTS: Record<TransportKind, VendorTransport> = {
-  mcp,
-  "google-drive-rest": driveRest,
-  "gmail-rest": gmailRest,
-  "microsoft-graph-rest": graphRest,
+  mcp: written(mcp, [], true),
+  "google-drive-rest": written(driveRest, []),
+  "gmail-rest": written(gmailRest, ["send_message"]),
+  "microsoft-graph-rest": written(graphRest, ["outlook_send_mail"]),
   "builtin-routines": builtinRoutines,
   "builtin-price-list": priceList,
   "builtin-video": video,
   "builtin-business-files": businessFiles,
   "builtin-price-watch": priceWatch,
-  "imap-smtp": mailbox,
-  "skroutz-rest": skroutz,
-  "woocommerce-rest": woocommerce,
+  "imap-smtp": written(mailbox, ["list_folders", "save_draft", "send_message"]),
+  "skroutz-rest": written(skroutz, []),
+  "woocommerce-rest": written(woocommerce, []),
   "boxnow-rest": boxnow,
   "elta-soap": elta,
-  composio,
+  composio: written(composio, [], true),
 };
 
 /**

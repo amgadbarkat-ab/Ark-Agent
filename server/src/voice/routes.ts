@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { AgentProfileStore } from "../agents/profile-store";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import type { ChannelStore } from "../channels/routes";
+import { callStarted } from "./live-calls";
 import {
   isVoiceLanguage,
   isVoiceSdp,
@@ -199,6 +200,7 @@ export function createVoiceRoutes(
           ...(language ? { language } : {}),
           signal,
         });
+        callStarted(channel.id);
         return context.json(connection);
       } catch {
         return signal.aborted

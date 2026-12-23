@@ -476,9 +476,13 @@ function RouteComponent() {
               <ItemTitle>{t("Enable for this deployment")}</ItemTitle>
               <ItemDescription>
                 {server
-                  ? t(
-                      "Digital employees may be granted its tools. Switching this off removes it and every grant on its tools.",
-                    )
+                  ? key.startsWith("google-")
+                    ? t(
+                        "Digital employees may be granted its tools. Switching this off removes it and every grant on its tools. Everybody's access also ends at Google, on every computer where they use ArkAgent with that Google account.",
+                      )
+                    : t(
+                        "Digital employees may be granted its tools. Switching this off removes it and every grant on its tools.",
+                      )
                   : t(
                       "No digital employee can reach this vendor. Switch it on to configure it and grant its tools.",
                     )}

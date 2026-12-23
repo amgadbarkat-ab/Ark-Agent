@@ -10,8 +10,8 @@
  *  3. the summary is checked (it must be there, and say something) and SAVED;
  *  4. only then are those conversations deleted, in the conversation service and from the sidebar.
  * If the summary cannot be made, nothing is deleted and it is tried again on the next run. If a delete
- * fails half way, the rest are deleted on the next run before anything else, so no conversation is
- * ever summarised twice.
+ * fails half way, the rest are deleted on the next run, the same night. A conversation is deleted only
+ * as it was when it was read: one that was used since is kept, and read in full by the next cleanup.
  *
  * The employee starts every request from the summary (`forRun`, in its instructions beside its
  * memories). The cleanup is on for an employee made after this feature arrived, off for one that
@@ -19,17 +19,20 @@
  * switching it off shows Amgad's warning. The same with a model on this computer or an API key: the
  * summary is asked of the model the person chose, and of the deployment's model when that cannot.
  */
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import {
   agentChatSummaries,
   agents,
+  attachments,
   channelAgents,
   channelMemberships,
   channels,
   chatSummaryEpoch,
   intelligenceChannelMappings,
   routines,
+  voiceSessions,
 } from "../db/schema";
 import type { ConversationService } from "../privacy/conversations";
 
@@ -42,6 +45,8 @@ export type SummaryModel = (
   userId: string,
   instruction: string,
   text: string,
+  /** Whose conversations they are: the person may have chosen an AI for this employee alone. */
+  agentId: string,
 ) => Promise<string | null>;
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -198,6 +203,14 @@ export async function oneToOneConversations(
     );
 }
 
+/** In place of what was read, once the messages themselves are deleted. */
+const DELETED = "deleted";
+
+/** What a conversation held when it was read, so that anything added since shows. */
+function markOf(messages: unknown[]): string {
+  return createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+}
+
 export type ChatSummaryService = ReturnType<typeof createChatSummaryService>;
 
 export function createChatSummaryService(dependencies: {
@@ -206,12 +219,15 @@ export function createChatSummaryService(dependencies: {
   model: SummaryModel;
   /** The computer's own time zone, when the person's is not known. */
   fallbackTimeZone?: string;
+  /** Whether a voice call is going on in this chat now. */
+  callGoingOn?: (channelId: string) => boolean;
   now?: () => number;
   log?: (line: Record<string, unknown>) => void;
 }) {
   const { database, conversations } = dependencies;
   const now = dependencies.now ?? Date.now;
   const log = dependencies.log ?? (() => {});
+  const callGoingOn = dependencies.callGoingOn ?? (() => false);
 
   async function epoch(): Promise<Date> {
     await database.insert(chatSummaryEpoch).values({}).onConflictDoNothing();
@@ -279,43 +295,122 @@ export function createChatSummaryService(dependencies: {
       );
   }
 
-  /** Deletes what was already summarised: the conversation, then its place in the sidebar. */
-  async function finishDeletes(current: Row): Promise<void> {
-    let threads = [...current.pendingThreads];
-    for (const threadId of current.pendingThreads) {
-      await conversations.remove(threadId, current.userId);
-      threads = threads.filter((id) => id !== threadId);
-      await save(current.userId, current.agentId, { pendingThreads: threads });
-    }
-    if (current.pendingChannels.length > 0) {
-      await database
-        .update(channels)
-        .set({ deletedAt: new Date(now()), updatedAt: new Date(now()) })
-        .where(
-          and(
-            inArray(channels.id, current.pendingChannels),
-            isNull(channels.deletedAt),
-          ),
-        );
-      await save(current.userId, current.agentId, { pendingChannels: [] });
-    }
-  }
-
-  /** The person's one-to-one conversations with this employee, quiet for the last hour. */
+  /**
+   * The person's one-to-one conversations with this employee that nobody has used in the last hour:
+   * nothing written, nothing said aloud, no file added and no call going on.
+   */
   async function conversationsOf(userId: string, agentId: string) {
     const quietSince = new Date(now() - ACTIVE_MS);
-    return (await oneToOneConversations(database, userId, agentId)).filter(
-      (one) => !one.lastMessageAt || one.lastMessageAt < quietSince,
+    const found = (
+      await oneToOneConversations(database, userId, agentId)
+    ).filter((one) => !one.lastMessageAt || one.lastMessageAt < quietSince);
+    if (found.length === 0) return found;
+    const ids = found.map((one) => one.channelId);
+    const used = new Set(
+      (
+        await Promise.all([
+          database
+            .select({ channelId: voiceSessions.channelId })
+            .from(voiceSessions)
+            .where(
+              and(
+                inArray(voiceSessions.channelId, ids),
+                gte(voiceSessions.endedAt, quietSince),
+              ),
+            ),
+          database
+            .select({ channelId: attachments.channelId })
+            .from(attachments)
+            .where(
+              and(
+                inArray(attachments.channelId, ids),
+                gte(attachments.createdAt, quietSince),
+              ),
+            ),
+        ])
+      )
+        .flat()
+        .map((one) => one.channelId),
+    );
+    return found.filter(
+      (one) => !used.has(one.channelId) && !callGoingOn(one.channelId),
     );
   }
 
   /**
+   * Deletes the conversations the saved summary covers, one at a time: the messages, then the place
+   * in the sidebar. A conversation is deleted only as it was when it was read. One that was used
+   * since is kept, and the next cleanup reads it in full.
+   *
+   * `pendingThreads` holds "<thread> <what was read>", and "<thread> deleted" once the messages are
+   * gone. A thread alone comes from a version before v0.1.79, which did not note what it had read:
+   * that conversation is kept too, and read again. A chat without a thread is one whose messages
+   * such a version had already deleted.
+   */
+  async function finishDeletes(current: Row): Promise<void> {
+    const { userId, agentId } = current;
+    const quiet = new Map(
+      (await conversationsOf(userId, agentId)).map((one) => [
+        one.channelId,
+        one,
+      ]),
+    );
+    let threads = [...current.pendingThreads];
+    let left = [...current.pendingChannels];
+    for (const channelId of current.pendingChannels) {
+      const one = quiet.get(channelId);
+      const entry = threads.find(
+        (item) => item.split(" ")[0] === one?.threadId,
+      );
+      const read = entry === undefined ? DELETED : entry.split(" ")[1];
+      if (one && read) {
+        await conversations.exclusively(
+          one.threadId,
+          { userId, agentId },
+          async () => {
+            const messages = await conversations.messages(one.threadId, userId);
+            if (read === DELETED) {
+              const wroteSince =
+                one.lastMessageAt &&
+                current.summarisedAt &&
+                one.lastMessageAt > current.summarisedAt;
+              if (messages.length > 0 || wroteSince) return;
+            } else {
+              if (markOf(messages) !== read) return;
+              await conversations.remove(one.threadId, userId);
+              threads = threads.map((item) =>
+                item === entry ? `${one.threadId} ${DELETED}` : item,
+              );
+              await save(userId, agentId, { pendingThreads: threads });
+            }
+            await database
+              .update(channels)
+              .set({ deletedAt: new Date(now()), updatedAt: new Date(now()) })
+              .where(
+                and(eq(channels.id, channelId), isNull(channels.deletedAt)),
+              );
+          },
+        );
+      }
+      threads = threads.filter((item) => item.split(" ")[0] !== one?.threadId);
+      left = left.filter((id) => id !== channelId);
+      await save(userId, agentId, {
+        pendingThreads: threads,
+        pendingChannels: left,
+      });
+    }
+    await save(userId, agentId, { pendingThreads: [], pendingChannels: [] });
+  }
+
+  /**
    * One employee's weekly run for one person. Returns what happened; never deletes a conversation
-   * whose summary is not saved.
+   * whose summary is not saved. `onlyFinish`: this week's summary is made, and only its deletes are
+   * left to do.
    */
   async function cleanupOne(
     userId: string,
     agentId: string,
+    onlyFinish = false,
   ): Promise<"done" | "nothing" | "failed"> {
     let current = await ensure(userId, agentId);
     await save(userId, agentId, { lastAttemptAt: new Date(now()) });
@@ -328,12 +423,23 @@ export function createChatSummaryService(dependencies: {
         await finishDeletes(current);
         current = (await row(userId, agentId)) as Row;
       }
-      const found = await conversationsOf(userId, agentId);
+      if (onlyFinish) {
+        await save(userId, agentId, { lastError: null });
+        return "done";
+      }
+      const found: Array<{ channelId: string; pending: string }> = [];
       const read: Array<{ messages: unknown[] }> = [];
-      for (const one of found)
-        read.push({
-          messages: await conversations.messages(one.threadId, userId),
+      for (const one of await conversationsOf(userId, agentId)) {
+        const messages = await conversations.messages(one.threadId, userId);
+        // Something was said in it, and the service returns nothing: that is a conversation it
+        // cannot show, not an empty one. Kept.
+        if (messages.length === 0 && one.lastMessageAt) continue;
+        read.push({ messages });
+        found.push({
+          channelId: one.channelId,
+          pending: `${one.threadId} ${markOf(messages)}`,
         });
+      }
       const chunks = transcriptChunks(read);
       if (chunks.length === 0) {
         await save(userId, agentId, {
@@ -348,6 +454,7 @@ export function createChatSummaryService(dependencies: {
           userId,
           SUMMARY_INSTRUCTION,
           `Summary so far:\n${summary || "(empty)"}\n\nConversations since:\n${chunk}`,
+          agentId,
         );
         const text = answer?.trim() ?? "";
         if (text.length < MIN_SUMMARY_CHARACTERS)
@@ -360,7 +467,7 @@ export function createChatSummaryService(dependencies: {
         summaryTokens: Math.ceil(summary.length / 4),
         summarisedAt: new Date(now()),
         lastError: null,
-        pendingThreads: found.map((one) => one.threadId),
+        pendingThreads: found.map((one) => one.pending),
         pendingChannels: found.map((one) => one.channelId),
       });
       await finishDeletes((await row(userId, agentId)) as Row);
@@ -477,17 +584,17 @@ export function createChatSummaryService(dependencies: {
         const found = await row(userId, agentId);
         if (!(await isOn(found, agentId))) continue;
         if (!inCleanupWindow(at, await timeZoneOf(found, userId))) continue;
-        if (
-          found?.summarisedAt &&
-          at - found.summarisedAt.getTime() < MIN_GAP_MS
-        )
-          continue;
+        const madeThisWeek =
+          !!found?.summarisedAt &&
+          at - found.summarisedAt.getTime() < MIN_GAP_MS;
+        // Deletes that did not finish are tried again the same night.
+        if (madeThisWeek && found.pendingChannels.length === 0) continue;
         if (
           found?.lastAttemptAt &&
           at - found.lastAttemptAt.getTime() < RETRY_MS
         )
           continue;
-        const outcome = await cleanupOne(userId, agentId);
+        const outcome = await cleanupOne(userId, agentId, madeThisWeek);
         report[outcome] = (report[outcome] ?? 0) + 1;
       }
       return report;

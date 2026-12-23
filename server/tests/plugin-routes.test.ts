@@ -1577,6 +1577,8 @@ function brokeredApp(
     by: string;
     reason: string;
   }> = [];
+  /** Accounts connected at the vendor itself, ended by the person who holds them. */
+  const ownAccounts: Array<{ serverId: string; userId: string }> = [];
   /** Every time the route went and asked [Tt]he connection service what an app wants typed in. */
   const asked: Array<{ toolkit: string; authScheme: string }> = [];
   /**
@@ -1768,6 +1770,10 @@ function brokeredApp(
       if (deployment.storeThrows) throw deployment.storeThrows;
       return { vendorRevocationRequested: true };
     },
+    disconnectAccount: async (input: { serverId: string; userId: string }) => {
+      ownAccounts.push(input);
+      return connection ? { atVendor: "shared" as const } : null;
+    },
   });
 
   const app = createApp(
@@ -1817,6 +1823,7 @@ function brokeredApp(
     confirmed,
     rechecked,
     disconnected,
+    ownAccounts,
     asked,
     submitted,
     /**
@@ -2875,7 +2882,8 @@ describe("confirming and ending a brokered connection", () => {
     const { confirmed, disconnected, confirm, disconnect } = brokeredApp();
 
     const confirmResponse = await confirm({ serverId: "notion" });
-    const disconnectResponse = await disconnect({ serverId: "notion" });
+    // Notion's account is the person's own and has its own way to end; a shop's keys are nobody's.
+    const disconnectResponse = await disconnect({ serverId: "skroutz" });
 
     expect(confirmResponse.status).toBe(400);
     expect(disconnectResponse.status).toBe(400);
@@ -2890,6 +2898,29 @@ describe("confirming and ending a brokered connection", () => {
     // it never issued.
     expect(confirmed).toEqual([]);
     expect(disconnected).toEqual([]);
+  });
+
+  test("an account connected at the vendor itself is ended for the person asking", async () => {
+    const { disconnect, disconnected, ownAccounts } = brokeredApp({
+      connectedAt: "2026-12-22T10:00:00.000Z",
+    });
+    const response = await disconnect({ serverId: "google-gmail" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ atVendor: "shared" });
+    // Who, from the session; and the broker was never asked about a grant it did not issue.
+    expect(ownAccounts).toEqual([
+      { serverId: "google-gmail", userId: ADMIN.id },
+    ]);
+    expect(disconnected).toEqual([]);
+  });
+
+  test("ending an account that was never connected says so", async () => {
+    const { disconnect } = brokeredApp();
+    const response = await disconnect({ serverId: "google-gmail" });
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe(
+      "You have not connected this account.",
+    );
   });
 
   test("a deployment with no broker is told which setting to set", async () => {

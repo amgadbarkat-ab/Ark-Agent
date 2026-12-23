@@ -159,6 +159,8 @@ const storeOptions: Parameters<typeof createPluginStore>[0] = {
     exchanged.push(refreshToken);
     return { accessToken: accessTokenFrom(refreshToken) };
   },
+  // Google is never reached from here either; end-grant.integration.test.ts asserts what it is asked.
+  endGrant: async () => true,
 };
 const store = createPluginStore(storeOptions);
 

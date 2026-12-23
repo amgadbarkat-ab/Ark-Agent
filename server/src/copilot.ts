@@ -1067,12 +1067,19 @@ async function buildAgent(
  */
 export function bindRun(
   tools: GrantedTool[],
-  input: Pick<RunAgentInput, "runId" | "threadId">,
+  input: Pick<RunAgentInput, "runId" | "threadId"> & {
+    forwardedProps?: unknown;
+  },
 ): GrantedTool[] {
   if (!tools.some((tool) => tool.executeInRun)) return tools;
+  const handedOn = isPlainObject(input.forwardedProps)
+    ? input.forwardedProps.openbotRun
+    : undefined;
   const run = {
     ...(input.runId ? { runId: input.runId } : {}),
     ...(input.threadId ? { threadId: input.threadId } : {}),
+    // The statement it arrived with, when it was handed work. Checked by whoever reads it.
+    ...(handedOn === undefined ? {} : { handedOn }),
   };
   return tools.map((tool) => {
     const inRun = tool.executeInRun;

@@ -205,6 +205,7 @@ export function adminPrivacyRoutes(options: {
     try {
       const result = await erasePerson(dependencies, person.id, {
         requestedBy: "staff",
+        staffId: context.var.actor.id,
       });
       await audit?.({
         eventType: "person.erased",

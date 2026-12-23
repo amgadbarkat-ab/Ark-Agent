@@ -12,6 +12,10 @@ import {
   BrokeredAccountRow,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import {
+  EndAccountDialog,
+  endedSentence,
+} from "@/components/plugins/end-account";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -72,6 +76,9 @@ function RouteComponent() {
     refetchOnWindowFocus: true,
   });
   const [notice, setNotice] = useState<string | null>(null);
+  /** The question before disconnecting is open, and what is said once it is done. */
+  const [ending, setEnding] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
 
   const connect = useMutation({
     ...connectAccountMutationOptions(),
@@ -320,6 +327,21 @@ function RouteComponent() {
           {notice}
         </p>
       ) : null}
+      {done && !connection ? (
+        <p className="text-sm" role="status">
+          {done}
+        </p>
+      ) : null}
+      <EndAccountDialog
+        name={entry.title}
+        onEnded={(ended) =>
+          setDone(tNow(endedSentence(ended), { vendor: entry.vendor }))
+        }
+        onOpenChange={setEnding}
+        open={ending}
+        serverId={key}
+        vendor={entry.vendor}
+      />
       {signingIn ? (
         <div className="flex flex-col gap-2">
           <p className="text-muted-foreground text-sm" role="status">
@@ -440,22 +462,7 @@ function RouteComponent() {
                    */}
                   <DropdownMenuContent align="end" className="w-auto">
                     <DropdownMenuItem
-                      onClick={() =>
-                        /*
-                         * NOT BUILT YET, and it says so rather than appearing to work.
-                         *
-                         * Withdrawing is three acts — revoke at the vendor, revoke the vault
-                         * credential, delete the row — and none exist. An item that closed the menu
-                         * and changed nothing would report that access had been withdrawn when it
-                         * had not, which is the one outcome worse than not offering it.
-                         */
-                        setNotice(
-                          tNow(
-                            "Disconnecting is not built yet. Until it is, revoke it in your {vendor} account's third-party access settings — that stops this deployment reading anything immediately.",
-                            { vendor: entry.vendor },
-                          ),
-                        )
-                      }
+                      onClick={() => setEnding(true)}
                       className="whitespace-nowrap"
                       variant="destructive"
                     >

@@ -3,6 +3,7 @@ import {
   mutationOptions,
   type QueryClient,
 } from "@tanstack/react-query";
+import { approvalKeys } from "@/lib/approvals/queries";
 import { client, tryClient } from "@/lib/client";
 import { type AgentChannel, type ChannelPage, channelKeys } from "./queries";
 
@@ -189,7 +190,12 @@ export function deleteChannelMutationOptions(queryClient: QueryClient) {
     // The roster only. The open channel's detail query would refetch into the fresh 404 and
     // flash an error before the navigate-home lands; left alone, it keeps its cache and the
     // navigation happens with nothing to complain about.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+    // And the requests: what was waiting on the person in this conversation is closed with it.
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        queryClient.invalidateQueries({ queryKey: approvalKeys.all }),
+      ]);
+    },
   });
 }

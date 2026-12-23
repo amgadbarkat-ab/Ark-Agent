@@ -11,6 +11,7 @@ import { teamAudit } from "./accounts/team-audit";
 import { teamRoutes, teamSetupRoutes } from "./accounts/team-routes";
 import {
   authoriseAgentCall,
+  limitsOfAssertion,
   parseAgentToolCallInput,
   type RunAssertion,
   sameToken,
@@ -2385,6 +2386,7 @@ export function createApp(
           run: {
             runId: verdict.run.runId,
             ...(verdict.run.threadId ? { threadId: verdict.run.threadId } : {}),
+            limits: limitsOfAssertion(verdict.run),
           },
         });
         // Worded by the helper the in-process door uses, so a framework Bot's model reads a vendor's

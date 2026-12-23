@@ -1,3 +1,4 @@
+import type { RunLimits } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
 
 /**
@@ -81,6 +82,8 @@ export type HeldToolCall = {
   because: { kind: "tool" } | { kind: "rule"; rule: string | null };
   threadId?: string;
   runId?: string;
+  /** What the run may still hand on, for the run that goes on once the person has decided. */
+  limits?: RunLimits;
   initiator?: AuditInitiator;
 };
 

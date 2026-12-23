@@ -2,10 +2,12 @@
  * One model call for a few words. Not a Bot and not a turn: a title is not said to anybody and is
  * not part of the conversation it names, so there is no runtime work and no thread to hold.
  */
+import {
+  askDeploymentModel,
+  type DeploymentModel,
+} from "../models/deployment-text";
 import type { ConnectionLanguageModel } from "../models/language-model";
-import { chatCompletionsUrl } from "../routing/model";
 import type { ChannelTitler } from "./summary";
-import { oneLine } from "./text";
 
 /** Rules, not an example: a model copies an example's subject as readily as its shape. */
 const INSTRUCTION = [
@@ -21,8 +23,8 @@ const INSTRUCTION = [
 ].join(" ");
 
 export type TitlerOptions = {
-  /** The model to ask, from the tenant package. */
-  model: string;
+  /** The model to ask and whose it is, from the tenant package. */
+  model: DeploymentModel;
   /** Resolved per call, so a rotated credential is picked up without a restart. */
   resolveApiKey: () => Promise<string | null>;
   environment?: Record<string, string | undefined>;
@@ -34,48 +36,28 @@ export type TitlerOptions = {
 
 /** No key resolves to null and is not retried; a provider error throws, so the queue retries it. */
 export function createChannelTitler(options: TitlerOptions) {
-  const call = options.fetchImpl ?? fetch;
-
   return async (excerpt: string): Promise<string | null> => {
     const apiKey = await options.resolveApiKey();
     if (!apiKey) return null;
 
-    const response = await call(
-      chatCompletionsUrl(options.environment ?? process.env),
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: options.model,
-          messages: [
-            { role: "system", content: INSTRUCTION },
-            { role: "user", content: excerpt },
-          ],
-          // Reasoning tokens come out of this budget, so a cap sized for the answer alone 400s.
-          max_completion_tokens: 512,
-        }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
-      },
-    );
-
-    if (!response.ok) {
-      // Capped: this lands on the work item's row, and an HTML error page would land there whole.
-      const detail = oneLine(await response.text().catch(() => ""), 200);
+    const answer = await askDeploymentModel({
+      model: options.model,
+      apiKey,
+      instruction: INSTRUCTION,
+      text: excerpt,
+      maxOutputTokens: 512,
+      timeoutMs: options.timeoutMs ?? 20_000,
+      environment: options.environment,
+      fetchImpl: options.fetchImpl,
+    });
+    if (!answer.ok) {
+      // The number and never the words: this is kept with the work, and a refusal can quote a key.
+      await answer.response.body?.cancel().catch(() => undefined);
       throw new Error(
-        `The model refused to name a conversation: ${response.status} ${detail}`.trim(),
+        `The model refused to name a conversation (${answer.response.status}).`,
       );
     }
-
-    const body = (await response.json()) as {
-      choices?: { message?: { content?: unknown } }[];
-    };
-    const content = body.choices?.[0]?.message?.content;
-    if (typeof content !== "string") return null;
-    const answer = content.trim();
-    return answer.length > 0 ? answer : null;
+    return answer.text;
   };
 }
 
@@ -85,37 +67,46 @@ export function createChannelTitler(options: TitlerOptions) {
  * A title was only ever asked of the deployment's model. On the desktop that is the model on this
  * computer, and a person who had switched to Claude because theirs could not run their employees got
  * no titles at all: the DT Lab's sidebar (v0.1.14) showed a conversation's last line in place of its
- * name. Their own model answers first; the deployment's is the fallback, as it was the only one before.
+ * name. So their own model answers.
+ *
+ * WHEN IT CANNOT, NOBODY ELSE IS ASKED. What was said goes to the provider the person chose and to no
+ * other (docs/ark/14-data-protection.md). Theirs failing is thrown, so the queue tries it again, and
+ * the deployment's model names only the conversations of somebody who chose none.
  */
 export function withPersonalModel(
   deployment: ChannelTitler,
-  personal: (userId: string) => Promise<ConnectionLanguageModel | undefined>,
+  /** The AI the person chose, for this employee or for all of theirs. */
+  personal: (
+    userId: string,
+    agentId?: string,
+  ) => Promise<ConnectionLanguageModel | undefined>,
   timeoutMs = 20_000,
 ): ChannelTitler {
-  return async (excerpt, ownerUserId) => {
+  return async (excerpt, ownerUserId, agentId) => {
     const model = ownerUserId
-      ? await personal(ownerUserId).catch(() => undefined)
+      ? await personal(ownerUserId, agentId)
       : undefined;
-    if (model) {
-      try {
-        const result = await model.doGenerate({
-          prompt: [
-            { role: "system", content: INSTRUCTION },
-            { role: "user", content: [{ type: "text", text: excerpt }] },
-          ],
-          // Reasoning tokens come out of this budget, as above.
-          maxOutputTokens: 512,
-          abortSignal: AbortSignal.timeout(timeoutMs),
-        });
-        const text = result.content
-          .map((part) => (part.type === "text" ? part.text : ""))
-          .join("")
-          .trim();
-        if (text) return text;
-      } catch {
-        // Their model could not answer; the deployment's may.
-      }
-    }
-    return deployment(excerpt, ownerUserId);
+    if (!model) return deployment(excerpt, ownerUserId, agentId);
+    const result = await Promise.resolve(
+      model.doGenerate({
+        prompt: [
+          { role: "system", content: INSTRUCTION },
+          { role: "user", content: [{ type: "text", text: excerpt }] },
+        ],
+        // Reasoning tokens come out of this budget, as above.
+        maxOutputTokens: 512,
+        abortSignal: AbortSignal.timeout(timeoutMs),
+      }),
+    ).catch((error: unknown) => {
+      // The kind of failure and never its words: this is kept, and a provider's words can quote a key.
+      throw new Error(
+        `The model connected in Settings, Models could not name this conversation (${error instanceof Error ? error.name : "unknown"}).`,
+      );
+    });
+    const text = result.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("")
+      .trim();
+    return text || null;
   };
 }

@@ -184,8 +184,16 @@ export const EL_SCREENS2: Record<string, string> = {
     "Ένας ψηφιακός υπάλληλος με τα εργαλεία του το διαβάζει ως εσείς και βλέπει μόνο ό,τι βλέπετε εσείς.",
   "No digital employee can read this as you. Connecting takes you to the vendor to consent.":
     "Κανένας ψηφιακός υπάλληλος δεν μπορεί να το διαβάσει ως εσείς. Η σύνδεση σας οδηγεί στον πάροχο για συναίνεση.",
-  "Disconnecting is not built yet. Until it is, revoke it in your {vendor} account's third-party access settings — that stops this deployment reading anything immediately.":
-    "Η αποσύνδεση δεν υπάρχει ακόμη. Μέχρι τότε, ανακαλέστε την πρόσβαση από τις ρυθμίσεις τρίτων εφαρμογών του λογαριασμού σας στο {vendor} — έτσι η εγκατάσταση σταματά αμέσως να διαβάζει.",
+  "Your digital employees can no longer use {name} as you. To use it again, you sign in at {vendor} again.":
+    "Οι ψηφιακοί σας υπάλληλοι δεν θα μπορούν πλέον να χρησιμοποιούν το {name} ως εσείς. Για να το χρησιμοποιήσετε ξανά, συνδέεστε πάλι στον πάροχο {vendor}.",
+  "The access also ends at Google. If you use ArkAgent on another computer with the same Google account, Gmail and Google Drive stop there too, and you connect them there again.":
+    "Η πρόσβαση τερματίζεται και στην Google. Αν χρησιμοποιείτε το ArkAgent σε άλλον υπολογιστή με τον ίδιο λογαριασμό Google, το Gmail και το Google Drive σταματούν και εκεί, και τα συνδέετε ξανά.",
+  "Disconnected here and at {vendor}.":
+    "Αποσυνδέθηκε εδώ και στον πάροχο {vendor}.",
+  "Disconnected here. {vendor} keeps the permission, because your other {vendor} connection uses the same one. It ends there when you disconnect that one too.":
+    "Αποσυνδέθηκε εδώ. Ο πάροχος {vendor} κρατά την άδεια, γιατί την ίδια χρησιμοποιεί και η άλλη σύνδεσή σας με τον {vendor}. Τερματίζεται εκεί όταν αποσυνδέσετε και εκείνη.",
+  "Disconnected here. {vendor} was not told, so also remove ArkAgent in your {vendor} account, under the apps with access to it.":
+    "Αποσυνδέθηκε εδώ. Ο πάροχος {vendor} δεν ενημερώθηκε, οπότε αφαιρέστε το ArkAgent και στον λογαριασμό σας στον {vendor}, στις εφαρμογές με πρόσβαση.",
   "Disconnect your {name} account": "Αποσύνδεση του λογαριασμού {name}",
   "The vendor named no scope.": "Ο πάροχος δεν όρισε εύρος πρόσβασης.",
   "Not turned on yet. It needs {setup}.":

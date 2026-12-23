@@ -2065,6 +2065,18 @@ export function createPluginRoutes(
    * ending their own account, not an administrator ending anybody's.
    */
   routes.delete("/servers/:id/connection", requireUser, async (context) => {
+    // A vendor they consented to directly (Google, Microsoft 365, Notion): the grant is in our vault.
+    if (catalogueEntry(context.req.param("id"))?.auth.kind === "user-oauth") {
+      const ended = await store.disconnectAccount({
+        serverId: context.req.param("id"),
+        // From the session only, for the reason given below.
+        userId: context.var.actor.id,
+      });
+      return ended
+        ? context.json(ended)
+        : context.json({ error: "You have not connected this account." }, 404);
+    }
+
     const resolved = await brokeredAppFor(context.req.param("id"));
     if (resolved.refusal) {
       return context.json(

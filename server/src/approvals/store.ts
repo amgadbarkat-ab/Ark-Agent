@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { withoutOutsideNote } from "../../../shared/outside-text";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
-import { approvals } from "../db/schema";
+import {
+  agentProfiles,
+  approvals,
+  channels,
+  intelligenceChannelMappings,
+} from "../db/schema";
+import { closeWaitingApprovals } from "./close";
 
 /**
  * What a digital employee wants done that waits for a person: one place, the person's "Needs you".
@@ -276,6 +283,43 @@ export function createApprovalStore(
         ),
       );
 
+  /** Whether the conversation, the digital employee that asks or the one it is about has been deleted. */
+  const deletedMeanwhile = async (input: {
+    requestedByAgentId: string;
+    targetAgentId?: string | null;
+    threadId?: string | null;
+  }) => {
+    const [employee] = await database
+      .select({ id: agentProfiles.agentId })
+      .from(agentProfiles)
+      .where(
+        and(
+          inArray(agentProfiles.agentId, [
+            input.requestedByAgentId,
+            ...(input.targetAgentId ? [input.targetAgentId] : []),
+          ]),
+          isNotNull(agentProfiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (employee || !input.threadId) return Boolean(employee);
+    const [conversation] = await database
+      .select({ id: channels.id })
+      .from(channels)
+      .innerJoin(
+        intelligenceChannelMappings,
+        eq(intelligenceChannelMappings.channelId, channels.id),
+      )
+      .where(
+        and(
+          eq(intelligenceChannelMappings.threadId, input.threadId),
+          isNotNull(channels.deletedAt),
+        ),
+      )
+      .limit(1);
+    return Boolean(conversation);
+  };
+
   return {
     async request(input) {
       if (!executors[input.kind]) {
@@ -286,6 +330,11 @@ export function createApprovalStore(
       const summary = input.summary.trim().slice(0, MAX_SUMMARY);
       if (!summary) {
         throw new ApprovalRefusedError("A request has to say what it changes.");
+      }
+      if (await deletedMeanwhile(input)) {
+        throw new ApprovalRefusedError(
+          "The person has deleted this conversation, you, or the colleague this is about, so there is nothing to ask here. Stop.",
+        );
       }
       await lapse(input.ownerUserId);
       const id = input.key
@@ -390,6 +439,21 @@ export function createApprovalStore(
 
     async decide(ownerUserId, id, decision) {
       await lapse(ownerUserId);
+      // Asked in the moment something was being deleted, or left from before a delete closed them.
+      const [waiting] = await readOne(id);
+      if (
+        waiting?.ownerUserId === ownerUserId &&
+        waiting.status === "pending" &&
+        (await deletedMeanwhile(waiting))
+      ) {
+        await database.transaction((transaction) =>
+          closeWaitingApprovals(
+            transaction,
+            eq(approvals.id, id),
+            "What it was about was deleted.",
+          ),
+        );
+      }
       // Claimed before anything runs: the condition is the lock, and exactly one caller gets a row back.
       const claimed = await database
         .update(approvals)
@@ -448,7 +512,7 @@ export function createApprovalStore(
           .set({ status: "failed", result: message.slice(0, 1000) })
           .where(eq(approvals.id, id));
         await audit("approval.failed", record, ownerUserId, {
-          reason: message.slice(0, 300),
+          reason: withoutOutsideNote(message).slice(0, 300),
         });
       }
       const [after] = await readOne(id);

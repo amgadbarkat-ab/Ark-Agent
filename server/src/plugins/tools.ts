@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { outsideText, withoutOutsideNote } from "../../../shared/outside-text";
+import type { RunLimits } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
 import type { SelectableSkill } from "./selection";
 import {
@@ -51,9 +53,11 @@ export const REFUSAL_MARKER = "Refused.";
  * arrives at is a deployment topology decision, not a decision about what its model is told.
  */
 export function vendorAnswer(result: { text: string; isError: boolean }) {
-  return result.isError
-    ? `The vendor reported an error: ${result.text}`
-    : result.text;
+  if (!result.isError) return result.text;
+  // The note on outside text stays first, where the chat takes it off again.
+  const theirs = withoutOutsideNote(result.text);
+  const said = `The vendor reported an error: ${theirs}`;
+  return theirs === result.text ? said : outsideText(said);
 }
 
 export type GrantedTool = {
@@ -71,7 +75,7 @@ export type GrantedTool = {
    */
   executeInRun?: (
     args: unknown,
-    run: { runId?: string; threadId?: string },
+    run: { runId?: string; threadId?: string; handedOn?: unknown },
   ) => Promise<string>;
   /**
    * `<serverId>/<toolName>`, carried alongside the name the model is offered.
@@ -200,18 +204,32 @@ export async function grantedTools(options: {
   botId: string;
   actorId: string;
   initiator?: AuditInitiator;
+  /** The limits of the run making a call, from the statement it arrived with. */
+  limitsOf?: (run: {
+    runId?: string;
+    handedOn?: unknown;
+  }) => RunLimits | undefined;
 }): Promise<GrantedTool[]> {
-  const { store, botId, actorId, initiator } = options;
+  const { store, botId, actorId, initiator, limitsOf } = options;
   const granted = await store.listForAgent(botId);
 
   return granted.tools.map((tool) => {
     const call = async (
       args: unknown,
-      run?: { runId?: string; threadId?: string },
+      run?: { runId?: string; threadId?: string; handedOn?: unknown },
     ) => {
       try {
+        const limits = run && limitsOf?.(run);
         const result = await store.callTool({
-          ...(run ? { run } : {}),
+          ...(run
+            ? {
+                run: {
+                  ...(run.runId ? { runId: run.runId } : {}),
+                  ...(run.threadId ? { threadId: run.threadId } : {}),
+                  ...(limits ? { limits } : {}),
+                },
+              }
+            : {}),
           ref: tool.ref,
           // The runtime hands through whatever the model produced. Anything that is not an object
           // is not a set of arguments, and the vendor should be the one to say so.

@@ -4,6 +4,7 @@ import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 import { createHostAccessBroker } from "../src/host-access/broker";
 import { hostAccessTools } from "../src/host-access/tools";
+import type { PluginStore } from "../src/plugins/store";
 import { testEnvironment } from "./support/environment";
 
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -113,5 +114,57 @@ describe("host access tools on the signed agent callback route", () => {
       text: JSON.stringify({ content: "hello" }),
       isError: false,
     });
+  });
+});
+
+describe("a connector's tool on the signed agent callback route", () => {
+  test("is called with the limits of the signed run, never the body's", async () => {
+    const calls: Parameters<PluginStore["callTool"]>[0][] = [];
+    const before = Array.from({ length: 13 }, () => undefined);
+    // The plugin store is the fifteenth argument.
+    const app = createApp(
+      ...([
+        loadConfig(
+          testEnvironment({
+            AGENT_TOOL_TOKEN: "legacy-agent-tool-token",
+            KEY_ENCRYPTION_KEY: KEY,
+          }),
+        ),
+        ...before,
+        {
+          callTool: async (input: Parameters<PluginStore["callTool"]>[0]) => {
+            calls.push(input);
+            return { text: "waiting", isError: false };
+          },
+        },
+      ] as unknown as Parameters<typeof createApp>),
+    );
+    const call = (run: Partial<Parameters<typeof mintRunAssertion>[0]>) =>
+      app.request("/api/agent-tools/call", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-openbot-agent-token": "legacy-agent-tool-token",
+        },
+        body: JSON.stringify({
+          name: "mcp__mail__send_message",
+          args: {},
+          limits: { depth: 0 },
+          run: mintRunAssertion(
+            { botId: "bot-a", actorId: "user-a", runId: "run-a", ...run },
+            KEY,
+          ),
+        }),
+      });
+
+    expect(
+      (await call({ depth: 2, request: "the-request", fanout: true })).status,
+    ).toBe(200);
+    expect((await call({})).status).toBe(200);
+
+    expect(calls.map((input) => input.run?.limits)).toEqual([
+      { depth: 2, request: "the-request", fanout: true },
+      { depth: 0, request: "run-a" },
+    ]);
   });
 });

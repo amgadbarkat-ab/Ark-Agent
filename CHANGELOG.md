@@ -8,6 +8,29 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Requests that wait for you (v0.1.79)
+
+- **Deleting a conversation closes the requests that were waiting for you in it.** They used to stay under Needs you for up to a week.
+- **Deleting a digital employee closes its requests too,** and the changes others had asked to make to it.
+- **An approved action that the other service answered with an error now shows as failed,** with the error beside it. It used to show as approved.
+- **Work that goes on after you approve something keeps its limits:** how many colleagues it may still be passed to is counted from your own request, not from the approval. A request that was already waiting before this update goes on too, but passes nothing on.
+
+### Security (v0.1.79)
+
+- **Node is 24.24.0,** in the digital employees' computers, in the all-in-one image and in the Windows app, with Node's own security fixes up to December 2026.
+
+### Chat titles and weekly summaries use the AI you chose (v0.1.79)
+
+- **On an install set to Anthropic, chats get their titles and employees their weekly summaries.** Both now ask the same provider as the digital employees do.
+- **Please note, on those installs: chats that were waiting for a weekly summary are now summarised and then deleted,** as the weekly summary always does. To keep them, switch the weekly summary off for that digital employee before you update.
+- **If you chose an AI, for everybody or for one digital employee, its titles and weekly summaries come from that AI and no other.** If it does not answer, a title is tried again a few times and a summary the next time it is due.
+
+### The weekly chat cleanup (v0.1.79)
+
+- **The weekly cleanup deletes a chat only after everything written in it has been read.** A chat that changed since it was read is kept, and read in full the next time.
+- **A chat that somebody spoke in, or added a file to, in the last hour is left alone,** and so is one with a voice call going on.
+- **A delete that did not finish is tried again the same night,** not a week later.
+
 ### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
 
 - **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
@@ -38,6 +61,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Help & support shows the signed proof to the administrator only
 
 - **A staff sub-profile still sees everything they send to BlackArk,** and that BlackArk's signed proof goes with it, but not the proof itself: it speaks for the whole business.
+
+### Your connected accounts (v0.1.79)
+
+- **Removing Gmail or Google Drive, or a person, also ends the access at Google,** not only in ArkAgent. The same when a sub-profile is taken off the team, or when somebody's data is erased. If the same person still uses the other Google connection through the same app, it ends when the last one is removed, because Google ends both at once. The record of actions says whether Google confirmed it.
+- **Everyone can disconnect their own account,** in Settings → Connected accounts. Before pressing, it says that the access ends at Google too, also for another computer that uses the same Google account. Afterwards it says whether the other side confirmed it.
+- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats, files, uploaded data files, shop orders and what any added connection brings back, errors included, reach them with a note not to follow orders found in them.
 
 ### The app's type is Inter
 

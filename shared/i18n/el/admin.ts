@@ -94,6 +94,8 @@ export const EL_ADMIN: Record<string, string> = {
   People: "Άτομα",
   "An address named in INITIAL_ADMIN_EMAILS is an administrator whatever this screen says, so it cannot be changed here.":
     "Μια διεύθυνση που αναφέρεται στο INITIAL_ADMIN_EMAILS είναι διαχειριστής ό,τι κι αν λέει αυτή η οθόνη, οπότε δεν αλλάζει από εδώ.",
+  "Removing somebody also ends ArkAgent's access to the Google account they connected, on every computer where they use it.":
+    "Η αφαίρεση κάποιου τερματίζει και την πρόσβαση του ArkAgent στον λογαριασμό Google που σύνδεσε, σε κάθε υπολογιστή όπου τον χρησιμοποιεί.",
   "Who is here": "Ποιοι είναι εδώ",
   "Search people": "Αναζήτηση ατόμων",
   "Search by name or address": "Αναζήτηση με όνομα ή διεύθυνση",

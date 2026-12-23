@@ -4,6 +4,7 @@ import type { VoiceSessionRecord } from "../../../shared/voice-session";
 import type { AgentActor } from "../agents/profile-types";
 import type { AppVariables } from "../auth/guards";
 import type { ChannelStore } from "../channels/routes";
+import { callSaved } from "./live-calls";
 import {
   parseVoiceSessionInput,
   VoiceSessionError,
@@ -117,6 +118,7 @@ async function finish(
     if (summary)
       session = await services.store.summarize(actor, session.id, summary);
   }
+  callSaved(session.channelId, new Date(session.endedAt));
   await services.channels.recordActivity(
     actor,
     session.channelId,

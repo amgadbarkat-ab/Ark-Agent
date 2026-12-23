@@ -71,7 +71,7 @@ test("pinning PUTs the flag to the channel's pin route and invalidates the roste
   expect(invalidated).toEqual([{ queryKey: ["channels"] }]);
 });
 
-test("deleting sends DELETE to the channel route and invalidates the roster", async () => {
+test("deleting sends DELETE to the channel route and invalidates the roster and the requests", async () => {
   const seen = capturingFetch(204, undefined);
   const { queryClient, invalidated } = invalidationRecorder();
   const options = deleteChannelMutationOptions(queryClient);
@@ -87,7 +87,10 @@ test("deleting sends DELETE to the channel route and invalidates the roster", as
   expect(seen).toHaveLength(1);
   expect(seen[0]?.url).toBe("/api/channels/channel-1");
   expect(seen[0]?.init?.method).toBe("DELETE");
-  expect(invalidated).toEqual([{ queryKey: ["channels", "list"] }]);
+  expect(invalidated).toEqual([
+    { queryKey: ["channels", "list"] },
+    { queryKey: ["approvals"] },
+  ]);
 });
 
 test("a refused delete surfaces the server's sentence", async () => {

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { isLoopbackPeer, peerAllowed } from "../../shared/local-hosts";
-import { teamAuditEvent } from "../src/accounts/team-audit";
 import type { TeamService } from "../src/accounts/team";
+import { teamAuditEvent } from "../src/accounts/team-audit";
 import { sessionToken, teamSetupRoutes } from "../src/accounts/team-routes";
 import { attemptGuard, createAttemptLimiter } from "../src/auth/attempts";
 import { isPrivateAddress } from "../src/models/routes";

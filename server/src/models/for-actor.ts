@@ -91,6 +91,17 @@ export function createModelForActor(
   };
 }
 
+/**
+ * The model one Bot's words go to, for work done beside its runs (a title, a weekly summary): the one
+ * the person chose for that Bot, else their default. Undefined when they chose neither.
+ */
+export function modelForBot(
+  chosen: Awaited<ReturnType<ModelForActor>>,
+  botId: string | undefined,
+): ConnectionLanguageModel | undefined {
+  return (botId ? chosen?.forBot?.get(botId) : undefined) ?? chosen?.connection;
+}
+
 /** Where the gateway answers, by dialect, as a path on this deployment. */
 const GATEWAY_PATH = {
   openai: "/api/model-gateway/openai/v1",

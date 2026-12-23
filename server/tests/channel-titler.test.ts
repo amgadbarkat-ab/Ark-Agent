@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createChannelTitler, withPersonalModel } from "../src/channels/titler";
+import { modelForBot } from "../src/models/for-actor";
 
 function respondWith(body: unknown, status = 200) {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
@@ -23,7 +24,7 @@ describe("asking the model for a title", () => {
     });
 
     const answer = await createChannelTitler({
-      model: "gpt-4.1-mini",
+      model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
       resolveApiKey: async () => "key-123",
       environment: {},
       fetchImpl,
@@ -40,7 +41,7 @@ describe("asking the model for a title", () => {
     });
 
     await createChannelTitler({
-      model: "openai/gpt-5.6-terra",
+      model: { provider: "openai", defaultModel: "openai/gpt-5.6-terra" },
       resolveApiKey: async () => "gateway-key",
       environment: { OPENAI_BASE_URL: "https://gateway.internal/v1" },
       fetchImpl,
@@ -59,7 +60,7 @@ describe("asking the model for a title", () => {
     process.env.OPENAI_BASE_URL = "http://localhost:4010";
     try {
       await createChannelTitler({
-        model: "gpt-4.1-mini",
+        model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
         resolveApiKey: async () => "gateway-key",
         fetchImpl,
       })("Asked: anything?");
@@ -75,7 +76,7 @@ describe("asking the model for a title", () => {
     const { calls, fetchImpl } = respondWith({});
 
     const answer = await createChannelTitler({
-      model: "gpt-4.1-mini",
+      model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
       resolveApiKey: async () => null,
       fetchImpl,
     })("Asked: anything?");
@@ -91,28 +92,28 @@ describe("asking the model for a title", () => {
 
     await expect(
       createChannelTitler({
-        model: "gpt-4.1-mini",
+        model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
         resolveApiKey: async () => "key-123",
         fetchImpl,
       })("Asked: anything?"),
     ).rejects.toThrow("429");
   });
 
-  test("carries only one line of the provider's complaint", async () => {
+  test("keeps the number of a refusal and none of its words", async () => {
     const { fetchImpl } = respondWith(
-      "<html>\n  <body>Too many requests</body>\n</html>",
+      "<html>\n  <body>Incorrect API key: sk-test-1234</body>\n</html>",
       503,
     );
 
-    // The message ends up on the work item as the reason it was released, so a provider that
-    // answers with a page of HTML must not put that page in the database.
+    // The message ends up on the work item as the reason it was released, so neither a page of HTML
+    // nor a key a provider quotes back may be in it.
     const thrown = await createChannelTitler({
-      model: "gpt-4.1-mini",
+      model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
       resolveApiKey: async () => "key-123",
       fetchImpl,
     })("Asked: anything?").catch((error: Error) => error.message);
 
-    expect(thrown).not.toContain("\n");
+    expect(thrown).toBe("The model refused to name a conversation (503).");
   });
 
   test("an empty completion is no answer rather than an empty title", async () => {
@@ -121,7 +122,7 @@ describe("asking the model for a title", () => {
     });
 
     const answer = await createChannelTitler({
-      model: "gpt-4.1-mini",
+      model: { provider: "openai", defaultModel: "gpt-4.1-mini" },
       resolveApiKey: async () => "key-123",
       fetchImpl,
     })("Asked: anything?");
@@ -164,19 +165,63 @@ describe("a title asked of the model the person chose", () => {
     expect(await title("Asked: ...", "person-1")).toBe("From the deployment");
   });
 
-  test("when theirs cannot answer, the deployment's still may", async () => {
+  test("the employee it is with is told apart, and the deployment is not asked", async () => {
+    const asked: unknown[] = [];
     const title = withPersonalModel(
       async () => "From the deployment",
-      async () => theirs(new Error("their provider is down")),
+      async (userId, agentId) => {
+        asked.push([userId, agentId]);
+        return theirs("Unreceipted client dinner");
+      },
     );
-    expect(await title("Asked: ...", "person-1")).toBe("From the deployment");
+    expect(await title("Asked: ...", "person-1", "bookkeeper")).toBe(
+      "Unreceipted client dinner",
+    );
+    expect(asked).toEqual([["person-1", "bookkeeper"]]);
+  });
+
+  test("the AI chosen for one employee comes before the default, and none is none", () => {
+    const own = theirs("own");
+    const usual = theirs("usual");
+    const forBot = new Map([["bookkeeper", own]]);
+    const chosen = { connection: usual, forBot };
+    expect(modelForBot(chosen, "bookkeeper")).toBe(own);
+    expect(modelForBot(chosen, "sales")).toBe(usual);
+    expect(modelForBot(chosen, undefined)).toBe(usual);
+    expect(modelForBot({ forBot }, "bookkeeper")).toBe(own);
+    expect(modelForBot({ forBot }, "sales")).toBeUndefined();
+    expect(modelForBot(undefined, "sales")).toBeUndefined();
+  });
+
+  test("when theirs cannot answer, no other model is asked and the work is tried again", async () => {
+    const asked: string[] = [];
+    const deployment = async () => {
+      asked.push("deployment");
+      return "From the deployment";
+    };
+    const failing = withPersonalModel(deployment, async () =>
+      theirs(new Error("refused: key sk-test-1234")),
+    );
+    const refusal = await failing("Asked: ...", "person-1").catch(
+      (error: Error) => error.message,
+    );
+    expect(refusal).toContain("could not name this conversation");
+    // What is thrown is kept with the work, so it never quotes the provider.
+    expect(refusal).not.toContain("sk-test");
+    const unread = withPersonalModel(deployment, async () => {
+      throw new Error("their connection could not be read");
+    });
+    await expect(unread("Asked: ...", "person-1")).rejects.toThrow();
+    const wordless = withPersonalModel(deployment, async () => theirs(" "));
+    expect(await wordless("Asked: ...", "person-1")).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
 
 test("the title is asked for in the person's language, as plain words (desk #83)", async () => {
   let sent: { messages: Array<{ role: string; content: string }> } | undefined;
   const titler = createChannelTitler({
-    model: "m",
+    model: { provider: "openai", defaultModel: "m" },
     resolveApiKey: async () => "k",
     environment: { OPENAI_BASE_URL: "https://models.example/v1" },
     fetchImpl: (async (_url: string, init: RequestInit) => {

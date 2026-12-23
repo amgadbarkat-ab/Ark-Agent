@@ -51,11 +51,11 @@ import {
 } from "./map3d";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
+  isSpeechLanguage,
   MAC_SAY,
   MAX_SPEECH_CHARS,
   macVoiceFor,
   missingVoiceAdvice,
-  isSpeechLanguage,
   SPEECH_LANGUAGES,
   type SpeechLanguage,
   scriptFrom,

@@ -145,7 +145,11 @@ export type ListedTool = McpTool & {
 };
 
 export class McpServerError extends Error {
-  constructor(message: string) {
+  /** `quotes`: part of the message is the server's own words. */
+  constructor(
+    message: string,
+    readonly quotes = false,
+  ) {
     super(message);
     this.name = "McpServerError";
   }
@@ -204,6 +208,14 @@ function reasonFrom(error: unknown): string | null {
 const trimmed = (value: string) =>
   value.length > 400 ? `${value.slice(0, 400)}…` : value;
 
+const statusOf = (error: unknown): number | undefined => {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  return typeof code === "number" ? code : undefined;
+};
+
 /**
  * A vendor's failure, as one sentence an operator can act on.
  *
@@ -221,10 +233,7 @@ const trimmed = (value: string) =>
  * product is two APIs, so nothing else can tell "I enabled it" from "it is enabled".
  */
 function vendorFailure(error: unknown): string {
-  const status =
-    typeof error === "object" && error !== null && "code" in error
-      ? (error as { code?: unknown }).code
-      : undefined;
+  const status = statusOf(error);
 
   if (status === 401) {
     return "The vendor rejected this credential (401). For a connector reached as the person asking, reconnecting the account is the usual fix; if it persists, the scopes it was granted may not cover this server.";
@@ -252,7 +261,7 @@ function vendorFailure(error: unknown): string {
       ? `The vendor accepted the credential and refused the request (403). It said: ${detail}`
       : "The vendor accepted the credential and refused the request (403). The account may lack access, or the API may not be enabled for this project.";
   }
-  if (typeof status === "number") {
+  if (status !== undefined) {
     return `The vendor answered ${status}.`;
   }
   return error instanceof Error ? error.message : String(error);
@@ -298,7 +307,12 @@ async function withClient<T>(
     // Rewrapped so a caller never has to care whether the failure came from the transport, the
     // handshake or the call, and so the message that reaches an audit row and an admin page is one
     // sentence rather than a stack.
-    throw new McpServerError(vendorFailure(error));
+    throw new McpServerError(
+      vendorFailure(error),
+      // The two answers of `vendorFailure` that repeat what the server said.
+      statusOf(error) === undefined ||
+        (statusOf(error) === 403 && reasonFrom(error) !== null),
+    );
   } finally {
     await client.close().catch(() => {
       // A server that will not say goodbye is not a failure of the work that just succeeded.

@@ -18,11 +18,13 @@ import {
   type AgentProfileStore,
 } from "../agents/profile-store";
 import type { AgentActor, AgentProfile } from "../agents/profile-types";
+import { closeWaitingApprovals } from "../approvals/close";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
   agentProfiles,
+  approvals,
   channelAgents,
   channelMemberships,
   channels,
@@ -867,6 +869,19 @@ export function createChannelStore(
             .update(channels)
             .set({ deletedAt: new Date(), updatedAt: new Date() })
             .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)));
+
+          // What a digital employee was waiting on a person for in here goes with it.
+          await closeWaitingApprovals(
+            transaction,
+            inArray(
+              approvals.threadId,
+              transaction
+                .select({ threadId: intelligenceChannelMappings.threadId })
+                .from(intelligenceChannelMappings)
+                .where(eq(intelligenceChannelMappings.channelId, channelId)),
+            ),
+            "The conversation was deleted.",
+          );
 
           // Read on this transaction, so the members told are the ones the channel had when it was
           // hidden. Soft leaves the membership rows in place, so this reads the same list a repeat

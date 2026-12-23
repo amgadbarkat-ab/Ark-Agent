@@ -8,6 +8,12 @@
 import { describe, expect, test } from "bun:test";
 import type { RunAgentInput } from "@ag-ui/client";
 import { HANDED_OVER } from "../../shared/handoff-markers";
+import {
+  mintRunAssertion,
+  type RunAssertion,
+  readRunAssertion,
+} from "../src/agents/callback-token";
+import { signContinuedRun } from "../src/agents/handoff-signing";
 import type { AgentProfile } from "../src/agents/profile-types";
 import { createRunTools } from "../src/agents/run-tools";
 
@@ -96,5 +102,44 @@ describe("the tools built for a run", () => {
       (t) => t.name,
     );
     expect(names.filter((name) => name.startsWith("team_"))).toEqual([]);
+  });
+});
+
+describe("what a run tells an employee at an endpoint about itself", () => {
+  const key = Buffer.alloc(32, 7).toString("base64");
+  const told = (handedOn?: Partial<RunAssertion>) =>
+    readRunAssertion(
+      signContinuedRun(
+        { botId: "analyst", actorId: person, runId: "run-2", threadId: "t" },
+        handedOn &&
+          mintRunAssertion(
+            { botId: "analyst", actorId: person, runId: "run-1", ...handedOn },
+            key,
+          ),
+        key,
+      ),
+      key,
+    );
+
+  test("carries on every limit of the statement it arrived with", () => {
+    expect(
+      told({ depth: 2, request: "the-request", fanout: true }),
+    ).toMatchObject({
+      runId: "run-2",
+      depth: 2,
+      request: "the-request",
+      fanout: true,
+    });
+  });
+
+  test("is a run the person started when none arrived, or it is for somebody else", () => {
+    for (const run of [
+      told(),
+      told({ actorId: "someone-else", depth: 2, fanout: true }),
+    ]) {
+      expect(run).toMatchObject({ depth: 0, initiator: { kind: "person" } });
+      expect(run?.request).toBeUndefined();
+      expect(run?.fanout).toBeUndefined();
+    }
   });
 });
