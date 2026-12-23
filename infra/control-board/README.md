@@ -112,12 +112,13 @@ It holds **no signing key**. Licences are signed only on Amgad's PC.
 
 Every value on a page is escaped.
 
-**Look:** blackark.uk's (BlackArk Visual Identity v3, Ember): one dark theme, the ember accent, Geist and
-Geist Mono, the site's tile as the header logo. The board serves its own copies of the company's files from
+**Look:** blackark.uk's (BlackArk Visual Identity v3, Ember): one dark theme, the ember accent, Inter as
+in the app and Geist Mono, the site's tile as the header logo. The board serves its own copies of the company's files from
 `brand/`: the favicons at the site's own paths (`/favicon.ico`, `/favicon-32.png`, `/favicon-192.png`,
-`/apple-touch-icon.png`) and the fonts at `/fonts/` (SIL Open Font License, `brand/fonts/LICENSE.txt`).
+`/apple-touch-icon.png`) and the fonts at `/fonts/` (SIL Open Font License, the two licence files in `brand/fonts/`).
 They are embedded in `brand-assets.ts` by `bun infra/control-board/brand-assets.gen.ts`; run it again after
-`brand/` changes (`brand.test.ts` fails until you do). Geist has no Greek, so Greek is set in the system font.
+`brand/` changes (`brand.test.ts` fails until you do). Inter has Greek; Geist Mono has not, so Greek in
+mono is set in the system font.
 
 ### Roles
 

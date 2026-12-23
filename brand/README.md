@@ -13,7 +13,7 @@ this folder is where the change starts.
 | `mark.svg` | The app tile: an ember square with three ascending bars, as the company publishes it on its website (its favicon and home-screen icon). |
 | `official/` | The company's own published icon files (`favicon.ico`, `favicon-32.png`, `favicon-192.png`, `apple-touch-icon.png`), identical to the kit's `favicon/`. Used as they are, not redrawn. |
 | `logos/` | The company's logo files: the lockups on dark, on light and transparent, and the three-bar icon as PNG and as true vector. For store listings, the About screen and documents; the app tile above is what goes on a home screen. |
-| `fonts/` | Geist and Geist Mono (SIL Open Font License; the licence text is in the folder). Used by the Control Board (`infra/control-board/`, the variable files, embedded by its `brand-assets.gen.ts`); the apps do not load them yet. |
+| `fonts/` | Geist, Geist Mono and Inter (SIL Open Font License; the licence texts are in the folder). The Control Board (`infra/control-board/`) uses Inter and Geist Mono, embedded by its `brand-assets.gen.ts`. The app loads Inter from its own package. |
 | `og-image.png` | The 1200 by 630 share image, the same file the website serves. |
 | `arkagent/` | **The ArkAgent character**: the owner's poster (`arkagent-poster.jpg`, unaltered) and the head and shoulders cropped from it (`portrait.jpg`). See below. |
 | `render-icons.mjs` | Draws every other icon Ark ships from `mark.svg` and writes it where it is used. |
@@ -54,7 +54,7 @@ by these and is not kept.
   paper `#070504` and raised paper `#110B07`; text on dark is `#F3F2EF`.
 - Ember on white fails contrast for text (2.6:1). Where ember-coloured text has to sit on a light
   background use Ember Ink `#B84A00` (5.2:1). Ember is for graphics and for large fills there.
-- Type is Geist and Geist Mono (SIL Open Font License). **The app's own screens are in Inter** (Amgad,
+- Type is Geist and Geist Mono (SIL Open Font License). **The app's own screens and the Control Board are in Inter** (Amgad,
   22 Dec 2026, from v0.1.78), because it has Greek in the same design.
 - The tagline is "Built to transform. Built to distribute." Say "digital transformation and SaaS
   products" first.

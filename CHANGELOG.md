@@ -13,6 +13,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
 - **Pages bring themselves up to date once a minute,** and never while you type. An open page does not keep you signed in: when the time is up it leads to the sign-in.
 - **A change to a customer, a payment, an account or a training order asks for your passkey again** when your last check is more than 15 minutes old. Support cases and live chat do not.
+- **The board is in Inter,** the same typeface as the app, in English and in Greek.
 - **An owner can make a read-only key** for a helper that cannot use a passkey. It reads the board's numbers (open cases, trials, phone balances, which service is up) with the customer ids they belong to, never a customer's words, and changes nothing. It runs out after 90 days.
 
 ## 0.1.78
