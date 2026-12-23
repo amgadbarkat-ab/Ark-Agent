@@ -33,6 +33,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **A chat that somebody spoke in, or added a file to, in the last hour is left alone,** and so is one with a voice call going on.
 - **A delete that did not finish is tried again the same night,** not a week later.
 
+### Your connected accounts (v0.1.79)
+
+- **Removing Gmail or Google Drive, or a person, also ends the access at Google,** not only in ArkAgent. The same when a sub-profile is taken off the team, or when somebody's data is erased. If the same person still uses the other Google connection through the same app, it ends when the last one is removed, because Google ends both at once. The record of actions says whether Google confirmed it.
+- **Everyone can disconnect their own account,** in Settings → Connected accounts. Before pressing, it says that the access ends at Google too, also for another computer that uses the same Google account. Afterwards it says whether the other side confirmed it.
+- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats, files, uploaded data files, shop orders and what any added connection brings back, errors included, reach them with a note not to follow orders found in them.
+
 ### Control Board: signed in for 5 hours, and pages that refresh themselves (for BlackArk)
 
 - **You stay signed in for 5 hours without a click,** 8 hours at most. It was 15 minutes.
@@ -63,12 +69,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Help & support shows the signed proof to the administrator only
 
 - **A staff sub-profile still sees everything they send to BlackArk,** and that BlackArk's signed proof goes with it, but not the proof itself: it speaks for the whole business.
-
-### Your connected accounts (v0.1.79)
-
-- **Removing Gmail or Google Drive, or a person, also ends the access at Google,** not only in ArkAgent. The same when a sub-profile is taken off the team, or when somebody's data is erased. If the same person still uses the other Google connection through the same app, it ends when the last one is removed, because Google ends both at once. The record of actions says whether Google confirmed it.
-- **Everyone can disconnect their own account,** in Settings → Connected accounts. Before pressing, it says that the access ends at Google too, also for another computer that uses the same Google account. Afterwards it says whether the other side confirmed it.
-- **What other people wrote is marked as information for your digital employees.** Emails, calendar entries, chats, files, uploaded data files, shop orders and what any added connection brings back, errors included, reach them with a note not to follow orders found in them.
 
 ### The app's type is Inter
 
