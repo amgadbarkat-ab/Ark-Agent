@@ -71,6 +71,13 @@ export type ErasureDependencies = {
     userId: string;
     toolkit: string;
   }) => Promise<unknown>;
+  /** Ends an account the person connected at its vendor directly, and says what became of it there. */
+  endAccount?: (account: {
+    userId: string;
+    serverId: string;
+    /** Who asked for the erasure, for the record of it. */
+    removedBy: string;
+  }) => Promise<{ atVendor: "ended" | "shared" | "standing" } | null>;
 };
 
 export async function erasePerson(
@@ -78,6 +85,8 @@ export async function erasePerson(
   userId: string,
   options: {
     requestedBy: "self" | "staff";
+    /** The staff member, when it is one. */
+    staffId?: string;
   },
 ): Promise<ErasureResult> {
   const { database, accounts, billing, conversations } = dependencies;
@@ -202,6 +211,27 @@ export async function erasePerson(
     followUp.push(
       `Ask the integration vendor to forget ${connected.map((row) => row.toolkit).join(", ")} for this person.`,
     );
+  }
+
+  // And the accounts whose access this deployment holds itself: asked while the token can still be read.
+  if (dependencies.endAccount) {
+    const own = await database
+      .select({ serverId: mcpUserCredentials.serverId })
+      .from(mcpUserCredentials)
+      .where(eq(mcpUserCredentials.userId, userId));
+    for (const { serverId } of own) {
+      const ended = await dependencies
+        .endAccount({
+          userId,
+          serverId,
+          removedBy: options.staffId ?? userId,
+        })
+        .catch(() => ({ atVendor: "standing" as const }));
+      if (ended?.atVendor === "standing")
+        followUp.push(
+          `Ask this person to remove ArkAgent in their own ${serverId} account: its vendor did not confirm that the access ended.`,
+        );
+    }
   }
 
   // 4. Everything in this database, or nothing.

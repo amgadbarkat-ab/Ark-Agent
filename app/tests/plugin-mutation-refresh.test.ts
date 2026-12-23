@@ -16,6 +16,7 @@ import {
   connectBrokeredWithFieldsMutationOptions,
   disconnectBrokeredMutationOptions,
   enableComposioAppMutationOptions,
+  endAccountMutationOptions,
   recheckBrokeredConnectionMutationOptions,
   refreshPluginServerMutationOptions,
   registerOAuthClientMutationOptions,
@@ -274,6 +275,14 @@ const REFUSALS: {
     variables: "gmail",
   },
   {
+    name: "disconnecting an account connected at the vendor itself",
+    route: "DELETE /api/plugins/servers/:id/connection",
+    status: 404,
+    message: "You have not connected this account.",
+    factory: endAccountMutationOptions,
+    variables: "google-gmail",
+  },
+  {
     name: "handing over a typed key",
     route: "POST /api/plugins/servers/:id/connect",
     status: 400,
@@ -515,6 +524,12 @@ const ENCODED_REQUESTS: {
     name: "disconnecting a brokered account",
     url: `/api/plugins/servers/${ENCODED_ID}/connection`,
     build: disconnectBrokeredMutationOptions,
+    variables: HOSTILE_ID,
+  },
+  {
+    name: "disconnecting an account connected at the vendor itself",
+    url: `/api/plugins/servers/${ENCODED_ID}/connection`,
+    build: endAccountMutationOptions,
     variables: HOSTILE_ID,
   },
   {

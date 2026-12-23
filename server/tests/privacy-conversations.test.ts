@@ -79,9 +79,41 @@ describe("a conversation's messages and its removal", () => {
   });
 
   test("a conversation that is gone has no messages, and removing it again is fine", async () => {
-    const hub = fakeHub(() => new Response("{}", { status: 404 }));
+    const hub = fakeHub(() =>
+      Response.json({ error: "thread not found" }, { status: 404 }),
+    );
     expect(await hub.client.messages("t", "u")).toEqual([]);
     await hub.client.remove("t", "u");
+  });
+
+  test("a 404 that is not the service's own is not an empty conversation", async () => {
+    const hub = fakeHub(() => new Response("<html>", { status: 404 }));
+    await expect(hub.client.messages("t", "u")).rejects.toBeInstanceOf(
+      ConversationServiceError,
+    );
+  });
+
+  test("work on a conversation is done under its lock, which is given back; a busy one is not touched", async () => {
+    const who = { userId: "u", agentId: "a" };
+    const free = fakeHub(() => Response.json({}));
+    expect(await free.client.exclusively("t", who, async () => "did")).toBe(
+      "did",
+    );
+    expect(free.calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      "POST /api/threads/t/lock",
+      "DELETE /api/threads/t/lock",
+    ]);
+    const runs = free.calls.map((c) => (c.body as { runId: string }).runId);
+    expect(runs[0]).toBe(runs[1] as string);
+
+    let done = false;
+    const busy = fakeHub(() => Response.json({}, { status: 409 }));
+    expect(
+      await busy.client.exclusively("t", who, async () => {
+        done = true;
+      }),
+    ).toBe("busy");
+    expect(done).toBe(false);
   });
 
   test("removing sends the person's id, and a refusal is an error", async () => {

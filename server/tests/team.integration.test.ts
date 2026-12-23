@@ -131,6 +131,8 @@ function billing(start = 0) {
 
 async function service(bill = billing(), soleUser: string | null = null) {
   const assigned: string[][] = [];
+  /** Whose connected accounts were ended, and by whom. Rejects, as a vendor that is away would. */
+  const ended: string[][] = [];
   return {
     team: createTeamService({
       database,
@@ -141,9 +143,14 @@ async function service(bill = billing(), soleUser: string | null = null) {
       onAssigned: (agentIds) => {
         assigned.push(agentIds);
       },
+      onRemoved: async (userId, by) => {
+        ended.push([userId, by]);
+        throw new Error("the vendor is away");
+      },
     }),
     bill,
     assigned,
+    ended,
   };
 }
 
@@ -517,7 +524,7 @@ describe("a customer's team", () => {
 
   test("sub-profiles manage nobody; removing one signs it out, frees its employees, and lowers the number paid", async () => {
     const bill = billing(5);
-    const { team } = await service(bill);
+    const { team, ended } = await service(bill);
     const { adminId, agentIds } = await company(team);
     const sub = await team.addSubprofile(
       adminId,
@@ -535,7 +542,10 @@ describe("a customer's team", () => {
       await expect(attempt()).rejects.toThrow(
         "Only the administrator can do this.",
       );
+    expect(ended).toEqual([]);
     await team.remove(adminId, sub.userId);
+    // Their connected accounts end with them, and a vendor that is away holds up nothing below.
+    expect(ended).toEqual([[sub.userId, adminId]]);
     expect(bill.asked.at(-1)).toBe(0);
     // A removal never buys more (Security Engineer, M1): BlackArk is told it is one.
     expect(bill.shrinks.at(-1)).toBe(true);

@@ -58,6 +58,7 @@ export const EL_COMMON: Record<string, string> = {
   "Connect again": "Νέα σύνδεση",
   Connected: "Συνδεδεμένο",
   Disconnect: "Αποσύνδεση",
+  "Disconnecting…": "Αποσύνδεση…",
   Upload: "Μεταφόρτωση",
   Download: "Λήψη",
   Install: "Εγκατάσταση",

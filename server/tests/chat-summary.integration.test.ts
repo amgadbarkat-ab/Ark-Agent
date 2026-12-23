@@ -51,6 +51,7 @@ function conversationService(threads: Record<string, unknown[]>) {
   let failOn: string | null = null;
   const service: ConversationService = {
     threads: async () => [],
+    exclusively: async (_threadId, _who, work) => await work(),
     messages: async (threadId) => threads[threadId] ?? [],
     remove: async (threadId) => {
       if (threadId === failOn)
@@ -130,11 +131,13 @@ async function deleted(channelId: string) {
 
 function model(answers: Array<string | null>) {
   const asked: string[] = [];
-  const ask: SummaryModel = async (_userId, _instruction, text) => {
+  const employees: string[] = [];
+  const ask: SummaryModel = async (_userId, _instruction, text, employee) => {
     asked.push(text);
+    employees.push(employee);
     return answers.length ? (answers.shift() as string | null) : null;
   };
-  return { ask, asked };
+  return { ask, asked, employees };
 }
 
 const SUMMARY =
@@ -215,6 +218,7 @@ describe("weekly summary, then chat cleanup", () => {
     expect(await service.cleanupOne(userId, agentId)).toBe("done");
     // The model saw what was said, not the tool output, and an empty summary so far.
     expect(m.asked).toHaveLength(1);
+    expect(m.employees).toEqual([agentId]);
     expect(m.asked[0]).toContain("Summary so far:\n(empty)");
     expect(m.asked[0]).toContain(
       "Person: Send me the 2027 price list by 4 December.",

@@ -6,7 +6,9 @@
  * employees granted this tool can list the files and find rows in them, exactly as written. Nothing
  * here reaches outside this deployment, and nothing is changed: a new export replaces the old one.
  */
+
 import { eq } from "drizzle-orm";
+import { outsideText } from "../../../shared/outside-text";
 import { cutAtCodeUnits } from "../channels/text";
 import type { Database } from "../db/client";
 import { businessFiles } from "../db/schema";
@@ -152,12 +154,14 @@ export async function callTool(
       );
     }
     return answer(
-      files
-        .map(
-          (file) =>
-            `${file.name}: ${file.fileName}, ${file.rows} rows, uploaded ${file.uploadedAt.slice(0, 10)}. Columns: ${cutAtCodeUnits(file.header, 300)}`,
-        )
-        .join("\n"),
+      outsideText(
+        files
+          .map(
+            (file) =>
+              `${file.name}: ${file.fileName}, ${file.rows} rows, uploaded ${file.uploadedAt.slice(0, 10)}. Columns: ${cutAtCodeUnits(file.header, 300)}`,
+          )
+          .join("\n"),
+      ),
     );
   }
   if (toolName !== "find_rows") {
@@ -189,15 +193,18 @@ export async function callTool(
     );
   }
   const shown = found.slice(0, MAX_MATCHES);
+  // A supplier's list holds other people's words. What we say ourselves above goes without the note.
   return answer(
-    [
-      `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Quote values exactly as written.`,
-      row.header,
-      ...shown,
-      ...(found.length > shown.length
-        ? [`… and ${found.length - shown.length} more rows. Narrow it down.`]
-        : []),
-    ].join("\n"),
+    outsideText(
+      [
+        `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Quote values exactly as written.`,
+        row.header,
+        ...shown,
+        ...(found.length > shown.length
+          ? [`… and ${found.length - shown.length} more rows. Narrow it down.`]
+          : []),
+      ].join("\n"),
+    ),
   );
 }
 

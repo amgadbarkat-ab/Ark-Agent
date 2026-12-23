@@ -133,6 +133,26 @@ export type RunAssertion = {
   fanout?: boolean;
 };
 
+/**
+ * What a run may still hand on: how deep it is, the request it descends from, and whether it answers
+ * together with others. Kept with a call that waits for a person, so the run that goes on afterwards
+ * goes on with them.
+ */
+export type RunLimits = {
+  depth: number;
+  request?: string;
+  fanout?: boolean;
+};
+
+/** The limits a signed run carries. A run nobody handed on is itself the request. */
+export function limitsOfAssertion(run: RunAssertion): RunLimits {
+  return {
+    depth: run.depth ?? 0,
+    request: run.request ?? run.runId,
+    ...(run.fanout ? { fanout: true } : {}),
+  };
+}
+
 type SignedRun = RunAssertion & { exp: number };
 
 /**

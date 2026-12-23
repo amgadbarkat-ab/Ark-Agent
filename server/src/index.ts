@@ -41,13 +41,16 @@ import {
   type TeamService,
 } from "./accounts/team";
 import { blackarkTeamBilling } from "./accounts/team-billing";
-import { mintRunAssertion, readRunAssertion } from "./agents/callback-token";
 import { containerRelayCheck } from "./agents/container-relay";
 import { createAgentFetch } from "./agents/endpoint";
 import { createHandoffDesk, HANDOFF_KIND } from "./agents/handoff";
 import { createHandoffDelivery } from "./agents/handoff-delivery";
 import { createHandoffRunner } from "./agents/handoff-runner";
-import { signHandoffDeliveryRun } from "./agents/handoff-signing";
+import {
+  limitsOfRun,
+  signContinuedRun,
+  signHandoffDeliveryRun,
+} from "./agents/handoff-signing";
 import { createTeamReach } from "./agents/lead-reach";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
@@ -168,6 +171,7 @@ import { createModelConnectionStore } from "./models/connections";
 import {
   createModelForActor,
   createModelHeaderForActor,
+  modelForBot,
 } from "./models/for-actor";
 import { createPublicModelFetch, modelFetchFor } from "./models/public-fetch";
 import { createStarterModel } from "./models/starter";
@@ -263,6 +267,7 @@ import { createTrialService, trialKeysFrom } from "./trial/service";
 import { appVersion } from "./trial/version";
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
+import { callGoingOn } from "./voice/live-calls";
 import { createVoiceSessionStore } from "./voice/sessions";
 import { createVoiceSettings } from "./voice/settings";
 import { createVoiceSummarizer } from "./voice/summary";
@@ -518,12 +523,13 @@ const ownConversations = hubConversations({
 const chatSummary = createChatSummaryService({
   database,
   conversations: ownConversations,
-  model: (userId, instruction, text) =>
+  callGoingOn: (channelId) => callGoingOn(channelId),
+  model: (userId, instruction, text, agentId) =>
     summaryModel({
-      personal: async (id) => (await modelForActor(id))?.connection,
-      model: runtimeModel.defaultModel,
+      personal: async (id) => modelForBot(await modelForActor(id), agentId),
+      model: runtimeModel,
       resolveApiKey: resolveRuntimeModelApiKey,
-    })(userId, instruction, text),
+    })(userId, instruction, text, agentId),
   log: (line) => console.info(JSON.stringify(line)),
 });
 const loadAgentsForActor = createRuntimeAgentLoader(
@@ -609,6 +615,7 @@ const team: TeamService | undefined =
         onAssigned: (agentIds) => {
           for (const agentId of agentIds) ownBrowser?.release(agentId);
         },
+        onRemoved: (userId, by) => pluginStore.retireConnectionsFor(userId, by),
       })
     : undefined;
 const teamBilling: TeamBilling | null = team
@@ -1199,7 +1206,13 @@ const teamToolDependencies = {
 const loadToolsForActor =
   (actorId: string, initiator: AuditInitiator = PERSON_INITIATOR) =>
   async (botId: string) => [
-    ...(await grantedTools({ store: pluginStore, botId, actorId, initiator })),
+    ...(await grantedTools({
+      store: pluginStore,
+      botId,
+      actorId,
+      initiator,
+      limitsOf: (run) => limitsOfRun(run, actorId, config.keyEncryptionKey),
+    })),
     // Only the lead of the team, and only for its own owner; empty for everybody else.
     ...(await teamTools({ deps: teamToolDependencies, botId, actorId })),
     ...memoryTools({ store: memoryStore, botId, actorId }),
@@ -1300,29 +1313,13 @@ const markAttachmentsSentForActor =
  */
 const signRunForActor =
   (actorId: string, initiator: AuditInitiator = PERSON_INITIATOR) =>
-  (botId: string, runId: string, threadId?: string, handedOn?: unknown) => {
-    // How deep this run is, and which request it descends from, when it was handed work. Only the
-    // deployment's own signed statement for the same person counts; anything else is a run a person
-    // started, which is depth zero.
-    const from = readRunAssertion(handedOn, config.keyEncryptionKey);
-    const inherited = from?.actorId === actorId ? from : undefined;
-    return mintRunAssertion(
-      {
-        botId,
-        actorId,
-        runId,
-        threadId,
-        initiator,
-        ...(inherited
-          ? {
-              depth: inherited.depth ?? 0,
-              ...(inherited.request ? { request: inherited.request } : {}),
-            }
-          : {}),
-      },
+  (botId: string, runId: string, threadId?: string, handedOn?: unknown) =>
+    // Its limits come from the statement it arrived with, when it was handed work.
+    signContinuedRun(
+      { botId, actorId, runId, threadId, initiator },
+      handedOn,
       config.keyEncryptionKey,
     );
-  };
 
 /*
  * Which vendors this deployment connects to, held by a Bot or not.
@@ -1864,10 +1861,11 @@ const channelSummaries = {
   transcript: routineIntelligence,
   title: withPersonalModel(
     createChannelTitler({
-      model: runtimeModel.defaultModel,
+      model: runtimeModel,
       resolveApiKey: resolveRuntimeModelApiKey,
     }),
-    async (userId) => (await modelForActor(userId))?.connection,
+    async (userId, agentId) =>
+      modelForBot(await modelForActor(userId), agentId),
   ),
   owner: workOwner("summariser"),
 };
@@ -2203,6 +2201,7 @@ const app = createApp(
           revokeIntegration: (request) => composio.broker.revoke(request),
         }
       : {}),
+    endAccount: (account) => pluginStore.disconnectAccount(account),
   },
   {
     config: config.cloud,

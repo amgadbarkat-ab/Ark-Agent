@@ -208,6 +208,8 @@ export const EL_ADMIN2: Record<string, string> = {
     "Η ρύθμιση ολοκληρώνεται και χωρίς αυτό, και έχει πρόσβαση μόνο στα δικά σας έγγραφα.",
   "Digital employees may be granted its tools. Switching this off removes it and every grant on its tools.":
     "Μπορούν να δοθούν τα εργαλεία του σε ψηφιακούς υπαλλήλους. Η απενεργοποίηση το αφαιρεί μαζί με κάθε άδεια στα εργαλεία του.",
+  "Digital employees may be granted its tools. Switching this off removes it and every grant on its tools. Everybody's access also ends at Google, on every computer where they use ArkAgent with that Google account.":
+    "Μπορούν να δοθούν τα εργαλεία του σε ψηφιακούς υπαλλήλους. Η απενεργοποίηση το αφαιρεί μαζί με κάθε άδεια στα εργαλεία του. Η πρόσβαση όλων τερματίζεται και στην Google, σε κάθε υπολογιστή όπου χρησιμοποιούν το ArkAgent με αυτόν τον λογαριασμό Google.",
   "No digital employee can reach this vendor. Switch it on to configure it and grant its tools.":
     "Κανένας ψηφιακός υπάλληλος δεν έχει πρόσβαση σε αυτόν τον πάροχο. Ενεργοποιήστε το για να το ρυθμίσετε και να δώσετε τα εργαλεία του.",
   "Enable {title} for this deployment":

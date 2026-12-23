@@ -13,6 +13,7 @@ import type { HubConfig } from "../../hub/src/config";
 import { type RunningHub, startHub } from "../../hub/src/server";
 import { createTestDatabase, type TestDatabase } from "../../hub/tests/support";
 import { acquireConversationLock } from "../src/copilot";
+import { hubConversations } from "../src/privacy/conversations";
 
 const API_KEY = "k".repeat(40);
 const config: HubConfig = {
@@ -92,5 +93,43 @@ describe("a hand-off's conversation lock on Ark Hub", () => {
         runId: randomUUID(),
       }),
     ).toBeNull();
+  });
+});
+
+describe("the weekly cleanup's hold on a conversation, on Ark Hub", () => {
+  test("no answer can start while it is held; one already running makes it busy; removing works under it", async () => {
+    const conversations = hubConversations({
+      apiUrl: running.apiUrl,
+      apiKey: API_KEY,
+    });
+    const threadId = randomUUID();
+    const who = { userId: "person", agentId: "front-desk" };
+    const run = () => ({ threadId, runId: randomUUID(), ...who });
+    await intelligence.getOrCreateThread({ threadId, ...who });
+
+    await conversations.exclusively(threadId, who, async () => {
+      expect(await acquireConversationLock(intelligence, run())).toBeNull();
+    });
+    // Given back: an answer can start, and now the cleanup is the one that waits.
+    const answer = run();
+    expect(await acquireConversationLock(intelligence, answer)).not.toBeNull();
+    let touched = false;
+    expect(
+      await conversations.exclusively(threadId, who, async () => {
+        touched = true;
+      }),
+    ).toBe("busy");
+    expect(touched).toBe(false);
+
+    const other = randomUUID();
+    await intelligence.getOrCreateThread({ threadId: other, ...who });
+    await conversations.exclusively(other, who, async () => {
+      await conversations.remove(other, "person");
+    });
+    expect(await conversations.messages(other, "person")).toEqual([]);
+    // One the hub never had is not an error.
+    expect(
+      await conversations.exclusively(randomUUID(), who, async () => "did"),
+    ).toBe("did");
   });
 });

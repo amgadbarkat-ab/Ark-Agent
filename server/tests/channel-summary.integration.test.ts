@@ -327,6 +327,24 @@ describe("naming a claimed conversation", () => {
     expect((await summaryOf(channel.id))?.summary).toBe("Standup summary");
   });
 
+  test("says whose conversation it is and which employee it is with", async () => {
+    const owner = await createUser();
+    const channel = await createUsedChannel(owner);
+    await offer(channel.id);
+
+    const asked: unknown[] = [];
+    await summariseClaimedChannels(
+      options({
+        title: async (_excerpt, ownerUserId, agentId) => {
+          asked.push([ownerUserId, agentId]);
+          return "Travel receipts";
+        },
+      }),
+    );
+    // Both decide which AI may read it: the person may have chosen one for this employee alone.
+    expect(asked).toEqual([[owner.id, createdAgentIds.at(-1)]]);
+  });
+
   test("two replicas racing for the same conversation name it once", async () => {
     const owner = await createUser();
     const channel = await createUsedChannel(owner);

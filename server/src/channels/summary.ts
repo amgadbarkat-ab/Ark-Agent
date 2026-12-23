@@ -11,6 +11,7 @@ import { and, asc, eq, isNull, notExists, sql } from "drizzle-orm";
 import { readFiring } from "../../../shared/routine-firing";
 import type { Database } from "../db/client";
 import {
+  channelAgents,
   channelMemberships,
   channels,
   intelligenceChannelMappings,
@@ -33,6 +34,8 @@ const MAX_EXCERPT_GRAPHEMES = 600;
 export type ChannelTitler = (
   excerpt: string,
   ownerUserId?: string,
+  /** The first digital employee in it: the person may have chosen an AI for that one alone. */
+  agentId?: string,
 ) => Promise<string | null>;
 
 /** The one method of the Intelligence client this file uses. Narrowed for the same reason. */
@@ -244,8 +247,15 @@ async function summariseOne(
   const excerpt = await openingOf(options.transcript, owner);
   if (!excerpt) return "not yet";
 
+  const [employee] = await options.database
+    .select({ agentId: channelAgents.agentId })
+    .from(channelAgents)
+    .where(eq(channelAgents.channelId, channelId))
+    .orderBy(asc(channelAgents.position), asc(channelAgents.agentId))
+    .limit(1);
+
   // Final, unlike the two above: no key or nothing usable does not change a minute later.
-  const answer = await options.title(excerpt, owner.userId);
+  const answer = await options.title(excerpt, owner.userId, employee?.agentId);
   if (!answer) return "nothing to name it with";
 
   const title = oneLine(

@@ -47,6 +47,8 @@ export function createRunTools(
       initiator: from?.initiator ?? PERSON_INITIATOR,
       // And the request the chain descends from, for the cap that holds a whole chain to one number.
       ...(from?.request ? { request: from.request } : {}),
+      // And that the person asked several colleagues at once: each answers for itself.
+      ...(from?.fanout ? { fanout: true } : {}),
     };
     /*
      * The caps are checked BEFORE the grants query, not inside the tool that would discard it.

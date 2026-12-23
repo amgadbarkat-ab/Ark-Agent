@@ -1,3 +1,5 @@
+import { withoutOutsideNote } from "../../../shared/outside-text";
+import type { RunLimits } from "../agents/callback-token";
 import { HANDOFF_KIND } from "../agents/handoff";
 import type { HandoffWork } from "../agents/handoff-runner";
 import type { AuditInitiator } from "../audit";
@@ -70,13 +72,14 @@ type ToolCallPayload = {
   version: string | null;
   effect: "read" | "write";
   because: HeldToolCall["because"];
+  limits?: RunLimits;
   initiator?: AuditInitiator;
 };
 
 type ComputerActionPayload = Omit<
   HeldComputerAction,
   "ownerUserId" | "botId" | "threadId" | "runId"
->;
+> & { limits?: RunLimits };
 
 /** The card's own words, as the employee wrote them. Shown, never executed. */
 type ChatCardPayload = {
@@ -127,6 +130,7 @@ export function toolCallApprovals(store: ApprovalStore): ToolCallApprovals {
         version: call.version,
         effect: call.effect,
         because: call.because,
+        ...(call.limits ? { limits: call.limits } : {}),
         ...(call.initiator ? { initiator: call.initiator } : {}),
       };
       const record = await asking(() =>
@@ -203,6 +207,8 @@ export function toolCallExecutor(
     if (result.held) {
       throw new Error("The call was held again instead of being made.");
     }
+    // Answered with an error is not done: the request says so, with the error beside it.
+    if (result.isError) throw new Error(vendorAnswer(result));
     return vendorAnswer(result);
   };
 }
@@ -214,7 +220,12 @@ export function computerActionApprovals(
     async hold(action) {
       const what = describeAction(action);
       const { ownerUserId, botId, threadId, runId, reason, ...rest } = action;
-      const payload: ComputerActionPayload = { ...rest, reason };
+      const payload: ComputerActionPayload = {
+        ...rest,
+        reason,
+        // These come only from the person's own screen, in a run they started, never one handed on.
+        limits: { depth: 0 },
+      };
       const record = await asking(() =>
         store.request({
           ownerUserId,
@@ -397,14 +408,21 @@ export function resumeInConversation(
 ): ApprovalAfterDecision {
   return async (approval, outcome) => {
     if (!approval.threadId) return;
-    const payload = approval.payload as { initiator?: AuditInitiator };
+    const payload = approval.payload as {
+      initiator?: AuditInitiator;
+      limits?: unknown;
+    };
+    const limits = limitsFrom(payload.limits);
+    const request = limits.request ?? approval.runId;
     const work: HandoffWork = {
       fromBotId: approval.requestedByAgentId,
       toBotId: approval.requestedByAgentId,
       actorId: approval.ownerUserId,
       threadId: approval.threadId,
       runId: approval.runId ?? approval.id,
-      depth: 0,
+      depth: limits.depth,
+      ...(limits.fanout ? { fanout: true } : {}),
+      ...(request ? { request } : {}),
       ...(payload.initiator ? { initiator: payload.initiator } : {}),
       answerIn: approval.threadId,
       resume: true,
@@ -415,6 +433,28 @@ export function resumeInConversation(
       key: `approval:${approval.id}`,
       payload: work as unknown as Record<string, unknown>,
     });
+  };
+}
+
+/**
+ * The limits kept with a request. One without them was made before they were kept: how far its run
+ * may still go is not known, so it goes on, answers for itself and hands nothing on.
+ */
+function limitsFrom(value: unknown): RunLimits {
+  if (
+    !isObject(value) ||
+    typeof value.depth !== "number" ||
+    !Number.isInteger(value.depth) ||
+    value.depth < 0
+  ) {
+    return { depth: 0, fanout: true };
+  }
+  return {
+    depth: value.depth,
+    ...(typeof value.request === "string" && value.request
+      ? { request: value.request }
+      : {}),
+    ...(value.fanout === true ? { fanout: true } : {}),
   };
 }
 
@@ -437,7 +477,11 @@ export function resumeTask(
     return `The person declined ${what}. It was not done. Tell them plainly that it was not done, and do not try to do it another way unless they ask you to.`;
   }
   if (approval.status === "failed") {
-    return `The person approved ${what}, but it could not be carried out: ${approval.result ?? "it failed"}. Tell them plainly that it did not happen, and why.`;
+    const why = approval.result ?? "it failed";
+    // Somebody else's words come last, after the note that says they are.
+    return why === withoutOutsideNote(why)
+      ? `The person approved ${what}, but it could not be carried out: ${why}. Tell them plainly that it did not happen, and why.`
+      : `The person approved ${what}, but it could not be carried out. Tell them plainly that it did not happen, and why. What came back:\n\n${why}`;
   }
   const answer = (text ?? approval.result ?? "").slice(0, RESULT_LIMIT);
   return [

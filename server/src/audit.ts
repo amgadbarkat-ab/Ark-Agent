@@ -220,9 +220,10 @@ export const auditEventTypes = [
    * administrator removing them, because those are the same effect and very different events.
    *
    * `vendorRevocationRequested` says whether the grant at the vendor was asked to be withdrawn as
-   * well. It is false for every credential this deployment holds in its own vault: removing
-   * somebody stops us holding a usable secret, and the grant at Google outlives it until it is
-   * revoked there, which nothing on that path asks for. It is true for a brokered account whose
+   * well. For a credential this deployment holds in its own vault it is true when Google said the
+   * grant is over. It is false when Google could not be reached, when another connection of the same
+   * person needs the same grant, and for a vendor that is not asked (Notion): then the grant outlives
+   * our copy until it is revoked there. It is true for a brokered account whose
    * withdrawal Composio accepted — accepted rather than completed, because the upstream revocation
    * runs as a background job with no supported way to poll it, which is why the field is named for
    * the ask. Recorded rather than glossed, because a row that implied otherwise would be worse
