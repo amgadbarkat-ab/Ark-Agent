@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.79
+
 ### Requests that wait for you (v0.1.79)
 
 - **Deleting a conversation closes the requests that were waiting for you in it.** They used to stay under Needs you for up to a week.
