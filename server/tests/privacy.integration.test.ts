@@ -903,7 +903,11 @@ describe("what a person is sent", () => {
     expect(file.skills[0].instructions).toBe("Private instructions");
     expect(file.routines[0].instruction).toBe("Every morning");
     expect(file.notificationDevices).toEqual([
-      { service: "fcm.googleapis.com", addedAt: expect.any(String) },
+      {
+        service: "fcm.googleapis.com",
+        addedAt: expect.any(String),
+        showsRequests: false,
+      },
     ]);
     // What a message is sent with is not part of the copy: not the address, and not the keys.
     expect(text).not.toContain("SECRET-DEVICE");
@@ -1075,6 +1079,32 @@ describe("through the routes", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(JSON.parse(await response.text()).person.email).toBe(ann.email);
     expect(events.map((e) => e.eventType)).toEqual(["person.exported"]);
+  });
+
+  /** Over a real connection, because that is where a cut-off file and a finished one look different. */
+  test("a download that cannot be finished fails, and does not look like a whole file", async () => {
+    const ann = await furnished("ann");
+    const { deps } = dependencies();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: appFor(ann, {
+        ...deps,
+        conversations: {
+          ...deps.conversations,
+          threads: async () => {
+            throw new ConversationServiceError("down");
+          },
+        },
+      }).fetch,
+    });
+    try {
+      const response = await fetch(`${server.url}api/account/export`);
+      expect(response.status).toBe(200);
+      await expect(response.text()).rejects.toThrow();
+    } finally {
+      await server.stop(true);
+    }
   });
 
   test("deleting needs the person to type their address, and then does it", async () => {

@@ -66,7 +66,9 @@ function fixture() {
   };
   const app = createVoiceRoutes(requireUser, undefined, undefined, undefined, {
     store,
-    summarize: async () => {
+    summarize: async (_transcript, where) => {
+      // Whose words they are and where, so the AI chosen for them is the one that reads them.
+      expect(where).toEqual({ actorId: "person", channelId: "channel" });
       calls.push("model");
       if (failSummary) throw new Error("secret upstream details");
       return "Planned the launch; execution is still pending.";

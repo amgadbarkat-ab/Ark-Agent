@@ -30,6 +30,8 @@ export const EL_SCREENS: Record<string, string> = {
   "Earlier messages in this conversation could not be loaded, and the digital employee is answering without them.":
     "Δεν ήταν δυνατή η φόρτωση παλαιότερων μηνυμάτων της συνομιλίας, και ο ψηφιακός υπάλληλος απαντά χωρίς αυτά.",
   "Start a new channel": "Νέα συνομιλία",
+  "It isn't clear who this message is for. Type @ and choose a digital employee, then send it again.":
+    "Δεν είναι σαφές για ποιον είναι αυτό το μήνυμα. Πληκτρολογήστε @, διαλέξτε έναν ψηφιακό υπάλληλο και στείλτε το ξανά.",
   "Your digital employees couldn't be loaded, so there's no one to send this to yet.":
     "Δεν ήταν δυνατή η φόρτωση των ψηφιακών σας υπαλλήλων, οπότε δεν υπάρχει ακόμη παραλήπτης.",
   // Digital Team and marketplace

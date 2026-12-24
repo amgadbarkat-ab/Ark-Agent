@@ -9,6 +9,7 @@ import type { RunAgentInput } from "@ag-ui/core";
 import type OpenAI from "openai";
 import { COMPUTER_GUIDANCE, NO_ANSWER_CAME } from "../../shared/bot-prompt";
 import { leftOutNote } from "../../shared/prompt-budget";
+import { runLimitsOf, withRunLimits } from "../../shared/run-limits";
 import { userContent } from "../../shared/user-content";
 import {
   budgetFromEnvironment,
@@ -47,7 +48,11 @@ export function toProviderMessages(
     if (text) standing.push(text);
     lead += 1;
   }
-  const history = economised.slice(lead);
+  const history = withRunLimits(
+    economised.slice(lead),
+    // What is left for this run, after the last thing said, so what a provider has cached still holds.
+    runLimitsOf(input.forwardedProps),
+  );
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     /*
      * ONE SYSTEM MESSAGE, AND THE EMPLOYEE'S OWN ROLE IN IT FIRST.

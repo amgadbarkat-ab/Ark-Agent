@@ -6,7 +6,7 @@
 
 import { concat, hashEquals, hmacHex, utf8 } from "../crypto";
 import { answer, bodyRaw, type Ctx, JSON_HEADERS, NO_INDEX } from "../ctx";
-import { intOf, now, phoneState } from "../lib";
+import { intOf, now, PASSWORD_MAILS_PER_DAY, phoneState } from "../lib";
 import { field, isoC, isoZ, jsonDecode, phpJson, type Row, str } from "../php";
 
 const HEADERS = { ...JSON_HEADERS, ...NO_INDEX };
@@ -195,6 +195,16 @@ export async function exportRoute(
     writtenOffMils: intOf(row.written_off_mils),
     at: str(row.at),
   }));
+  const day = ctx.time() - 86400;
+  const passwordMails = (
+    await db.all<Row>(
+      "SELECT customer_id, COUNT(*) AS sent FROM password_mails WHERE at >= ? GROUP BY customer_id ORDER BY sent DESC, customer_id LIMIT 500",
+      day,
+    )
+  ).map((row) => ({
+    customerId: str(row.customer_id),
+    sent: intOf(row.sent),
+  }));
   const text = phpJson(
     {
       v: 1,
@@ -206,6 +216,16 @@ export async function exportRoute(
       numbers,
       servers,
       ledger,
+      passwordMails: {
+        sent: intOf(
+          await db.value(
+            "SELECT COUNT(*) FROM password_mails WHERE at >= ?",
+            day,
+          ),
+        ),
+        limit: PASSWORD_MAILS_PER_DAY,
+        customers: passwordMails,
+      },
       meterEventsWaiting: intOf(
         await db.value(
           "SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL",

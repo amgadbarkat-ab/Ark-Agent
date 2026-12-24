@@ -1,7 +1,12 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { tNow } from "@/lib/i18n";
-import { currentSubscription, subscribeDevice } from "@/lib/push/device";
+import {
+  closeRequestNotifications,
+  currentSubscription,
+  noteSignedOut,
+  subscribeDevice,
+} from "@/lib/push/device";
 import { type PushTestResult, pushKeys } from "@/lib/push/queries";
 
 const FALLBACK = tNow("Could not change notifications");
@@ -50,6 +55,49 @@ export function disablePushMutationOptions(queryClient: QueryClient) {
     },
     onSettled: () => invalidate(queryClient),
   });
+}
+
+async function showDetailsHere(showDetails: boolean): Promise<void> {
+  const subscription = await currentSubscription();
+  if (!subscription) return;
+  await client("/api/push/subscription/details", {
+    method: "PATCH",
+    body: { endpoint: subscription.endpoint, showDetails },
+    fallback: FALLBACK,
+  });
+}
+
+/** Whether notifications to this browser say what is asked, and can be answered from there. */
+export function pushDetailsMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (showDetails: boolean): Promise<void> => {
+      await showDetailsHere(showDetails);
+      if (showDetails) await noteSignedOut(false);
+    },
+    onSettled: () => invalidate(queryClient),
+  });
+}
+
+/** How long signing out waits for this. A person who presses Sign out is leaving now. */
+const QUIET_WITHIN_MS = 2_000;
+
+/**
+ * Before signing out: this browser stops saying what is asked, and what it already says is taken
+ * down. Whoever picks it up next would otherwise read it. A step inside signing out, so it never
+ * throws and never holds it up; the routine notifications stay on, as they were.
+ */
+export async function quietThisDevice(): Promise<void> {
+  const quiet = (async () => {
+    await closeRequestNotifications("all");
+    if (!(await currentSubscription())) return;
+    // On this device first, which needs nobody to answer; then the server.
+    await noteSignedOut(true).catch(() => undefined);
+    await showDetailsHere(false);
+  })().catch(() => undefined);
+  await Promise.race([
+    quiet,
+    new Promise<void>((resolve) => setTimeout(resolve, QUIET_WITHIN_MS)),
+  ]);
 }
 
 /**

@@ -61,7 +61,7 @@ export type CloudMeter = {
   tenantsWithUsage: (period: string) => Promise<string[]>;
 };
 
-const asSpan = (row: {
+export const spanOf = (row: {
   startedAt: Date;
   lastSeenAt: Date;
   endedAt: Date | null;
@@ -221,7 +221,7 @@ export function createCloudMeter(database: Database): CloudMeter {
       const byBot = new Map<string, Span[]>();
       let storageByteSeconds = 0;
       for (const row of rows) {
-        const clipped = clip(asSpan(row), window);
+        const clipped = clip(spanOf(row), window);
         if (!clipped) continue;
         if (row.source === "storage") {
           storageByteSeconds += Number(row.bytes ?? 0) * seconds([clipped]);

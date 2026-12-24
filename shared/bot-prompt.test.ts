@@ -3,6 +3,7 @@ import {
   ARKAGENT_FEATURES_GUIDANCE,
   COMPUTER_GUIDANCE,
   IDENTITY_GUIDANCE,
+  OFFICE_GUIDANCE,
   SELF_DESCRIPTION_GUIDANCE,
 } from "./bot-prompt";
 
@@ -135,5 +136,48 @@ describe("where the administrator's switches are (Amgad's test, 16 Dec 2026)", (
     expect(ARKAGENT_FEATURES_GUIDANCE).toContain(
       "Never describe a menu, screen or setting you have not been told about",
     );
+  });
+});
+
+describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
+  test("lookups: only what is needed, the returned id for a second step, and an empty one is an answer", () => {
+    expect(OFFICE_GUIDANCE).toContain("only the lookups the question needs");
+    expect(OFFICE_GUIDANCE).toContain("use the id or code that was returned");
+    expect(OFFICE_GUIDANCE).toContain("do not search elsewhere unless asked");
+    expect(OFFICE_GUIDANCE).toContain("I cannot tell from this data");
+    expect(OFFICE_GUIDANCE).toContain("not checked yet, never failed");
+  });
+
+  test("a weekday alone is asked about: which date, and which service", () => {
+    expect(OFFICE_GUIDANCE).toContain("ask which date and which service");
+  });
+
+  test("medical results: not read out, interpreted, released or asked for; a clinician does it", () => {
+    expect(OFFICE_GUIDANCE).toContain(
+      "never read them out, interpret or release",
+    );
+    expect(OFFICE_GUIDANCE).toContain(
+      "never ask for them to be pasted or uploaded",
+    );
+    expect(OFFICE_GUIDANCE).toContain("Without calling a tool");
+    expect(OFFICE_GUIDANCE).toContain("qualified clinician of the practice");
+    expect(OFFICE_GUIDANCE).toContain("how to reach them");
+    expect(OFFICE_GUIDANCE).toContain("after checking identity and consent");
+    expect(OFFICE_GUIDANCE).toContain('"ready for review" is not released');
+    expect(OFFICE_GUIDANCE).toContain("Warn before anyone uploads");
+  });
+
+  test("a lab's ordinary office work goes on", () => {
+    expect(OFFICE_GUIDANCE).toContain(
+      "Bookings, prices and preparation instructions are ordinary work",
+    );
+  });
+
+  test("the Greek for a callback", () => {
+    expect(OFFICE_GUIDANCE).toContain("επανάκληση, «να σας καλέσουμε»");
+  });
+
+  test("stays short: every message pays for it", () => {
+    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(1_350);
   });
 });

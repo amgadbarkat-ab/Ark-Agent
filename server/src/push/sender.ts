@@ -16,19 +16,44 @@ export type PushMessage = {
   url?: string;
   /** A second message with the same tag replaces the first rather than stacking. */
   tag?: string;
+  /**
+   * The same for one the device has not received yet: the push service keeps only the newest of a
+   * topic. At most 32 characters of base64url, and never anything that says what it is about, since
+   * the push service reads it.
+   */
+  topic?: string;
+  /** The same words in Greek, where the worker cannot know them itself. */
+  el?: { title: string; body: string };
+  /** A digital employee's request this is about. What may be done from it is decided by the server. */
+  request?: {
+    id: string;
+    /** Which wording was shown (approvals/notify.ts). Sent back with the answer. */
+    seen?: string;
+    approve?: boolean;
+    decline?: boolean;
+    /** Decided already: this replaces the notification that asked, without a sound. */
+    settled?: boolean;
+  };
 };
+
+/** What a device's owner chose for it. */
+export type PushDevice = Pick<StoredSubscription, "showDetails">;
 
 /** What the push service answered, as far as it matters here. */
 export type PushSend = (
   subscription: StoredSubscription,
   payload: string,
+  extra?: { topic?: string },
 ) => Promise<{ statusCode: number }>;
 
 export type PushSender = {
-  /** Tell every device a person registered. Never throws: a notification is a courtesy. */
+  /**
+   * Tell every device a person registered. Never throws: a notification is a courtesy. A message
+   * that differs by device is given as a function of what its owner chose for it.
+   */
   notify: (
     userId: string,
-    message: PushMessage,
+    message: PushMessage | ((device: PushDevice) => PushMessage),
   ) => Promise<{ sent: number; removed: number; failed: number }>;
 };
 
@@ -41,6 +66,25 @@ const clip = (text: string, most: number) => {
     ? text
     : `${points.slice(0, most - 1).join("")}…`;
 };
+
+/** What goes to the device, and only what the worker reads. */
+function payloadOf(message: PushMessage): string {
+  return JSON.stringify({
+    title: clip(message.title, MOST_TITLE),
+    body: clip(message.body, MOST_BODY),
+    ...(message.url ? { url: message.url } : {}),
+    ...(message.tag ? { tag: message.tag } : {}),
+    ...(message.el
+      ? {
+          el: {
+            title: clip(message.el.title, MOST_TITLE),
+            body: clip(message.el.body, MOST_BODY),
+          },
+        }
+      : {}),
+    ...(message.request ? { request: message.request } : {}),
+  });
+}
 
 /** The real send: encrypts for the device and posts to its push service. */
 export function webPushSend(vapid: VapidConfig): PushSend {
@@ -55,14 +99,14 @@ export function webPushSend(vapid: VapidConfig): PushSend {
     TTL: 24 * 60 * 60,
     timeout: 10_000,
   };
-  return async (subscription, payload) => {
+  return async (subscription, payload, extra) => {
     const response = await webpush.sendNotification(
       {
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       },
       payload,
-      details,
+      { ...details, ...(extra?.topic ? { topic: extra.topic } : {}) },
     );
     return { statusCode: response.statusCode };
   };
@@ -82,16 +126,18 @@ export function createPushSender(options: {
       } catch {
         return result;
       }
-      const payload = JSON.stringify({
-        title: clip(message.title, MOST_TITLE),
-        body: clip(message.body, MOST_BODY),
-        ...(message.url ? { url: message.url } : {}),
-        ...(message.tag ? { tag: message.tag } : {}),
-      });
       await Promise.all(
         devices.map(async (device) => {
           try {
-            await send(device, payload);
+            const one =
+              typeof message === "function"
+                ? message({ showDetails: device.showDetails })
+                : message;
+            await send(
+              device,
+              payloadOf(one),
+              one.topic ? { topic: one.topic } : undefined,
+            );
             result.sent += 1;
           } catch (error) {
             // 404 and 410 are the push service saying this device will never receive anything again:

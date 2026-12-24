@@ -54,15 +54,21 @@ describe("seedMessage", () => {
   });
 });
 
+const first = (text: string) => ({
+  text,
+  skills: [],
+  attachments: [],
+});
+
 describe("the first-message stash", () => {
   test("hands the message to the channel that was just created", () => {
-    stashFirstMessage("channel_a", "hello");
-    expect(takeFirstMessage("channel_a")).toBe("hello");
+    stashFirstMessage("channel_a", first("hello"));
+    expect(takeFirstMessage("channel_a")).toEqual(first("hello"));
   });
 
   test("gives it up only once", () => {
     // Take-once prevents remounts from resending the first message.
-    stashFirstMessage("channel_b", "hello");
+    stashFirstMessage("channel_b", first("hello"));
     takeFirstMessage("channel_b");
     expect(takeFirstMessage("channel_b")).toBeNull();
   });
@@ -72,9 +78,9 @@ describe("the first-message stash", () => {
   });
 
   test("keeps two channels' messages apart", () => {
-    stashFirstMessage("channel_c", "for c");
-    stashFirstMessage("channel_d", "for d");
-    expect(takeFirstMessage("channel_d")).toBe("for d");
-    expect(takeFirstMessage("channel_c")).toBe("for c");
+    stashFirstMessage("channel_c", first("for c"));
+    stashFirstMessage("channel_d", first("for d"));
+    expect(takeFirstMessage("channel_d")).toEqual(first("for d"));
+    expect(takeFirstMessage("channel_c")).toEqual(first("for c"));
   });
 });

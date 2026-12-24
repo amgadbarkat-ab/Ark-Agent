@@ -21,6 +21,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_updater::UpdaterExt;
 
+use crate::acquire::{MachineWork, MACHINE_WORK};
 use crate::deployment;
 
 /// BlackArk's update-signing public key, as `tauri signer generate` writes it to the `.pub` file
@@ -34,6 +35,9 @@ pub const FIRST_CHECK_AFTER: Duration = Duration::from_secs(10);
 
 /// How often the app looks for a new release while it runs.
 pub const CHECK_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
+
+/// How long an update waits for the engine's machine to be made: a first set-up downloads it.
+const MACHINE_STEP_WITHIN: Duration = Duration::from_secs(60 * 60);
 
 /// The address of `update.json` for this build, or None when it has nowhere to look.
 pub fn update_endpoint(base: Option<&str>) -> Option<String> {
@@ -74,6 +78,28 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
 }
 
 /// One look: the newer version's number once it is downloaded and installed, None when up to date.
+/// Installing ends this app, on Windows from inside the call. Not in the middle of making the engine's
+/// machine, which would leave one that nothing can use (`acquire::MachineWork`): it waits for that step,
+/// and one that is still going at the limit is left alone until the next look for an update.
+async fn install_after_machine_step(
+    work: &'static MachineWork,
+    limit: Duration,
+    install: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let step_done = tauri::async_runtime::spawn_blocking(move || work.close(limit, || {}))
+        .await
+        .unwrap_or(false);
+    let installed = if step_done {
+        install()
+    } else {
+        Err("the engine's machine is still being prepared".into())
+    };
+    if installed.is_err() {
+        work.reopen();
+    }
+    installed
+}
+
 async fn check_and_install<R: Runtime>(
     app: &AppHandle<R>,
     endpoint: &str,
@@ -92,16 +118,80 @@ async fn check_and_install<R: Runtime>(
         return Ok(None);
     };
     let version = update.version.clone();
-    update
-        .download_and_install(|_, _| {}, || {})
+    let bytes = update
+        .download(|_, _| {}, || {})
         .await
-        .map_err(|error| format!("could not install {version}: {error}"))?;
+        .map_err(|error| format!("could not download {version}: {error}"))?;
+    install_after_machine_step(&MACHINE_WORK, MACHINE_STEP_WITHIN, move || {
+        update.install(bytes).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("could not install {version}: {error}"))?;
     Ok(Some(version))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `limit` is what the update would wait; answers whether it installed, and how it ended.
+    fn install_with(
+        work: &'static MachineWork,
+        limit: Duration,
+        result: Result<(), String>,
+    ) -> std::sync::mpsc::Receiver<(bool, Result<(), String>)> {
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut installed = false;
+            let ending =
+                tauri::async_runtime::block_on(install_after_machine_step(work, limit, || {
+                    installed = true;
+                    result
+                }));
+            done.send((installed, ending)).unwrap();
+        });
+        ended
+    }
+
+    fn work() -> &'static MachineWork {
+        Box::leak(Box::default())
+    }
+
+    #[test]
+    fn an_update_installs_only_once_the_engine_machine_is_made() {
+        let work = work();
+        let step = work.begin().unwrap();
+        let ended = install_with(work, Duration::from_secs(30), Ok(()));
+        assert!(
+            ended.recv_timeout(Duration::from_millis(150)).is_err(),
+            "it did not wait"
+        );
+        drop(step);
+        let end = ended.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(end, (true, Ok(())));
+        // The app is about to end: no step may begin now.
+        assert!(work.begin().is_none());
+    }
+
+    #[test]
+    fn an_update_that_cannot_wait_longer_is_not_installed_and_set_up_goes_on() {
+        let work = work();
+        let _step = work.begin().unwrap();
+        let ended = install_with(work, Duration::from_millis(20), Ok(()));
+        let (installed, ending) = ended.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(!installed);
+        assert!(ending.is_err());
+        assert!(work.begin().is_some());
+    }
+
+    #[test]
+    fn after_an_update_that_could_not_be_installed_set_up_can_go_on() {
+        let work = work();
+        let ended = install_with(work, Duration::from_secs(30), Err("refused".into()));
+        let end = ended.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(end, (true, Err("refused".into())));
+        assert!(work.begin().is_some());
+    }
 
     #[test]
     fn the_update_address_is_beside_the_releases_on_the_company_site() {

@@ -109,6 +109,15 @@ export type CheckinExport = {
     orderedAt: string | null;
     paidUntil: string | null;
   }[];
+  /**
+   * The emails with a code for a new password sent in the last 24 hours (v0.1.80): counts only, and the
+   * most blackark.uk sends in a day. Absent from older exports.
+   */
+  passwordMails?: {
+    sent: number;
+    limit: number;
+    customers: { customerId: string; sent: number }[];
+  };
   /** Payment work begun over an hour ago and not finished (the check-in Worker only). */
   unfinished?: { stripeEvents: number; topups: number };
 };

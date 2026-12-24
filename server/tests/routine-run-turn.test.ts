@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { Message } from "@ag-ui/client";
+import type { Message, RunAgentInput } from "@ag-ui/client";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import { EMPTY } from "rxjs";
+import { RUN_LIMITS_PROP } from "../../shared/run-limits";
+import { createRunDeadlines, createRunLimits } from "../src/agents/run-limits";
+import { routineAgent } from "../src/routines/routine-agent";
 import {
   createTurnRunner,
   frameFiring,
@@ -107,6 +110,9 @@ function harness(options: {
   abortGraceMs?: number;
   heartbeatMs?: number;
   lockTtlSeconds?: number;
+  deadlines?: ReturnType<typeof createRunDeadlines>;
+  /** What the server puts around the employee it builds for the turn. */
+  around?: (agent: AbstractAgent) => AbstractAgent;
 }) {
   const order: string[] = [];
   const calls = {
@@ -204,7 +210,7 @@ function harness(options: {
     runner: runner as any,
     buildAgentFor: async (input) => {
       builtFor.push(input);
-      return agent;
+      return options.around?.(agent) ?? agent;
     },
     ...(options.turnTimeoutMs === undefined
       ? {}
@@ -218,6 +224,7 @@ function harness(options: {
     ...(options.lockTtlSeconds === undefined
       ? {}
       : { lockTtlSeconds: options.lockTtlSeconds }),
+    ...(options.deadlines ? { deadlines: options.deadlines } : {}),
   });
 
   const run = () =>
@@ -699,6 +706,88 @@ describe("cleanup only runs for a lock that was actually taken", () => {
     // And no heartbeat was ever scheduled: still nothing, even after it would have ticked.
     await wait(20);
     expect(calls.renewed).toEqual([]);
+  });
+});
+
+describe("the turn's time limit, as the employee is told it", () => {
+  test("is this turn's own while it runs, and forgotten when it ends", async () => {
+    const deadlines = createRunDeadlines(() => 0);
+    let during: number | undefined;
+    let runId = "";
+    const { run } = harness({
+      deadlines,
+      turnTimeoutMs: 90_000,
+      drive: (context) => {
+        runId = context.request.input.runId;
+        during = deadlines.left(runId);
+        answers(context);
+      },
+    });
+    await run();
+    expect(during).toBe(90_000);
+    expect(deadlines.left(runId)).toBeUndefined();
+  });
+
+  test("reaches the employee, in the note beside its run", async () => {
+    const deadlines = createRunDeadlines();
+    const told: unknown[] = [];
+    const { run, agent } = harness({
+      deadlines,
+      turnTimeoutMs: 5 * 60_000,
+      around: (built) =>
+        routineAgent(
+          built,
+          { actor: { id: OWNER, role: "user" }, botId: AGENT_ID },
+          {
+            limits: createRunLimits({
+              entitlementFor: async () => ({
+                tenantId: "account",
+                maxActiveBots: 3,
+              }),
+              activeBots: async () => 1,
+              deadlines,
+            }),
+            stoppedRuns: { stop: () => {} },
+          },
+        ),
+      drive: (context) => {
+        const sent = context.request.input as unknown as RunAgentInput;
+        // What the runner does with the agent it is given: a clone's run.
+        (context.agent as AbstractAgent)
+          .clone()
+          .run(sent)
+          .subscribe({ complete: () => answers(context) });
+      },
+    });
+    agent.run = ((sent: RunAgentInput) => {
+      told.push(sent.forwardedProps?.[RUN_LIMITS_PROP]);
+      return EMPTY;
+    }) as typeof agent.run;
+    const clone = agent.clone.bind(agent);
+    agent.clone = () => Object.assign(clone(), { run: agent.run });
+
+    await run();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("Time: this run is stopped in about 5 minutes.");
+    // A routine takes no place of its own, so it is not told that it does.
+    expect(told[0]).toContain(
+      "1 of the 3 digital employees that may work at the same time is working.",
+    );
+  });
+
+  test("is forgotten when the turn fails too", async () => {
+    const deadlines = createRunDeadlines();
+    let runId = "";
+    const { run } = harness({
+      deadlines,
+      drive: ({ observer, request }) => {
+        runId = request.input.runId;
+        observer.error(new Error("socket closed"));
+      },
+    });
+    await expect(run()).rejects.toThrow("socket closed");
+    expect(runId).not.toBe("");
+    expect(deadlines.left(runId)).toBeUndefined();
   });
 });
 

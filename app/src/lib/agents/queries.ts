@@ -76,6 +76,7 @@ export const agentKeys = {
   botRouteDetail: (agentId: string) =>
     ["agents", "bot-route-detail", agentId] as const,
   handoff: (agentId: string) => ["agents", "handoff", agentId] as const,
+  usage: (agentId: string) => ["agents", "usage", agentId] as const,
   capabilities: () => ["agents", "capabilities"] as const,
 };
 
@@ -152,6 +153,32 @@ export function agentHandoffQueryOptions(agentId: string) {
       client(`${agentApiPath(agentId)}/handoff`, "handoff", {
         fallback: "Could not load which digital employees this one may ask",
       }),
+  });
+}
+
+/** What one digital employee did in a stretch of time. */
+export type AgentUsagePeriod = {
+  /** How many times it started working. One task with several steps can be several runs. */
+  runs: number;
+  /** Time at least one of its runs was going: two at once are counted once. */
+  workingSeconds: number;
+};
+
+/** Since Monday and since the 1st, at midnight in the person's own time zone. */
+export type AgentUsage = { week: AgentUsagePeriod; month: AgentUsagePeriod };
+
+/** Sends the person's time zone, so "this week" begins on their own Monday. */
+export function agentUsageQueryOptions(agentId: string) {
+  return queryOptions({
+    queryKey: agentKeys.usage(agentId),
+    queryFn: (): Promise<AgentUsage> => {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+      return client(
+        `${agentApiPath(agentId)}/usage?tz=${encodeURIComponent(zone)}`,
+        "usage",
+        { fallback: "Could not load how much this digital employee worked" },
+      );
+    },
   });
 }
 

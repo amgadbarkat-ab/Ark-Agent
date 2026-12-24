@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { providerById } from "../../../shared/model-providers";
+import type { StoppedRuns } from "../agents/stopped-runs";
 import type { ModelConnectionStore } from "./connections";
 import { readModelGrant } from "./grant";
 import { sendWithImageFallback } from "./image-fallback";
@@ -85,6 +86,11 @@ export function modelGatewayRoutes(options: {
    * every call (models/public-fetch.ts). Absent uses `fetchImpl` for everyone.
    */
   fetchFor?: (actorId: string) => Promise<GuardedFetch>;
+  /**
+   * Runs that were stopped, which are answered by no model either: an employee that does not notice
+   * Stop would go on spending on the person's account. Absent: no run is known to have been stopped.
+   */
+  stoppedRuns?: Pick<StoppedRuns, "isStopped">;
 }) {
   const { store, encryptionKey, fetchImpl, starter } = options;
   const app = new Hono();
@@ -101,6 +107,20 @@ export function modelGatewayRoutes(options: {
         401,
         "This model session has ended. Send your message again to start a new one.",
       );
+    }
+
+    if (grant.runId && options.stoppedRuns) {
+      let stopped: boolean;
+      try {
+        stopped = await options.stoppedRuns.isStopped(grant.runId);
+      } catch {
+        return problem(
+          503,
+          "The model could not be asked just now. Try again.",
+        );
+      }
+      // Gone, which no client tries again and none reads as a key that was refused.
+      if (stopped) return problem(410, "This run was already stopped.");
     }
 
     /*

@@ -14,6 +14,10 @@ export type Problem = {
   detail?: string | null;
   connection?: "model" | null;
   database_reset?: string | null;
+  /** What an unfinished set-up left is in the way: found, or found and no copy of it could be kept. */
+  leftover_machine?: "found" | "copy-failed" | null;
+  /** With it: set-up has finished on this computer before, so support comes before a repair. */
+  set_up_before?: boolean;
 };
 
 /** Anything thrown, as a problem. A bare string keeps working and reads as it always did. */

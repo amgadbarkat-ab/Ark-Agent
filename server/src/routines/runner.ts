@@ -52,6 +52,9 @@ const FATIGUE_LIMIT = 10;
 const SWITCHED_OFF =
   "This routine has failed ten times in a row, so I have switched it off. Ask me to turn it back on when whatever it needs is working.";
 
+/** What a firing's row says when its chat was deleted. Also how the runner knows it has said so. */
+export const CHAT_DELETED = "the chat this routine reports into was deleted";
+
 /** Measured in code points, like every other cap in this area, so nothing is cut mid-pair. */
 function shorten(reason: string): string {
   const codePoints = Array.from(reason);
@@ -77,6 +80,11 @@ export function createRoutineRunner(options: {
   channelStore: ChannelStore;
   runTurn: TurnRunner;
   notify?: RoutineNotifier;
+  /**
+   * Give the routine a new chat when it was the weekly cleanup of an earlier version that deleted
+   * its own. Does nothing for a chat the person deleted.
+   */
+  bringBackChat?: (routineId: string) => Promise<void>;
 }): RoutineRunner {
   const { routineStore, channelStore, runTurn } = options;
 
@@ -89,7 +97,8 @@ export function createRoutineRunner(options: {
      */
     if (!context) return;
 
-    const { routineId, ownerUserId, agentId, channelId, instruction } = context;
+    const { routineId, ownerUserId, agentId, instruction } = context;
+    let { channelId } = context;
     // Everything below is done AS the owner: their channel, their thread, their grants.
     const owner: AgentActor = { id: ownerUserId, role: "user" };
 
@@ -122,13 +131,17 @@ export function createRoutineRunner(options: {
      * A notification, worded so a lock screen reveals nothing about the work: it says that something
      * happened and where to look, never what the routine was or what it said.
      */
-    async function tell(title: string, body: string): Promise<void> {
+    async function tell(
+      title: string,
+      body: string,
+      url = `/channel/${encodeURIComponent(channelId)}`,
+    ): Promise<void> {
       if (!options.notify) return;
       try {
         await options.notify(ownerUserId, {
           title,
           body,
-          url: `/channel/${encodeURIComponent(channelId)}`,
+          url,
           tag: `routine-${routineId}`,
         });
       } catch {
@@ -145,13 +158,26 @@ export function createRoutineRunner(options: {
      * This is why `routines.channel_id` is not a foreign key: the routine survives its channel so
      * the routines page can show it as broken, and the person can point it somewhere else.
      */
-    const channel = await channelStore.get(owner, channelId);
+    let channel = await channelStore.get(owner, channelId);
+    if (!channel && options.bringBackChat) {
+      await options.bringBackChat(routineId);
+      channelId =
+        (await routineStore.runContext(routineRunId))?.channelId ?? channelId;
+      channel = await channelStore.get(owner, channelId);
+    }
     if (!channel) {
-      await routineStore.finishRun(
-        routineRunId,
-        "skipped",
-        "the channel is gone",
-      );
+      // Said once, on the first firing that finds the chat gone: the routines page says it from then
+      // on, and there is no chat left to say it in.
+      const alreadySaid =
+        (await routineStore.lastRunError(routineId)) === CHAT_DELETED;
+      await routineStore.finishRun(routineRunId, "skipped", CHAT_DELETED);
+      if (!alreadySaid) {
+        await tell(
+          "A routine could not run",
+          "Its chat was deleted. Open Ark to choose what to do.",
+          "/routines",
+        );
+      }
       return;
     }
 

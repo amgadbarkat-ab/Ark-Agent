@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunAssertion } from "../src/agents/callback-token";
 import type { AgentProfile } from "../src/agents/profile-types";
 import { type TeamToolDependencies, teamTools } from "../src/agents/team-tools";
+import { memoryMark } from "../src/memories/store";
 import type { RoutineSummary } from "../src/routines/store";
 
 const person = "owner-1";
@@ -376,7 +377,10 @@ describe("a colleague's memories", () => {
       kind: "memory.delete",
       targetAgentId: "ben",
       targetId: "mem_1",
-      payload: { memoryId: "mem_1" },
+      payload: {
+        memoryId: "mem_1",
+        was: memoryMark("Reports go out on Fridays."),
+      },
     });
   });
 
@@ -391,7 +395,12 @@ describe("a colleague's memories", () => {
     });
     expect(calls.requested[0]).toMatchObject({
       kind: "memory.update",
-      payload: { memoryId: "mem_1", content: "Reports go out on Thursdays." },
+      payload: {
+        memoryId: "mem_1",
+        content: "Reports go out on Thursdays.",
+        // Of the wording it was asked about, so a later one is not overwritten.
+        was: memoryMark("Reports go out on Fridays."),
+      },
     });
   });
 

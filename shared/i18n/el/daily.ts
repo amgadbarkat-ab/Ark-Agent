@@ -100,6 +100,15 @@ export const EL_DAILY: Record<string, string> = {
   "Your routines could not be loaded.":
     "Δεν ήταν δυνατή η φόρτωση των ρουτινών σας.",
   "This channel is gone": "Αυτή η συνομιλία δεν υπάρχει πια",
+  "This routine cannot run, because its chat was deleted. Open another chat with the digital employee and ask it to use that chat for this routine, or delete the routine.":
+    "Αυτή η ρουτίνα δεν μπορεί να εκτελεστεί, επειδή η συνομιλία της διαγράφηκε. Ανοίξτε άλλη συνομιλία με τον ψηφιακό υπάλληλο και ζητήστε του να τη χρησιμοποιεί για αυτή τη ρουτίνα, ή διαγράψτε τη ρουτίνα.",
+  "Cannot run": "Δεν μπορεί να εκτελεστεί",
+  "Running now": "Εκτελείται τώρα",
+  recently: "πρόσφατα",
+  "Failed {when}": "Απέτυχε {when}",
+  "Skipped {when}": "Δεν εκτελέστηκε {when}",
+  "Ran {when}": "Εκτελέστηκε {when}",
+  "Finished {when}": "Ολοκληρώθηκε {when}",
   Paused: "Σε παύση",
   Due: "Προγραμματισμένη",
   "This standing instruction stops for good. Nothing further runs on this schedule, and there is no undo.":

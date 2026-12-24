@@ -22,7 +22,7 @@ import { z } from "zod";
 import { HANDED_OVER } from "../../../shared/handoff-markers";
 import type { ApprovalStore } from "../approvals/store";
 import { type AuditStore, recordAuditEvent } from "../audit";
-import type { MemoryStore } from "../memories/store";
+import { type MemoryStore, memoryMark } from "../memories/store";
 import { type GrantedTool, REFUSAL_MARKER } from "../plugins/tools";
 import type { RoutineStore, RoutineSummary } from "../routines/store";
 import type { RunAssertion } from "./callback-token";
@@ -393,7 +393,10 @@ export async function teamTools(context: Context): Promise<GrantedTool[]> {
                 targetAgentId: found.colleague.id,
                 targetId: memory.id,
                 summary: `Delete this memory of ${found.colleague.name}'s: ${was}. Why: ${reason}`,
-                payload: { memoryId: memory.id },
+                payload: {
+                  memoryId: memory.id,
+                  was: memoryMark(memory.content),
+                },
               });
             } else {
               const content = (input.content ?? "").trim();
@@ -407,7 +410,11 @@ export async function teamTools(context: Context): Promise<GrantedTool[]> {
                 targetAgentId: found.colleague.id,
                 targetId: memory.id,
                 summary: `Change this memory of ${found.colleague.name}'s from ${was} to "${clip(oneLine(content), 160)}". Why: ${reason}`,
-                payload: { memoryId: memory.id, content },
+                payload: {
+                  memoryId: memory.id,
+                  content,
+                  was: memoryMark(memory.content),
+                },
               });
             }
             await audit(context, "request_change", {

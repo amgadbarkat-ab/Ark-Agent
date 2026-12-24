@@ -3,6 +3,7 @@ import {
   defaultAgentId,
   defaultAgentProfile,
   PICKED_HARNESS_AGENT_ID,
+  untaggedRecipient,
 } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 
@@ -40,7 +41,7 @@ describe("default agent selection", () => {
       agent("agent_support", "Customer Support"),
     ];
     expect(defaultAgentId(roster)).toBe("agent_coo");
-    expect(defaultAgentProfile(roster, roster[1])?.id).toBe("agent_coo");
+    expect(untaggedRecipient(roster)?.id).toBe("agent_coo");
   });
 
   test("does not take somebody else's primary as this person's", () => {
@@ -69,16 +70,7 @@ describe("default agent selection", () => {
     ).toBe(PICKED_HARNESS_AGENT_ID);
   });
 
-  test("keeps the route-specific fallback when there is no picked harness", () => {
-    const general = agent("general-assistant", "General Assistant");
-    const shared = agent("shared-agent", "Shared Agent");
-
-    expect(defaultAgentProfile([general, shared], shared)?.id).toBe(
-      "shared-agent",
-    );
-  });
-
-  test("falls back to the first agent when no picked harness or route fallback exists", () => {
+  test("falls back to the first agent when no picked harness exists", () => {
     expect(
       defaultAgentId([agent("general-assistant"), agent("researcher")]),
     ).toBe("general-assistant");
@@ -86,5 +78,23 @@ describe("default agent selection", () => {
 
   test("returns undefined when the roster is still absent", () => {
     expect(defaultAgentId(undefined)).toBeUndefined();
+  });
+});
+
+describe("who a message that names nobody goes to", () => {
+  const picked = agent(PICKED_HARNESS_AGENT_ID, "LangGraph");
+  const general = agent("general-assistant", "General Assistant");
+  const other = agent("researcher", "Researcher");
+
+  test("the General Assistant, never the one picked in setup", () => {
+    expect(untaggedRecipient([picked, other, general])?.id).toBe(
+      "general-assistant",
+    );
+  });
+
+  test("the only one there is, and nobody when there are several to choose from", () => {
+    expect(untaggedRecipient([picked])?.id).toBe(PICKED_HARNESS_AGENT_ID);
+    expect(untaggedRecipient([picked, other])).toBeUndefined();
+    expect(untaggedRecipient(undefined)).toBeUndefined();
   });
 });

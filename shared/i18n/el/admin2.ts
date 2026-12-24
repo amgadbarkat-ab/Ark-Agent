@@ -279,6 +279,62 @@ export const EL_ADMIN2: Record<string, string> = {
   // Audit
   "Computer actions": "Ενέργειες υπολογιστή",
   "Did not happen": "Δεν έγινε",
+  "Private network address.": "Διεύθυνση ιδιωτικού δικτύου.",
+  "Blocked: private network address.":
+    "Αποκλείστηκε: διεύθυνση ιδιωτικού δικτύου.",
+  "Tried to open page": "Προσπάθησε να ανοίξει σελίδα",
+  "A memory was kept": "Κρατήθηκε μια ανάμνηση",
+  "A memory was changed": "Άλλαξε μια ανάμνηση",
+  "A memory was deleted": "Διαγράφηκε μια ανάμνηση",
+  "Did not keep or change a memory": "Δεν κράτησε ούτε άλλαξε ανάμνηση",
+  "A person's own instructions: saved": "Προσωπικές οδηγίες: αποθηκεύτηκαν",
+  "A person's own instructions: cleared": "Προσωπικές οδηγίες: σβήστηκαν",
+  "Own browser: switched on": "Δικός σας περιηγητής: ενεργοποιήθηκε",
+  "Own browser: switched off": "Δικός σας περιηγητής: απενεργοποιήθηκε",
+  "Own browser: given to a digital employee":
+    "Δικός σας περιηγητής: δόθηκε σε ψηφιακό υπάλληλο",
+  "Own browser: taken from a digital employee":
+    "Δικός σας περιηγητής: αφαιρέθηκε από ψηφιακό υπάλληλο",
+  "Own browser: stopped": "Δικός σας περιηγητής: σταμάτησε",
+  "Own browser from another computer: allowed":
+    "Δικός σας περιηγητής από άλλον υπολογιστή: επιτράπηκε",
+  "Own browser from another computer: refused":
+    "Δικός σας περιηγητής από άλλον υπολογιστή: απορρίφθηκε",
+  "Folder on this computer: access given":
+    "Φάκελος σε αυτόν τον υπολογιστή: δόθηκε πρόσβαση",
+  "Folder on this computer: access taken away":
+    "Φάκελος σε αυτόν τον υπολογιστή: αφαιρέθηκε η πρόσβαση",
+  "Folders on this computer: all access stopped":
+    "Φάκελοι σε αυτόν τον υπολογιστή: σταμάτησε κάθε πρόσβαση",
+  "Folder on this computer: used by an employee":
+    "Φάκελος σε αυτόν τον υπολογιστή: χρήση από ψηφιακό υπάλληλο",
+  "App: added": "Εφαρμογή: προστέθηκε",
+  "App: removed": "Εφαρμογή: αφαιρέθηκε",
+  "App: no longer offers a tool that was given":
+    "Εφαρμογή: δεν προσφέρει πια ένα εργαλείο που είχε δοθεί",
+  "App: offers tools not reviewed yet":
+    "Εφαρμογή: προσφέρει εργαλεία που δεν έχουν ελεγχθεί ακόμη",
+  "Tool: what happens when it is used":
+    "Εργαλείο: τι γίνεται όταν χρησιμοποιείται",
+  "Tool or skill: given to a digital employee":
+    "Εργαλείο ή δεξιότητα: δόθηκε σε ψηφιακό υπάλληλο",
+  "Tool or skill: taken from a digital employee":
+    "Εργαλείο ή δεξιότητα: αφαιρέθηκε από ψηφιακό υπάλληλο",
+  "Skill: installed": "Δεξιότητα: εγκαταστάθηκε",
+  "Skill: removed": "Δεξιότητα: αφαιρέθηκε",
+  "list the folders": "λίστα φακέλων",
+  "list files": "λίστα αρχείων",
+  "read a file": "ανάγνωση αρχείου",
+  "write a file": "εγγραφή αρχείου",
+  "run a command": "εκτέλεση εντολής",
+  asked: "ζητήθηκε",
+  done: "έγινε",
+  refused: "απορρίφθηκε",
+  failed: "απέτυχε",
+  stopped: "σταμάτησε",
+  "done without asking": "γίνεται χωρίς ερώτηση",
+  "asks a person first": "ρωτά πρώτα έναν άνθρωπο",
+  "back to the default": "πίσω στην προεπιλογή",
   "Nobody watching": "Χωρίς επίβλεψη",
   "Handed on by {value1}": "Μεταβιβάστηκε από {value1}",
   "Handed on": "Μεταβιβάστηκε",

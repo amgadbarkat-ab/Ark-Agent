@@ -479,5 +479,11 @@ describe.skipIf(!havePhp)("the phone add-on end to end (#109, v0.1.49)", () => {
     expect((await service.settings())?.balance?.state).toBe("ok");
     expect(await ring(5)).toContain("<Connect>");
     await hangUp(5, 0);
+
+    // What an employee is told it has left (agents/run-limits.ts): the balance while the relay is
+    // connected, and nothing once it is not, when the last one heard may be old.
+    expect(service.balanceNow()?.state).toBe("ok");
+    await service.stop();
+    expect(service.balanceNow()).toBeNull();
   }, 30_000);
 });

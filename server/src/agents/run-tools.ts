@@ -13,6 +13,7 @@ import { readRunAssertion } from "./callback-token";
 import { askTheirOwnPerson, escalationTool } from "./escalation";
 import type { HandoffDesk } from "./handoff";
 import { handoffTool } from "./handoff-tool";
+import { refuseWhenStopped, type StoppedRuns } from "./stopped-runs";
 import { type TeamToolDependencies, teamTools } from "./team-tools";
 
 export type RunToolDependencies = {
@@ -23,6 +24,8 @@ export type RunToolDependencies = {
   botsReachableFrom: (botId: string) => Promise<string[]>;
   auditStore?: AuditStore;
   team: TeamToolDependencies;
+  /** Runs that were stopped, which hand nothing on. */
+  stops?: Pick<StoppedRuns, "isStopped">;
 };
 
 export function createRunTools(
@@ -114,6 +117,16 @@ export function createRunTools(
       actorId,
       run,
     });
-    return [...team, ...(passing ? [passing] : []), asking];
+    const tools = [...team, ...(passing ? [passing] : []), asking];
+    return deps.stops
+      ? refuseWhenStopped(tools, {
+          stops: deps.stops,
+          ...(deps.auditStore ? { auditStore: deps.auditStore } : {}),
+          botId,
+          actorId,
+          initiator: run.initiator,
+          runId: run.runId,
+        })
+      : tools;
   };
 }

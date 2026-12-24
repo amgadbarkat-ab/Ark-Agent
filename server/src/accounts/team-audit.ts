@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import {
-  type AuditEventType,
   type AuditStore,
+  type PlainAuditEventType,
   recordAuditEvent,
 } from "../audit";
 
@@ -13,8 +13,14 @@ import {
 export function teamAuditEvent(
   method: string,
   path: string,
-): { eventType: AuditEventType; targetType: string; targetId?: string } | null {
-  const member = /^\/api\/team\/members\/([^/]+)(\/agents)?$/.exec(path);
+): {
+  eventType: PlainAuditEventType;
+  targetType: string;
+  targetId?: string;
+} | null {
+  const member = /^\/api\/team\/members\/([^/]+)(\/agents|\/password)?$/.exec(
+    path,
+  );
   if (method === "POST" && path === "/api/team/setup")
     return { eventType: "team.administrator_made", targetType: "team" };
   if (method === "POST" && path === "/api/team/members")
@@ -27,7 +33,10 @@ export function teamAuditEvent(
     };
   if (method === "PUT" && member?.[2])
     return {
-      eventType: "team.member_agents_changed",
+      eventType:
+        member[2] === "/password"
+          ? "team.member_password_set"
+          : "team.member_agents_changed",
       targetType: "person",
       targetId: decodeURIComponent(member[1] as string),
     };

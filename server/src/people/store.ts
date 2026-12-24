@@ -3,6 +3,7 @@ import { isConfiguredAdmin, type OpenBotRole, setRole } from "../auth/roles";
 import type { Database } from "../db/client";
 import {
   accounts,
+  pushSubscriptions,
   revokedAccess,
   sessions,
   userRoles,
@@ -309,6 +310,10 @@ export function createPeopleStore(
           .values({ email: normalize(user.email), revokedBy })
           .onConflictDoNothing();
         await tx.delete(sessions).where(eq(sessions.userId, userId));
+        // And what their phones and browsers are told, which needs no session to arrive.
+        await tx
+          .delete(pushSubscriptions)
+          .where(eq(pushSubscriptions.userId, userId));
       });
     },
 

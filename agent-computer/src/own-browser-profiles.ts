@@ -31,6 +31,7 @@ import {
   refusePrivateRequests,
 } from "./private-network";
 import type { BrowserClosed, ProfileSummary } from "./profiles";
+import { watchNavigations } from "./refused-navigation";
 
 /** The size an employee's tab is drawn at, so a person's click on the live screen lands where they meant. */
 export const OWN_BROWSER_VIEWPORT = { width: 1280, height: 800 };
@@ -100,6 +101,7 @@ export function createOwnBrowserProfiles(
     if (browser) return browser;
     const opening = launch(settings)
       .then(async (context) => {
+        watchNavigations(context, { script: true });
         await guard(context);
         context.on("close", () => {
           tabs.clear();

@@ -10,7 +10,7 @@
 #
 # Build from the repository root:  docker build -f hub/Dockerfile -t ark-hub .
 
-FROM oven/bun:1.3.14 AS deps
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS deps
 
 WORKDIR /app
 
@@ -25,7 +25,7 @@ COPY hub/package.json hub/package.json
 RUN bun install --frozen-lockfile --production --filter hub
 
 
-FROM oven/bun:1.3.14 AS runtime
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS runtime
 
 # Not root: it opens a socket and talks to Postgres, and needs nothing more.
 RUN groupadd --system --gid 1001 ark \

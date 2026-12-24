@@ -1,7 +1,7 @@
 # Privacy notice
 
 
-**Last updated:** 22 December 2026
+**Last updated:** 23 December 2026
 
 ## Who we are
 
@@ -34,6 +34,7 @@ your apps, and running tasks on a schedule. To do that, we hold what you tell th
 | **Server logs** | Running and securing the service | Legitimate interests |
 | **The desktop app's daily check-in**, on a computer with a BlackArk trial or licence: the customer id BlackArk gave you, a random id for that computer, the app version, the trial's state and days left, and, from version 0.1.49, **counts only**: how many people have an account on that computer, how many of them used it in the last 7 days, how many conversations were started in the last 7 days, whether a phone line is set up, and whether it runs Windows, macOS or Linux. From version 0.1.78, the app also asks BlackArk, while you use it, whether 24/7 support, Chat with BlackArk and Train your agents are open to you, with the same customer id and computer id, the app version, and BlackArk's own signed trial file or licence key that proves the question comes from your computer. Never a name, an email address, a conversation or anything anyone wrote. | To know that a trial or licence is in use, to see an install that stopped working, and to plan support | Legitimate interests (running the trial and the service you bought), and contract |
 | **A free trial started from the app**, only if you start one: your name, your company, your email address, a random id for that computer, and the customer id and trial code BlackArk makes for you. BlackArk emails you a 6-digit code to check the address, and keeps it only as a scrambled form (a keyed hash) for at most a day. | To check the email address is yours, to start your trial, and to allow one free trial per email address, per computer and per company | Contract (the trial you asked for), and legitimate interests (preventing repeat free trials) |
+| **Resetting a password with a code**, only when somebody asks for one on the sign-in page (from version 0.1.80) and the address is registered in your company's ArkAgent: that email address, the code to put in the email, your language, the customer id, the computer's random id, and BlackArk's own signed trial file or licence key that proves the request comes from your computer. BlackArk only sends the email. The code is made and checked on your company's computer, and your password never leaves it. To limit misuse, BlackArk keeps a scrambled form of the address (a keyed hash, not the address itself) with the customer id and the computer's id for a day. | To send you the code, so that you can set a new password; to stop the emails from being abused | Contract, and legitimate interests (keeping the service safe) |
 | **Help & support requests**, only when you send one from the app: what you write, whether it stops your work, your language, the customer id, the computer's random id, the app version, and BlackArk's own signed trial file or licence key that proves the request comes from your computer. If you tick "Include diagnostics", also the system (for example "Windows 10") and the computer's recent warnings and errors, with names, email and web addresses, numbers, ids and keys removed. From version 0.1.72, also the email address you sign in with, so that BlackArk's answer reaches you by email as well as in the app. You see all of it before it is sent. Never your conversations, mail, files or keys. **Before the computer is activated** (no trial or licence yet), there is no signed file to send: the request says it is unverified, and you may add an email address for the answer. To limit such requests to 3 a day, the check-in service keeps, for 24 hours, a scrambled form of the internet address the request came from (a keyed hash, not the address itself). | To answer your request, within our support hours; to stop the unverified requests from being abused | Contract (support for the service you use) |
 | **Buying a plan or an add-on**, on blackark.uk: your name, your email address, your billing address, your company's VAT number if you give one, what you bought, the subscription and its status, and the payments and invoices. The payment provider takes the card details; we never see your card number. VAT is added according to your billing address, and an EU business that gives its VAT number gets the reverse charge. | To sell you what you chose, to invoice it and to work out VAT | Contract, and legal obligation (tax and accounting records, which we keep as tax law requires) |
 | **Ark Private Server**, only if you order one from the app: which server you ordered, when you paid and until when, its status, and the address, model name and key BlackArk gives your server. We never see your card number. | To set up and run the server you ordered, and to connect your app to it | Contract |
@@ -81,6 +82,10 @@ nothing else is sent.
   and your customer id are kept for 2 years after the trial ends, so that one free trial per email
   address, computer and company holds, then deleted. A pending 6-digit code is kept, scrambled, for
   at most a day.
+- **A copy kept when the set-up on Windows is repaired:** only on your own computer, in the folder
+  `ArkAgent-copies` beside the `ArkAgent` folder, until you delete it. It is not protected and may hold
+  your chats and sign-ins. Deleting your account or removing the app does not delete it: use *Delete
+  this copy* in the set-up window, or delete the folder.
 - **The desktop app's check-ins:** the latest check-in of each computer is kept while the trial or
   licence runs, and for 1 week after it ends. Each check-in replaces the one before it.
 - **Help & support requests and support emails:** while the request is open, and for 1 week after
@@ -103,6 +108,8 @@ nothing else is sent.
   computer was last connected while remote staff is switched on. It deletes them when remote staff
   is switched off or a new join code is made, and by itself 30 days after your company's computer
   last connected. It keeps no record of staff connections.
+- **Codes to reset a password:** BlackArk keeps no code and no address. A scrambled form of the
+  address is kept for a day, so nobody is sent too many.
 - **Limits on requests to blackark.uk:** a scrambled form (a keyed hash) of the internet address a
   request came from, for one hour, so one address cannot send too many.
 - **Payment and tax records:** for as long as the law requires.

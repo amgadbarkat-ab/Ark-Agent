@@ -99,10 +99,10 @@ export type OwnBrowserComputer = {
 /**
  * Start `agent-computer` in own-browser mode, as the desktop does, and wait until it answers.
  *
- * `hostResolverRules` maps a public-looking name to this machine for the browser only. That name then
- * resolves to a private address, which the browser's proxy script refuses (private-network.ts), so
- * the stand-in also turns the script off with `--no-proxy-server`, which Chromium takes over
- * `--proxy-pac-url`. The per-request route still applies, and the script is tested on its own
+ * `hostResolverRules` maps a public-looking name to this machine for the browser only, in place of
+ * the product's own rules. That name then resolves to a private address, which the browser's proxy
+ * script refuses (private-network.ts), so the stand-in also turns the script off with
+ * `--no-proxy-server`, which Chromium takes over `--proxy-pac-url`. The per-request route still applies, and the script is tested on its own
  * in private-network.test.ts.
  */
 export async function startOwnBrowserComputer(
@@ -139,7 +139,8 @@ export async function startOwnBrowserComputer(
       }`;
   await writeFile(
     wrapper,
-    ["#!/bin/sh", `exec "${chromium}" ${added} "$@"`, ""].join("\n"),
+    // Last, because Chromium takes the last of two, and the product has host rules of its own.
+    ["#!/bin/sh", `exec "${chromium}" "$@" ${added}`, ""].join("\n"),
   );
   await chmod(wrapper, 0o755);
   // Windows runs a shell script for nobody, and the browser there is started as it is.

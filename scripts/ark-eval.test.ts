@@ -14,6 +14,7 @@ import {
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { OFFICE_GUIDANCE } from "../shared/bot-prompt";
 import { readProfile } from "../shared/trial";
 import { type Deps, main } from "./ark-eval";
 import {
@@ -250,6 +251,18 @@ describe("ark-eval run", () => {
       expect(request.authorization).toBe(`Bearer ${KEY}`);
       expect(request.body).not.toContain(KEY);
     }
+  });
+
+  test("the employee is told the office rules every employee gets in the app, and the judge is not", async () => {
+    await main(["run", "--profile", writeProfile()], deps());
+    const systems = seen.map(
+      ({ body }) => JSON.parse(body).messages[0].content as string,
+    );
+    for (const system of systems)
+      expect(system.includes(OFFICE_GUIDANCE)).toBe(
+        !system.startsWith("You grade"),
+      );
+    expect(systems.length).toBeGreaterThan(1);
   });
 
   test("a better proposal passes and becomes an unsigned draft with a note", async () => {

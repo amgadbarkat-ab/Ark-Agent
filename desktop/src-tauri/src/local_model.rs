@@ -28,7 +28,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -402,6 +403,9 @@ const CONNECTION_LOST: &str =
     "ArkAgent could not download the model. Check the internet connection and try \
      again; what has been downloaded is kept.";
 
+/// How long a connection may send nothing before it counts as lost, and is tried again.
+const STALLED_AFTER: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60 });
+
 /// Fetch `url` into `dest`, resumably, and refuse it unless it is `expected_size` bytes with this
 /// SHA-256.
 ///
@@ -413,8 +417,8 @@ const CONNECTION_LOST: &str =
 /// end, so the check covers every byte whichever attempt wrote it. A file that fails is deleted, since
 /// resuming from corrupt bytes would fail the same way every time.
 ///
-/// **Cancellable**: `cancel` is checked between chunks, and a cancelled download leaves its part file
-/// for the next attempt.
+/// **Cancellable**: `cancel` is looked at ten times a second, whether or not anything arrives, and a
+/// cancelled download leaves its part file for the next attempt. Once this returns nothing writes to it.
 ///
 /// A finished, verified file already at `dest` is returned without a request.
 pub fn download_verified(
@@ -461,7 +465,12 @@ pub fn download_verified(
             format!("{url}: expected {expected_size} bytes, have {got_size}"),
         ));
     }
-    let got = hash_file(&part).map_err(|error| unwritable(&part, &error))?;
+    let got = match hash_unless(&part, cancel) {
+        Ok(got) => got,
+        // Whole, and not checked yet: kept, and checked first thing next time.
+        Err(_) if cancel.load(Ordering::Relaxed) => return Err(stopped()),
+        Err(error) => return Err(unwritable(&part, &error)),
+    };
     if got != sha256 {
         let _ = fs::remove_file(&part);
         return Err(Problem::with(
@@ -578,6 +587,102 @@ fn part_path(dest: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// What the connection has brought, in order.
+enum Arrived {
+    /// The server answered; true when it sends only the rest, as asked.
+    Started {
+        resumed: bool,
+    },
+    Bytes(Vec<u8>),
+    /// The body ended.
+    End,
+}
+
+/// Ask for the file on a thread of its own, and hand over what arrives.
+///
+/// A blocking read cannot be interrupted: on a connection that has gone quiet it returns when the other
+/// side does something, which may be never. So the reading is not done where Stop is listened for. The
+/// thread owns nothing but its connection, and ends at the first thing it can no longer hand over.
+fn arriving(url: &str, have: u64) -> Receiver<Result<Arrived, Problem>> {
+    // A few chunks ahead of the disk and no more: a fast connection waits for a slow disk.
+    let (hand_over, arrived) = sync_channel(4);
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        let read_all = || -> Result<(), Problem> {
+            let offline = |detail: String| Problem::with(CONNECTION_LOST, detail);
+            // No overall timeout: a 5 GB file takes as long as it takes. A stalled connection is caught
+            // by whoever is waiting, after `STALLED_AFTER`.
+            let client = reqwest::blocking::Client::builder()
+                .connect_timeout(Duration::from_secs(20))
+                .timeout(None::<Duration>)
+                .build()
+                .map_err(|error| offline(error.to_string()))?;
+            let mut request = client.get(&url);
+            if have > 0 {
+                request = request.header("Range", format!("bytes={have}-"));
+            }
+            let mut response = request
+                .send()
+                .map_err(|error| offline(format!("{url}: {error}")))?;
+            let status = response.status();
+            if !status.is_success() {
+                return Err(offline(format!("{url}: HTTP {status}")));
+            }
+            let resumed = status.as_u16() == 206;
+            if hand_over.send(Ok(Arrived::Started { resumed })).is_err() {
+                return Ok(());
+            }
+            loop {
+                let mut chunk = vec![0u8; CHUNK];
+                let read = response
+                    .read(&mut chunk)
+                    .map_err(|error| offline(format!("{url}: {error}")))?;
+                chunk.truncate(read);
+                let next = if read == 0 {
+                    Arrived::End
+                } else {
+                    Arrived::Bytes(chunk)
+                };
+                if hand_over.send(Ok(next)).is_err() || read == 0 {
+                    return Ok(());
+                }
+            }
+        };
+        if let Err(problem) = read_all() {
+            let _ = hand_over.send(Err(problem));
+        }
+    });
+    arrived
+}
+
+fn stopped() -> Problem {
+    Problem::plain("The download was stopped.")
+}
+
+/// The next thing from the connection, or why there is none: stopped, lost, or silent for too long.
+fn next_arrival(
+    url: &str,
+    arrived: &Receiver<Result<Arrived, Problem>>,
+    cancel: &AtomicBool,
+) -> Result<Arrived, Problem> {
+    let since = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(stopped());
+        }
+        match arrived.recv_timeout(Duration::from_millis(100)) {
+            Ok(next) => return next,
+            Err(RecvTimeoutError::Timeout) if since.elapsed() < STALLED_AFTER => {}
+            Err(_) => {
+                return Err(Problem::with(
+                    CONNECTION_LOST,
+                    format!("{url}: the connection stopped sending"),
+                ))
+            }
+        }
+    }
+}
+
 fn stream_into(
     url: &str,
     part: &Path,
@@ -586,27 +691,12 @@ fn stream_into(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<(), Problem> {
-    let offline = |detail: String| Problem::with(CONNECTION_LOST, detail);
-    // No overall timeout: a 5 GB file takes as long as it takes. A stalled connection is caught by
-    // the read timeout instead.
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(None::<Duration>)
-        .build()
-        .map_err(|error| offline(error.to_string()))?;
-
-    let mut request = client.get(url);
-    if have > 0 {
-        request = request.header("Range", format!("bytes={have}-"));
-    }
-    let mut response = request
-        .send()
-        .map_err(|error| offline(format!("{url}: {error}")))?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(offline(format!("{url}: HTTP {status}")));
-    }
-    let resumed = status.as_u16() == 206;
+    let arrived = arriving(url, have);
+    let resumed = match next_arrival(url, &arrived, cancel)? {
+        Arrived::Started { resumed } => resumed,
+        // Never first; an answer without a start is not one to append to anything.
+        Arrived::Bytes(_) | Arrived::End => false,
+    };
     if have > 0 && !resumed {
         // The server sent the whole file again: start the part over rather than append to it.
         have = 0;
@@ -621,25 +711,15 @@ fn stream_into(
     file.seek(SeekFrom::Start(have))
         .map_err(|error| unwritable(part, &error))?;
 
-    let mut buffer = vec![0u8; CHUNK];
     let mut downloaded = have;
     on_progress(Progress {
         downloaded,
         total: expected_size,
     });
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Problem::plain("The download was stopped."));
-        }
-        let read = response
-            .read(&mut buffer)
-            .map_err(|error| offline(format!("{url}: {error}")))?;
-        if read == 0 {
-            break;
-        }
-        file.write_all(&buffer[..read])
+    while let Arrived::Bytes(chunk) = next_arrival(url, &arrived, cancel)? {
+        file.write_all(&chunk)
             .map_err(|error| unwritable(part, &error))?;
-        downloaded += read as u64;
+        downloaded += chunk.len() as u64;
         on_progress(Progress {
             downloaded,
             total: expected_size,
@@ -651,10 +731,18 @@ fn stream_into(
 
 /// The SHA-256 of a file, streamed, so a multi-gigabyte model is not held in memory.
 pub fn hash_file(path: &Path) -> Result<String, String> {
+    hash_unless(path, &AtomicBool::new(false))
+}
+
+/// The same, given up on when `cancel` is set: reading back gigabytes is a wait of its own.
+fn hash_unless(path: &Path, cancel: &AtomicBool) -> Result<String, String> {
     let mut file = File::open(path).map_err(|error| error.to_string())?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; CHUNK];
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("stopped".into());
+        }
         let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
         if read == 0 {
             break;
@@ -1263,6 +1351,92 @@ mod tests {
         assert_eq!(error.said, "The download was stopped.");
         assert!(!dest.exists());
         assert!(part_path(&dest).exists(), "kept for the next attempt");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A server that takes the request, sends `first` bytes of `total` and then nothing, for ever.
+    fn serve_then_fall_silent(first: Option<usize>, total: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                // The whole request first: an answer that overtakes it is refused by the client.
+                let mut request = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while request.read_line(&mut line).unwrap_or(0) > 2 {
+                    line.clear();
+                }
+                if let Some(first) = first {
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n");
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&vec![7u8; first]);
+                    let _ = stream.flush();
+                }
+                // Held, so the connection is neither closed nor answered.
+                open.push(stream);
+            }
+        });
+        format!("http://{address}/model.gguf")
+    }
+
+    /// Stop has to hold on the connection a person most wants to leave: the one that has gone quiet.
+    #[test]
+    fn a_silent_connection_does_not_hold_up_a_cancelled_download() {
+        for (name, first) in [("quiet", Some(400_000)), ("unanswered", None)] {
+            let url = serve_then_fall_silent(first, 3_000_000);
+            let dir = scratch(&format!("cancel-{name}"));
+            let dest = dir.join("m.gguf");
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (done, finished) = std::sync::mpsc::channel();
+            let (flag, target) = (cancel.clone(), dest.clone());
+            std::thread::spawn(move || {
+                let _ = done.send(download_with_retries(
+                    &url,
+                    &target,
+                    3_000_000,
+                    &sha(b"x"),
+                    &flag,
+                    &mut |_| {},
+                    Persistence::PATIENT,
+                ));
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            cancel.store(true, Ordering::Relaxed);
+            let error = finished
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the download did not stop")
+                .unwrap_err();
+            assert_eq!(error.said, "The download was stopped.");
+            assert_eq!(bytes_on_disk(&dest), first.unwrap_or(0) as u64);
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_connection_that_goes_quiet_is_a_lost_connection() {
+        let url = serve_then_fall_silent(Some(100_000), 3_000_000);
+        let dir = scratch("stalled");
+        let dest = dir.join("m.gguf");
+        let (done, finished) = std::sync::mpsc::channel();
+        let target = dest.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(download_verified(
+                &url,
+                &target,
+                3_000_000,
+                &sha(b"x"),
+                &AtomicBool::new(false),
+                &mut |_| {},
+            ));
+        });
+        let error = finished
+            .recv_timeout(STALLED_AFTER + Duration::from_secs(5))
+            .expect("a silent connection was waited for without end")
+            .unwrap_err();
+        assert!(is_transient(&error), "{error:?}");
+        assert_eq!(bytes_on_disk(&dest), 100_000);
         let _ = fs::remove_dir_all(dir);
     }
 

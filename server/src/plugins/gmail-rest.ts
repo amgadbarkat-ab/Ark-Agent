@@ -14,6 +14,12 @@
  * WHAT COMES BACK IS TEXT. A message is its headers and its plain-text body (or the HTML body with the
  * markup taken out, when a message has no plain part). Attachments are named, never fetched.
  */
+import {
+  CODE_MAIL_HEADER,
+  CODE_MAIL_REFUSAL,
+  CODE_MAIL_SPARE,
+  isCodeMail,
+} from "../../../shared/code-mail";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   bodyFrom,
@@ -30,6 +36,13 @@ const PAGE_SIZE = 20;
 
 /** The headers a person reads a message by. */
 const SUMMARY_HEADERS = ["From", "To", "Subject", "Date"] as const;
+
+/** BlackArk's own email with a code for the person: never shown to a digital employee. */
+const codeMail = (message: Message) =>
+  isCodeMail({
+    subject: header(message, "Subject"),
+    header: header(message, CODE_MAIL_HEADER),
+  });
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -362,7 +375,7 @@ async function listing(
   query: Record<string, string | string[]>,
 ): Promise<McpCallResult> {
   const found = await request(connection, "/users/me/messages", {
-    maxResults: String(PAGE_SIZE),
+    maxResults: String(PAGE_SIZE + CODE_MAIL_SPARE),
     ...query,
   });
   if (!found.ok) return failure(found.message);
@@ -376,15 +389,19 @@ async function listing(
     ids.map((id) =>
       request(connection, `/users/me/messages/${encodeURIComponent(id)}`, {
         format: "metadata",
-        metadataHeaders: [...SUMMARY_HEADERS],
+        metadataHeaders: [...SUMMARY_HEADERS, CODE_MAIL_HEADER],
       }),
     ),
   );
-  const lines = messages.map((each, index) =>
-    each.ok
-      ? messageLine(each.body as Message)
-      : `- (message ${ids[index]} could not be read: ${each.message})`,
-  );
+  const lines = messages
+    .flatMap((each, index) =>
+      !each.ok
+        ? [`- (message ${ids[index]} could not be read: ${each.message})`]
+        : codeMail(each.body as Message)
+          ? []
+          : [messageLine(each.body as Message)],
+    )
+    .slice(0, PAGE_SIZE);
   return asResult(lines.join("\n"));
 }
 
@@ -420,6 +437,7 @@ export async function callTool(
     );
     if (!result.ok) return failure(result.message);
     const message = result.body as Message;
+    if (codeMail(message)) return failure(CODE_MAIL_REFUSAL);
     const lines = [
       `From: ${header(message, "From") ?? "(unknown)"}`,
       `To: ${header(message, "To") ?? "(unknown)"}`,

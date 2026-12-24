@@ -125,6 +125,11 @@ export const TABLES: Record<string, Covered> = {
   selfserve_pending: {
     internal: "Emailed codes waiting to be typed, for 15 minutes.",
   },
+  password_mails: {
+    page: "services",
+    manage: [],
+    note: "The emails with a code for a new password sent in the last 24 hours, in all and by customer. Read-only: the limits are blackark.uk's own.",
+  },
   support_requests: { page: "cases", manage: ["cases.write"] },
   support_unverified: { page: "cases", manage: ["cases.write"] },
   support_reply_reads: {
@@ -243,6 +248,11 @@ export const ENDPOINTS: Record<string, Covered> = {
   mail: {
     internal:
       "Sends the check-in Worker's emails (trial codes, low balance) from one.com.",
+  },
+  password: {
+    page: "services",
+    manage: [],
+    note: "Emails a person the code to set a new password (v0.1.80): how many a day is shown. The code is made and checked on the customer's own computer.",
   },
   phone: {
     page: "numbers",

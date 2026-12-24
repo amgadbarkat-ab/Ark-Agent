@@ -99,6 +99,8 @@ function serve(options: {
   coworkers?: Array<{ id: string; name: string }>;
   choices?: Array<{ botId: string; connectionId: string }>;
   puts?: Array<{ url: string; body: unknown }>;
+  /** Every connection that was tested: which address, by path and body. */
+  probes?: Array<{ url: string; body: unknown }>;
   /** What answered on this computer. Absent means nothing did. */
   running?: Array<{ providerId: string; models?: string[] }>;
 }) {
@@ -106,6 +108,13 @@ function serve(options: {
     const url = String(input);
     if (url.endsWith("/api/agents")) {
       return Response.json({ agents: options.coworkers ?? [] });
+    }
+    if (url.endsWith("/probe")) {
+      options.probes?.push({
+        url,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return Response.json({ ok: true, models: ["m"] });
     }
     if (url.includes("/api/models/bots")) {
       if (init?.method === "PUT") {
@@ -223,6 +232,78 @@ test("Add model opens the form once the providers have loaded", async () => {
   await userEvent.setup({ document }).click(add);
   expect(await screen.findByText(/Test connection/, {}, SLOW)).toBeTruthy();
 });
+
+test("Test never says a changed address works by testing the old one", async () => {
+  const probes: Array<{ url: string; body: unknown }> = [];
+  const custom: ModelProvider = {
+    ...ollama,
+    id: "custom",
+    name: "My own server",
+    tier: "custom",
+  };
+  const own = connection({
+    id: "own",
+    providerId: "custom",
+    label: "My server",
+    baseUrl: "https://one.example/v1",
+  });
+  serve({
+    providers: catalogue([custom]),
+    connections: [
+      own,
+      { ...own, id: "keyless", label: "No key", hasKey: false },
+    ],
+    probes,
+  });
+  const screen = renderModels();
+  const user = userEvent.setup({ document });
+  const press = () =>
+    user.click(screen.getByRole("button", { name: "Test connection" }));
+  const move = async (to: string) => {
+    await user.clear(screen.getByLabelText("Address"));
+    await user.type(screen.getByLabelText("Address"), to);
+  };
+
+  await user.click(await screen.findByText("My server", {}, SLOW));
+  await screen.findByText("Test connection", {}, SLOW);
+  // As saved, it is tested with the key the server holds.
+  await press();
+  await waitFor(() =>
+    expect(probes).toEqual([
+      { url: "/api/models/connections/own/probe", body: null },
+    ]),
+  );
+  // Moved, that key does not go along, and testing the old address would say nothing about this one.
+  await move("https://two.example/v1");
+  await press();
+  expect(
+    await screen.findByText(
+      "You changed the address. Enter the key to test it.",
+    ),
+  ).toBeTruthy();
+  expect(probes).toHaveLength(1);
+  // With its key, the new address is what is tested.
+  await user.type(screen.getByLabelText(/API key/), "new-key");
+  await press();
+  await waitFor(() => expect(probes).toHaveLength(2));
+  expect(probes[1]?.body).toEqual({
+    providerId: "custom",
+    baseUrl: "https://two.example/v1",
+    apiKey: "new-key",
+  });
+  await user.keyboard("{Escape}");
+
+  // Where no key is saved there is none to ask for: the typed address is tested as it is.
+  await user.click(await screen.findByText("No key", {}, SLOW));
+  await screen.findByText("Test connection", {}, SLOW);
+  await move("https://three.example/v1");
+  await press();
+  await waitFor(() => expect(probes).toHaveLength(3));
+  expect(probes[2]?.body).toEqual({
+    providerId: "custom",
+    baseUrl: "https://three.example/v1",
+  });
+}, 20_000);
 
 test("a coworker can be pointed at another model, once there is more than one to choose from", async () => {
   const puts: Array<{ url: string; body: unknown }> = [];

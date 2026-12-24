@@ -13,7 +13,12 @@ import {
   NotificationSettings,
   testOutcome,
 } from "@/components/settings/notifications";
-import { applicationServerKey, supportFrom } from "@/lib/push/device";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  applicationServerKey,
+  closeRequestNotifications,
+  supportFrom,
+} from "@/lib/push/device";
 import { queryClient } from "@/query-client";
 
 /**
@@ -150,6 +155,8 @@ type World = {
   subscribed: boolean;
   unsubscribed: number;
   asked: number;
+  /** What this browser noted for its worker. */
+  noted: Set<string>;
 };
 
 /**
@@ -166,13 +173,21 @@ function installWorld(options: {
   /** The browser's push service cannot be reached, so subscribing throws. */
   subscribeFails?: boolean;
   testResult?: { sent: number; removed: number; failed: number };
+  /** Whether the server says this device shows what is asked. */
+  showDetails?: boolean;
+  /** Notifications on this device now. */
+  up?: { tag: string; data?: { at?: number }; close: () => void }[];
+  /** The server cannot be reached. */
+  offline?: boolean;
 }): World {
   const world: World = {
     calls: [],
     subscribed: options.subscribed ?? false,
     unsubscribed: 0,
     asked: 0,
+    noted: new Set(),
   };
+  let showDetails = options.showDetails ?? false;
   const subscription = {
     endpoint: ENDPOINT,
     toJSON: () => ({ endpoint: ENDPOINT, keys: KEYS }),
@@ -183,6 +198,7 @@ function installWorld(options: {
     },
   };
   const registration = {
+    getNotifications: async () => options.up ?? [],
     pushManager: {
       getSubscription: async () => (world.subscribed ? subscription : null),
       subscribe: async () => {
@@ -194,6 +210,18 @@ function installWorld(options: {
       },
     },
   };
+  const noted = world.noted;
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      open: async () => ({
+        put: async (key: string) => void noted.add(key),
+        match: async (key: string) =>
+          noted.has(key) ? new Response("1") : undefined,
+        delete: async (key: string) => noted.delete(key),
+      }),
+    },
+  });
   const define = (target: object, name: string, value: unknown) =>
     Object.defineProperty(target, name, { value, configurable: true });
 
@@ -225,6 +253,7 @@ function installWorld(options: {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     world.calls.push({ method, path, body });
+    if (options.offline) throw new TypeError("offline");
     if (path === "/api/push" && method === "GET") {
       return Response.json(options.status);
     }
@@ -236,6 +265,11 @@ function installWorld(options: {
     if (path === "/api/push/subscription" && method === "DELETE") {
       return Response.json({ ok: true });
     }
+    if (path === "/api/push/subscription/details") {
+      if (method === "PATCH") showDetails = body.showDetails;
+      return Response.json({ showDetails });
+    }
+    if (path === "/api/auth/sign-out") return Response.json({});
     if (path === "/api/push/test" && method === "POST") {
       return Response.json(
         options.testResult ?? { sent: 1, removed: 0, failed: 0 },
@@ -255,6 +289,10 @@ function renderSettings() {
   );
 }
 
+const THIS_DEVICE = { name: "Notify this device" };
+const DETAILS = {
+  name: "Show what is asked, and answer from the notification",
+};
 const ON = { enabled: true, publicKey: "AQIDBAUGBwgJCg", devices: 0 };
 
 test("says an administrator has to switch notifications on, and offers no switch, where the server cannot send", async () => {
@@ -285,7 +323,7 @@ test("says a blocked site has to be allowed in the browser, and offers no switch
 test("switching on asks permission, subscribes, and sends the server only the subscription", async () => {
   const world = installWorld({ status: ON });
   const screen = renderSettings();
-  const toggle = await screen.findByRole("switch", {}, SLOW);
+  const toggle = await screen.findByRole("switch", THIS_DEVICE, SLOW);
   expect(toggle.getAttribute("aria-checked")).toBe("false");
 
   fireEvent.click(toggle);
@@ -304,9 +342,11 @@ test("switching on asks permission, subscribes, and sends the server only the su
   expect(put?.body).toEqual({ endpoint: ENDPOINT, keys: KEYS });
   // The row now says it is on, and the test row appears.
   await screen.findByText("Send a test", {}, SLOW);
-  expect((await screen.findByRole("switch")).getAttribute("aria-checked")).toBe(
-    "true",
-  );
+  expect(
+    (await screen.findByRole("switch", THIS_DEVICE)).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("true");
 });
 
 test("a server that refuses the subscription leaves this browser unsubscribed and says why", async () => {
@@ -315,7 +355,7 @@ test("a server that refuses the subscription leaves this browser unsubscribed an
     refuse: "That address is not one this server sends notifications to.",
   });
   const screen = renderSettings();
-  fireEvent.click(await screen.findByRole("switch", {}, SLOW));
+  fireEvent.click(await screen.findByRole("switch", THIS_DEVICE, SLOW));
 
   await screen.findByText(
     /not one this server sends notifications to/,
@@ -324,15 +364,17 @@ test("a server that refuses the subscription leaves this browser unsubscribed an
   );
   expect(world.unsubscribed).toBe(1);
   expect(world.subscribed).toBe(false);
-  expect((await screen.findByRole("switch")).getAttribute("aria-checked")).toBe(
-    "false",
-  );
+  expect(
+    (await screen.findByRole("switch", THIS_DEVICE)).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("false");
 });
 
 test("a person who says no to the browser's prompt is told, and nothing is sent", async () => {
   const world = installWorld({ status: ON, grant: "denied" });
   const screen = renderSettings();
-  fireEvent.click(await screen.findByRole("switch", {}, SLOW));
+  fireEvent.click(await screen.findByRole("switch", THIS_DEVICE, SLOW));
 
   await screen.findByText(/blocked for this site/, {}, SLOW);
   expect(world.calls.some((c) => c.method === "PUT")).toBe(false);
@@ -341,7 +383,7 @@ test("a person who says no to the browser's prompt is told, and nothing is sent"
 test("switching off tells the server which device, then lets go of the subscription", async () => {
   const world = installWorld({ status: ON, subscribed: true });
   const screen = renderSettings();
-  const toggle = await screen.findByRole("switch", {}, SLOW);
+  const toggle = await screen.findByRole("switch", THIS_DEVICE, SLOW);
   await waitFor(
     () => expect(toggle.getAttribute("aria-checked")).toBe("true"),
     SLOW,
@@ -354,9 +396,9 @@ test("switching off tells the server which device, then lets go of the subscript
   expect(removal?.body).toEqual({ endpoint: ENDPOINT });
   await waitFor(
     () =>
-      expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe(
-        "false",
-      ),
+      expect(
+        screen.getByRole("switch", THIS_DEVICE).getAttribute("aria-checked"),
+      ).toBe("false"),
     SLOW,
   );
   expect(screen.queryByText("Send a test") === null).toBe(true);
@@ -379,7 +421,7 @@ test("a test says whether it was sent", async () => {
 test("a browser that cannot reach its notification service says so in plain words", async () => {
   const world = installWorld({ status: ON, subscribeFails: true });
   const screen = renderSettings();
-  fireEvent.click(await screen.findByRole("switch", {}, SLOW));
+  fireEvent.click(await screen.findByRole("switch", THIS_DEVICE, SLOW));
 
   await screen.findByText(
     /could not register with its notification service/,
@@ -389,7 +431,153 @@ test("a browser that cannot reach its notification service says so in plain word
   // The browser's own wording is not shown, and the server was never asked to remember anything.
   expect(screen.queryByText(/Registration failed/) === null).toBe(true);
   expect(world.calls.some((c) => c.method === "PUT")).toBe(false);
-  expect((await screen.findByRole("switch")).getAttribute("aria-checked")).toBe(
-    "false",
+  expect(
+    (await screen.findByRole("switch", THIS_DEVICE)).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("false");
+});
+
+test("a device does not show what is asked until it is switched on there, and says who could read it", async () => {
+  const world = installWorld({ status: ON, subscribed: true });
+  const screen = renderSettings();
+  const toggle = await screen.findByRole("switch", DETAILS, SLOW);
+  await waitFor(
+    () => expect(toggle.getAttribute("aria-disabled")).not.toBe("true"),
+    SLOW,
   );
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  // Read before it is switched on, not after.
+  await screen.findByText(/Anyone who can see or hold this device/, {}, SLOW);
+
+  fireEvent.click(toggle);
+
+  await waitFor(
+    () =>
+      expect(
+        screen.getByRole("switch", DETAILS).getAttribute("aria-checked"),
+      ).toBe("true"),
+    SLOW,
+  );
+  expect(world.calls.find((c) => c.method === "PATCH")).toEqual({
+    method: "PATCH",
+    path: "/api/push/subscription/details",
+    body: { endpoint: ENDPOINT, showDetails: true },
+  });
+  // The device's address is a credential, so it is never in an address a log would keep.
+  expect(world.calls.some((c) => c.path.includes("fcm"))).toBe(false);
+});
+
+test("a device that is not notified is not asked about it", async () => {
+  const world = installWorld({ status: ON });
+  const screen = renderSettings();
+  await screen.findByRole("switch", THIS_DEVICE, SLOW);
+  expect(screen.queryByRole("switch", DETAILS) === null).toBe(true);
+  expect(world.calls.some((c) => c.path.endsWith("/details"))).toBe(false);
+});
+
+/** Notifications on the device, and which of them were closed. */
+function onDevice(...given: [tag: string, at?: number][]) {
+  const closed: string[] = [];
+  const up = given.map(([tag, at]) => ({
+    tag,
+    data: at === undefined ? {} : { at },
+    close: () => closed.push(tag),
+  }));
+  return { up, closed };
+}
+
+test("signing out stops this device saying what is asked, first, and takes down what it says", async () => {
+  const { up, closed } = onDevice(["request-1", 1], ["routine-1"]);
+  const world = installWorld({
+    status: ON,
+    subscribed: true,
+    showDetails: true,
+    up,
+  });
+  const signOut = signOutMutationOptions(queryClient).mutationFn;
+  await signOut?.(undefined as never, undefined as never);
+  expect(world.calls).toEqual([
+    {
+      method: "PATCH",
+      path: "/api/push/subscription/details",
+      body: { endpoint: ENDPOINT, showDetails: false },
+    },
+    { method: "POST", path: "/api/auth/sign-out", body: undefined },
+  ]);
+  expect(closed).toEqual(["request-1"]);
+  // Still told that something happened, as before.
+  expect(world.subscribed).toBe(true);
+});
+
+test("signing out while offline still stops this device saying what is asked", async () => {
+  const { up, closed } = onDevice(["request-1", 1]);
+  const world = installWorld({
+    status: ON,
+    subscribed: true,
+    showDetails: true,
+    up,
+    offline: true,
+  });
+  const signOut = signOutMutationOptions(queryClient).mutationFn;
+  await expect(
+    signOut?.(undefined as never, undefined as never),
+  ).rejects.toThrow();
+  expect(closed).toEqual(["request-1"]);
+  expect([...world.noted]).toEqual(["/__ark/hide-requests"]);
+});
+
+test("a device that signed out says it is off, whatever the server has, until it is switched on again", async () => {
+  const world = installWorld({
+    status: ON,
+    subscribed: true,
+    showDetails: true,
+  });
+  world.noted.add("/__ark/hide-requests");
+  const screen = renderSettings();
+  const toggle = await screen.findByRole("switch", DETAILS, SLOW);
+  await waitFor(
+    () => expect(toggle.getAttribute("aria-disabled")).not.toBe("true"),
+    SLOW,
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(toggle);
+  await waitFor(
+    () =>
+      expect(
+        screen.getByRole("switch", DETAILS).getAttribute("aria-checked"),
+      ).toBe("true"),
+    SLOW,
+  );
+  expect(world.noted.size).toBe(0);
+});
+
+test("signing out works where there are no notifications at all", async () => {
+  const world = installWorld({ status: ON });
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: undefined,
+    configurable: true,
+  });
+  const signOut = signOutMutationOptions(queryClient).mutationFn;
+  await signOut?.(undefined as never, undefined as never);
+  expect(world.calls.map((c) => c.path)).toEqual(["/api/auth/sign-out"]);
+});
+
+test("only notifications of requests that no longer wait are taken down, never one the list has not heard of", async () => {
+  const now = 1_000_000;
+  const { up, closed } = onDevice(
+    ["request-waiting", now - 60_000],
+    ["request-over", now - 60_000],
+    ["request-just-came", now + 10],
+    ["request-answered-here"],
+    ["routine-1", now - 60_000],
+  );
+  installWorld({ status: ON, subscribed: true, up });
+  await closeRequestNotifications({
+    waiting: new Set(["waiting"]),
+    asOf: now,
+  });
+  expect(closed).toEqual(["request-over"]);
+  await closeRequestNotifications({ decided: "waiting" });
+  expect(closed).toEqual(["request-over", "request-waiting"]);
 });

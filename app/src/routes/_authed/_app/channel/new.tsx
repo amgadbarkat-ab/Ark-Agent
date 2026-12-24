@@ -17,7 +17,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
-import { defaultAgentProfile } from "@/lib/agents/default-agent";
+import { untaggedRecipient } from "@/lib/agents/default-agent";
 import {
   type AgentProfile,
   agentListQueryOptions,
@@ -70,7 +70,7 @@ function RouteComponent() {
   const chosen =
     listed ??
     (fetched?.id === agent ? fetched : undefined) ??
-    (agent ? undefined : defaultAgentProfile(profiles));
+    (agent ? undefined : untaggedRecipient(profiles));
   const needsUrlAgentDetail =
     Boolean(agent) && profiles !== undefined && !listed;
   const waitingForUrlAgent =
@@ -181,7 +181,7 @@ function RouteComponent() {
           try {
             // Recorded, then started: a coworker picked here is as much a choice as an `@` on the
             // home screen, and the trail has to say so for both.
-            await startChosen(addressed.id, draft.text);
+            await startChosen(addressed.id, draft);
           } catch (caught) {
             // Preserve the unsent draft when channel creation fails.
             setSent(null);

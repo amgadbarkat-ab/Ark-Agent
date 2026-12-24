@@ -1,6 +1,6 @@
-import { authClient } from "./client";
 import { queryOptions } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
+import { authClient } from "./client";
 
 /**
  * Where this person is in first-run onboarding.

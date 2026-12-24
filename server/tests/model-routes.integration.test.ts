@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { translateSentence } from "../../shared/i18n/translate";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema";
@@ -307,6 +308,56 @@ describe("changing and removing", () => {
     });
     expect(rekeyed.status).toBe(200);
     expect(await rekeyed.text()).not.toContain("sk-ant-2");
+  });
+
+  test("another server is not sent the saved key: it has to be entered again", async () => {
+    const ann = await person();
+    const app = appFor(ann);
+    const { id } = await saved(app, {
+      providerId: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "first-key",
+    });
+    const patch = (body: unknown) =>
+      call(app, "PATCH", `/connections/${id}`, body);
+    trail.length = 0;
+    // Another name, another port, and the same server without its encryption or with it.
+    for (const baseUrl of [
+      "http://127.0.0.2:9/v1",
+      "http://127.0.0.1:10/v1",
+      "https://127.0.0.1:9/v1",
+    ]) {
+      const refused = await patch({ baseUrl, label: "Moved" });
+      expect(refused.status).toBe(400);
+      const { error } = await refused.json();
+      expect(error).toContain("Enter the key again");
+      expect(translateSentence("el", error)).toContain("ξανά το κλειδί");
+    }
+    // Nothing of the refused change was kept, and nothing was recorded as changed.
+    expect(await store.open(ann, id)).toMatchObject({
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "first-key",
+    });
+    expect((await store.get(ann, id))?.label).not.toBe("Moved");
+    expect(trail).toEqual([]);
+
+    // Another path on the same server is the same place.
+    expect((await patch({ baseUrl: "http://127.0.0.1:9/v2" })).status).toBe(
+      200,
+    );
+    // With its key, or with none, it moves.
+    expect(
+      (await patch({ baseUrl: "http://127.0.0.2:9/v1", apiKey: "second-key" }))
+        .status,
+    ).toBe(200);
+    expect(await store.open(ann, id)).toMatchObject({ apiKey: "second-key" });
+    expect(
+      (await patch({ baseUrl: "http://127.0.0.3:9/v1", apiKey: "" })).status,
+    ).toBe(200);
+    // Where no key is saved there is none to protect.
+    expect((await patch({ baseUrl: "http://127.0.0.4:9/v1" })).status).toBe(
+      200,
+    );
   });
 
   test("a key a provider does not need can be removed", async () => {

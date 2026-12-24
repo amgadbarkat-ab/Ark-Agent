@@ -167,6 +167,22 @@ describe("test cases in the trial profile", () => {
   });
 });
 
+test("the held-out office cases are a valid profile", () => {
+  const raw = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "../docs/trials/eval-cases-office-heldout.json"),
+      "utf8",
+    ),
+  );
+  const profile = readProfile({ ...raw, issuedAt: "2026-12-23T09:00:00Z" });
+  expect(
+    profile.roster.map((entry) => [entry.key, entry.tests?.length]),
+  ).toEqual([
+    ["assistant-lookups", 8],
+    ["assistant-care", 7],
+  ]);
+});
+
 describe("a proposed change", () => {
   const profile = readProfile(draft(fiveCases));
   const change = {

@@ -2926,6 +2926,43 @@ pub fn service_log(engine: &Address, root: &Path, service: &str, lines: u16) -> 
         .unwrap_or_default()
 }
 
+/// The service that puts the database's text indexes right before anything else opens it. Compose
+/// runs it, because the hub and the migrations depend on it; see `docker-compose.yml`.
+const DATABASE_CHECK: &str = "database-check";
+
+const DATABASE_CHECK_DUPLICATES: &str = "Two entries in the database hold a value only one may have, so a search can miss one of them. Nothing was deleted and ArkAgent works as usual. Contact support to put it right.";
+const DATABASE_CHECK_UNFINISHED: &str = "The database's search order could not be checked to the end. Nothing was lost, and ArkAgent tries again at the next start.";
+
+/// What the last start's database check could not do, in words for the person, or None. It never
+/// stops a start, so this is the only place they would hear of it.
+pub fn database_check_problem(engine: &Address, root: &Path) -> Option<&'static str> {
+    database_check_left(&service_log(engine, root, DATABASE_CHECK, 200))
+}
+
+/// Pure, because the lines are `server/scripts/check-text-indexes.ts`'s contract. The container keeps
+/// what earlier starts said, so only what follows the last summary (`milliseconds`) counts.
+fn database_check_left(log: &str) -> Option<&'static str> {
+    let mut left = None;
+    for line in log.lines() {
+        let Some(said) = line
+            .find('{')
+            .and_then(|at| serde_json::from_str::<serde_json::Value>(&line[at..]).ok())
+        else {
+            continue;
+        };
+        if said.get("milliseconds").is_some() {
+            left = None;
+            continue;
+        }
+        match said["reason"].as_str() {
+            Some("duplicates") => left = Some(DATABASE_CHECK_DUPLICATES),
+            Some(_) => left = left.or(Some(DATABASE_CHECK_UNFINISHED)),
+            None => {}
+        }
+    }
+    left
+}
+
 /// Which Compose services are not running, and the last thing each said.
 ///
 /// `compose up` succeeds once it has asked for everything; a service that then exits is not its
@@ -3035,8 +3072,8 @@ pub fn services_that_exited_among(
         if !state.trim().eq_ignore_ascii_case("exited") {
             continue;
         }
-        // `migrate` is meant to exit: it is run to completion, not raised.
-        if service == "migrate" {
+        // Both are meant to exit: they run to completion, before anything else opens the database.
+        if service == "migrate" || service == DATABASE_CHECK {
             continue;
         }
         if requested_services.is_some_and(|requested| !requested.contains(service)) {
@@ -5513,7 +5550,7 @@ fn main() {
             print!("agent-computer\t \n");
         }
         ("mixed", args) if args.starts_with("compose ps ") => {
-            print!("agent-computer\tUp\nmigrate\tExited\nserver\tExited\n");
+            print!("agent-computer\tUp\ndatabase-check\tExited\nmigrate\tExited\nserver\tExited\n");
         }
         ("mixed", args) if args == "compose logs --tail 20 server" => {
             print!("line one\nlast reason\n");
@@ -7957,6 +7994,31 @@ fn main() {
         assert_eq!(why.lines().count(), EXIT_REASON_LINES);
         assert!(why.ends_with("line 40"), "{why}");
         assert!(exit_reason(&"x".repeat(1000)).len() <= EXIT_REASON_WIDTH);
+    }
+
+    #[test]
+    fn the_database_check_is_told_only_when_its_last_run_left_something() {
+        let line = |rest: &str| {
+            format!("database-check-1  | {{\"type\":\"database-text-indexes\",{rest}}}\n")
+        };
+        let done = line(r#""status":"rebuilt","rebuilt":108,"milliseconds":3712"#);
+        let ok = line(r#""status":"ok","rebuilt":0,"milliseconds":96"#);
+        let left = line(r#""status":"attention","rebuilt":3,"milliseconds":9"#);
+        let twice = line(r#""status":"attention","reason":"duplicates","message":"m""#);
+        let unfinished = line(r#""status":"attention","reason":"unfinished","message":"m""#);
+
+        assert_eq!(database_check_left(""), None);
+        assert_eq!(database_check_left(&done), None);
+        // The container keeps what earlier starts said; only the last one counts.
+        assert_eq!(database_check_left(&format!("{left}{twice}{ok}")), None);
+        assert_eq!(
+            database_check_left(&format!("{ok}{left}{unfinished}")),
+            Some(DATABASE_CHECK_UNFINISHED)
+        );
+        assert_eq!(
+            database_check_left(&format!("{left}{unfinished}{twice}")),
+            Some(DATABASE_CHECK_DUPLICATES)
+        );
     }
 
     #[test]

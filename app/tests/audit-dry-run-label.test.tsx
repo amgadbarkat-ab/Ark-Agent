@@ -133,3 +133,62 @@ test("an enforced refusal has no dry-run line", async () => {
   );
   expect(row.queryByText(DRY_RUN_LINE)).toBeNull();
 });
+
+test("a page that was not opened because it is private is Blocked, with the host and why", async () => {
+  const row = await renderAuditRow(
+    event("computer.navigation_refused", {
+      action: "computer_click",
+      host: "192.168.1.1",
+      reason: "Private network address.",
+      attempt: "attempt-1",
+    }),
+  );
+  expect(row.queryByText("Blocked")).not.toBeNull();
+  expect(row.queryByText("192.168.1.1")).not.toBeNull();
+  expect(row.queryByText("Private network address.")).not.toBeNull();
+});
+
+test("a configuration row says which setting changed", async () => {
+  const row = await renderAuditRow({
+    ...event("configuration.changed", {
+      change: "tool_call_outcome_set",
+      outcome: "ask",
+    }),
+    targetType: "mcp_tool",
+    targetId: "google-drive/search_files",
+  });
+  expect(row.queryByText("Configuration changed")).not.toBeNull();
+  expect(row.queryByText("Tool: what happens when it is used")).not.toBeNull();
+  expect(row.queryByText("asks a person first")).not.toBeNull();
+});
+
+test("a digital employee using a folder says so, and whether it was refused", async () => {
+  const row = await renderAuditRow({
+    ...event("configuration.changed", {
+      change: "host_access_tool_call",
+      operation: "list_folders",
+      outcome: "refused",
+    }),
+    targetType: "host_access",
+    targetId: null,
+  });
+  expect(
+    row.queryByText("Folder on this computer: used by an employee"),
+  ).not.toBeNull();
+  expect(row.queryByText("list the folders: refused")).not.toBeNull();
+});
+
+test("a memory that was refused is Blocked's sibling, with the reason", async () => {
+  const row = await renderAuditRow({
+    ...event("memory.refused", {
+      tool: "memory_remember",
+      reason: "Only a digital employee's owner can give it memories.",
+    }),
+    targetType: "agent",
+    targetId: "bot-a",
+  });
+  expect(row.queryByText("Did not keep or change a memory")).not.toBeNull();
+  expect(
+    row.queryByText("Only a digital employee's owner can give it memories."),
+  ).not.toBeNull();
+});

@@ -1,10 +1,13 @@
 import type { VoiceTranscriptEntry } from "../../../shared/voice-session";
 import type { TitlerOptions } from "../channels/titler";
 import type { RuntimeModel } from "../copilot";
+import { askPersonalModel, type PersonalModel } from "../models/personal-text";
 import { anthropicMessagesUrl, chatCompletionsUrl } from "../routing/model";
 
 export type VoiceSummarizer = (
   transcript: readonly VoiceTranscriptEntry[],
+  /** Whose conversation it is and where, so it is read by the AI they chose. */
+  where?: { actorId: string; channelId: string },
 ) => Promise<string>;
 
 type VoiceSummarizerOptions = Omit<TitlerOptions, "model"> & {
@@ -20,14 +23,42 @@ function validatedSummary(answer: unknown): string {
   return answer.trim();
 }
 
+const asText = (transcript: readonly VoiceTranscriptEntry[]) =>
+  JSON.stringify(transcript.map(({ role, text }) => ({ role, text })));
+
+/** The same summary, asked of the AI the person chose for the employee they spoke with, or for all. */
+export function withPersonalSummarizer(
+  deployment: VoiceSummarizer,
+  personal: PersonalModel,
+  /** The digital employee of a conversation. */
+  employeeOf: (channelId: string) => Promise<string | undefined>,
+  timeoutMs = 20_000,
+): VoiceSummarizer {
+  return async (transcript, where) => {
+    const agentId = where && (await employeeOf(where.channelId));
+    return validatedSummary(
+      await askPersonalModel({
+        personal,
+        who: {
+          ...(where ? { actorId: where.actorId } : {}),
+          ...(agentId ? { agentId } : {}),
+        },
+        deployment: () => deployment(transcript, where),
+        instruction: INSTRUCTION,
+        text: asText(transcript),
+        maxOutputTokens: 768,
+        timeoutMs,
+      }),
+    );
+  };
+}
+
 /** Uses the regular chat model; never consumes the independently configured voice credential. */
 export function createVoiceSummarizer(
   options: VoiceSummarizerOptions,
 ): VoiceSummarizer {
   return async (transcript) => {
-    const content = JSON.stringify(
-      transcript.map(({ role, text }) => ({ role, text })),
-    );
+    const content = asText(transcript);
     const apiKey = await options.resolveApiKey();
     if (!apiKey) throw new Error("Voice summary model is not configured.");
     const anthropic = options.model.provider === "anthropic";

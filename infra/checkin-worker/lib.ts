@@ -305,6 +305,30 @@ export async function paidOrRecent(
   return Boolean(paid);
 }
 
+/** ark_paid_now: a licence that runs now, the install's own (its proof, checked) or one on file. */
+export async function paidNow(
+  ctx: Ctx,
+  proof: unknown,
+  customerId: string,
+): Promise<boolean> {
+  if (isArray(proof) && proof.kind === "code") {
+    const data = decodePayload(field(proof, "payload"));
+    const end = proofEnd(proof);
+    if (data?.action === "license" && (end === null || end >= ctx.time()))
+      return true;
+  }
+  return Boolean(
+    await ctx.db.value(
+      "SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1",
+      customerId,
+      now(ctx),
+    ),
+  );
+}
+
+/** ARK_PASSWORD_MAILS_PER_DAY: the most emails with a password code in a day, to everybody together. */
+export const PASSWORD_MAILS_PER_DAY = 500;
+
 /** ark_request_allowed: a per-hour limit by install id and by keyed address. */
 export async function requestAllowed(
   ctx: Ctx,

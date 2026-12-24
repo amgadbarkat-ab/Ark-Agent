@@ -82,3 +82,26 @@ test("failed visits stay inspectable and unsafe or streaming URLs never become l
       .failed,
   ).toBe(true);
 });
+
+test("a click that led to a private address says it was blocked, and a page that is not opened is not called opened", () => {
+  const click = browserStepDetails(
+    step(
+      "click",
+      "computer_click",
+      '{"ok":true,"url":"","blocked":"blocked: private network address (192.168.1.1). Nothing was opened there."}',
+    ),
+  );
+  expect(click.failed).toBe(true);
+  expect(click.reason).toBe("Blocked: private network address.");
+
+  const visit = browserStepDetails(
+    step(
+      "visit",
+      "computer_navigate",
+      '{"ok":false,"refused":true,"reason":"blocked: private network address (192.168.1.1). Nothing was opened there."}',
+    ),
+  );
+  expect(visit.label).toBe("Tried to open page");
+  expect(visit.reason).toBe("Blocked: private network address.");
+  expect(visit.visited).toBe(false);
+});

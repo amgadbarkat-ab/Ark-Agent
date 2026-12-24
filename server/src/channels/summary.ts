@@ -211,6 +211,20 @@ export async function summariseClaimedChannels(
  */
 type Attempt = "written" | "not yet" | "nothing to name it with";
 
+/** The first digital employee in a conversation: whose AI its words go to. */
+export async function firstEmployeeOf(
+  database: Database,
+  channelId: string,
+): Promise<string | undefined> {
+  const [first] = await database
+    .select({ agentId: channelAgents.agentId })
+    .from(channelAgents)
+    .where(eq(channelAgents.channelId, channelId))
+    .orderBy(asc(channelAgents.position), asc(channelAgents.agentId))
+    .limit(1);
+  return first?.agentId;
+}
+
 async function summariseOne(
   options: ChannelSummaryOptions,
   channelId: string,
@@ -247,15 +261,10 @@ async function summariseOne(
   const excerpt = await openingOf(options.transcript, owner);
   if (!excerpt) return "not yet";
 
-  const [employee] = await options.database
-    .select({ agentId: channelAgents.agentId })
-    .from(channelAgents)
-    .where(eq(channelAgents.channelId, channelId))
-    .orderBy(asc(channelAgents.position), asc(channelAgents.agentId))
-    .limit(1);
+  const employee = await firstEmployeeOf(options.database, channelId);
 
   // Final, unlike the two above: no key or nothing usable does not change a minute later.
-  const answer = await options.title(excerpt, owner.userId, employee?.agentId);
+  const answer = await options.title(excerpt, owner.userId, employee);
   if (!answer) return "nothing to name it with";
 
   const title = oneLine(
@@ -270,7 +279,14 @@ async function summariseOne(
       const applied = await transaction
         .update(channels)
         .set({ summary: title, summaryAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(channels.id, channelId), isNull(channels.summary)))
+        .where(
+          and(
+            eq(channels.id, channelId),
+            isNull(channels.summary),
+            // Deleted while the title was being written: it is not given one again.
+            isNull(channels.deletedAt),
+          ),
+        )
         .returning({ id: channels.id });
       // Somebody else named it between the claim and this write. Their title stands, and this work
       // is done rather than still owed.

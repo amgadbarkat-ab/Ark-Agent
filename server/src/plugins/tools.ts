@@ -2,6 +2,7 @@ import { z } from "zod";
 import { outsideText, withoutOutsideNote } from "../../../shared/outside-text";
 import type { RunLimits } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
+import { SAME_ERROR_LIMIT, timesInARow } from "./repeated-errors";
 import type { SelectableSkill } from "./selection";
 import {
   isDeploymentFault,
@@ -52,8 +53,18 @@ export const REFUSAL_MARKER = "Refused.";
  * text, and neither framework Bot words an `isError` answer on its way through. Which door a Bot
  * arrives at is a deployment topology decision, not a decision about what its model is told.
  */
-export function vendorAnswer(result: { text: string; isError: boolean }) {
+export function vendorAnswer(
+  result: { text: string; isError: boolean },
+  /** The call it answers. With a run, an error that keeps coming back in it is told to stop. */
+  call?: { runId?: string; botId: string; ref: string },
+) {
+  const times = call?.runId
+    ? timesInARow({ ...call, runId: call.runId }, result)
+    : 0;
   if (!result.isError) return result.text;
+  if (times >= SAME_ERROR_LIMIT) {
+    return `This tool has now given the same error ${times} times in a row. Do not call it again for this answer: say plainly what you could not check, and go on without it.`;
+  }
   // The note on outside text stays first, where the chat takes it off again.
   const theirs = withoutOutsideNote(result.text);
   const said = `The vendor reported an error: ${theirs}`;
@@ -241,7 +252,11 @@ export async function grantedTools(options: {
           actorId,
           ...(initiator ? { initiator } : {}),
         });
-        return vendorAnswer(result);
+        return vendorAnswer(result, {
+          botId,
+          ref: tool.ref,
+          ...(run?.runId ? { runId: run.runId } : {}),
+        });
       } catch (error) {
         if (error instanceof PluginRefusedError) {
           return `${REFUSAL_MARKER} ${error.message}`;
@@ -298,5 +313,6 @@ export async function grantedSkills(options: {
     title: skill.title,
     summary: skill.summary,
     tools: skill.tools,
+    instructions: skill.instructions,
   }));
 }

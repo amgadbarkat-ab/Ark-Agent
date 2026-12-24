@@ -145,6 +145,30 @@ describe("Overview", () => {
     );
   });
 
+  test("shows how many emails with a password code went out in a day, in all and by customer", async () => {
+    const { t, browser } = await signedIn();
+    // An older blackark.uk does not say.
+    expect((await browser.get("/services")).text).toContain(
+      "blackark.uk does not send this count yet.",
+    );
+    t.sources.passwordMails = {
+      sent: 7,
+      limit: 500,
+      customers: [
+        { customerId: "demo-shop", sent: 5 },
+        { customerId: "not-seen-yet", sent: 2 },
+      ],
+    };
+    await t.refresh();
+    const page = (await browser.get("/services")).text
+      .split("Emails with a code for a new password")
+      .at(-1) as string;
+    expect(page).toContain("Sent: 7 of at most 500.");
+    expect(row(page, "demo-shop")).toContain("5");
+    expect(page).toContain('<a href="/customers/demo-shop">');
+    expect(row(page, "not-seen-yet")).toContain("2");
+  });
+
   test("warns when the export itself was made more than a day ago", async () => {
     const { t, browser } = await signedIn();
     t.sources.exportAgeMs = 2 * 86_400_000;

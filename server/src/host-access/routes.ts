@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import type { ConfigurationChange } from "../../../shared/configuration-changes";
 import { sameToken } from "../agents/callback-token";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import { type AuditStore, recordAuditEvent } from "../audit";
@@ -26,7 +27,7 @@ async function audit(
   input: {
     actorUserId?: string;
     targetId?: string;
-    change: string;
+    change: ConfigurationChange;
     botId?: string;
   },
 ) {

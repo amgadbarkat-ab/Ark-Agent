@@ -261,7 +261,7 @@ function stringArg(
 /** The target channel as something a person would recognise. A broken one is named as broken. */
 function channelOf(summary: RoutineSummary): string {
   if (summary.channelDeleted) {
-    return `${summary.channelName ?? "a channel"} (which no longer exists, so it cannot post)`;
+    return `${summary.channelName ?? "a channel"} (which was deleted, so this routine cannot run; if the person wants it in this conversation, call update_routine with channelId set to "this conversation")`;
   }
   return summary.channelName ?? summary.channelId;
 }

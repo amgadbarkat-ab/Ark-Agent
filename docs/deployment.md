@@ -67,9 +67,11 @@ exactly as the server does: give it the same env file and add those two. Until s
 routine is stored, its next run time is computed, the Routines page shows it, and it never fires.
 See [routines.md](routines.md).
 
-**The staged-attachment sweep.** Same shape as the routines schedule, with a consequence worth
-stating on its own: a file dropped into the composer is stored before it is sent, and nothing in
-this image reclaims the ones that never were. The sweep is `bun scripts/cull-staged-attachments.ts`
+**The staged-attachment sweep.** A file dropped into the composer is stored before it is sent, and
+the ones that never were have to be reclaimed. Outside Kubernetes the server does it itself, every 15
+minutes, for unsent files older than 24 hours (`server/src/channels/staged-cleanup.ts`); nothing has to
+be set up. It keeps any file it is not sure about: one uploaded before this was added, and one whose
+conversation had a message or another change after it. In a cluster the chart's job does it. The sweep is `bun scripts/cull-staged-attachments.ts`
 from `/app/server`, one pass then exit, which the Helm chart runs hourly and which deletes unsent
 attachments older than 24 hours — the window is the script's one positional argument, so
 `bun scripts/cull-staged-attachments.ts 72` keeps them for three days, and a fraction is a fraction
@@ -78,7 +80,7 @@ this image is configured with — so unlike the routines sweep above, an externa
 with one variable set. A second container of this image still needs `--entrypoint sh`, for the
 reason under [Migrations](#migrations).
 
-Until something does, abandoned uploads accumulate in `attachments` up to a ceiling that is one
+If it never runs, abandoned uploads accumulate in `attachments` up to a ceiling that is one
 person's: **32 unsent files each**, counted across every channel and every composer session at once
 and refused at the upload endpoint. A file is at most 8 MiB, so that is 256 MiB of staged blobs per
 person who uploads, and that is the number to size storage against. It is **not** the eight files

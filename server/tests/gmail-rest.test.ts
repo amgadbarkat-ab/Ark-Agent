@@ -174,7 +174,7 @@ describe("searching and listing", () => {
     expect(seen[0]?.url.searchParams.get("q")).toBe(
       "from:anna@example.com newer_than:7d",
     );
-    expect(seen[0]?.url.searchParams.get("maxResults")).toBe("20");
+    expect(seen[0]?.url.searchParams.get("maxResults")).toBe("30");
     expect(
       seen.every((each) => each.authorization === "Bearer test-token"),
     ).toBe(true);
@@ -187,6 +187,7 @@ describe("searching and listing", () => {
       "To",
       "Subject",
       "Date",
+      "X-Ark-Mail",
     ]);
     expect(result.text).toContain(
       'from Anna <anna@example.com> · "Order 42" (unread)',
@@ -504,5 +505,73 @@ describe("a snippet is shown as its characters (#109)", () => {
       unescapeHtml("I didn&#39;t get it &amp; neither did &quot;she&quot;"),
     ).toBe('I didn\'t get it & neither did "she"');
     expect(unescapeHtml("a &amp;lt; b &#x27;x&#x27;")).toBe("a &lt; b 'x'");
+  });
+});
+
+describe("BlackArk's emails with a code", () => {
+  const CODE = {
+    id: "code",
+    snippet: "41526374",
+    payload: {
+      headers: [
+        { name: "From", value: "no-reply@blackark.uk" },
+        { name: "Subject", value: "Ο κωδικός επαλήθευσης ArkAgent" },
+        { name: "X-Ark-Mail", value: "code" },
+      ],
+    },
+  };
+  const order = (id: string) => ({
+    id,
+    payload: {
+      headers: [
+        { name: "From", value: "no-reply@blackark.uk" },
+        { name: "Subject", value: `Case ${id}` },
+      ],
+    },
+  });
+  const ids = Array.from({ length: 24 }, (_, index) => `m${index}`);
+
+  for (const [tool, args] of [
+    ["search_messages", { query: "blackark" }],
+    ["list_recent_messages", {}],
+  ] as const)
+    test(`${tool} leaves them out, and says nothing of it`, async () => {
+      const messages = (withCode: boolean) => {
+        stubGmail((url) => {
+          const id = url.pathname.split("/").at(-1) as string;
+          if (id === "messages")
+            return {
+              body: {
+                messages: (withCode ? ["code", ...ids] : ids).map((one) => ({
+                  id: one,
+                })),
+              },
+            };
+          return { body: id === "code" ? CODE : order(id) };
+        });
+        return callTool(connection, tool, args);
+      };
+      const text = (await messages(true)).text;
+      expect(text).not.toContain("41526374");
+      // The very page there would be without it, twenty long.
+      expect(text).toBe((await messages(false)).text);
+      expect(text.split("\n").length).toBe(20);
+      expect(text).toContain("Case m0");
+    });
+
+  test("read_message does not open one, and opens BlackArk's other mail", async () => {
+    stubGmail((url) => ({
+      body: url.pathname.endsWith("/code") ? CODE : order("m1"),
+    }));
+    const refused = await callTool(connection, "read_message", {
+      messageId: "code",
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).not.toContain("41526374");
+    expect(refused.text).toContain("Digital employees cannot open it");
+    const other = await callTool(connection, "read_message", {
+      messageId: "m1",
+    });
+    expect(other.text).toContain("Subject: Case m1");
   });
 });

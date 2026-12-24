@@ -47,6 +47,7 @@ export type ModelConnectionStore = {
     userId: string,
     input: NewModelConnection,
   ) => Promise<ModelConnection>;
+  /** Throws {@link KeyNeededAgainError} for another server without a key: the saved one stays here. */
   update: (
     userId: string,
     id: string,
@@ -94,6 +95,25 @@ export class TooManyConnectionsError extends Error {
       `A person can keep ${MAX_CONNECTIONS_PER_USER} model connections. Remove one to add another.`,
     );
     this.name = "TooManyConnectionsError";
+  }
+}
+
+/** The saved key was given for one server, and is not sent to another without being entered again. */
+export class KeyNeededAgainError extends Error {
+  constructor() {
+    super(
+      "This address is on another server, and the saved key is not sent there. Enter the key again.",
+    );
+    this.name = "KeyNeededAgainError";
+  }
+}
+
+/** Where a key goes: the scheme, the name and the port, so http for https is another place too. */
+function serverOf(baseUrl: string): string | null {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return null;
   }
 }
 
@@ -183,12 +203,29 @@ export function createModelConnectionStore(
       if (patch.model !== undefined) changes.model = patch.model;
       if (patch.apiKey !== undefined)
         changes.encryptedKey = await seal(patch.apiKey);
-      const [row] = await database
-        .update(modelConnections)
-        .set(changes)
-        .where(owned(userId, id))
-        .returning();
-      return row ? view(row) : null;
+      return database.transaction(async (tx) => {
+        // Held through the write, so the address compared is the address replaced.
+        const [now] = await tx
+          .select()
+          .from(modelConnections)
+          .where(owned(userId, id))
+          .for("update");
+        if (!now) return null;
+        if (
+          patch.baseUrl !== undefined &&
+          patch.apiKey === undefined &&
+          now.encryptedKey !== null &&
+          serverOf(patch.baseUrl) !== serverOf(now.baseUrl)
+        ) {
+          throw new KeyNeededAgainError();
+        }
+        const [row] = await tx
+          .update(modelConnections)
+          .set(changes)
+          .where(owned(userId, id))
+          .returning();
+        return row ? view(row) : null;
+      });
     },
 
     async remove(userId, id) {

@@ -15,6 +15,7 @@ import { createModelConnectionStore } from "../src/models/connections";
 import {
   createModelForActor,
   createModelHeaderForActor,
+  modelForBot,
 } from "../src/models/for-actor";
 import { modelGatewayRoutes } from "../src/models/gateway";
 import { mintModelGrant, readModelGrant } from "../src/models/grant";
@@ -303,8 +304,8 @@ describe("which model the server's own agents run on", () => {
       createAgentFetch({ allowPrivateHosts: false }),
       starter,
     )(ann);
-    expect(models?.connection).toBeDefined();
-    expect(models?.connection?.modelId).toBe("gemma-4-e4b");
+    expect(modelForBot(models, undefined)).toBeDefined();
+    expect(modelForBot(models, undefined)?.modelId).toBe("gemma-4-e4b");
     expect(models?.forBot.size).toBe(0);
   });
 
@@ -334,7 +335,7 @@ describe("which model the server's own agents run on", () => {
       createAgentFetch({ allowPrivateHosts: true }),
       starter,
     )(ann);
-    expect(models?.connection?.modelId).toBe("their-model");
+    expect(modelForBot(models, undefined)?.modelId).toBe("their-model");
   });
 
   test("a model run on the starter really reaches the operator's server, with its token", async () => {
@@ -361,7 +362,7 @@ describe("which model the server's own agents run on", () => {
       createAgentFetch({ allowPrivateHosts: false }),
       starter,
     )(ann);
-    const model = models?.connection;
+    const model = modelForBot(models, undefined);
     expect(model).toBeDefined();
     const result = await model?.doGenerate({
       prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],

@@ -37,6 +37,12 @@ import {
   VIEWPORT,
 } from "./profiles";
 import {
+  type Refusal,
+  refusalAfterAction,
+  refusalOn,
+  refusalText,
+} from "./refused-navigation";
+import {
   parseExecTimeout,
   parseInputMessage,
   parseNavigateUrl,
@@ -527,6 +533,11 @@ class StaleSnapshotError extends Error {
     super(message);
     this.name = "StaleSnapshotError";
   }
+}
+
+/** A page that was not opened because its address is private. A refusal, so a 403 with the reason. */
+function refusedNavigation(refusal: Refusal): Response {
+  return json({ error: refusalText(refusal), blocked: refusal }, 403);
 }
 
 function json(body: unknown, status = 200): Response {
@@ -1024,6 +1035,8 @@ await serve<StreamData>({
         // Bumping the generation makes an action carrying one fail with "take a new snapshot" rather
         // than fall through to a selector that matches nothing and read as a missing element.
         session.snapshotId += 1;
+        const refusal = refusalOn([target]);
+        if (refusal) return refusedNavigation(refusal);
         const extract = await readablePageText(target);
         return json({
           url: target.url(),
@@ -1033,6 +1046,11 @@ await serve<StreamData>({
           elapsedMs: Date.now() - startedAt,
         });
       } catch (error) {
+        // Refused, not broken: a redirect, or a name that leads to a private address.
+        const refusal = await refusalAfterAction(async () => [
+          await currentPage(botId),
+        ]).catch(() => null);
+        if (refusal) return refusedNavigation(refusal);
         // The page is the Bot's working surface, so a failed navigation is reported rather than
         // thrown: the transcript needs to say what happened, and the browser stays usable.
         return json(
@@ -1175,6 +1193,17 @@ await serve<StreamData>({
     if (url.pathname === "/read" && request.method === "GET") {
       try {
         const target = await currentPage(botId);
+        const refusal = refusalOn([target]);
+        if (refusal) {
+          // The browser's own error page says nothing true about why, so it is not handed over.
+          return json({
+            url: "",
+            title: "",
+            text: refusalText(refusal),
+            truncated: false,
+            blocked: refusal,
+          });
+        }
         const extract = await readablePageText(target);
         return json({
           url: target.url(),
@@ -1195,7 +1224,21 @@ await serve<StreamData>({
     // caches and prefetchers eventually punish.
     if (url.pathname === "/snapshot" && request.method === "POST") {
       try {
-        return json(await snapshotPage(session, await currentPage(botId)));
+        const target = await currentPage(botId);
+        const refusal = refusalOn([target]);
+        const snapshot = await snapshotPage(session, target);
+        return json(
+          refusal
+            ? {
+                ...snapshot,
+                url: "",
+                title: "",
+                elements: [],
+                truncated: false,
+                blocked: refusal,
+              }
+            : snapshot,
+        );
       } catch (error) {
         return json({ error: describe(error, "Snapshot failed.") }, 502);
       }
@@ -1227,7 +1270,19 @@ await serve<StreamData>({
           // aborts the one it made to this computer, and the runtime aborts this one in turn.
           request.signal,
         );
-        return json({ ...detail, elapsedMs: Date.now() - startedAt });
+        // The page the action was on, and the window it may have opened. Scrolling goes nowhere.
+        const refusal =
+          url.pathname === "/scroll"
+            ? null
+            : await refusalAfterAction(async () => [
+                target,
+                await currentPage(botId),
+              ]).catch(() => null);
+        return json({
+          ...detail,
+          ...(refusal ? { blocked: refusal } : {}),
+          elapsedMs: Date.now() - startedAt,
+        });
       } catch (error) {
         /*
          * Stopped, not failed. The signal is checked rather than the error text: Playwright words an

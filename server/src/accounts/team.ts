@@ -21,6 +21,7 @@ import {
   accounts,
   agentProfiles,
   agents,
+  pushSubscriptions,
   sessions,
   subprofileAgents,
   teamMembers,
@@ -197,6 +198,39 @@ export function createTeamService(dependencies: {
       .from(teamMembers)
       .where(eq(teamMembers.userId, userId));
     return row ?? null;
+  }
+
+  /**
+   * A password put in place of the old one, and every session of that person ended with it, all or
+   * nothing. False when they have no password here any more.
+   */
+  async function replacePassword(
+    userId: string,
+    next: string,
+    { mustChange }: { mustChange: boolean },
+  ): Promise<boolean> {
+    const password = await (await dependencies.authContext()).password.hash(
+      next,
+    );
+    return database.transaction(async (tx) => {
+      const changed = await tx
+        .update(accounts)
+        .set({ password, updatedAt: now() })
+        .where(
+          and(
+            eq(accounts.userId, userId),
+            eq(accounts.providerId, "credential"),
+          ),
+        )
+        .returning({ id: accounts.id });
+      if (changed.length === 0) return false;
+      await tx
+        .update(teamMembers)
+        .set({ mustChangePassword: mustChange, updatedAt: now() })
+        .where(eq(teamMembers.userId, userId));
+      await tx.delete(sessions).where(eq(sessions.userId, userId));
+      return true;
+    });
   }
 
   async function requireAdmin(actorId: string) {
@@ -507,6 +541,9 @@ export function createTeamService(dependencies: {
           .delete(sessions)
           .where(inArray(sessions.userId, leftover));
         await database
+          .delete(pushSubscriptions)
+          .where(inArray(pushSubscriptions.userId, leftover));
+        await database
           .delete(accounts)
           .where(
             and(
@@ -690,6 +727,10 @@ export function createTeamService(dependencies: {
         .delete(subprofileAgents)
         .where(eq(subprofileAgents.userId, userId));
       await database.delete(sessions).where(eq(sessions.userId, userId));
+      // Their phones and browsers are told nothing more, whatever their digital employees still do.
+      await database
+        .delete(pushSubscriptions)
+        .where(eq(pushSubscriptions.userId, userId));
       // And their password: a removed person cannot sign in again, and keeps nothing that works.
       await database
         .delete(accounts)
@@ -804,6 +845,78 @@ export function createTeamService(dependencies: {
             ? and(eq(sessions.userId, userId), ne(sessions.token, keepToken))
             : eq(sessions.userId, userId),
         );
+    },
+
+    /** Whose account an email signs in to, the address as registered, and their role; null for nobody. */
+    async accountOf(email: string): Promise<{
+      userId: string;
+      email: string;
+      role: "admin" | "subprofile";
+    } | null> {
+      const [row] = await database
+        .select({
+          userId: users.id,
+          email: users.email,
+          kind: teamMembers.kind,
+        })
+        .from(users)
+        .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
+        .innerJoin(
+          accounts,
+          and(
+            eq(accounts.userId, users.id),
+            eq(accounts.providerId, "credential"),
+          ),
+        )
+        .where(
+          and(
+            eq(sql`lower(${users.email})`, email.trim().toLowerCase()),
+            ne(teamMembers.status, "removed"),
+          ),
+        );
+      return row
+        ? {
+            userId: row.userId,
+            email: row.email,
+            role: row.kind === "admin" ? "admin" : "subprofile",
+          }
+        : null;
+    },
+
+    /**
+     * A new password without the old one, for a person who proved the registered email is theirs
+     * (auth/password-reset.ts). Every session of theirs ends with it, all or nothing. False when they
+     * have no password here any more.
+     */
+    resetPassword: (userId: string, next: string) =>
+      replacePassword(userId, next, { mustChange: false }),
+
+    /**
+     * A new first password for somebody on the team, set by the administrator as when they were added:
+     * the person chooses their own at the next sign-in, and is signed out everywhere now. Their
+     * employees, chats and connections stay theirs. Never an administrator's account.
+     */
+    async setFirstPassword(
+      actorId: string,
+      userId: string,
+      password: string,
+    ): Promise<{ userId: string; email: string }> {
+      await requireAdmin(actorId);
+      const row = await member(userId);
+      if (row?.kind !== "subprofile" || row.status === "removed")
+        throw new TeamError("No such sub-profile.", 404);
+      if (password.length < 10 || password.length > 128)
+        throw new TeamError("The password must be 10 to 128 characters.");
+      const [person] = await database
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, userId));
+      if (
+        !person ||
+        !(await replacePassword(userId, password, { mustChange: true }))
+      )
+        throw new TeamError("No such sub-profile.", 404);
+      return { userId, email: person.email };
     },
 
     /** Whether an employee is the company's (for the routes). */

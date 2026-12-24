@@ -1,6 +1,6 @@
 # The built-in Bot only speaks AG-UI and a model provider; the browser runs in a separate computer
 # container so either side can be replaced independently.
-FROM oven/bun:1.3-alpine
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 
 WORKDIR /app
 RUN chown bun:bun /app

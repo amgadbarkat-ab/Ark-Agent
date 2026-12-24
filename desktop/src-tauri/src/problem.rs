@@ -18,6 +18,16 @@ pub enum Connection {
     Model,
 }
 
+/// What the repair of a leftover engine machine would do next. See `machine_repair`.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum LeftoverMachine {
+    /// Found. A copy is kept before anything is deleted.
+    Found,
+    /// No copy could be kept, so it asks again before deleting without one.
+    CopyFailed,
+}
+
 /// A failure, in both registers.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Problem {
@@ -34,6 +44,13 @@ pub struct Problem {
     /// The full, verified Compose volume name offered for an explicit fresh-install reset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database_reset: Option<String>,
+    /// Set-up stopped at an engine machine that was never finished, and can clear it if the person says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_machine: Option<LeftoverMachine>,
+    /// With `leftover_machine`: a set-up on this computer has finished before, so what is in the way may be
+    /// somebody's work, and asking support comes before clearing it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub set_up_before: bool,
 }
 
 impl Problem {
@@ -44,6 +61,8 @@ impl Problem {
             detail: None,
             connection: None,
             database_reset: None,
+            leftover_machine: None,
+            set_up_before: false,
         }
     }
 
@@ -55,6 +74,8 @@ impl Problem {
             detail: (!detail.trim().is_empty()).then_some(detail),
             connection: None,
             database_reset: None,
+            leftover_machine: None,
+            set_up_before: false,
         }
     }
 

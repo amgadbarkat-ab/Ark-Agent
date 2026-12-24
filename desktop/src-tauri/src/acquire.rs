@@ -13,6 +13,7 @@
 use crate::quiet::said as command_said;
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,17 @@ pub struct StepOutcome {
     pub said: String,
     /// What the command actually said, where a command said anything.
     pub detail: Option<String>,
+    /// Stopped by a machine of ours that was never finished, which can be cleared: `machine_repair`.
+    #[serde(default)]
+    pub leftover_machine: bool,
 }
+
+/// Why nothing new is begun once the app is closing.
+const CLOSING: &str = "ArkAgent is closing. Open it again to go on with the set-up.";
+
+const LEFT_BEHIND: &str =
+    "An earlier set-up on this computer was closed before it finished, and what it \
+    left is in the way. ArkAgent can clear it and go on.";
 
 impl StepOutcome {
     fn went(step: Step, said: impl Into<String>) -> Self {
@@ -51,6 +62,7 @@ impl StepOutcome {
             ok: true,
             said: said.into(),
             detail: None,
+            leftover_machine: false,
         }
     }
 
@@ -62,6 +74,18 @@ impl StepOutcome {
             ok: false,
             said: problem.said,
             detail: problem.detail,
+            leftover_machine: false,
+        }
+    }
+
+    /// Not begun, because the app is on its way out.
+    fn closing(step: Step) -> Self {
+        Self {
+            step,
+            ok: false,
+            said: CLOSING.into(),
+            detail: None,
+            leftover_machine: false,
         }
     }
 
@@ -69,6 +93,9 @@ impl StepOutcome {
     pub fn problem(&self) -> crate::problem::Problem {
         let mut problem = crate::problem::Problem::plain(self.said.clone());
         problem.detail = self.detail.clone();
+        problem.leftover_machine = self
+            .leftover_machine
+            .then_some(crate::problem::LeftoverMachine::Found);
         problem
     }
 }
@@ -84,7 +111,7 @@ const USER_MODE_NETWORKING_FLAG: &str = "--user-mode-networking=true";
 const HOST_GATEWAY_CONFIG: &str = ".config/containers/containers.conf.d/90-openbot-host.conf";
 const NO_PIDS_LIMIT_CONFIG: &str = ".config/containers/containers.conf.d/91-arkagent-pids.conf";
 
-fn podman(args: &[&str]) -> Result<String, String> {
+pub(crate) fn podman(args: &[&str]) -> Result<String, String> {
     podman_with(args, || {
         crate::engine::tool(Engine::Podman).args(args).output()
     })
@@ -125,14 +152,18 @@ fn command_failure(binary: &str, args: &[&str], output: &std::process::Output) -
 }
 
 fn machine_exists_with(run: impl FnOnce() -> Result<String, String>) -> Result<bool, String> {
+    machine_listed(&run()?)
+}
+
+/// Whether what `podman machine list --format json` answered names this app's machine.
+pub(crate) fn machine_listed(listing: &str) -> Result<bool, String> {
     #[derive(Deserialize)]
     struct ListedMachine {
         #[serde(rename = "Name")]
         name: String,
     }
 
-    let listing = run()?;
-    let machines: Vec<ListedMachine> = serde_json::from_str(&listing).map_err(|error| {
+    let machines: Vec<ListedMachine> = serde_json::from_str(listing).map_err(|error| {
         format!("could not read podman machine list JSON: {error}; stdout: {listing}")
     })?;
     Ok(machines.iter().any(|machine| machine.name == MACHINE))
@@ -151,10 +182,25 @@ pub fn machine_exists() -> Result<bool, String> {
 /// asks for what you already get. The libkrun bind-mount trouble that the pin was written for
 /// belonged to 5.7, where libkrun was the default.
 pub fn create_machine(cpus: u32, memory_mib: u32, disk_gib: u32) -> StepOutcome {
+    let Some(_step) = MACHINE_WORK.begin() else {
+        return StepOutcome::closing(Step::CreateMachine);
+    };
     create_machine_with(cpus, memory_mib, disk_gib, machine_exists, podman)
 }
 
 fn create_machine_with(
+    cpus: u32,
+    memory_mib: u32,
+    disk_gib: u32,
+    exists: impl FnOnce() -> Result<bool, String>,
+    run: impl FnMut(&[&str]) -> Result<String, String>,
+) -> StepOutcome {
+    let windows = cfg!(target_os = "windows");
+    create_machine_on(windows, cpus, memory_mib, disk_gib, exists, run)
+}
+
+fn create_machine_on(
+    target_is_windows: bool,
     cpus: u32,
     memory_mib: u32,
     disk_gib: u32,
@@ -168,10 +214,19 @@ fn create_machine_with(
         Ok(false) => {}
         Err(error) => return StepOutcome::stopped(Step::CreateMachine, &error),
     }
-    let args = create_machine_args(cpus, memory_mib, disk_gib, cfg!(target_os = "windows"));
+    let args = create_machine_args(cpus, memory_mib, disk_gib, target_is_windows);
     let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
     match run(&refs) {
         Ok(_) => StepOutcome::went(Step::CreateMachine, format!("{MACHINE} created.")),
+        Err(error) if crate::machine_repair::left_behind(&error, target_is_windows) => {
+            StepOutcome {
+                step: Step::CreateMachine,
+                ok: false,
+                said: LEFT_BEHIND.into(),
+                detail: Some(error),
+                leftover_machine: true,
+            }
+        }
         Err(error) => StepOutcome::stopped(Step::CreateMachine, &error),
     }
 }
@@ -499,6 +554,9 @@ fn start_machine_with(
 }
 
 pub fn start_machine() -> StepOutcome {
+    let Some(_step) = MACHINE_WORK.begin() else {
+        return StepOutcome::closing(Step::StartMachine);
+    };
     start_machine_with(podman, std::thread::sleep, cfg!(target_os = "windows"))
 }
 
@@ -560,6 +618,7 @@ pub fn health_gate(address: &Address) -> StepOutcome {
                     ok: false,
                     said: missing_compose(binary),
                     detail: None,
+                    leftover_machine: false,
                 };
             }
             StepOutcome::went(
@@ -619,6 +678,77 @@ pub fn missing_compose(binary: &str) -> String {
 pub fn download_dir(cache: &Path) -> std::path::PathBuf {
     cache.join("openbot-engine")
 }
+
+/// The steps that change the engine's machine, which must not be cut off half way.
+///
+/// `podman machine init` cut off leaves a machine nothing can use or name (`machine_repair`). So
+/// whatever ends this app asks here first: it waits for the step under way, and no other begins.
+#[derive(Default)]
+pub struct MachineWork {
+    state: Mutex<Work>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Work {
+    under_way: usize,
+    closing: bool,
+}
+
+/// One step under way, until dropped.
+pub struct MachineStep<'a>(&'a MachineWork);
+
+impl MachineWork {
+    /// Begin a step, or nothing once the app is closing.
+    pub fn begin(&self) -> Option<MachineStep<'_>> {
+        let mut work = self.state.lock().unwrap();
+        if work.closing {
+            return None;
+        }
+        work.under_way += 1;
+        Some(MachineStep(self))
+    }
+
+    /// Let no other step begin, and wait up to `limit` for the one under way. `waiting` is called once,
+    /// when there is one, to tell the person. False when it was still going at the limit.
+    pub fn close(&self, limit: Duration, waiting: impl FnOnce()) -> bool {
+        let mut work = self.state.lock().unwrap();
+        work.closing = true;
+        if work.under_way == 0 {
+            return true;
+        }
+        // Not while holding the lock: telling somebody can take as long as it likes.
+        drop(work);
+        waiting();
+        let work = self.state.lock().unwrap();
+        let (work, _) = self
+            .changed
+            .wait_timeout_while(work, limit, |work| work.under_way > 0)
+            .unwrap();
+        work.under_way == 0
+    }
+
+    /// The app stays open after all.
+    pub fn reopen(&self) {
+        self.state.lock().unwrap().closing = false;
+    }
+}
+
+impl Drop for MachineStep<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().under_way -= 1;
+        self.0.changed.notify_all();
+    }
+}
+
+/// This app's.
+pub static MACHINE_WORK: MachineWork = MachineWork {
+    state: Mutex::new(Work {
+        under_way: 0,
+        closing: false,
+    }),
+    changed: Condvar::new(),
+};
 
 #[cfg(test)]
 mod tests {
@@ -707,6 +837,62 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn closing_waits_for_the_machine_step_under_way_and_lets_no_other_begin() {
+        let work = std::sync::Arc::new(MachineWork::default());
+        let step = work.begin().expect("nothing is closing");
+        let (told, waiting) = std::sync::mpsc::channel();
+        let closing = {
+            let work = work.clone();
+            std::thread::spawn(move || {
+                work.close(Duration::from_secs(20), || told.send(()).unwrap())
+            })
+        };
+        waiting
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the person is not told what is being waited for");
+        assert!(work.begin().is_none(), "a step began while closing");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!closing.is_finished(), "it did not wait");
+        drop(step);
+        assert!(closing.join().unwrap());
+
+        // Nothing under way: at once, and there is nothing to tell anybody.
+        assert!(work.close(Duration::from_secs(20), || panic!("nothing to wait for")));
+        assert!(work.begin().is_none());
+        // The app stayed open after all.
+        work.reopen();
+        assert!(work.begin().is_some());
+    }
+
+    #[test]
+    fn closing_does_not_wait_for_ever() {
+        let work = MachineWork::default();
+        let _step = work.begin().unwrap();
+        assert!(!work.close(Duration::from_millis(50), || {}));
+    }
+
+    #[test]
+    fn a_machine_left_half_made_is_offered_for_repair_and_nothing_else_is() {
+        let refused = |error: &str, windows: bool| {
+            let error = error.to_string();
+            create_machine_on(windows, 4, 6144, 60, || Ok(false), |_| Err(error.clone())).problem()
+        };
+        let ours = "podman machine init openbot exited with status 125; stderr: Error: openbot already exists on hypervisor";
+        let problem = refused(ours, true);
+        assert_eq!(
+            problem.leftover_machine,
+            Some(crate::problem::LeftoverMachine::Found)
+        );
+        assert!(!problem.said.contains("hypervisor"), "{}", problem.said);
+        assert_eq!(problem.detail.as_deref(), Some(ours));
+        assert_eq!(refused(ours, false).leftover_machine, None);
+        assert_eq!(
+            refused("no space left on device", true).leftover_machine,
+            None
+        );
     }
 
     #[test]

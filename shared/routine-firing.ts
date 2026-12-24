@@ -77,3 +77,20 @@ export function readFiring(text: string): string | null {
   if (!text.startsWith(PREFIX)) return null;
   return text.slice(PREFIX.length);
 }
+
+const FIRING_ID = "firing-";
+
+/**
+ * The id of a firing's message. The frame says a message is a firing to whoever draws it; anybody can
+ * paste a frame, so what a firing may do that a message may not is decided on this instead.
+ */
+export function firingId(): string {
+  return `${FIRING_ID}${crypto.randomUUID()}`;
+}
+
+/** The instruction of a message that a routine itself sent, or null for any other message. */
+export function firedInstruction(id: unknown, text: string): string | null {
+  return typeof id === "string" && id.startsWith(FIRING_ID)
+    ? readFiring(text)
+    : null;
+}

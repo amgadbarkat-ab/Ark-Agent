@@ -38,6 +38,7 @@ import {
   phoneFeatures,
   phoneLine,
 } from "../db/schema";
+import { looksLikeAmka } from "../plugins/mailbox";
 import {
   type CallRecord,
   outgoingRules,
@@ -46,7 +47,6 @@ import {
   startCallBridge,
   startScriptedCall,
 } from "./bridge";
-import { looksLikeAmka } from "../plugins/mailbox";
 import type { DialOutcome, OutgoingDial } from "./call-tool";
 
 /** The administrator's switches (v0.1.72). */
@@ -1354,6 +1354,17 @@ export function createPhoneLineService(
     features,
     setFeatures,
     outgoingAllowed,
+    /**
+     * The prepaid balance as it stands, or null when nobody here can say: the relay reports it after
+     * each call, so one kept from before the connection was lost may be old.
+     */
+    balanceNow: (): PhoneBalanceView | null =>
+      // The socket too: a line hung up here keeps the last status it had.
+      [...connections.values()].some(
+        (line) => line.socket !== null && line.status === "connected",
+      )
+        ? balance
+        : null,
     approvalCallsOn,
     lineReady,
     dial,

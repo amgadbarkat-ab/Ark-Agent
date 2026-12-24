@@ -66,19 +66,32 @@ export function browserStepDetails(step: BrowserStep) {
   } catch {
     /* A partial streaming URL is not a link yet. */
   }
+  // The step ran and where it led was refused. The sentence the model got names the host in English.
+  const blocked =
+    typeof result.blocked === "string" ||
+    (typeof result.reason === "string" &&
+      result.reason.startsWith("blocked: private network address"));
   const failed =
+    blocked ||
     result.ok === false ||
     result.refused === true ||
     step.result?.startsWith("Error:") === true;
   return {
-    label: labels[step.toolCall.function.name],
+    label:
+      navigation && failed
+        ? tNow("Tried to open page")
+        : labels[step.toolCall.function.name],
     href: url?.href,
     title:
       navigation && typeof result.title === "string" && result.title.trim()
         ? result.title
         : url?.hostname,
     failed,
-    reason: typeof result.reason === "string" ? result.reason : undefined,
+    reason: blocked
+      ? tNow("Blocked: private network address.")
+      : typeof result.reason === "string"
+        ? result.reason
+        : undefined,
     visited: navigation && result.ok === true,
     pending: step.result === undefined,
   };

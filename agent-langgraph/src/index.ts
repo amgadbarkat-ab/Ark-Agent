@@ -278,7 +278,10 @@ async function callTool(
   run: string,
   name: string,
   args: Record<string, unknown>,
+  stopped: AbortSignal,
 ): Promise<string> {
+  // Stopped between the model asking and this: nothing is sent.
+  stopped.throwIfAborted();
   if (!TOOL_TOKEN) {
     return "Refused. This Bot has no credential for calling tools back through its deployment.";
   }
@@ -304,9 +307,13 @@ async function callTool(
        * anything, so the deployment says it and this only carries the note.
        */
       body: JSON.stringify({ name, args, run }),
+      // Stops the waiting. What the deployment had already begun may still finish there.
+      signal: stopped,
     });
     return await toolAnswer(response);
   } catch (error) {
+    // Not a tool that failed: a run that is over, with no model left to tell.
+    stopped.throwIfAborted();
     // Reported to the model as a result rather than thrown: the run continues and says what broke.
     return `That tool could not be called: ${
       error instanceof Error ? error.message : "unknown error"
@@ -363,7 +370,11 @@ function callsTheSurface(
  * Now it answers, calls what it needs, reads the results and answers again, which is what a harness
  * is for. `recursionLimit` bounds a model that would otherwise call tools in a circle.
  */
-function buildGraph(input: RunAgentInput, override?: ModelOverride) {
+function buildGraph(
+  input: RunAgentInput,
+  stopped: AbortSignal,
+  override?: ModelOverride,
+) {
   const model = buildModel(override);
   const run = runAssertionOf(input);
 
@@ -373,7 +384,7 @@ function buildGraph(input: RunAgentInput, override?: ModelOverride) {
 
   return new StateGraph(MessagesAnnotation)
     .addNode("answer", async (state) => ({
-      messages: [await bound.invoke(state.messages)],
+      messages: [await bound.invoke(state.messages, { signal: stopped })],
     }))
     .addNode("tools", async (state) => {
       const last = state.messages.at(-1) as AIMessage;
@@ -390,6 +401,7 @@ function buildGraph(input: RunAgentInput, override?: ModelOverride) {
               run,
               call.name,
               (call.args ?? {}) as Record<string, unknown>,
+              stopped,
             );
             return new ToolMessage({
               content: text,
@@ -425,10 +437,24 @@ function buildGraph(input: RunAgentInput, override?: ModelOverride) {
     .compile();
 }
 
+/**
+ * One run, for as long as somebody is there to read it.
+ *
+ * STOP ARRIVES AS THE END OF THE CONNECTION. When a person presses Stop, OpenBot's server lets go of
+ * this request; a person who reloads the page or loses the network does not end it, because it is the
+ * server that holds it and not their browser. So a connection that ends before the run does means the
+ * run is over, and the model call, the wait for a tool and every step after them end with it. Left
+ * running, the employee went on working and spending out of sight.
+ */
 async function runAgent(
   input: RunAgentInput,
+  connection: AbortSignal,
   override?: ModelOverride,
 ): Promise<Response> {
+  const stop = new AbortController();
+  const stopped = stop.signal;
+  if (connection.aborted) stop.abort();
+  connection.addEventListener("abort", () => stop.abort(), { once: true });
   const encoder = new EventEncoder();
   /*
    * A model with a small window is not shown every tool on every turn; see `prompt-budget.ts`.
@@ -440,8 +466,11 @@ async function runAgent(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const utf8 = new TextEncoder();
-      const send = (event: BaseEvent) =>
+      const send = (event: BaseEvent) => {
+        // Nobody is reading any more, and a stream that was let go of cannot be written to.
+        if (stopped.aborted) return;
         controller.enqueue(utf8.encode(encoder.encodeSSE(event)));
+      };
 
       send({
         type: "RUN_STARTED",
@@ -484,9 +513,9 @@ async function runAgent(
                 toolsLeftOut: leftOut,
               }),
             );
-            return buildGraph(lean, override).streamEvents(
+            return buildGraph(lean, stopped, override).streamEvents(
               { messages },
-              { version: "v2" },
+              { version: "v2", signal: stopped },
             );
           },
           input,
@@ -496,9 +525,10 @@ async function runAgent(
         stopBeating();
       }
 
-      controller.close();
+      if (!stopped.aborted) controller.close();
     },
     cancel() {
+      stop.abort();
       stopBeating();
     },
   });
@@ -534,7 +564,7 @@ serve({
       }
       // A run is as slow as the model: the first message to one on this computer is silent for
       // minutes. Bun would close a connection quiet for `idleTimeout`; the run ends when the model
-      // does, or when the server stops waiting for it.
+      // does, or when the server lets go of it (see `runAgent`).
       server.timeout(request, 0);
       const input = (await request.json()) as RunAgentInput;
       const selection = request.headers.get(MODEL_HEADER);
@@ -550,6 +580,7 @@ serve({
       }
       return runAgent(
         input,
+        request.signal,
         override ? resolveOverride(override, TOOL_URL) : undefined,
       );
     }

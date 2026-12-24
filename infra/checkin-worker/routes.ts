@@ -10,6 +10,7 @@ import { checkin } from "./routes/checkin";
 import { exportRoute } from "./routes/export";
 import { keyPage } from "./routes/key";
 import { numbers } from "./routes/numbers";
+import { password } from "./routes/password";
 import { phone } from "./routes/phone";
 import { priority } from "./routes/priority";
 import { renew } from "./routes/renew";
@@ -30,6 +31,7 @@ export const routes: Record<string, Handler> = {
   "buy/link": buyLink,
   export: exportRoute,
   key: keyPage,
+  password,
   phone,
   "phone/numbers": numbers,
   servers,

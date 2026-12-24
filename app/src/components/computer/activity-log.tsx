@@ -96,12 +96,19 @@ function Entry({ entry }: { entry: ComputerActivity }) {
   );
 }
 
-export function ActivityLog({ computerId }: { computerId: string }) {
+export function ActivityLog({
+  computerId,
+  threadId,
+}: {
+  computerId: string;
+  /** The conversation beside it: what the employee did in another one is not shown in this one. */
+  threadId: string;
+}) {
   const t = useT();
   const entries = useSyncExternalStore(
     subscribeToActivity,
-    () => activityFor(computerId),
-    () => activityFor(computerId),
+    () => activityFor(computerId, threadId),
+    () => activityFor(computerId, threadId),
   );
 
   if (entries.length === 0) {

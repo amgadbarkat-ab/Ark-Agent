@@ -8,10 +8,12 @@
  *
  * The model call is injected rather than made here, so the part that matters — what happens when the
  * answer is missing, malformed, or names a coworker that is not on the roster — is a plain function
- * with no network in the way. Every one of those failure paths lands on the deployment's default
- * coworker and says so; nothing here ever throws, because a router that throws would turn "we were
- * not sure who to ask" into "your message went nowhere".
+ * with no network in the way. Every one of those failure paths lands on the default coworker and says
+ * so, or answers null when there is no default, and then the person is asked to choose: a guess could
+ * hand the message to a coworker with other tools than the person expects. Nothing here ever throws.
  */
+
+import type { WordsOf } from "../models/personal-text";
 
 export type RoutingCandidate = {
   id: string;
@@ -186,19 +188,22 @@ function onlyCoworkerReaching(
 
 export function createIntentRouter(deps: {
   /** Runs the prompt and returns the model's raw text. May reject; the router absorbs it. */
-  complete: (prompt: string) => Promise<string>;
+  complete: (prompt: string, who: WordsOf) => Promise<string>;
 }) {
   return {
     async route(
       text: string,
       candidates: readonly RoutingCandidate[],
-      defaultId: string,
-    ): Promise<RoutingDecision> {
+      /** Who an undecided message goes to, or null when nobody may be assumed. */
+      defaultId: string | null,
+      /** Whose message it is, so it is read by the AI they chose. */
+      actorId?: string,
+    ): Promise<RoutingDecision | null> {
       const byId = new Map(candidates.map((c) => [c.id, c]));
       const fallback = (
         reason: string,
         undecided: RoutingUndecided,
-      ): RoutingDecision => {
+      ): RoutingDecision | null => {
         /*
          * Before the default, ask whether the message named a system only one coworker can reach.
          *
@@ -222,7 +227,9 @@ export function createIntentRouter(deps: {
             undecided,
           };
         }
-        const chosen = byId.get(defaultId) ?? candidates[0];
+        const chosen =
+          (defaultId ? byId.get(defaultId) : undefined) ??
+          (candidates.length === 1 ? candidates[0] : undefined);
         return chosen
           ? {
               agentId: chosen.id,
@@ -231,14 +238,7 @@ export function createIntentRouter(deps: {
               fallback: true,
               undecided,
             }
-          : // No roster at all is a misconfiguration, not a routing outcome; surface the default id.
-            {
-              agentId: defaultId,
-              name: defaultId,
-              reason,
-              fallback: true,
-              undecided,
-            };
+          : null;
       };
 
       // Nothing to decide between: one coworker, or none but the default.
@@ -248,7 +248,11 @@ export function createIntentRouter(deps: {
 
       let raw: string;
       try {
-        raw = await this._complete(text, candidates);
+        // For the digital employee it goes to when nothing is sure: nobody has been chosen yet.
+        raw = await this._complete(text, candidates, {
+          ...(actorId ? { actorId } : {}),
+          ...(defaultId ? { agentId: defaultId } : {}),
+        });
       } catch {
         return fallback(
           "sent to your default while the router was unreachable",
@@ -319,8 +323,9 @@ export function createIntentRouter(deps: {
     async _complete(
       text: string,
       candidates: readonly RoutingCandidate[],
+      who: WordsOf,
     ): Promise<string> {
-      return deps.complete(routingPrompt(text, candidates));
+      return deps.complete(routingPrompt(text, candidates), who);
     },
   };
 }

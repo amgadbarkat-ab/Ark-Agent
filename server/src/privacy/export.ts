@@ -33,6 +33,7 @@ import {
   users,
   voiceSessions,
 } from "../db/schema";
+import { showsDetailsNow } from "../push/store";
 import type { ConversationService } from "./conversations";
 
 /**
@@ -261,13 +262,15 @@ export function exportPerson(
         .select({
           endpoint: pushSubscriptions.endpoint,
           addedAt: pushSubscriptions.createdAt,
+          showsRequests: showsDetailsNow,
         })
         .from(pushSubscriptions)
         .where(eq(pushSubscriptions.userId, userId))
         .orderBy(asc(pushSubscriptions.createdAt))
-    ).map(({ endpoint, addedAt }) => ({
+    ).map(({ endpoint, addedAt, showsRequests }) => ({
       service: new URL(endpoint).hostname,
       addedAt,
+      showsRequests,
     }));
     // The model connections say what they are and that a key exists, never the key.
     sections.modelConnections = (

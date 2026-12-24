@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { type SpeechSocket, startCallBridge } from "../src/phone-line/bridge";
+import {
+  outgoingRules,
+  phoneRules,
+  type SpeechSocket,
+  startCallBridge,
+} from "../src/phone-line/bridge";
 
 /** A call carries out the tools it was given, whatever the speech service asks for. */
 beforeEach(() => {
@@ -104,5 +109,45 @@ describe("the tools of a phone call", () => {
       outcome: "handed_over",
       callback: { name: "Anna", reason: "The delivery" },
     });
+  });
+});
+
+describe("medical results on the phone", () => {
+  const who = {
+    business: "Demo Clinic",
+    employee: "Υποδοχή",
+    title: "Front Desk",
+    blockAmka: false,
+  };
+  const open = phoneRules({ ...who, afterHours: false });
+  const closed = phoneRules({ ...who, afterHours: true });
+  const outgoing = outgoingRules({ ...who, purpose: "Υπενθύμιση ραντεβού." });
+  const line = (rules: string) =>
+    rules.split("\n").find((rule) => rule.startsWith("Medical results")) ?? "";
+
+  test("every call: never read out, interpreted, released or asked for, and who does it", () => {
+    for (const rules of [open, closed, outgoing]) {
+      expect(line(rules)).toContain(
+        "never read out, interpret or release them",
+      );
+      expect(line(rules)).toContain("never ask for them");
+      expect(line(rules)).toContain("authorised staff");
+      expect(line(rules)).toContain("Για τα αποτελέσματά σας");
+      expect(line(rules)).toContain(
+        "Bookings, prices and preparation instructions are ordinary work",
+      );
+    }
+  });
+
+  test("what comes next is only what that call can do", () => {
+    expect(line(open)).toContain("hand_over");
+    expect(line(open)).toContain("take_callback");
+    // Closed: nobody is put through.
+    expect(line(closed)).not.toContain("hand_over");
+    expect(line(closed)).toContain("take_callback");
+    // A call the business placed has neither tool, so it promises neither.
+    expect(line(outgoing)).not.toMatch(/hand_over|take_callback/);
+    expect(line(outgoing)).toContain("call the practice");
+    expect(line(outgoing)).toContain("even if that is what this call is for");
   });
 });

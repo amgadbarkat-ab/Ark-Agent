@@ -27,6 +27,8 @@ export type AuthService = {
         /** Set only by a server-verified organization authority. */
         role?: OpenBotRole;
       };
+      /** Absent where the sign-in is kept somewhere else (auth/organization.ts). */
+      session?: { id: string };
     } | null>;
   };
 };
@@ -37,6 +39,8 @@ export type RoleRepository = {
 
 export type AppVariables = {
   actor: AuthenticatedActor;
+  /** The signed-in session, for what must not outlive it. Never sent anywhere. */
+  sessionId?: string;
   /** Random per request; sent back as `x-request-id` and written to the log lines about it. */
   requestId?: string;
 };
@@ -129,6 +133,7 @@ export function createRequireUser(
       image: session.user.image,
       role,
     });
+    if (session.session?.id) context.set("sessionId", session.session.id);
     await next();
   };
 }

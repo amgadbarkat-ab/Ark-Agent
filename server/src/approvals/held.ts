@@ -346,7 +346,8 @@ function replay(
 function describeResult(result: unknown): string {
   if (!isObject(result)) return "";
   const parts: string[] = [];
-  if (typeof result.url === "string")
+  if (typeof result.blocked === "string") parts.push(result.blocked);
+  else if (typeof result.url === "string")
     parts.push(`The page is now ${result.url}.`);
   if (typeof result.exitCode === "number") {
     parts.push(`The command exited with ${result.exitCode}.`);

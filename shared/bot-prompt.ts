@@ -264,3 +264,24 @@ export const SELF_DESCRIPTION_GUIDANCE = [
   IDENTITY_GUIDANCE,
   ARKAGENT_FEATURES_GUIDANCE,
 ].join(" ");
+
+/**
+ * How every employee looks things up, what it does with medical results, and the Greek office words a
+ * small model gets wrong (a lab's test of v0.1.78, 23 Dec 2026).
+ *
+ * A General Assistant on a small model asked every tool it had for one price, called an unverified
+ * step failed, offered to read out and interpret medical results if somebody uploaded them, and wrote
+ * "callback" in Greek as a word that means a vine. None of that belongs to one role, so it is here.
+ *
+ * An employee on a phone call does not read this: a call is given only the rules in the server's
+ * `phone-line/bridge.ts`, which say the same about medical results in a spoken form. A change to that
+ * paragraph here is made there too.
+ *
+ * Short on purpose: it is sent, and paid for, with every message.
+ */
+export const OFFICE_GUIDANCE = [
+  'Make only the lookups the question needs, and stop when it is answered. For a second step on something you found, use the id or code that was returned. Not found is an answer: do not search elsewhere unless asked. If the data lacks what is asked (a cost or a margin, say), say "I cannot tell from this data". "Not verified" means not checked yet, never failed.',
+  'For a booking, a weekday alone ("Friday") is not enough: ask which date and which service.',
+  'Medical results: never read them out, interpret or release them, and never ask for them to be pasted or uploaded for that. Without calling a tool, say that a qualified clinician of the practice does this, and how to reach them: the contact you were given, or else by calling the practice. Asked about the state of a sample or result, say that only the practice\'s authorised staff release it, after checking identity and consent; "ready for review" is not released. Warn before anyone uploads personal health data. Bookings, prices and preparation instructions are ordinary work.',
+  "Greek office words: callback = επανάκληση, «να σας καλέσουμε»; quote = προσφορά; draft = πρόχειρο; in stock = διαθέσιμο; reserved = δεσμευμένο.",
+].join("\n\n");

@@ -53,6 +53,13 @@ const cloudProviders = [
     model: "grok-4.7",
     keyUrl: "https://console.x.ai/",
   },
+  {
+    id: "nvidia",
+    name: "NVIDIA",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    keyUrl: "https://build.nvidia.com/",
+  },
 ];
 
 const allProviders: Provider[] = [
@@ -657,7 +664,8 @@ test("OAuth tab switch cancels a late authorization before opening the browser",
   );
 });
 
-for (const provider of cloudProviders) {
+// The ones with a sign-in of their own; NVIDIA has a key and nothing else.
+for (const provider of cloudProviders.filter(({ id }) => id !== "nvidia")) {
   test(`${provider.name} OAuth completes through native storage without exposing tokens`, async () => {
     invokeHandler = async (command) => {
       if (command === "providers")
@@ -1091,4 +1099,47 @@ test("the choice is remembered, and comes back selected", async () => {
     name: /On this computer/,
   })) as HTMLInputElement;
   expect(local.checked).toBe(true);
+});
+
+test("the choices are in Greek for somebody who set up in Greek", async () => {
+  // As the engine lists them, English and all: `desktop/src-tauri/src/provider.rs`.
+  invokeHandler = async (command) => {
+    if (command !== "providers") return null;
+    return [
+      {
+        id: "local",
+        name: "On this computer",
+        summary:
+          "Free and private. ArkAgent downloads a model once and runs it here; it works without internet and needs no account or key.",
+        logins: ["managed"],
+        mark: null,
+        caution: null,
+      },
+      {
+        id: "nvidia",
+        name: "NVIDIA",
+        summary: "Open models hosted by NVIDIA, with your own key.",
+        logins: ["endpoint"],
+        mark: null,
+        caution: {
+          says: "Check the limits and terms on your NVIDIA account before using it with customer data.",
+          reads_more_at: "https://build.nvidia.com/",
+        },
+      },
+    ];
+  };
+  localStorage.setItem("arkagent.setup.language", "el");
+  try {
+    const view = await renderPicker();
+    expect(view.getByText("Σε αυτόν τον υπολογιστή")).toBeTruthy();
+    expect(view.getByText(/^Δωρεάν και ιδιωτικό/)).toBeTruthy();
+    await userEvent.click(view.getByRole("radio", { name: /NVIDIA/ }));
+    expect(
+      view.getByText(/^Ανοιχτά μοντέλα που φιλοξενεί η NVIDIA/),
+    ).toBeTruthy();
+    expect(view.getByText(/^Ελέγξτε τα όρια και τους όρους/)).toBeTruthy();
+    expect(view.getByLabelText("Κλειδί API του NVIDIA")).toBeTruthy();
+  } finally {
+    localStorage.removeItem("arkagent.setup.language");
+  }
 });

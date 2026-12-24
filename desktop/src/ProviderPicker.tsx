@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ExternalLink } from "./ExternalLink";
 import { isHttpEndpointUrl } from "./http-endpoint-url";
-import { useT } from "./i18n";
+import { sentenceNow, useT } from "./i18n";
 import { LocalModelPanel } from "./LocalModelPanel";
 import { Mark } from "./Mark";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
@@ -74,6 +74,12 @@ const endpointPresets: Record<
     baseUrl: "https://api.x.ai/v1",
     model: "grok-4.7",
     keyUrl: "https://console.x.ai/",
+  },
+  // https://docs.api.nvidia.com/nim/reference/llm-apis
+  nvidia: {
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    keyUrl: "https://build.nvidia.com/",
   },
 };
 
@@ -444,10 +450,10 @@ export function ProviderPicker({
               }}
             />
             <Mark id={r.mark} name={r.name} />
-            <span className="tile-name">{r.name}</span>
-            <span className="tile-summary">{r.summary}</span>
+            <span className="tile-name">{sentenceNow(r.name)}</span>
+            <span className="tile-summary">{sentenceNow(r.summary)}</span>
             {r.unavailable && (
-              <span className="tile-note">{r.unavailable}</span>
+              <span className="tile-note">{sentenceNow(r.unavailable)}</span>
             )}
           </label>
         ))}
@@ -653,7 +659,7 @@ export function ProviderPicker({
               <div className="field">
                 <label htmlFor="ekey">
                   {preset
-                    ? `${row.name} API key`
+                    ? t("{name} API key", { name: row.name })
                     : t("API key, if the endpoint needs one")}
                 </label>
                 <input
@@ -680,7 +686,7 @@ export function ProviderPicker({
 
           {row.caution && (
             <p className="caution">
-              {row.caution.says}{" "}
+              {sentenceNow(row.caution.says)}{" "}
               <a
                 href={row.caution.reads_more_at}
                 target="_blank"

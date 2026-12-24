@@ -96,7 +96,7 @@ C. CLONE: CHANGE ARK AGENT OR A TENANT PACKAGE
 Use this only when they want to edit code or configuration in the repository.
 
 Requirements for the clone path:
-- Bun 1.3.14. The repository pins it in package.json.
+- Bun 1.4.5. The repository pins it in package.json.
 - Docker CLI plus Docker Compose, or a compatible `docker` command/socket. `scripts/start.sh`
   calls `docker compose` for PostgreSQL and shipped Bots; Podman works only when it is exposed
   through that Docker-compatible command path.

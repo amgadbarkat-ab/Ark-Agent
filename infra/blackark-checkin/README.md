@@ -111,6 +111,31 @@ The rules:
 4. Check: `curl -i -X POST https://blackark.uk/checkin/trial/ --data '{"action":"start","installId":"00000000-0000-4000-8000-000000000001","email":"x@example.com"}'`
    must answer 400 (name missing), not 503 (no key).
 
+## A code to reset a password (v0.1.80)
+
+"Reset password" on ArkAgent's sign-in page. The code is made, kept (hashed) and checked on the
+customer's own computer; `POST /checkin/password/` only emails it, so ArkAgent relies on nothing it
+answers. `check` says whether this install may ask; `send` sends.
+
+- **It cannot be used to write to strangers:** an install must carry BlackArk's signature for its customer
+  (an ended trial or licence too), the words are BlackArk's, and only 8 digits come from the caller.
+- **Limits a day:** 8 emails per address (without its +tag) and customer, 20 per address in all; 20 per
+  install; 40 per customer, or 10 on a trial or an ended licence; 500 in all. **An hour:** 30 requests
+  of each kind per install, and 60 per internet address.
+- **The Control Board shows the last 24 hours' count** (Services), in all and by customer.
+- **Kept here, for a day:** customer id, install id, a keyed hash of the address and the time
+  (`password_mails`). Never the address or the code.
+
+No new setting. Older apps never call it, and an app that finds no such address tells the person that
+codes cannot be sent right now. After the upload, this must answer 403, not 404 or 400:
+`curl -i -X POST https://blackark.uk/checkin/password/ --data '{"action":"check","customerId":"blackark-test","installId":"00000000-0000-4000-8000-000000000001"}'`
+
+## How the emails go out
+
+The emails with a code (this one and the trial's) carry the header `X-Ark-Mail: code`. ArkAgent knows
+them by it, or by their fixed subjects, and keeps them from digital employees (`shared/code-mail.ts`:
+change a subject or first sentence there too).
+
 Email goes out with PHP's `mail()` on one.com, from `phone_low_email_from` (default
 `no-reply@blackark.uk`), as the low-balance email does.
 

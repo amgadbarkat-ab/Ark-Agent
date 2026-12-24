@@ -18,7 +18,7 @@ import {
   type AgentProfileStore,
 } from "../agents/profile-store";
 import type { AgentActor, AgentProfile } from "../agents/profile-types";
-import { closeWaitingApprovals } from "../approvals/close";
+import { type ClosedApproval, closeWaitingApprovals } from "../approvals/close";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
@@ -243,7 +243,7 @@ export type ChannelStore = {
   ): Promise<void>;
 };
 
-const PRIVATE_AGENT_CHANNEL_DESCRIPTION = "Private agent channel.";
+export const PRIVATE_AGENT_CHANNEL_DESCRIPTION = "Private agent channel.";
 
 /** What marks the one channel a person has with their whole team, so it can be found again. */
 const TEAM_CHANNEL_DESCRIPTION =
@@ -281,6 +281,8 @@ export function createChannelStore(
   database: Database,
   profileStore: AgentProfileStore,
   threadIdentity: ThreadIdentity,
+  /** Told, once a deletion is done, which waiting requests it closed. Must not throw. */
+  onRequestsClosed?: (closed: ClosedApproval[]) => void,
 ): ChannelStore {
   /**
    * Making a channel, on a transaction the caller already holds.
@@ -845,7 +847,7 @@ export function createChannelStore(
     },
 
     async softDelete(actor, channelId) {
-      await database.transaction(
+      const closed = await database.transaction(
         async (transaction) => {
           const [row] = await transaction
             .select({ packageId: channels.packageId })
@@ -871,7 +873,7 @@ export function createChannelStore(
             .where(and(eq(channels.id, channelId), isNull(channels.deletedAt)));
 
           // What a digital employee was waiting on a person for in here goes with it.
-          await closeWaitingApprovals(
+          const closedHere = await closeWaitingApprovals(
             transaction,
             inArray(
               approvals.threadId,
@@ -910,9 +912,11 @@ export function createChannelStore(
           await transaction.execute(
             sql`select pg_notify(${CHANNEL_ACTIVITY_TOPIC}, ${JSON.stringify(event)})`,
           );
+          return closedHere;
         },
         { isolationLevel: "read committed" },
       );
+      if (closed.length > 0) onRequestsClosed?.(closed);
     },
 
     recordActivity(actor, channelId, activity, source) {

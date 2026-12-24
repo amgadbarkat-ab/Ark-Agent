@@ -146,7 +146,8 @@ function SignScreen() {
   };
 
   return (
-    <div className="flex flex-col h-dvh w-full items-center justify-center -mt-12">
+    // At least the window's height, so the longer "Reset password" form scrolls on a small one.
+    <div className="flex flex-col min-h-dvh w-full items-center justify-center pb-24">
       <motion.div
         animate="shown"
         className="flex-1 flex w-full max-w-82 flex-col items-center justify-center p-4"

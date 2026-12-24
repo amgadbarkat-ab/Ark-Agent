@@ -1,6 +1,11 @@
 import { z } from "zod";
+import { type AuditStore, recordAuditEvent } from "../audit";
 import { type GrantedTool, REFUSAL_MARKER } from "../plugins/tools";
-import { MemoryRefusedError, type MemoryStore } from "./store";
+import {
+  MemoryRefusedError,
+  type MemoryStore,
+  THIS_CONVERSATION_ONLY,
+} from "./store";
 
 /**
  * How a digital employee keeps something in mind, and lets it go.
@@ -29,19 +34,38 @@ export function memoryTools(options: {
   store: Pick<MemoryStore, "add" | "list" | "remove">;
   botId: string;
   actorId: string;
+  auditStore?: AuditStore;
 }): GrantedTool[] {
-  const { store, botId, actorId } = options;
+  const { store, botId, actorId, auditStore } = options;
+  /**
+   * A refusal, on the administrator's record too. The store writes the row for a memory that was
+   * kept or let go; nothing but this says that one was asked for and declined. Never its text.
+   */
+  const refuse = async (tool: string, reason: string): Promise<string> => {
+    if (auditStore) {
+      await recordAuditEvent(auditStore, {
+        eventType: "memory.refused",
+        targetType: "agent",
+        targetId: botId,
+        actorUserId: actorId,
+        payload: { bot: botId, tool, reason },
+      });
+    }
+    return `${REFUSAL_MARKER} ${reason}`;
+  };
   return [
     {
       name: "memory_remember",
       ref: "memory/remember",
-      description:
-        "Keep one short thing in mind for next time, such as a preference, a name or a standing rule. You will see it at the start of every later conversation.",
+      description: `Keep one short thing in mind for next time, such as a preference, a name or a standing rule. You will see it at the start of every later conversation. ${THIS_CONVERSATION_ONLY}`,
       parameters: remember,
       execute: async (args) => {
         const parsed = remember.safeParse(args);
         if (!parsed.success) {
-          return `${REFUSAL_MARKER} Say what to remember, in one short sentence.`;
+          return refuse(
+            "memory_remember",
+            "Say what to remember, in one short sentence.",
+          );
         }
         try {
           const kept = await store.add({
@@ -53,7 +77,7 @@ export function memoryTools(options: {
           return `Remembered (${kept.id}).`;
         } catch (error) {
           if (error instanceof MemoryRefusedError) {
-            return `${REFUSAL_MARKER} ${error.message}`;
+            return refuse("memory_remember", error.message);
           }
           throw error;
         }
@@ -68,11 +92,14 @@ export function memoryTools(options: {
       execute: async (args) => {
         const parsed = forget.safeParse(args);
         if (!parsed.success) {
-          return `${REFUSAL_MARKER} Give the id of the memory to forget.`;
+          return refuse(
+            "memory_forget",
+            "Give the id of the memory to forget.",
+          );
         }
         const own = await store.list(actorId, botId);
         if (!own.some((memory) => memory.id === parsed.data.id)) {
-          return `${REFUSAL_MARKER} You have no memory with that id.`;
+          return refuse("memory_forget", "You have no memory with that id.");
         }
         await store.remove(actorId, parsed.data.id);
         return "Forgotten.";

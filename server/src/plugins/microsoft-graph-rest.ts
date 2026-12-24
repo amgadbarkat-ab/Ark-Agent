@@ -1,3 +1,8 @@
+import {
+  CODE_MAIL_REFUSAL,
+  CODE_MAIL_SPARE,
+  isCodeMail,
+} from "../../../shared/code-mail";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   bodyFrom,
@@ -419,16 +424,23 @@ export async function callTool(
   if (toolName === "outlook_search_mail") {
     const query = stringArg("query");
     if (!query) return failure("A search needs something to search for.");
+    const wanted = count(args.top, DEFAULT_RESULTS, MAX_RESULTS);
     const result = await request(connection, "/me/messages", {
       query: {
         $search: searchTerm(query),
-        $top: String(count(args.top, DEFAULT_RESULTS, MAX_RESULTS)),
+        $top: String(wanted + CODE_MAIL_SPARE),
         $select: MAIL_FIELDS,
       },
     });
     if (!result.ok) return failure(result.message);
     const body = (await result.response.json()) as { value?: Message[] };
-    return asResult((body.value ?? []).map(mailLine).join("\n"));
+    return asResult(
+      (body.value ?? [])
+        .filter((message) => !isCodeMail(message))
+        .slice(0, wanted)
+        .map(mailLine)
+        .join("\n"),
+    );
   }
 
   if (toolName === "outlook_read_mail") {
@@ -447,6 +459,7 @@ export async function callTool(
     );
     if (!result.ok) return failure(result.message);
     const message = (await result.response.json()) as Message;
+    if (isCodeMail(message)) return failure(CODE_MAIL_REFUSAL);
     const content = message.body?.content ?? message.bodyPreview ?? "";
     return asResult(
       [

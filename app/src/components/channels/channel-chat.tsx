@@ -45,7 +45,11 @@ import { repairUnansweredToolCalls } from "@/lib/copilot/repair-history";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { readThreadMessages } from "@/lib/copilot/thread-messages";
 import { tNow, useT } from "@/lib/i18n";
-import { useSkillCommands } from "@/lib/plugins/skill-commands";
+import {
+  type PickedSkill,
+  typedSlug,
+  useSkillCommands,
+} from "@/lib/plugins/skill-commands";
 import {
   askChannelAgent,
   messageText,
@@ -61,6 +65,7 @@ import {
 } from "@/lib/voice/archive";
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { queryClient } from "@/query-client";
+import { pickedSkillId } from "../../../../shared/picked-skill";
 import { newId } from "../../lib/new-id";
 
 /**
@@ -243,6 +248,9 @@ export function toMessageContent(
   return trimmed ? [{ type: "text" as const, text: trimmed }, ...refs] : refs;
 }
 
+/** Something the employee is told beside the person's message: a picked skill, or who it was for. */
+type Instruction = Omit<PickedSkill, "slug"> & { slug?: string };
+
 /** What the roster's "last thing said" reads when a message carried no caption. */
 function describeAttachments(attachments: readonly Attachment[]): string {
   if (attachments.length === 1) {
@@ -289,17 +297,19 @@ export function ChannelChat({
    * First-message seed from the compose screen. It is taken once per mount and retained until the
    * agent has its own messages because joining a fresh thread can temporarily empty the agent.
    */
-  const [seed] = useState<Message | null>(() => {
-    const pending = takeFirstMessage(channel.id);
-    return pending ? seedMessage(pending, newId()) : null;
-  });
+  const [first] = useState(() => takeFirstMessage(channel.id));
+  const [seed] = useState<Message | null>(() =>
+    first
+      ? seedMessage(toMessageContent(first.text, first.attachments), newId())
+      : null,
+  );
 
   /** Whatever was typed on the sending screen after the first message, put back in the box. */
   const [carried] = useState(() => takeCarriedDraft(channel.id));
 
   /** Cleared by the send-on-mount effect without restarting it. */
-  const seedRef = useRef(seed);
-  seedRef.current = seed;
+  const firstRef = useRef(first);
+  firstRef.current = first;
 
   /** Promise gate for ordering the first message after the thread join when possible. */
   const openJoinGate = useRef<() => void>(() => {});
@@ -651,7 +661,7 @@ export function ChannelChat({
    */
   const deliver = async (
     trimmed: string,
-    skillInstructions: string[],
+    instructions: Instruction[],
     attachments: Attachment[],
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
@@ -721,10 +731,11 @@ export function ChannelChat({
      * `transcriptMessages` draws user and assistant turns, so this never appears on screen — the
      * chip is what says a skill was used, and it stays visible in the message they sent.
      */
-    for (const instruction of skillInstructions) {
+    for (const { slug, instructions: content } of instructions) {
       target.addMessage({
-        content: instruction,
-        id: newId(),
+        content,
+        // The id names the skill, which is how the server knows it was picked and not only written.
+        id: slug ? pickedSkillId(slug, newId()) : newId(),
         role: "system",
       });
     }
@@ -806,7 +817,7 @@ export function ChannelChat({
    */
   const say = async (
     text: string,
-    skillInstructions: string[] = [],
+    instructions: Instruction[] = [],
     attachments: Attachment[] = [],
   ) => {
     const trimmed = text.trim();
@@ -830,7 +841,7 @@ export function ChannelChat({
       void setChannelBusy({ channelId: channel.id, busy: true });
     }
     try {
-      return await deliver(trimmed, skillInstructions, attachments);
+      return await deliver(trimmed, instructions, attachments);
     } finally {
       turnsRef.current -= 1;
       setTurnsInFlight(turnsRef.current);
@@ -930,15 +941,15 @@ export function ChannelChat({
    * second copy of the ordering here was the one that could disagree with it.
    */
   useEffect(() => {
-    const pending = seedRef.current;
+    const pending = firstRef.current;
     if (!pending) return;
-    seedRef.current = null;
+    firstRef.current = null;
 
     // Swallowed for the reason `askFromComponent` above records: `say` throws on a failed turn, and
     // the seed has no box to go back into — it was typed on a screen that has already navigated
     // away. The transcript keeps the seeded message and the notice under it says what happened.
     void sayRef
-      .current(typeof pending.content === "string" ? pending.content : "")
+      .current(pending.text, pending.skills, pending.attachments)
       .catch(() => undefined);
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.
@@ -1066,21 +1077,30 @@ export function ChannelChat({
               // typed. Resolved against the same list the menu was built from, so a chip left over from
               // a skill that has since been revoked resolves to nothing rather than to a stale
               // instruction — the menu is refetched, and this reads from it.
-              const skillInstructions = draft.commandIds
-                .map(
-                  (id) =>
-                    skillCommands.find((command) => command.id === id)?.prompt,
-                )
-                .filter((instruction): instruction is string =>
-                  Boolean(instruction),
-                );
+              const typed = typedSlug(draft);
+              const instructions: Instruction[] = [
+                ...(typed ? [typed] : []),
+                ...draft.commandIds,
+              ].flatMap((slug) => {
+                const text = skillCommands.find(
+                  ({ id }) => id === slug,
+                )?.prompt;
+                return text ? [{ slug, instructions: text }] : [];
+              });
               const elsewhere = addressedOutside(
                 draft,
                 toAgentOptions(agentProfiles),
                 channel.agentIds,
               );
               if (elsewhere) {
-                await startChosen(elsewhere.id, draft.text);
+                setRunError(null);
+                try {
+                  await startChosen(elsewhere.id, draft);
+                } catch (caught) {
+                  // The composer puts the draft back; this says why it did not go.
+                  setRunError(stoppedReason(caught));
+                  throw caught;
+                }
                 return;
               }
               const colleague = mentionedColleague(
@@ -1089,9 +1109,11 @@ export function ChannelChat({
                 runtimeAgentId,
               );
               if (colleague)
-                skillInstructions.push(handoffInstruction(colleague));
+                instructions.push({
+                  instructions: handoffInstruction(colleague),
+                });
 
-              await say(draft.text, skillInstructions, draft.attachments);
+              await say(draft.text, instructions, draft.attachments);
             }}
             /**
              * Stop through the core so the abort signal reaches frontend tools; `say` repairs any

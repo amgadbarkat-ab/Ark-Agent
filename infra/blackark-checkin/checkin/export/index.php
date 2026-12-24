@@ -28,6 +28,8 @@
  *             ordered and paid to; never its line token;
  *   servers   each Ark Private Server order: customer id, tier, status, when ordered and paid to;
  *             never its address key.
+ *   passwordMails  the emails with a code for a new password sent in the last 24 hours: how many in all, the
+ *             day's limit, and how many for each customer; never an address.
  * Never in it: an IP address (none is kept), a name, an email, a billing country, a licence key, a
  * Stripe id, or a ledger reference (a Twilio call id).
  */
@@ -191,6 +193,12 @@ foreach ($recent as $row) {
     ];
 }
 
+ark_password_mails_table($db);
+$passwordMails = [];
+foreach ($db->query('SELECT customer_id, COUNT(*) AS sent FROM password_mails GROUP BY customer_id ORDER BY sent DESC, customer_id LIMIT 500') as $row) {
+    $passwordMails[] = ['customerId' => (string) $row['customer_id'], 'sent' => (int) $row['sent']];
+}
+
 $answer = json_encode([
     'v' => 1,
     'generatedAt' => ark_now(),
@@ -201,6 +209,11 @@ $answer = json_encode([
     'numbers' => $numbers,
     'servers' => $servers,
     'ledger' => $ledger,
+    'passwordMails' => [
+        'sent' => (int) $db->query('SELECT COUNT(*) FROM password_mails')->fetchColumn(),
+        'limit' => ARK_PASSWORD_MAILS_PER_DAY,
+        'customers' => $passwordMails,
+    ],
     // Phone usage events waiting to reach Stripe's meters (v0.1.49): a count only.
     'meterEventsWaiting' => (int) $db->query('SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL')->fetchColumn(),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

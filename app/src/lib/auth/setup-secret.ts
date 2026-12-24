@@ -4,7 +4,8 @@
  * The desktop opens the app with `#ark-setup=<secret>`. Read before the router moves anywhere (a
  * redirect to the sign-in screen drops the fragment), kept for this window's session only, and taken
  * out of the address at once, so it is in no history entry and no link anybody copies. The server
- * makes the administrator only for a request that carries it: nothing else on the computer, and no
+ * makes the administrator, and resets the administrator's password with a code (v0.1.80), only for a
+ * request that carries it: nothing else on the computer, and no
  * web page, knows it.
  */
 const KEY = "ark-setup";

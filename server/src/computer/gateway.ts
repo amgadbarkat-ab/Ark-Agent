@@ -19,9 +19,12 @@
  */
 import { type AuditStore, recordAuditEvent } from "../audit";
 import {
+  type BlockedHost,
+  blockedHostOf,
   ComputerStoppedError,
   ComputerUnavailableError,
   createComputerTransport,
+  NavigationRefusedError,
   StaleSnapshotError,
 } from "./client";
 import { checkComputerAddress } from "./target";
@@ -213,8 +216,9 @@ export interface ComputerGateway {
   locate(botId: string): Promise<string>;
   status(botId: string): Promise<ComputerStatus>;
   screenshot(botId: string): Promise<ScreenshotResult>;
-  snapshot(botId: string): Promise<SnapshotResult>;
-  read(botId: string): Promise<ReadResult>;
+  /** With the person asking, a page the browser would not open is written to the trail. */
+  snapshot(botId: string, actor?: ActionActor): Promise<SnapshotResult>;
+  read(botId: string, actor?: ActionActor): Promise<ReadResult>;
   navigate(
     botId: string,
     actor: ActionActor,
@@ -445,12 +449,20 @@ export function createComputerGateway(
    * the refs are returned, so the snapshot cannot be resolved against on one server before it exists
    * on the store.
    */
-  async function snapshot(botId: string): Promise<SnapshotResult> {
-    const result = await transport.call<SnapshotResult>(
-      await locate(botId),
+  async function snapshot(
+    botId: string,
+    actor?: ActionActor,
+  ): Promise<SnapshotResult> {
+    const result = await sayingBlocked(
+      "computer_snapshot",
       botId,
-      "/snapshot",
-      { method: "POST" },
+      actor,
+      await transport.call<SnapshotResult>(
+        await locate(botId),
+        botId,
+        "/snapshot",
+        { method: "POST" },
+      ),
     );
     await snapshots.save(botId, {
       snapshotId: result.snapshotId,
@@ -481,8 +493,47 @@ export function createComputerGateway(
     }
   }
 
-  async function read(botId: string): Promise<ReadResult> {
-    return get<ReadResult>(botId, "/read");
+  async function read(botId: string, actor?: ActionActor): Promise<ReadResult> {
+    return sayingBlocked(
+      "computer_read",
+      botId,
+      actor,
+      await get<ReadResult>(botId, "/read"),
+    );
+  }
+
+  /**
+   * A computer's answer, with a page it would not open said in words and put on the trail.
+   *
+   * The computer names the host; the employee is told it, and the first telling is a refused row of
+   * its own. An action it followed is a row already, and `attempt` is on both.
+   */
+  async function sayingBlocked<T>(
+    toolName: string,
+    botId: string,
+    actor: ActionActor | undefined,
+    result: T,
+    attempt?: string,
+  ): Promise<T> {
+    const blocked = blockedHostOf(result);
+    if (!blocked) return result;
+    if (blocked.first && actor) {
+      await writeNavigationRefused(auditStore, {
+        toolName,
+        botId,
+        actor,
+        ...targetOf(botId),
+        host: blocked.host,
+        reason: PRIVATE_NETWORK_REASON,
+        ...(attempt ? { attempt } : {}),
+      });
+    }
+    return {
+      ...result,
+      // Not the address of the browser's own error page, which says nothing to anybody.
+      url: "",
+      blocked: blockedText(blocked),
+    };
   }
 
   /**
@@ -637,7 +688,10 @@ export function createComputerGateway(
 
     const evaluated = evaluateActionPolicy(options.policy(), context);
     const where = targetOf(botId);
+    // On every row this one action writes, so its outcome can be put beside its decision.
+    const attempt = crypto.randomUUID();
     const row = {
+      attempt,
       toolName,
       botId,
       actor,
@@ -800,6 +854,24 @@ export function createComputerGateway(
       }
       result = await run(address);
     } catch (error) {
+      /*
+       * An address that may not be opened is a refusal, not something that broke: the row says
+       * which host and why, and an outage never reads like it.
+       */
+      if (error instanceof NavigationRefusedError) {
+        if (error.blocked?.first !== false) {
+          await writeNavigationRefused(auditStore, {
+            toolName,
+            botId,
+            actor,
+            ...where,
+            host: error.blocked?.host ?? hostOf(pageUrl),
+            reason: error.blocked ? PRIVATE_NETWORK_REASON : error.message,
+            attempt,
+          });
+        }
+        throw error;
+      }
       /**
        * A permitted action that did not happen gets its own row.
        *
@@ -818,6 +890,7 @@ export function createComputerGateway(
        * snapshot lookup that never happened.
        */
       await write(auditStore, {
+        attempt,
         toolName,
         botId,
         actor,
@@ -838,6 +911,7 @@ export function createComputerGateway(
       });
       throw error;
     }
+    result = await sayingBlocked(toolName, botId, actor, result, attempt);
     // The element's label, attached on the way out, so the transcript can say what was acted on
     // instead of quoting a ref. The computer cannot supply this: it knows the ref, and the resolved
     // snapshot lives here. File calls carry their own path already, so there is nothing to add.
@@ -1053,7 +1127,7 @@ export function createComputerGateway(
             botId,
             url,
             /*
-             * The person's own browser never opens a private address, whatever this deployment allows
+             * The person's own browser is refused private addresses, whatever this deployment allows
              * its sandboxes (finding 1): it sits on their office network, next to the router. The
              * browser process refuses these too; this is the same rule one step earlier, so the
              * trail says why.
@@ -1346,9 +1420,54 @@ export function intentOf(
   }
 }
 
+/** The one reason the browser itself refuses a page. */
+const PRIVATE_NETWORK_REASON = "Private network address.";
+
+/** What the employee is told, so it can tell the person rather than guess at an error page. */
+function blockedText(blocked: BlockedHost): string {
+  return `blocked: private network address (${blocked.host}). Nothing was opened there. Tell the person it is blocked, and do not look for another way to it.`;
+}
+
+/**
+ * One row for a page that was not opened because of where it is.
+ *
+ * Its own type, beside the decision row and not in place of it: the click was allowed and happened,
+ * and what it led to was refused. The host and never the path, which can carry a token.
+ */
+async function writeNavigationRefused(
+  auditStore: AuditStore,
+  entry: {
+    toolName: string;
+    botId: string;
+    actor: ActionActor;
+    target?: "own_browser";
+    host: string;
+    reason: string;
+    attempt?: string;
+  },
+) {
+  await recordAuditEvent(auditStore, {
+    eventType: "computer.navigation_refused",
+    targetType: "computer",
+    targetId: entry.botId,
+    ...(entry.actor.userId ? { actorUserId: entry.actor.userId } : {}),
+    payload: {
+      action: entry.toolName,
+      bot: entry.botId,
+      actor: entry.actor.id,
+      ...(entry.target ? { target: entry.target } : {}),
+      host: entry.host,
+      reason: entry.reason,
+      ...(entry.attempt ? { attempt: entry.attempt } : {}),
+    },
+  });
+}
+
 async function write(
   auditStore: AuditStore,
   entry: {
+    /** Which action this row is about: the same on its decision and on what became of it. */
+    attempt?: string;
     toolName: string;
     botId: string;
     actor: ActionActor;
@@ -1397,6 +1516,7 @@ async function write(
       action: entry.toolName,
       bot: entry.botId,
       actor: entry.actor.id,
+      ...(entry.attempt ? { attempt: entry.attempt } : {}),
       ...(entry.target ? { target: entry.target } : {}),
       page: entry.pageUrl,
       ref: entry.ref ?? null,

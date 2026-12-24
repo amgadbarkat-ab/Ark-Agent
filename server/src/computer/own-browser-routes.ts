@@ -11,7 +11,9 @@
  * Nothing a person sends here can switch the browser on. That is the desktop's alone, in its own
  * native menu, so a page or a digital employee cannot talk its way into somebody's browser.
  */
+
 import { type Context, Hono, type MiddlewareHandler } from "hono";
+import type { ConfigurationChange } from "../../../shared/configuration-changes";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
@@ -75,7 +77,7 @@ export function createOwnBrowserRoutes(options: {
   };
 
   const audit = async (
-    change: string,
+    change: ConfigurationChange,
     detail: { actor?: AppVariables["actor"]; botId?: string },
   ) => {
     if (!options.auditStore) return;

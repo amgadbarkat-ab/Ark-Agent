@@ -493,6 +493,61 @@ describe("stopping a run", () => {
     late.close();
     expect(declined).toBe("error");
   });
+
+  test("a browser that reloads or loses the network stops nothing", async () => {
+    const threadId = "sdk-stop-2";
+    await intelligence.createThread({
+      threadId,
+      userId: "ann",
+      agentId: "general",
+    });
+    const lock = await intelligence.ɵacquireThreadLock({
+      threadId,
+      runId: "run-1",
+      userId: "ann",
+      agentId: "general",
+    });
+    let aborted = 0;
+    class StoppableAgent extends ScriptedAgent {
+      override abortRun() {
+        aborted++;
+        super.abortRun();
+      }
+    }
+    let answer!: () => void;
+    const agent = new StoppableAgent(
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const finished = lastValueFrom(
+      runnerFor().run({ threadId, agent, input: inputFor(threadId, "run-1") }),
+      { defaultValue: undefined },
+    );
+    const join = (stream_mode: string, until: "idle" | "terminal") =>
+      watch(
+        lock.joinToken,
+        `thread:${threadId}`,
+        { stream_mode, run_id: "run-1" },
+        until,
+      );
+    const before = join("run", "terminal");
+    await withTimeout(before.joined);
+    for (let i = 0; i < 100 && before.events.length < 3; i++)
+      await Bun.sleep(20);
+    // The page goes away without a word, which is all a reload or a lost network is from here.
+    before.socket.disconnect();
+    await Bun.sleep(300);
+
+    const after = join("connect", "terminal");
+    await withTimeout(after.joined);
+    answer();
+    await withTimeout(after.done);
+    await finished;
+    after.close();
+    expect(aborted).toBe(0);
+    expect(after.events.at(-1)?.type).toBe("RUN_FINISHED");
+  });
 });
 
 describe("locks and access", () => {

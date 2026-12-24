@@ -15,6 +15,7 @@ import {
 } from "@langchain/core/messages";
 import { COMPUTER_GUIDANCE, NO_ANSWER_CAME } from "../../shared/bot-prompt";
 import { leftOutNote } from "../../shared/prompt-budget";
+import { runLimitsOf, withRunLimits } from "../../shared/run-limits";
 import { userContent } from "../../shared/user-content";
 
 /*
@@ -64,7 +65,11 @@ export function toLangChainMessages(
   /** Tools this run was not offered, so the model is told rather than left to guess. */
   leftOut: string[] = [],
 ): BaseMessage[] {
-  const { standing, rest } = splitLeadingSystemTurns(input.messages ?? []);
+  const { standing, rest: conversation } = splitLeadingSystemTurns(
+    input.messages ?? [],
+  );
+  // What is left for this run, after the last thing said, so what a provider has cached still holds.
+  const rest = withRunLimits(conversation, runLimitsOf(input.forwardedProps));
   const messages: BaseMessage[] = [
     /*
      * ONE SYSTEM MESSAGE, AND THE EMPLOYEE'S OWN ROLE IN IT FIRST.

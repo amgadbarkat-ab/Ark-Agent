@@ -1,13 +1,34 @@
-import { encodeModelOverride } from "../../../shared/model-header";
+import {
+  decodeModelOverride,
+  encodeModelOverride,
+} from "../../../shared/model-header";
 import { providerById } from "../../../shared/model-providers";
-import type { ModelForActor } from "../copilot";
+import type { ChosenModel, ModelForActor } from "../copilot";
 import type { ModelConnectionStore } from "./connections";
-import { mintModelGrant } from "./grant";
+import { mintModelGrant, readModelGrant } from "./grant";
 import type { ConnectionLanguageModel } from "./language-model";
 import { languageModelFor } from "./language-model";
 import { STARTER_CONNECTION_ID, type StarterModel } from "./starter";
 
 type GuardedFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * A connection the person chose and that cannot be used, with the sentence they are told.
+ *
+ * Kept in the place of the model it should have been, so it stops the digital employees that use it and
+ * no other, and nobody can mistake it for "none was chosen".
+ */
+export class UnusableConnectionError extends Error {
+  constructor(sentence: string) {
+    super(sentence);
+    this.name = "UnusableConnectionError";
+  }
+}
+
+const unavailableProvider = (label: string) =>
+  new UnusableConnectionError(
+    `Your model connection "${label}" uses a provider that is no longer available. Choose another in Settings, then Models.`,
+  );
 
 /**
  * Turns a person's connections into the models their runs use: their default, and the one they
@@ -16,7 +37,8 @@ type GuardedFetch = (url: string, init?: RequestInit) => Promise<Response>;
  * Nobody having chosen one is not a problem. The deployment's free starter model answers when it has
  * one; otherwise the deployment's own model does, as it always has.
  * Having chosen one that cannot be used IS a problem, and is reported as one rather than worked
- * around, because the only thing to fall back to is a model somebody else is paying for.
+ * around, because the only thing to fall back to is a model somebody else is paying for. It is the
+ * problem of the Bots that use that one: `modelForBot` raises it for them.
  */
 export function createModelForActor(
   store: ModelConnectionStore,
@@ -25,22 +47,23 @@ export function createModelForActor(
   /** The fetch for one person's calls (v0.1.57): a sub-profile's are public and https only. */
   fetchFor?: (actorId: string) => Promise<GuardedFetch>,
 ): ModelForActor {
-  const build = async (actorId: string, connectionId?: string) => {
+  const build = async (
+    actorId: string,
+    connectionId?: string,
+  ): Promise<ChosenModel | undefined> => {
     let opened: Awaited<ReturnType<ModelConnectionStore["open"]>>;
     try {
       opened = await store.open(actorId, connectionId);
     } catch {
       // Never the thrown value: it can carry ciphertext or connection details.
-      throw new Error(
+      return new UnusableConnectionError(
         "Your model connection could not be opened. Open Settings, then Models, and enter its key again.",
       );
     }
     if (!opened) return undefined;
     const provider = providerById(opened.providerId);
     if (!provider || provider.unavailable) {
-      throw new Error(
-        `Your model connection "${opened.label}" uses a provider that is no longer available. Choose another in Settings, then Models.`,
-      );
+      return unavailableProvider(opened.label);
     }
     return languageModelFor(
       {
@@ -58,8 +81,8 @@ export function createModelForActor(
     const choices = await store.choices(actorId);
     const connection = await build(actorId);
     // One model per distinct connection, however many Bots share it.
-    const byConnection = new Map<string, ConnectionLanguageModel>();
-    const forBot = new Map<string, ConnectionLanguageModel>();
+    const byConnection = new Map<string, ChosenModel>();
+    const forBot = new Map<string, ChosenModel>();
     for (const [botId, connectionId] of Object.entries(choices)) {
       let model = byConnection.get(connectionId);
       if (!model) {
@@ -94,12 +117,18 @@ export function createModelForActor(
 /**
  * The model one Bot's words go to, for work done beside its runs (a title, a weekly summary): the one
  * the person chose for that Bot, else their default. Undefined when they chose neither.
+ *
+ * Throws when the one that Bot needs cannot be used, with the sentence for the person: whoever asks must
+ * not read it as "chose none" and go to the deployment's.
  */
 export function modelForBot(
   chosen: Awaited<ReturnType<ModelForActor>>,
   botId: string | undefined,
 ): ConnectionLanguageModel | undefined {
-  return (botId ? chosen?.forBot?.get(botId) : undefined) ?? chosen?.connection;
+  const model =
+    (botId ? chosen?.forBot?.get(botId) : undefined) ?? chosen?.connection;
+  if (model instanceof UnusableConnectionError) throw model;
+  return model;
 }
 
 /** Where the gateway answers, by dialect, as a path on this deployment. */
@@ -152,9 +181,7 @@ export function createModelHeaderForActor(
           ? "openai"
           : undefined;
     if (!provider || provider.unavailable || !protocol) {
-      throw new Error(
-        `Your model connection "${connection.label}" uses a provider that is no longer available. Choose another in Settings, then Models.`,
-      );
+      throw unavailableProvider(connection.label);
     }
     return encodeModelOverride({
       protocol,
@@ -170,4 +197,25 @@ export function createModelHeaderForActor(
       ...(provider.id === "openai" ? { endpoint: "openai" as const } : {}),
     });
   };
+}
+
+/**
+ * The same header with a grant that names the run it is sent with, for the gateway to refuse once that
+ * run was stopped.
+ *
+ * Written as the run begins, which is the first moment it has an id. A header that carries no grant of
+ * this deployment's is answered as it is.
+ */
+export function modelHeaderForRun(
+  header: string,
+  runId: string,
+  encryptionKey: string,
+): string {
+  const override = decodeModelOverride(header);
+  const grant = readModelGrant(override?.apiKey, encryptionKey);
+  if (!override || !grant) return header;
+  return encodeModelOverride({
+    ...override,
+    apiKey: mintModelGrant({ ...grant, runId }, encryptionKey),
+  });
 }

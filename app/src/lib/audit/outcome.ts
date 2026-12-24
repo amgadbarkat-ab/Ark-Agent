@@ -28,6 +28,8 @@
  */
 export const REFUSED_EVENT_TYPES = [
   "computer.action_refused",
+  /** A page the browser would not open, wherever the employee was sent to it from. */
+  "computer.navigation_refused",
   "component.refused",
   "component.function_refused",
   "mcp.call_rejected",
@@ -43,6 +45,8 @@ export const REFUSED_EVENT_TYPES = [
   "agent.dial_refused",
   /** A rotation aimed at a key the credential does not belong to, or at a revoked one. */
   "credential.rotation_refused",
+  /** A memory an employee asked to keep and was not allowed to. */
+  "memory.refused",
   /** A revoked person still holding a bookmark, or an address outside the deployment. */
   "session.refused",
 ] as const;

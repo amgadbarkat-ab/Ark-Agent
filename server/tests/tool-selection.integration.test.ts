@@ -524,6 +524,8 @@ describe("a built-in Bot", () => {
 describe("a remote Bot", () => {
   test("is sent the narrowed tools in its run body", async () => {
     answerWith(["slack-digest"]);
+    const { choose, ...narrowing } = selection();
+    const chosenFor: unknown[] = [];
     const agents = await buildAgents(
       [remoteAgent()],
       model,
@@ -533,10 +535,18 @@ describe("a remote Bot", () => {
       undefined,
       undefined,
       undefined,
-      selection(),
+      {
+        ...narrowing,
+        choose: (prompt, signal, botId) => {
+          chosenFor.push(botId);
+          return choose(prompt, signal);
+        },
+      },
     );
     await ask(agents.risk as never, "summarise the Slack channel");
 
+    // For whom, so the AI chosen for that employee is the one that is asked.
+    expect(chosenFor).toEqual(["risk"]);
     expect(sentToRemote).toHaveLength(1);
     const offered = (sentToRemote[0]?.tools ?? []).filter((name) =>
       name.startsWith("mcp__"),

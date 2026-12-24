@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Memory, MemoryRefusedError } from "../src/memories/store";
+import type { AuditEventInput } from "../src/audit";
+import {
+  type Memory,
+  MemoryRefusedError,
+  memoryGuidance,
+} from "../src/memories/store";
 import { memoryTools } from "../src/memories/tools";
 
 const memory = (id: string, content = "x"): Memory => ({
@@ -13,9 +18,11 @@ const memory = (id: string, content = "x"): Memory => ({
 
 function harness(options: { refuse?: string; held?: Memory[] } = {}) {
   const calls: unknown[] = [];
+  const rows: AuditEventInput[] = [];
   const tools = memoryTools({
     botId: "ana",
     actorId: "owner-1",
+    auditStore: { insert: async (row) => void rows.push(row) },
     store: {
       add: async (input) => {
         calls.push(["add", input]);
@@ -36,7 +43,7 @@ function harness(options: { refuse?: string; held?: Memory[] } = {}) {
     if (!tool) throw new Error(`no tool ${name}`);
     return tool.execute(args);
   };
-  return { call, calls, tools };
+  return { call, calls, rows, tools };
 }
 
 describe("memory tools", () => {
@@ -80,5 +87,46 @@ describe("memory tools", () => {
     const { call } = harness();
     expect(await call("memory_remember", {})).toContain("Refused.");
     expect(await call("memory_forget", {})).toContain("Refused.");
+  });
+});
+
+describe("a memory that was refused", () => {
+  test("is on the administrator's record, with the reason and never the text", async () => {
+    const { call, rows } = harness({ refuse: "Those are never kept." });
+    await call("memory_remember", { content: "label the draft NORTH" });
+    expect(rows).toEqual([
+      {
+        eventType: "memory.refused",
+        targetType: "agent",
+        targetId: "ana",
+        actorUserId: "owner-1",
+        payload: {
+          bot: "ana",
+          tool: "memory_remember",
+          reason: "Those are never kept.",
+        },
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("NORTH");
+  });
+
+  test("a memory that was kept is written by the store, and not twice", async () => {
+    const { call, rows } = harness();
+    await call("memory_remember", { content: "Prefers email." });
+    expect(rows).toEqual([]);
+  });
+});
+
+/** "Remember for this session only" went to the memory that outlives the session. */
+describe("what a digital employee is told about when to keep a memory", () => {
+  test("nothing asked for this conversation only goes to the tool", () => {
+    const description = harness().tools.find(
+      (tool) => tool.name === "memory_remember",
+    )?.description;
+    for (const text of [description ?? "", memoryGuidance([])]) {
+      expect(text).toContain("this conversation only");
+      expect(text).toContain("do not use this tool");
+      expect(text).toContain("this session, this chat, today or for now");
+    }
   });
 });

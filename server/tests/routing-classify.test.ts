@@ -53,6 +53,17 @@ describe("routing a message with no @mention", () => {
     expect(r.reason).toContain("unreachable");
   });
 
+  test("asks the person to choose, rather than guessing, when nobody is the default", async () => {
+    expect(await throwing().route("anything", ROSTER, null)).toBeNull();
+    expect(
+      await withAnswer(
+        '{"agentId":"risk-analyst","reason":"maybe","confidence":0.3}',
+      ).route("hi", ROSTER, null),
+    ).toBeNull();
+    // A default that is not on the roster is no default either.
+    expect(await throwing().route("anything", ROSTER, "gone")).toBeNull();
+  });
+
   test("falls back when the answer does not parse", async () => {
     const r = await withAnswer("I think the risk analyst?").route(
       "x",

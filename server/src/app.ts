@@ -8,7 +8,11 @@ import { accountRoutes, adminAccountRoutes } from "./accounts/routes";
 import type { AccountStore } from "./accounts/store";
 import type { TeamService } from "./accounts/team";
 import { teamAudit } from "./accounts/team-audit";
-import { teamRoutes, teamSetupRoutes } from "./accounts/team-routes";
+import {
+  fromOwnWindow,
+  teamRoutes,
+  teamSetupRoutes,
+} from "./accounts/team-routes";
 import {
   authoriseAgentCall,
   limitsOfAssertion,
@@ -20,16 +24,18 @@ import type { HandoffDesk } from "./agents/handoff";
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import { refusalIfStopped, type StoppedRuns } from "./agents/stopped-runs";
+import { type AgentUsage, createAgentUsageRoutes } from "./agents/usage";
 import { createApprovalRoutes } from "./approvals/routes";
 import type { ApprovalStore } from "./approvals/store";
 import {
-  type AuditEventType,
   type AuditInitiator,
   AuditQueryError,
   type AuditReader,
   type AuditStore,
   auditQueryFromUrl,
   DEPLOYMENT_INITIATOR,
+  type PlainAuditEventType,
   recordAuditEvent,
 } from "./audit";
 import {
@@ -48,6 +54,12 @@ import {
 } from "./auth/guards";
 import type { IdentityProviderStore } from "./auth/identity-provider-store";
 import { appAuthPage, desktopAuthPage } from "./auth/native-browser";
+import {
+  createPasswordReset,
+  type PasswordMail,
+  type PasswordReset,
+  passwordResetRoutes,
+} from "./auth/password-reset";
 import { manualBilling } from "./billing/manual";
 import type { BillingProvider } from "./billing/provider";
 import { sandboxCheckoutRoutes } from "./billing/sandbox-routes";
@@ -558,6 +570,21 @@ export function createApp(
    * last, as above. Absent leaves `/api/training` unmounted, and the app shows nothing of it.
    */
   training?: TrainingService,
+  /**
+   * Runs that were stopped: their tool calls are refused. Appended last, as above. Absent: no run is
+   * known to have been stopped.
+   */
+  stoppedRuns?: Pick<StoppedRuns, "isStopped">,
+  /**
+   * How much each digital employee has been used, for the people who may see it. Appended last, as
+   * above. Absent leaves `/api/agents/:agentId/usage` unmounted.
+   */
+  agentUsage?: AgentUsage,
+  /**
+   * How BlackArk emails a code to set a new password (v0.1.80). Appended last, as above. Absent, or
+   * without password sign-in, leaves `/api/team/password-reset` unmounted.
+   */
+  passwordMail?: PasswordMail,
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
   // First, so it sees every request and every answer, including the ones a later guard refuses.
@@ -714,7 +741,7 @@ export function createApp(
     "/api/auth/account-info",
   ]);
 
-  const AUTH_ROUTE_EVENTS: Record<string, AuditEventType | undefined> = {
+  const AUTH_ROUTE_EVENTS: Record<string, PlainAuditEventType | undefined> = {
     "/api/auth/sso/register": "identity_provider.registered",
     "/api/auth/sso/delete-provider": "identity_provider.removed",
   };
@@ -725,8 +752,8 @@ export function createApp(
    * apart from this computer's own window, so nobody on the network can lock the administrator out
    * of their own computer.
    */
+  const attempts = createAttemptLimiter();
   if (config.auth?.passwordSignIn) {
-    const attempts = createAttemptLimiter();
     // Which listener took the request: the office network's, or this computer's own.
     const scope = (context: Context) =>
       office?.servedBy(
@@ -1280,6 +1307,7 @@ export function createApp(
         store: routeOptions.store as NonNullable<typeof routeOptions.store>,
         encryptionKey,
         fetchImpl: routeOptions.fetchImpl,
+        ...(stoppedRuns ? { stoppedRuns } : {}),
         ...(routeOptions.starter ? { starter: routeOptions.starter } : {}),
         // A sub-profile's calls go public and https only, checked at every call (v0.1.57).
         ...(team && routeOptions.publicFetch
@@ -2066,11 +2094,75 @@ export function createApp(
         tokenRequired: config.auth?.passwordSignIn === true,
       }),
     );
+    /** The lock from wrong passwords, lifted wherever they were typed. */
+    const unlock = ({ userId, email }: { userId: string; email: string }) => {
+      for (const scope of ["local", "office"]) {
+        attempts.clear(`sign-in:${scope}:${email.toLowerCase()}`);
+        attempts.clear(`password:${scope}:${userId}`);
+      }
+    };
+    let forgetCodes: PasswordReset["forget"] | undefined;
+    if (passwordMail && config.auth?.passwordSignIn) {
+      const reset = createPasswordReset({
+        team,
+        mail: passwordMail,
+        audit: async ({ eventType, userId, via }) => {
+          if (!auditStore) return;
+          await recordAuditEvent(auditStore, {
+            eventType,
+            targetType: "person",
+            targetId: userId,
+            payload: {
+              via,
+              ...(eventType === "session.refused"
+                ? { reason: "new password: wrong code from the email" }
+                : {}),
+            },
+          });
+        },
+        onReset: unlock,
+      });
+      forgetCodes = reset.forget;
+      app.route(
+        "/api/team/password-reset",
+        passwordResetRoutes(reset, (context) => {
+          const server = (context.env as { server?: unknown } | undefined)
+            ?.server;
+          if (!office?.servedBy(server))
+            return {
+              scope: fromOwnWindow(context, process.env.ARK_SETUP_TOKEN)
+                ? "window"
+                : "local",
+              who: "",
+            };
+          // Remote staff all arrive through the relay's one connection, so they count together.
+          return {
+            scope: "office",
+            who:
+              viaOf(server, context.req.raw) === "relay"
+                ? "relay"
+                : ((
+                    server as {
+                      requestIP?: (r: Request) => { address: string } | null;
+                    }
+                  ).requestIP?.(context.req.raw)?.address ?? "unknown"),
+          };
+        }),
+      );
+    }
     if (office) {
       app.route("/api/team/office", officeRoutes(requireUser, office));
       app.route("/api/office/certificate", officeCertificateRoutes(office));
     }
-    app.route("/api/team", teamRoutes(requireUser, team));
+    app.route(
+      "/api/team",
+      teamRoutes(requireUser, team, {
+        onFirstPassword: (person) => {
+          forgetCodes?.(person);
+          unlock(person);
+        },
+      }),
+    );
   }
 
   if (chatSummary) {
@@ -2223,6 +2315,18 @@ export function createApp(
     );
   }
 
+  if (agentUsage && agentProfileStore && accountServices) {
+    app.route(
+      "/api/agents/:agentId/usage",
+      createAgentUsageRoutes({
+        usage: agentUsage,
+        profiles: agentProfileStore,
+        accounts: accountServices.store,
+        requireUser,
+      }),
+    );
+  }
+
   if (routineStore) {
     app.route("/api/routines", createRoutineRoutes(routineStore, requireUser));
   }
@@ -2354,6 +2458,21 @@ export function createApp(
       }
 
       try {
+        /*
+         * A run that was stopped does nothing more, whichever engine it is on and whether or not that
+         * engine noticed. Asked here, ahead of every tool there is, so no tool can be forgotten.
+         */
+        const refusal =
+          stoppedRuns &&
+          (await refusalIfStopped(stoppedRuns, auditStore, {
+            runId: verdict.run.runId,
+            tool: parsedCall.value.ref,
+            botId: verdict.botId,
+            actorId: verdict.actorId,
+            ...(verdict.initiator ? { initiator: verdict.initiator } : {}),
+          }));
+        if (refusal) return context.json({ text: refusal, isError: true });
+
         const deploymentResult = await deploymentToolCaller?.({
           name: parsedCall.value.ref,
           args: parsedCall.value.args,
@@ -2392,7 +2511,11 @@ export function createApp(
         // Worded by the helper the in-process door uses, so a framework Bot's model reads a vendor's
         // error as the vendor's and not as a result. Neither Bot words it on its way through.
         return context.json({
-          text: vendorAnswer(result),
+          text: vendorAnswer(result, {
+            runId: verdict.run.runId,
+            botId: verdict.botId,
+            ref: parsedCall.value.ref,
+          }),
           isError: result.isError,
         });
       } catch (error) {

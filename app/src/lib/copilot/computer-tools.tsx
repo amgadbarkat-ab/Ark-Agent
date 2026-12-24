@@ -159,6 +159,8 @@ type ComputerOutcome = {
   /** The far side cut the output short, or stopped the command. */
   truncated?: boolean;
   timedOut?: boolean;
+  /** The step ran, and the page it led to is on a private address and was not opened. */
+  blocked?: string;
   /** A file write. The size, never what was written. */
   bytes?: number;
   /** A file read. Named `text` on the way back and `contents` on the way in. */
@@ -215,9 +217,15 @@ function outcomeOf(result: string | undefined): ComputerOutcome {
   if (!result) return {};
   try {
     const parsed = JSON.parse(result) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as ComputerOutcome)
-      : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    const outcome = parsed as ComputerOutcome;
+    return typeof outcome.blocked === "string"
+      ? {
+          ...outcome,
+          refused: true,
+          reason: tNow("Blocked: private network address."),
+        }
+      : outcome;
   } catch {
     // Runtime stringifies thrown handlers as "Error: <message>".
     return result.startsWith("Error:")
@@ -733,13 +741,14 @@ export function ComputerTools() {
         .optional()
         .describe("Optional folder to list. Omit for the whole workspace."),
     }),
-    handler: async (input: { path?: string }) => {
+    handler: async (input: { path?: string }, { agent }: ToolContext = {}) => {
       const computerId = bot.current;
       const result = await callComputer(computerId, "/files/list", {
         method: "POST",
         body: input ?? {},
       });
       recordActivity(computerId, {
+        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
         kind: "list_files",
         subject: input?.path ?? "the workspace",
         output: outputOf(result),
@@ -779,13 +788,14 @@ export function ComputerTools() {
         .string()
         .describe("Path relative to your workspace, such as notes.md"),
     }),
-    handler: async (input: { path: string }) => {
+    handler: async (input: { path: string }, { agent }: ToolContext = {}) => {
       const computerId = bot.current;
       const result = await callComputer(computerId, "/files/read", {
         method: "POST",
         body: input,
       });
       recordActivity(computerId, {
+        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
         kind: "read_file",
         subject: input.path,
         output: outputOf(result),
@@ -848,6 +858,7 @@ export function ComputerTools() {
        * command and what it printed.
        */
       recordActivity(computerId, {
+        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
         kind: "command",
         subject: input.command,
         output: outputOf(result),
@@ -939,6 +950,7 @@ export function ComputerTools() {
        * in a pane would undo that.
        */
       recordActivity(computerId, {
+        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
         kind: "write_file",
         subject: input.path,
         output:

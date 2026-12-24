@@ -22,6 +22,8 @@ export type Mail = {
   subjectText: string;
   text: string;
   language: string;
+  /** It carries a code for the person alone: a header of its own says so (shared/code-mail.ts). */
+  code: boolean;
   /** The PHP's outbox file name, without .eml (tests only). */
   name: string;
 };
@@ -88,6 +90,7 @@ export async function sendMail(
   body: string,
   language: string,
   name: string,
+  code = false,
 ): Promise<void> {
   const from = ctx.text("phone_low_email_from", "no-reply@blackark.uk");
   const replyTo = ctx.text("phone_low_email_reply_to", "");
@@ -95,6 +98,7 @@ export async function sendMail(
   const headers =
     `From: ${from}\r\n` +
     (replyTo !== "" ? `Reply-To: ${replyTo}\r\n` : "") +
+    (code ? "X-Ark-Mail: code\r\n" : "") +
     `MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n`;
   const subject = `=?UTF-8?B?${toBase64(utf8(subjectText))}?=`;
   const html = emailHtml(ctx.base(), body, language, subjectText);
@@ -114,6 +118,7 @@ export async function sendMail(
       text: body,
       language,
       name,
+      code,
     });
   } catch (error) {
     ctx.log(
@@ -144,6 +149,7 @@ export function blackarkMailer(options: {
         text: mail.text,
         language: mail.language,
         name: mail.name,
+        ...(mail.code ? { code: true } : {}),
       });
       const time = String(now());
       const nonce = base64url(randomBytes(18));

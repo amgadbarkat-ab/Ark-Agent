@@ -108,7 +108,10 @@ async function finish(
   if (session.summaryStatus === "failed") {
     let summary: string | undefined;
     try {
-      summary = await services.summarize(session.transcript);
+      summary = await services.summarize(session.transcript, {
+        actorId: actor.id,
+        channelId: session.channelId,
+      });
     } catch {
       // The transcript is already durable. The explicit status makes this recoverable by retry.
       console.warn(

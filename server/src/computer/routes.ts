@@ -116,7 +116,12 @@ export function createComputerRoutes(
 
   routes.get("/:botId/read", async (context) => {
     try {
-      return context.json(await gateway.read(context.req.param("botId")));
+      return context.json(
+        await gateway.read(
+          context.req.param("botId"),
+          actionActor(context.var.actor),
+        ),
+      );
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));
     }
@@ -287,7 +292,12 @@ export function createComputerRoutes(
 
   routes.post("/:botId/snapshot", async (context) => {
     try {
-      return context.json(await gateway.snapshot(context.req.param("botId")));
+      return context.json(
+        await gateway.snapshot(
+          context.req.param("botId"),
+          actionActor(context.var.actor),
+        ),
+      );
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));
     }
@@ -986,6 +996,14 @@ function describe(error: unknown): string {
  * navigate, and those two are answered by different code here, so the version of this that lived in
  * the acting helper alone fixed one of them.
  */
+/** The person, as the gateway records them: a users row only when they have one (see gateway.ts). */
+function actionActor(actor: { id: string; email?: string }): ActionActor {
+  return {
+    id: actor.id,
+    ...(actor.email === DEV_ACTOR_EMAIL ? {} : { userId: actor.id }),
+  };
+}
+
 function errorBody(error: unknown): Record<string, unknown> {
   return {
     error: describe(error),

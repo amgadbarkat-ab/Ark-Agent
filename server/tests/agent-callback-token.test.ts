@@ -610,7 +610,7 @@ describe("the tool-call route a callback token guards", () => {
   }
 
   /** Both doors' answers to one call against the same store: the callback route's, and the in-process one's. */
-  async function bothDoors(store: PluginStore) {
+  async function bothDoors(store: PluginStore, runId = "run_1") {
     const response = await createApp(
       config,
       undefined,
@@ -637,7 +637,7 @@ describe("the tool-call route a callback token guards", () => {
         name: "mcp__linear__LINEAR_CREATE_ISSUE",
         args: {},
         run: mintRunAssertion(
-          { botId: "knowledge", actorId: "usr_7", runId: "run_1" },
+          { botId: "knowledge", actorId: "usr_7", runId },
           config.keyEncryptionKey,
         ),
       }),
@@ -681,5 +681,17 @@ describe("the tool-call route a callback token guards", () => {
 
     expect(callback).toEqual({ text: "Created LIN-42.", isError: false });
     expect(callback.text).toBe(inProcess);
+  });
+
+  test("an error that keeps coming back in one run is stopped at the callback door too", async () => {
+    const store = storeAnswering({
+      text: "There is no list called “north”.",
+      isError: true,
+    });
+    const said: string[] = [];
+    for (let call = 0; call < 3; call++)
+      said.push((await bothDoors(store, "run_same_error")).callback.text);
+    expect(said[0]).toEndWith("There is no list called “north”.");
+    expect(said[2]).toContain("Do not call it again");
   });
 });

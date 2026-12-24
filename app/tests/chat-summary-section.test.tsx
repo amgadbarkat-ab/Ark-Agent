@@ -10,6 +10,7 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatSummarySection } from "@/components/agents/chat-summary-section";
+import { setLanguage } from "@/lib/i18n";
 
 /**
  * Weekly summary, then chat cleanup (Amgad, 24 Nov 2026): on for a new employee; switching it off
@@ -107,4 +108,26 @@ test("the summary it starts from can be read", async () => {
   expect(
     await screen.findByText("Facts: Maria runs Demo Shop.", {}, SLOW),
   ).toBeTruthy();
+});
+
+test("says plainly, in English and in Greek, that files stay and the chats that show them do not", async () => {
+  serve();
+  const english = render(inClient(<ChatSummarySection agentId="a1" />));
+  expect(
+    await english.findByText(
+      /Files sent in them stay on this installation, but the chats that show them are gone/,
+    ),
+  ).toBeTruthy();
+  cleanup();
+  setLanguage("el");
+  try {
+    const greek = render(inClient(<ChatSummarySection agentId="a1" />));
+    expect(
+      await greek.findByText(
+        /Τα αρχεία που στάλθηκαν σε αυτές μένουν σε αυτή την εγκατάσταση, αλλά οι συνομιλίες που τα δείχνουν δεν υπάρχουν πια/,
+      ),
+    ).toBeTruthy();
+  } finally {
+    setLanguage("en");
+  }
 });

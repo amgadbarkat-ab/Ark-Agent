@@ -171,7 +171,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_price",
     description:
-      "Look a product up in the business's own price list and get its rows exactly as written there (code, name, size, price, VAT, whatever the list has). This is the only place a price may come from: never give a price from memory or guess one. If it says the prices are not loaded, tell the person that, and do not give any price.",
+      "Look a product up in the business's own price list and get its rows exactly as written there (code, name, size, price, VAT, whatever the list has). Only for a question about a price, not about stock. This is the only place a price may come from: never give a price from memory or guess one. If it says the prices are not loaded, tell the person that, and do not give any price.",
     inputSchema: {
       type: "object",
       properties: {
@@ -221,7 +221,7 @@ export async function callTool(
   const found = matchingRows(row.rows, query);
   if (found.length === 0) {
     return answer(
-      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; try other words or the product code, or say it is not on the list.`,
+      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; try other words or the product code, or say it is not on the list. Do not search elsewhere unless asked.`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);

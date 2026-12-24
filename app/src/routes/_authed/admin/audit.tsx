@@ -9,6 +9,7 @@ import {
 } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { useBotNames } from "@/lib/agents/bot-names";
+import { configurationChangeOf } from "@/lib/audit/configuration";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   eventTypeFilter,
@@ -267,6 +268,10 @@ function Row({
               </span>
             ) : null}
           </span>
+        ) : event.eventType === "computer.navigation_refused" &&
+          typeof payload.host === "string" ? (
+          // Where it was sent, which is all this row keeps of the address.
+          <span className="font-mono text-xs">{payload.host}</span>
         ) : typeof payload.file === "string" ? (
           <span className="font-mono text-xs">{payload.file}</span>
         ) : typeof payload.command === "string" ? (
@@ -326,7 +331,9 @@ function Row({
         {/* Refusal reasons mirror the conversation-facing reason. */}
         {(event.eventType === "component.refused" ||
           event.eventType === "component.function_refused" ||
-          event.eventType === "mcp.call_rejected") &&
+          event.eventType === "mcp.call_rejected" ||
+          event.eventType === "computer.navigation_refused" ||
+          event.eventType === "memory.refused") &&
         typeof payload.reason === "string" ? (
           <div className="mt-0.5 text-xs text-muted-foreground">
             {sentenceNow(payload.reason)}
@@ -346,6 +353,13 @@ function Row({
               : ""}
           </div>
         ) : null}
+        {event.eventType === "configuration.changed"
+          ? configurationChangeOf(payload).map((line) => (
+              <div className="mt-0.5 text-xs text-muted-foreground" key={line}>
+                {line}
+              </div>
+            ))
+          : null}
         {event.eventType === "mcp.callback_refused" &&
         typeof payload.refusal === "string" ? (
           <div className="mt-0.5 text-xs text-muted-foreground">
@@ -487,6 +501,10 @@ const DECISIONS: Record<string, string> = {
   "mcp.callback_refused": tNow("Could not prove which digital employee it was"),
 
   "configuration.changed": tNow("Configuration changed"),
+  "memory.added": tNow("A memory was kept"),
+  "memory.changed": tNow("A memory was changed"),
+  "memory.deleted": tNow("A memory was deleted"),
+  "memory.refused": tNow("Did not keep or change a memory"),
   "credential.created": tNow("Credential saved"),
 };
 

@@ -70,8 +70,9 @@ export function timedOutNotice(
  * Stands in front of one coworker and enforces the plan on every run it makes.
  *
  * It is the single place the quota is applied, and it is placed around the agent rather than inside
- * the chat endpoint so that a routine at three in the morning and a hand-off from another coworker
- * are held to the same limit as a person typing.
+ * the chat endpoint so that a hand-off from another coworker is held to the same limit as a person
+ * typing. A routine's own turn does not pass here and takes no place (routines/routine-agent.ts); a
+ * colleague it hands work to does.
  *
  * A run waits its turn instead of being refused: while it waits, the conversation says so and says
  * how to get more places, and it starts the moment one frees. Only an account that may not run at

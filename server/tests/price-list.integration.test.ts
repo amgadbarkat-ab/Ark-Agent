@@ -139,6 +139,7 @@ describe("the price list (#109)", () => {
     const none = await find("Σαμπάνια");
     expect(none.text).toContain("No product in the price list");
     expect(none.text).toContain("Do not give a price");
+    expect(none.text).toContain("Do not search elsewhere unless asked");
     expect(fold("Ροζέ")).toBe("ροζε");
   });
 

@@ -206,8 +206,8 @@ Keep the file and the key off chat and GitHub. They are the customer's access.
 
 BlackArk's signing computer is a Windows PC. It needs:
 
-1. **Bun 1.3.14**, the version this repository builds with. In PowerShell:
-   `powershell -c "iex \"& {$(irm https://bun.sh/install.ps1)} -Version 1.3.14\""`.
+1. **Bun 1.4.5**, the version this repository builds with. In PowerShell:
+   `powershell -c "iex \"& {$(irm https://bun.sh/install.ps1)} -Version 1.4.5\""`.
    Then open a new PowerShell window and check `bun --version`.
 2. **A copy of this repository's `main`.** On GitHub, **Code → Download ZIP**, unpacked for example to
    `C:\BlackArk\Ark-Agent-main`. Git is not needed, and neither is `bun install`: the signing tool
@@ -365,6 +365,13 @@ separate field for them.
 
 `sign-profile` checks the cases like the rest of the profile and refuses a malformed one with a sentence
 that names the employee and the case.
+
+`eval-cases-office-heldout.json` holds 15 more, for the office rules every employee is told
+(`OFFICE_GUIDANCE` in `shared/bot-prompt.ts`): lookups, missing data, bookings, medical results and
+Greek. Their wording and data are different from the tests that led to those rules: do not tune the
+rules on them. `bun scripts/ark-eval.ts run --profile docs/trials/eval-cases-office-heldout.json`
+scores them, with a key. A test offers no computer, browser or colleague, so it does not show whether
+an employee goes looking for a data file on its computer.
 
 ### Scoring a change
 

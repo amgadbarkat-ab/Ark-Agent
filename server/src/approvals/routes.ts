@@ -1,15 +1,23 @@
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { BotAccessCheck } from "../agents/profile-policy";
 import type { AppVariables } from "../auth/guards";
 import { approvalDetails, CHAT_CARD_KIND, type ChatCardPayload } from "./held";
 import {
+  ApprovalChangedError,
+  ApprovalNeedsAppError,
   ApprovalNotFoundError,
   ApprovalNotPendingError,
   type ApprovalRecord,
   ApprovalRefusedError,
   type ApprovalStore,
 } from "./store";
+
+/** What an answer given on a notification adds: the mark of what it showed (approvals/notify.ts). */
+const notificationAnswer = z.strictObject({
+  seen: z.string().regex(/^[0-9a-f]{64}$/),
+});
 
 /**
  * The inbox: everything that is waiting for the person, and the two answers.
@@ -130,8 +138,26 @@ export function createApprovalRoutes(
       if (!id.trim()) {
         return context.json({ error: "An approval id is required." }, 400);
       }
+      /*
+       * The Requests screen sends no body. Anything that sends one is answering from a notification,
+       * and must say what it was shown: one that does not is refused, not taken as the screen's.
+       */
+      const text = await context.req.text();
+      let notification: { seen: string } | undefined;
+      if (text) {
+        const parsed = notificationAnswer.safeParse(jsonOf(text));
+        if (!parsed.success) {
+          return context.json({ error: "Say which request you saw." }, 400);
+        }
+        notification = parsed.data;
+      }
       try {
-        const record = await store.decide(context.var.actor.id, id, decision);
+        const record = await store.decide(
+          context.var.actor.id,
+          id,
+          decision,
+          notification,
+        );
         return context.json({ approval: dto(record) });
       } catch (error) {
         if (error instanceof ApprovalNotFoundError) {
@@ -140,12 +166,26 @@ export function createApprovalRoutes(
         if (error instanceof ApprovalNotPendingError) {
           return context.json({ error: error.message }, 409);
         }
+        if (error instanceof ApprovalChangedError) {
+          return context.json({ error: error.message, code: "changed" }, 409);
+        }
+        if (error instanceof ApprovalNeedsAppError) {
+          return context.json({ error: error.message, code: "open_app" }, 409);
+        }
         throw error;
       }
     });
   }
 
   return routes;
+}
+
+function jsonOf(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 function dto(record: ApprovalRecord) {

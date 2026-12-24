@@ -23,6 +23,34 @@ export const EL_TEAM: Record<string, string> = {
     "Δημιουργήστε τον λογαριασμό του διαχειριστή στο παράθυρο του ArkAgent σε αυτόν τον υπολογιστή.",
   "Signing in did not work. Try again.": "Η σύνδεση δεν έγινε. Δοκιμάστε ξανά.",
 
+  // A new password with a code sent to the registered email (v0.1.80).
+  "Reset password": "Επαναφορά κωδικού πρόσβασης",
+  "Write your registered email: the one you sign in with. We send a verification code there.":
+    "Γράψτε το email με το οποίο έχετε εγγραφεί, αυτό με το οποίο συνδέεστε. Θα στείλουμε εκεί έναν κωδικό επαλήθευσης.",
+  "Send the code": "Αποστολή κωδικού",
+  "If {email} is registered in this ArkAgent, a code is on its way to it. The code works for 10 minutes.":
+    "Αν το {email} είναι εγγεγραμμένο σε αυτό το ArkAgent, ο κωδικός επαλήθευσης είναι καθ’ οδόν. Ισχύει για 10 λεπτά.",
+  "Code from the email": "Κωδικός από το email",
+  "Set the new password": "Ορισμός νέου κωδικού πρόσβασης",
+  "Send a new code": "Αποστολή νέου κωδικού",
+  "Back to sign in": "Πίσω στη σύνδεση",
+  "No email after a few minutes? Look in your spam folder. If you cannot open that mailbox, ask your administrator. If you are the administrator, write to support@blackark.uk.":
+    "Δεν ήρθε email μετά από λίγα λεπτά; Κοιτάξτε στα ανεπιθύμητα. Αν δεν έχετε πρόσβαση σε αυτό το email, ρωτήστε τον διαχειριστή σας. Αν είστε ο διαχειριστής, γράψτε στο support@blackark.uk.",
+  "The administrator resets the password in the ArkAgent window on the main computer.":
+    "Ο διαχειριστής επαναφέρει τον κωδικό πρόσβασης στο παράθυρο του ArkAgent στον κεντρικό υπολογιστή.",
+  "Your new password is set. Sign in with it.":
+    "Ο νέος κωδικός πρόσβασης ορίστηκε. Συνδεθείτε με αυτόν.",
+  "Could not send the code": "Ο κωδικός δεν στάλθηκε",
+  "The new password could not be set": "Ο νέος κωδικός πρόσβασης δεν ορίστηκε",
+  "BlackArk could not be reached, so no code was sent. Check the internet connection of the computer ArkAgent runs on, then try again.":
+    "Δεν ήταν δυνατή η σύνδεση με την BlackArk, οπότε δεν στάλθηκε κωδικός. Ελέγξτε τη σύνδεση στο διαδίκτυο του υπολογιστή όπου τρέχει το ArkAgent και δοκιμάστε ξανά.",
+  "Codes cannot be sent by email right now. Try again later, or contact BlackArk support.":
+    "Αυτή τη στιγμή δεν είναι δυνατή η αποστολή κωδικών με email. Δοκιμάστε αργότερα ή επικοινωνήστε με την υποστήριξη της BlackArk.",
+  "This ArkAgent is not activated yet, so it cannot send codes by email. Contact BlackArk support.":
+    "Αυτό το ArkAgent δεν έχει ενεργοποιηθεί ακόμη, οπότε δεν μπορεί να στείλει κωδικούς με email. Επικοινωνήστε με την υποστήριξη της BlackArk.",
+  "Too many codes for this email today. Use the last one you received, or try again tomorrow.":
+    "Πάρα πολλοί κωδικοί για αυτό το email σήμερα. Χρησιμοποιήστε τον τελευταίο που λάβατε ή δοκιμάστε ξανά αύριο.",
+
   // The first sign-in of a sub-profile.
   "Choose your password": "Επιλέξτε τον κωδικό σας",
   "Your administrator gave you a first password. Choose your own now: only you will know it.":
@@ -58,6 +86,12 @@ export const EL_TEAM: Record<string, string> = {
     "Επιλέξτε ακριβώς ποιους ψηφιακούς υπαλλήλους μπορεί να χρησιμοποιεί και να συνομιλεί αυτό το άτομο. Ένας ψηφιακός υπάλληλος ανήκει σε ένα υποπροφίλ κάθε φορά.",
   "First password (they choose their own at first sign-in)":
     "Πρώτος κωδικός (επιλέγει τον δικό του στην πρώτη σύνδεση)",
+  "Set a new first password": "Νέος πρώτος κωδικός",
+  "A new first password for {name}": "Νέος πρώτος κωδικός για {name}",
+  "For somebody who cannot get in. They are signed out everywhere now, sign in with this password once, and then choose their own. Their chats and digital employees stay.":
+    "Για κάποιον που δεν μπορεί να συνδεθεί. Αποσυνδέεται τώρα από παντού, συνδέεται μία φορά με αυτόν τον κωδικό και μετά επιλέγει τον δικό του. Οι συνομιλίες και οι ψηφιακοί υπάλληλοί του μένουν.",
+  "The new first password for {name} is set. Give it to them yourself.":
+    "Ο νέος πρώτος κωδικός για {name} ορίστηκε. Δώστε τον εσείς στο άτομο αυτό.",
   "Move these digital employees?": "Μεταφορά αυτών των ψηφιακών υπαλλήλων;",
   "{agent}: from {person}": "{agent}: από {person}",
   "They lose these digital employees when you confirm.":

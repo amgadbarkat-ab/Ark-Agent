@@ -64,29 +64,29 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   }
   if (lastRun.status === null) {
     return {
-      text: "Running…",
+      text: tNow("Running now"),
       className: "text-muted-foreground",
       dot: "animate-pulse bg-muted-foreground",
     };
   }
-  const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
+  const when = lastRun.at ? relativeTime(lastRun.at) : tNow("recently");
   if (lastRun.status === "failed") {
     return {
-      text: `Failed ${when}`,
+      text: tNow("Failed {when}", { when }),
       className: "text-destructive",
       dot: "bg-destructive",
     };
   }
   if (lastRun.status === "skipped") {
     return {
-      text: `Skipped ${when}`,
+      text: tNow("Skipped {when}", { when }),
       className: "text-amber-600 dark:text-amber-500",
       dot: "bg-amber-500",
     };
   }
   if (lastRun.status === "succeeded") {
     return {
-      text: `Ran ${when}`,
+      text: tNow("Ran {when}", { when }),
       className: "text-muted-foreground",
       dot: "bg-emerald-500",
     };
@@ -95,7 +95,7 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   // success — the contract typing (`RoutineRunOutcome | null`) makes a fourth outcome a build-time
   // error, but this is the runtime fallback if that ever slips through.
   return {
-    text: `Finished ${when}`,
+    text: tNow("Finished {when}", { when }),
     className: "text-muted-foreground",
     dot: "bg-muted-foreground/40",
   };
@@ -214,7 +214,13 @@ export function RoutinesList({
           {rows.map((routine) => {
             const lastRun = lastRunLabel(routine.lastRun);
             return (
-              <Item key={routine.id} variant="muted">
+              <Item
+                className={
+                  routine.channel.gone ? "border-destructive/40" : undefined
+                }
+                key={routine.id}
+                variant="muted"
+              >
                 {/* Paused reads at a glance: the content dims, and a chip below says the word. */}
                 <ItemContent className={routine.enabled ? "" : "opacity-60"}>
                   <ItemTitle>
@@ -226,6 +232,13 @@ export function RoutinesList({
                   <ItemDescription className="line-clamp-2">
                     {routine.instruction}
                   </ItemDescription>
+                  {routine.channel.gone ? (
+                    <p className="text-destructive text-sm">
+                      {t(
+                        "This routine cannot run, because its chat was deleted. Open another chat with the digital employee and ask it to use that chat for this routine, or delete the routine.",
+                      )}
+                    </p>
+                  ) : null}
                   {/* A set, so it wraps onto its own line rather than crowding the title. */}
                   <ItemFooter>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -259,6 +272,12 @@ export function RoutinesList({
                       {!routine.enabled ? (
                         <Chip className="text-muted-foreground">
                           {t("Paused")}
+                        </Chip>
+                      ) : routine.channel.gone ? (
+                        // Its time still comes round, but nothing happens then: no "Next".
+                        <Chip className="border-destructive/40 text-destructive">
+                          <span className="size-1.5 rounded-full bg-destructive" />
+                          {t("Cannot run")}
                         </Chip>
                       ) : new Date(routine.nextRunAt).getTime() <=
                         Date.now() ? (

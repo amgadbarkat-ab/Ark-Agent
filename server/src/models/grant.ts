@@ -12,6 +12,11 @@ import { sign, verify } from "../auth/signed-value";
 export type ModelGrant = {
   actorId: string;
   connectionId: string;
+  /**
+   * The run it is for, so a run that was stopped is refused a model as it is refused a tool. Absent
+   * until the run begins: the employee is built before anybody knows its run (`modelHeaderForRun`).
+   */
+  runId?: string;
 };
 
 /** Signed under its own label, so it can never be replayed as a run assertion or a cookie. */
@@ -59,7 +64,13 @@ export function readModelGrant(
     ) {
       return null;
     }
-    return { actorId: payload.actorId, connectionId: payload.connectionId };
+    return {
+      actorId: payload.actorId,
+      connectionId: payload.connectionId,
+      ...(typeof payload.runId === "string" && payload.runId
+        ? { runId: payload.runId }
+        : {}),
+    };
   } catch {
     return null;
   }

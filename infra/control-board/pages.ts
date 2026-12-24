@@ -721,6 +721,30 @@ ${routine.map(
 ${counts}${banner}${body}`;
 }
 
+// ---- Emails with a password code (v0.1.80) -----------------------------------------------------
+
+/** How many blackark.uk sent in the last 24 hours, for the Services page. Read-only: counts, no address. */
+export function passwordMailsSection(
+  l: Lang,
+  snap: Snapshot<CheckinExport>,
+  known: ReadonlySet<string>,
+): Html {
+  const mails = snap.value?.passwordMails;
+  const body = mails
+    ? html`<p>${t(l, "Sent: {sent} of at most {limit}.", { sent: mails.sent, limit: mails.limit })}</p>
+<div class="wrap"><table><thead><tr><th>${t(l, "Customer")}</th><th>${t(l, "Sent")}</th></tr></thead><tbody>
+${mails.customers.length === 0 ? html`<tr><td colspan="2" class="muted">${t(l, "None")}</td></tr>` : ""}
+${mails.customers.map(
+  (row) =>
+    html`<tr><td>${known.has(row.customerId) ? html`<a href="/customers/${encodeURIComponent(row.customerId)}">${row.customerId}</a>` : row.customerId}</td><td>${row.sent}</td></tr>`,
+)}
+</tbody></table></div>
+<p class="muted">${t(l, "Read-only. blackark.uk keeps the count for a day, and never the address or the code.")}</p>`
+    : html`<p class="muted">${t(l, "blackark.uk does not send this count yet.")}</p>`;
+  return html`<h2>${t(l, "Emails with a code for a new password, last 24 hours")}</h2>
+${body}`;
+}
+
 // ---- Services ----------------------------------------------------------------------------------
 
 export function servicesPage(

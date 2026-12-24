@@ -22,7 +22,7 @@ FROM node:24.24.0-bookworm-slim AS node-toolchain
 # (CVE-2026-59873, fixed in tar 7.5.19) that the image scan in CI refuses. This release's copy is fixed.
 # Checked here, so a Node that brings an old one back fails here and not in the scan.
 RUN node -e "const [major, minor, patch] = require('/usr/local/lib/node_modules/npm/node_modules/tar/package.json').version.split('.').map(Number); if (major !== 7 || minor < 5 || (minor === 5 && patch < 19)) { console.error('npm still bundles an old tar'); process.exit(1); } console.log('npm bundles tar 7.' + minor + '.' + patch)"
-FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS bun-toolchain
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bun-toolchain
 
 FROM ubuntu:24.04 AS base
 

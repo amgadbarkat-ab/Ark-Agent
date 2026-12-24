@@ -292,9 +292,19 @@ describe("notifications", () => {
     expect(worker.shown[0]?.options).toMatchObject({
       body: "Ανοίξτε το Ark για να δείτε τι έκανε.",
     });
+    await push(worker, {
+      title: "A routine could not run",
+      body: "Its chat was deleted. Open Ark to choose what to do.",
+    }).settled();
+    expect(worker.shown[1]?.title).toBe(
+      "Μια ρουτίνα δεν μπόρεσε να εκτελεστεί",
+    );
+    expect(worker.shown[1]?.options).toMatchObject({
+      body: "Η συνομιλία της διαγράφηκε. Ανοίξτε το Ark για να επιλέξετε τι θα γίνει.",
+    });
     // A sentence it has no Greek for is shown as sent.
     await push(worker, { title: "Weekly report ready" }).settled();
-    expect(worker.shown[1]?.title).toBe("Weekly report ready");
+    expect(worker.shown[2]?.title).toBe("Weekly report ready");
   });
 
   test("the offline page is the Greek one when the page was set to Greek (#108)", async () => {

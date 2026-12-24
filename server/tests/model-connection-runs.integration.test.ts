@@ -8,8 +8,9 @@ import { resolveRuntimeAgents, withPersonalModels } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
 import { agents, modelConnections, users } from "../src/db/schema";
 import { createModelConnectionStore } from "../src/models/connections";
-import { createModelForActor } from "../src/models/for-actor";
+import { createModelForActor, modelForBot } from "../src/models/for-actor";
 import { languageModelFor } from "../src/models/language-model";
+import { createRoutineAgentBuilder } from "../src/routines/routine-agent";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 const KEY = Buffer.alloc(32, 3).toString("base64");
@@ -632,9 +633,12 @@ describe("createModelForActor", () => {
       database,
       Buffer.alloc(32, 8).toString("base64"),
     );
-    const forActor = createModelForActor(wrongKey, lenient);
-    await expect(forActor(ann)).rejects.toThrow(
+    const chosen = await createModelForActor(wrongKey, lenient)(ann);
+    expect(() => modelForBot(chosen, "assistant")).toThrow(
       /could not be opened.*Settings/is,
+    );
+    expect(() => modelForBot(chosen, undefined)).toThrow(
+      /could not be opened/i,
     );
   });
 
@@ -668,9 +672,13 @@ describe("createModelForActor", () => {
       database,
       Buffer.alloc(32, 9).toString("base64"),
     );
-    await expect(createModelForActor(wrongKey, lenient)(ann)).rejects.toThrow(
+    const chosen = await createModelForActor(wrongKey, lenient)(ann);
+    expect(() => modelForBot(chosen, "analyst")).toThrow(
       /could not be opened/i,
     );
+    // And only for that one.
+    expect(modelForBot(chosen, "assistant")?.modelId).toBe("m");
+    expect(modelForBot(chosen, undefined)?.modelId).toBe("m");
   });
 
   test("a connection to a provider that has since become unavailable says so", async () => {
@@ -683,8 +691,220 @@ describe("createModelForActor", () => {
       model: "m",
       isDefault: true,
     });
-    await expect(createModelForActor(store, lenient)(ann)).rejects.toThrow(
+    const chosen = await createModelForActor(store, lenient)(ann);
+    expect(() => modelForBot(chosen, "assistant")).toThrow(
       /Old one.*no longer available/s,
     );
   });
+});
+
+describe("a routine of a built-in employee", () => {
+  /** The employee as the server builds it for a routine, and one turn of it. */
+  async function routine(owner: string, agentId: string) {
+    const agent = (
+      await createRoutineAgentBuilder({
+        actorFor: async (id) => ({ id, role: "user" }),
+        model: deploymentModel,
+        modelForActor: createModelForActor(store, lenient),
+        limits: async () => null,
+        stoppedRuns: { stop: () => {} },
+        build: ({ model, agentId: only }) =>
+          resolveRuntimeAgents(
+            async () => [
+              {
+                id: only,
+                name: only,
+                type: "built_in" as const,
+                systemPrompt: "You post the summary.",
+              },
+            ],
+            model,
+            async () => "deployment-key",
+          ),
+      })({
+        ownerUserId: owner,
+        agentId,
+        initiator: { kind: "routine", id: "routine-1" },
+      })
+    ).clone();
+    agent.addMessage({ id: "q", role: "user", content: "Post the summary." });
+    let failure: string | undefined;
+    await agent
+      .runAgent(undefined, {
+        onRunErrorEvent: ({ event }) => {
+          failure = event.message;
+        },
+      })
+      .catch((error: Error) => {
+        failure ??= error.message;
+      });
+    return { said: agent.messages.at(-1)?.content, failure };
+  }
+
+  /** The deployment's own AI and the person's, side by side, to see which of them is asked. */
+  async function withBoth(
+    run: (both: {
+      own: { url: string; seen: { model: unknown }[] };
+      theirs: {
+        url: string;
+        seen: { model: unknown; authorization: string | null }[];
+        mock: LLMock;
+      };
+    }) => Promise<void>,
+  ) {
+    await withProvider(async (own) => {
+      own.mock.onMessage(/summary/, { content: "from the deployment" });
+      const before = process.env.OPENAI_BASE_URL;
+      process.env.OPENAI_BASE_URL = `${own.url}/v1`;
+      try {
+        await withProvider((theirs) => run({ own, theirs }));
+      } finally {
+        if (before === undefined) delete process.env.OPENAI_BASE_URL;
+        else process.env.OPENAI_BASE_URL = before;
+      }
+    });
+  }
+
+  const connect = (owner: string, url: string, model: string) =>
+    store.create(owner, {
+      providerId: "openai-compatible",
+      label: model,
+      baseUrl: `${url}/v1`,
+      apiKey: "persons-own-key",
+      model,
+    });
+
+  async function employee() {
+    const id = `routine-bot-${randomUUID()}`;
+    await database
+      .insert(agents)
+      .values({ id, name: id, type: "built_in", configuration: {} });
+    return id;
+  }
+
+  test("is answered by the AI chosen for that employee, or the owner's default", async () => {
+    await withBoth(async ({ own, theirs }) => {
+      theirs.mock.onMessage(/summary/, { content: "from their AI" });
+      const ann = await person();
+      const [chosenFor, other] = [await employee(), await employee()];
+      try {
+        await connect(ann, theirs.url, "their-default");
+        const special = await connect(ann, theirs.url, "for-this-one");
+        await store.setChoice(ann, chosenFor, special.id);
+
+        expect((await routine(ann, chosenFor)).said).toBe("from their AI");
+        expect((await routine(ann, other)).said).toBe("from their AI");
+        expect(theirs.seen.map((call) => call.model)).toEqual([
+          "for-this-one",
+          "their-default",
+        ]);
+        expect(
+          theirs.seen.every(
+            (call) => call.authorization === "Bearer persons-own-key",
+          ),
+        ).toBe(true);
+        expect(own.seen).toEqual([]);
+      } finally {
+        for (const id of [chosenFor, other])
+          await database.delete(agents).where(eq(agents.id, id));
+      }
+    });
+  });
+
+  test("is answered by the deployment's own for an owner who chose none", async () => {
+    await withBoth(async ({ own }) => {
+      expect((await routine(await person(), "assistant")).said).toBe(
+        "from the deployment",
+      );
+      expect(own.seen.map((call) => call.model)).toEqual(["deployment-model"]);
+    });
+  });
+
+  test("fails with the reason when theirs does, and nobody else is asked", async () => {
+    await withBoth(async ({ own, theirs }) => {
+      const ann = await person();
+      const { id } = await connect(ann, theirs.url, "their-default");
+      theirs.mock.onMessage(/summary/, {
+        error: { message: "The account has no credit left." },
+        status: 402,
+      });
+      const refused = await routine(ann, "assistant");
+      expect(refused.failure).toContain("no credit left");
+
+      // A key that cannot be opened: the turn never starts.
+      await database
+        .update(modelConnections)
+        .set({ encryptedKey: "not-a-sealed-key" })
+        .where(eq(modelConnections.id, id));
+      const unopened = await routine(ann, "assistant");
+      expect(unopened.failure).toContain("could not be opened");
+      expect(theirs.seen).toHaveLength(1);
+      expect(own.seen).toEqual([]);
+    });
+  });
+
+  // Whichever of the two is broken, the employees that use the other go on as if nothing happened.
+  test.each(["the default", "one employee's"] as const)(
+    "is untouched when %s AI, which it does not use, cannot be opened",
+    async (broken) => {
+      await withBoth(async ({ own, theirs }) => {
+        theirs.mock.onMessage(/summary/, { content: "from their AI" });
+        const ann = await person();
+        const [chosenFor, other] = [await employee(), await employee()];
+        try {
+          const usual = await connect(ann, theirs.url, "their-default");
+          const special = await connect(ann, theirs.url, "for-this-one");
+          await store.setChoice(ann, chosenFor, special.id);
+          const [bad, works, fails] =
+            broken === "the default"
+              ? [usual, chosenFor, other]
+              : [special, other, chosenFor];
+          await database
+            .update(modelConnections)
+            .set({ encryptedKey: "not-a-sealed-key" })
+            .where(eq(modelConnections.id, bad.id));
+
+          expect((await routine(ann, works)).said).toBe("from their AI");
+          expect((await routine(ann, fails)).failure).toContain(
+            "could not be opened",
+          );
+
+          // A chat builds everybody at once, and is no different.
+          const roster = await resolveRuntimeAgents(
+            async () =>
+              [works, fails].map((id) => ({
+                id,
+                name: id,
+                type: "built_in" as const,
+                systemPrompt: "You post the summary.",
+              })),
+            withPersonalModels(
+              deploymentModel,
+              await createModelForActor(store, lenient)(ann),
+            ),
+            async () => "deployment-key",
+          );
+          const chat = async (id: string) => {
+            const agent = roster[id]?.clone();
+            if (!agent) throw new Error("agent was not built");
+            agent.addMessage({
+              id: "q",
+              role: "user",
+              content: "Post the summary.",
+            });
+            await agent.runAgent();
+            return agent.messages.at(-1)?.content;
+          };
+          expect(await chat(works)).toBe("from their AI");
+          await expect(chat(fails)).rejects.toThrow("could not be opened");
+
+          expect(theirs.seen).toHaveLength(2);
+          expect(own.seen).toEqual([]);
+        } finally {
+          for (const id of [chosenFor, other])
+            await database.delete(agents).where(eq(agents.id, id));
+        }
+      });
+    },
+  );
 });

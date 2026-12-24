@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { visibleAgentProfiles } from "../accounts/visibility";
-import { closeWaitingApprovals } from "../approvals/close";
+import { type ClosedApproval, closeWaitingApprovals } from "../approvals/close";
 import type { CredentialStore } from "../credentials";
 import type { Database } from "../db/client";
 import {
@@ -435,6 +435,8 @@ export function createAgentProfileStore(
    * visible to its owner alone, which is the safe way for a missing collaborator to fail.
    */
   accounts?: { ensureTenant: (userId: string) => Promise<string> },
+  /** Told, once a deletion is done, which waiting requests it closed. Must not throw. */
+  onRequestsClosed?: (closed: ClosedApproval[]) => void,
 ): AgentProfileStore {
   const managedConfiguration = managedAgentAgUiUrl
     ? { endpoint: managedAgentAgUiUrl.toString() }
@@ -807,8 +809,8 @@ export function createAgentProfileStore(
       });
     },
 
-    softDelete(actor, id) {
-      return database.transaction(
+    async softDelete(actor, id) {
+      const closed = await database.transaction(
         async (transaction) => {
           await lockProfileMutationRows(transaction, id);
           const profile = await findAccessibleProfile(transaction, actor, id);
@@ -822,7 +824,7 @@ export function createAgentProfileStore(
             .where(eq(agentProfiles.agentId, id));
 
           // What it asked a person for, and what a colleague asked to change about it, go with it.
-          await closeWaitingApprovals(
+          const closedHere = await closeWaitingApprovals(
             transaction,
             or(
               eq(approvals.requestedByAgentId, id),
@@ -871,9 +873,11 @@ export function createAgentProfileStore(
               transaction,
             );
           }
+          return closedHere;
         },
         { isolationLevel: "read committed" },
       );
+      if (closed.length > 0) onRequestsClosed?.(closed);
     },
 
     issueCallbackToken(actor, id) {
