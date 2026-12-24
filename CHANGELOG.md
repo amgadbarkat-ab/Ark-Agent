@@ -36,6 +36,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Nothing is lost when you change tab:** what you typed, a message, and the step that waits for the code from the email stay in their own tab.
 - **In a low window the whole page can be scrolled.** Before, its top could be out of reach.
 
+### Emails with a code, and a new first password (v0.1.81)
+
+- **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
+- **A wrong trial code gets the same answer for every address.**
+- **A new first password for a staff member** (under Settings, then Team): the administrator knows this password, and could sign in as that person with it until they choose their own. The page now says so before it is saved, and the person reads at their next sign-in that the administrator set it, and when.
+- **ArkAgent's own mail tools know BlackArk's emails with a code by a mark in their header, their subject and their text,** a forwarded copy included. From a connected mail app's answer only that email is left out and the rest stays; when nothing else was found, the digital employee is told why the list is empty.
+- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. It sends at most 20 a minute, 300 an hour and 1,500 a day that way, trial codes at most half of each. Of the 500 emails with a password code in a day, the last 200 are kept for paying customers. The Control Board warns when emails were not sent in the last 24 hours, or that total was reached, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
+
 ## 0.1.80
 
 ### Please note before you update: routines use your own AI account (v0.1.80)

@@ -377,6 +377,8 @@ export type StandIns = Sources & {
   unfinished: { stripeEvents: number; topups: number };
   /** The day's emails with a password code; absent, as from an older blackark.uk. */
   passwordMails?: CheckinExport["passwordMails"];
+  /** The day's emails that were not sent; absent, as from an older blackark.uk. */
+  mailFailures?: CheckinExport["mailFailures"];
 };
 
 export function standIns(now: () => number): StandIns {
@@ -405,6 +407,7 @@ export function standIns(now: () => number): StandIns {
         ...demoExport(now()),
         unfinished: state.unfinished,
         ...(state.passwordMails ? { passwordMails: state.passwordMails } : {}),
+        ...(state.mailFailures ? { mailFailures: state.mailFailures } : {}),
       };
       return state.exportAgeMs
         ? {

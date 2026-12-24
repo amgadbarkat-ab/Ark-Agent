@@ -10,12 +10,13 @@
  *   200 {"ready":true}: this install may ask for an email. ArkAgent asks this first, whoever the code is
  *   for, so what a person sees never depends on whether their address is registered.
  * POST {"action":"send", customerId, installId, proof, email, code, language?}
- *   202 {"sent":true}.
+ *   202 {"sent":true}: handed over. 502: the email was certainly not sent, and does not count.
  *
  * So that it cannot be used to write to strangers: only an install with BlackArk's own signature for its
  * customer is served (an ended trial too: its owner must still get in); the words are BlackArk's, and
  * the only thing taken from the caller is 8 digits; and an address, an install and a customer (fewer for a
- * trial or a licence that ended) each have a daily limit, as does blackark.uk as a whole, besides the
+ * trial or a licence that ended) each have a daily limit, as does blackark.uk as a whole (the last part of
+ * it kept for customers who pay), besides the
  * hourly ones per install and internet address.
  * Stored for a day, for those limits and the Control Board's count: the customer and install id, a keyed hash of the address, and
  * when. Never the address or the code.
@@ -86,13 +87,15 @@ if ($action === 'check') {
 ark_password_mails_table($db);
 $who = hash_hmac('sha256', 'password|' . ark_email_key($email), ark_limit_key());
 // Counted and written in one statement: two requests at once cannot both be the last allowed.
-$most = ark_paid_now($db, $body['proof'], $customer) ? PASSWORD_PER_CUSTOMER_PER_DAY : PASSWORD_PER_UNPAID_CUSTOMER_PER_DAY;
+[$most, $inAll] = ark_paid_now($db, $body['proof'], $customer)
+    ? [PASSWORD_PER_CUSTOMER_PER_DAY, ARK_PASSWORD_MAILS_PER_DAY]
+    : [PASSWORD_PER_UNPAID_CUSTOMER_PER_DAY, ARK_PASSWORD_MAILS_PER_DAY - ARK_PASSWORD_MAILS_KEPT_FOR_PAYING];
 $take = $db->prepare('INSERT INTO password_mails (customer_id, install_id, email_hash, at) SELECT ?, ?, ?, ?
     WHERE (SELECT COUNT(*) FROM password_mails WHERE email_hash = ? AND customer_id = ?) < ' . PASSWORD_PER_EMAIL_PER_DAY . '
       AND (SELECT COUNT(*) FROM password_mails WHERE email_hash = ?) < ' . PASSWORD_PER_EMAIL_IN_ALL_PER_DAY . '
       AND (SELECT COUNT(*) FROM password_mails WHERE install_id = ?) < ' . PASSWORD_PER_INSTALL_PER_DAY . '
       AND (SELECT COUNT(*) FROM password_mails WHERE customer_id = ?) < ' . $most . '
-      AND (SELECT COUNT(*) FROM password_mails) < ' . ARK_PASSWORD_MAILS_PER_DAY);
+      AND (SELECT COUNT(*) FROM password_mails) < ' . $inAll);
 $take->execute([$customer, $install, $who, time(), $who, $customer, $who, $install, $customer]);
 if ($take->rowCount() === 0) {
     password_answer(429, ['error' => 'Too many codes today. Try again tomorrow.']);
@@ -104,5 +107,10 @@ $message = "Ο κωδικός επαλήθευσης για νέο κωδικό 
     . "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n"
     . "If you did not ask for a new password, ignore this email. Your password stays as it is.";
 $subject = $text('language') === 'en' ? 'Your ArkAgent verification code' : 'Ο κωδικός επαλήθευσης ArkAgent';
-ark_send_mail($email, $subject, $message, 'el', 'password-' . $install, true);
+$row = (int) $db->lastInsertId();
+if (!ark_send_mail($email, $subject, $message, 'el', 'password-' . $install, true)) {
+    // An email that was not sent does not use up the day's.
+    $db->prepare('DELETE FROM password_mails WHERE rowid = ?')->execute([$row]);
+    password_answer(502, ['error' => ARK_MAIL_NOT_SENT]);
+}
 password_answer(202, ['sent' => true]);

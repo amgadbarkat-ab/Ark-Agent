@@ -3528,4 +3528,34 @@ describe("BlackArk's emails with a code", () => {
     expect(result.text).toContain("Case 41");
     expect(result.text).not.toContain("41526374");
   });
+
+  test("are left out alone when the answer is one text, and an empty list says why", async () => {
+    const answers = async (data: Record<string, unknown>) => {
+      useComposioClient(
+        recording({
+          execute: async () => ({ data, error: null, successful: true }),
+        }).client,
+      );
+      return callTool(
+        { url: "composio://gmail", actorId: "user_asker" },
+        "GMAIL_FETCH_EMAILS",
+        { __version: "20260903_00" },
+      );
+    };
+    const code = "Subject: Your ArkAgent verification code\n41526374";
+    const text = await answers({
+      response: `Subject: Case 41\nHello\n\n${code}\n\nSubject: Case 42\nHello`,
+    });
+    expect(text.isError).toBe(false);
+    expect(text.text).toContain("Case 41");
+    expect(text.text).toContain("Case 42");
+    expect(text.text).not.toContain("41526374");
+    expect(
+      (
+        await answers({
+          messages: [{ subject: "Your ArkAgent verification code" }],
+        })
+      ).text,
+    ).toContain("they are left out");
+  });
 });

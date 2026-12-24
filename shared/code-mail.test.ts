@@ -2,10 +2,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CODE_MAIL_ONLY,
   CODE_MAIL_REFUSAL,
+  CODE_MAIL_SENDER,
   CODE_MAIL_SENTENCES,
   CODE_MAIL_SUBJECTS,
   isCodeMail,
+  OTHER_MAIL_SUBJECTS,
   withoutCodeMail,
 } from "./code-mail";
 
@@ -107,4 +110,102 @@ test("one opened by itself is refused as a whole, however it is encoded", () => 
   ).toEqual(refused);
   expect(withoutCodeMail(ORDER)).toEqual(ORDER);
   expect(withoutCodeMail(null)).toBeNull();
+});
+
+test("the sender's other emails, by the subjects blackark.uk sends them with", () => {
+  const sent =
+    read("checkin-worker/routes/trial.ts") +
+    read("checkin-worker/catalogue.ts");
+  for (const subject of OTHER_MAIL_SUBJECTS) expect(sent).toContain(subject);
+  expect(read("checkin-worker/worker.ts")).toContain(CODE_MAIL_SENDER);
+});
+
+const LIST = (code: string[], order: string[]) =>
+  ["Found 3 messages:", "", ...order, "", ...code, "", ...order].join("\n");
+const CODE_TEXT = [
+  "Subject: Your ArkAgent verification code",
+  "From: no-reply@blackark.uk",
+  "Your verification code to set a new ArkAgent password is: 41526374",
+];
+const ORDER_TEXT = [
+  "Subject: Order",
+  "From: anna@shop.example",
+  "Six bottles, please",
+];
+
+test("a list that is one text loses the code email alone", () => {
+  const left = withoutCodeMail({ response: LIST(CODE_TEXT, ORDER_TEXT) }) as {
+    response: string;
+  };
+  expect(left.response).not.toContain("41526374");
+  expect(left.response).not.toContain("verification code");
+  expect(left.response.match(/Six bottles/g)).toHaveLength(2);
+  expect(left.response).toStartWith("Found 3 messages:");
+});
+
+test("numbered, bulleted and table lists too, and a JSON text", () => {
+  const code = "Your ArkAgent trial code, from no-reply@blackark.uk: 415263";
+  for (const [a, b, c] of [
+    ["1. Order, from anna", `2. ${code}`, "3. Invoice, from nikos"],
+    ["- Order, from anna", `- ${code}`, "- Invoice, from nikos"],
+    ["| Order | anna |", `| ${code} |`, "| Invoice | nikos |"],
+  ] as const)
+    expect(withoutCodeMail({ text: `${a}\n${b}\n${c}` })).toEqual({
+      text: `${a}\n${c}`,
+    });
+  expect(
+    withoutCodeMail({
+      response: JSON.stringify({ messages: [{ subject: code }, ORDER] }),
+    }),
+  ).toEqual({ response: JSON.stringify({ messages: [ORDER] }) });
+  // And emails kept by their id.
+  expect(
+    withoutCodeMail({ data: { a1: { subject: code }, b2: ORDER, c3: ORDER } }),
+  ).toEqual({ data: { b2: ORDER, c3: ORDER } });
+});
+
+test("a list with nothing else in it says why it is empty", () => {
+  const code = { id: "1", subject: "Your ArkAgent trial code" };
+  expect(withoutCodeMail({ messages: [code] })).toEqual({
+    messages: [],
+    note: CODE_MAIL_ONLY,
+  });
+  expect(withoutCodeMail([code])).toEqual({ message: CODE_MAIL_ONLY });
+  expect(
+    withoutCodeMail({
+      response: [...CODE_TEXT, "", ...CODE_TEXT].join("\n"),
+    }),
+  ).toEqual({ response: CODE_MAIL_ONLY });
+  // One that was empty anyway is as it was.
+  expect(withoutCodeMail({ messages: [] })).toEqual({ messages: [] });
+});
+
+test("a text that cannot be told apart into emails is refused as a whole", () => {
+  expect(
+    withoutCodeMail({
+      response: `Anna ordered six bottles. ${CODE_TEXT.join(" ")} Nikos paid.`,
+    }),
+  ).toEqual({ message: CODE_MAIL_REFUSAL });
+});
+
+test("what has no code is the very same answer", () => {
+  const answer = {
+    messages: [
+      ORDER,
+      {
+        from: "no-reply@blackark.uk",
+        subject: "Your ArkAgent trial",
+        snippet: "You asked for a free ArkAgent trial, but…",
+      },
+      {
+        from: "support@blackark.uk",
+        subject: "Case 41",
+        snippet: "Your new password: type the code from the email…",
+      },
+    ],
+    text: LIST(ORDER_TEXT, ORDER_TEXT),
+    count: 3,
+    next: null,
+  };
+  expect(withoutCodeMail(answer)).toBe(answer);
 });

@@ -6,7 +6,13 @@
 
 import { concat, hashEquals, hmacHex, utf8 } from "../crypto";
 import { answer, bodyRaw, type Ctx, JSON_HEADERS, NO_INDEX } from "../ctx";
-import { intOf, now, PASSWORD_MAILS_PER_DAY, phoneState } from "../lib";
+import {
+  intOf,
+  now,
+  PASSWORD_MAILS_KEPT_FOR_PAYING,
+  PASSWORD_MAILS_PER_DAY,
+  phoneState,
+} from "../lib";
 import { field, isoC, isoZ, jsonDecode, phpJson, type Row, str } from "../php";
 
 const HEADERS = { ...JSON_HEADERS, ...NO_INDEX };
@@ -205,6 +211,14 @@ export async function exportRoute(
     customerId: str(row.customer_id),
     sent: intOf(row.sent),
   }));
+  const mailFailures = async (kind: string) =>
+    intOf(
+      await db.value(
+        "SELECT COUNT(*) FROM mail_failures WHERE kind = ? AND at >= ?",
+        kind,
+        day,
+      ),
+    );
   const text = phpJson(
     {
       v: 1,
@@ -224,7 +238,14 @@ export async function exportRoute(
           ),
         ),
         limit: PASSWORD_MAILS_PER_DAY,
+        keptForPaying: PASSWORD_MAILS_KEPT_FOR_PAYING,
         customers: passwordMails,
+      },
+      mailFailures: {
+        notSent: await mailFailures("not_sent"),
+        unclear: await mailFailures("unclear"),
+        address: await mailFailures("address"),
+        limit: await mailFailures("limit"),
       },
       meterEventsWaiting: intOf(
         await db.value(

@@ -1,17 +1,19 @@
 /**
  * POST /checkin/password/ (password/index.php): the email that carries a code to set a new password. The
  * customer's own ArkAgent makes the code and checks it; this only posts it, in BlackArk's words, for an
- * install with BlackArk's signature. "check" says whether this install may ask; "send" sends.
+ * install with BlackArk's signature. "check" says whether this install may ask and codes can be sent
+ * now; "send" sends. An email that was certainly not sent is answered 502.
  */
 import { hmacHex } from "../crypto";
 import { bodyText, type Ctx, JSON_HEADERS, json, NO_INDEX } from "../ctx";
 import {
   installProofOk,
+  PASSWORD_MAILS_KEPT_FOR_PAYING,
   PASSWORD_MAILS_PER_DAY,
   paidNow,
   requestAllowed,
 } from "../lib";
-import { sendMail } from "../mail";
+import { mailReady, NOT_SENT, sendMail } from "../mail";
 import { INSTALL_ID, isArray, isEmail, jsonDecode, phpTrim } from "../php";
 import { trialEmailKey } from "./trial";
 
@@ -68,14 +70,20 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
     return reply(429, {
       error: "Too many tries. Wait an hour and try again.",
     });
-  if (action === "check") return reply(200, { ready: true });
+  if (action === "check")
+    return (await mailReady(ctx))
+      ? reply(200, { ready: true })
+      : reply(502, { error: NOT_SENT });
 
   const at = ctx.time();
   await ctx.db.run("DELETE FROM password_mails WHERE at < ?", at - 86400);
   const who = await hmacHex(ctx.limitKey(), `password|${trialEmailKey(email)}`);
-  const most = (await paidNow(ctx, body.proof, customer))
-    ? PER_CUSTOMER_PER_DAY
-    : PER_UNPAID_CUSTOMER_PER_DAY;
+  const [most, inAll] = (await paidNow(ctx, body.proof, customer))
+    ? [PER_CUSTOMER_PER_DAY, PASSWORD_MAILS_PER_DAY]
+    : [
+        PER_UNPAID_CUSTOMER_PER_DAY,
+        PASSWORD_MAILS_PER_DAY - PASSWORD_MAILS_KEPT_FOR_PAYING,
+      ];
   // Counted and written in one statement: two requests at once cannot both be the last allowed.
   const taken = await ctx.db.run(
     `INSERT INTO password_mails (customer_id, install_id, email_hash, at) SELECT ?, ?, ?, ?
@@ -83,7 +91,7 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
         AND (SELECT COUNT(*) FROM password_mails WHERE email_hash = ?) < ${PER_EMAIL_IN_ALL_PER_DAY}
         AND (SELECT COUNT(*) FROM password_mails WHERE install_id = ?) < ${PER_INSTALL_PER_DAY}
         AND (SELECT COUNT(*) FROM password_mails WHERE customer_id = ?) < ${most}
-        AND (SELECT COUNT(*) FROM password_mails) < ${PASSWORD_MAILS_PER_DAY}`,
+        AND (SELECT COUNT(*) FROM password_mails) < ${inAll}`,
     customer,
     install,
     who,
@@ -103,7 +111,7 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
     `Your verification code to set a new ArkAgent password is: ${code}\n\n` +
     "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n" +
     "If you did not ask for a new password, ignore this email. Your password stays as it is.";
-  await sendMail(
+  const sent = await sendMail(
     ctx,
     email,
     text("language") === "en"
@@ -112,7 +120,15 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
     message,
     "el",
     `password-${install}`,
-    true,
+    { code: true },
   );
+  if (!sent) {
+    // An email that was not sent does not use up the day's.
+    await ctx.db.run(
+      "DELETE FROM password_mails WHERE rowid = ?",
+      taken.lastRowId,
+    );
+    return reply(502, { error: NOT_SENT });
+  }
   return reply(202, { sent: true });
 }

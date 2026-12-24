@@ -64,6 +64,8 @@ export const EL_TEAM: Record<string, string> = {
   "Choose your password": "Επιλέξτε τον κωδικό σας",
   "Your administrator gave you a first password. Choose your own now: only you will know it.":
     "Ο διαχειριστής σας σάς έδωσε έναν πρώτο κωδικό. Επιλέξτε τώρα τον δικό σας: θα τον ξέρετε μόνο εσείς.",
+  "Your administrator set a new first password for you on {date}. Choose your own now: only you will know it. If you did not ask for this, ask your administrator why.":
+    "Ο διαχειριστής σας όρισε νέο πρώτο κωδικό για εσάς στις {date}. Επιλέξτε τώρα τον δικό σας: θα τον ξέρετε μόνο εσείς. Αν δεν το ζητήσατε, ρωτήστε τον διαχειριστή σας γιατί.",
   "The password you were given": "Ο κωδικός που σας δόθηκε",
   "Your new password (at least 10 characters)":
     "Ο νέος σας κωδικός (τουλάχιστον 10 χαρακτήρες)",
@@ -97,8 +99,10 @@ export const EL_TEAM: Record<string, string> = {
     "Πρώτος κωδικός (επιλέγει τον δικό του στην πρώτη σύνδεση)",
   "Set a new first password": "Νέος πρώτος κωδικός",
   "A new first password for {name}": "Νέος πρώτος κωδικός για {name}",
-  "For somebody who cannot get in. They are signed out everywhere now, sign in with this password once, and then choose their own. Their chats and digital employees stay.":
-    "Για κάποιον που δεν μπορεί να συνδεθεί. Αποσυνδέεται τώρα από παντού, συνδέεται μία φορά με αυτόν τον κωδικό και μετά επιλέγει τον δικό του. Οι συνομιλίες και οι ψηφιακοί υπάλληλοί του μένουν.",
+  "For somebody who cannot get in. When you save it, they are signed out everywhere. At their next sign-in they read that you set it, and choose their own. Their chats and digital employees stay.":
+    "Για κάποιον που δεν μπορεί να συνδεθεί. Μόλις τον αποθηκεύσετε, το άτομο αποσυνδέεται από παντού. Στην επόμενη σύνδεση διαβάζει ότι τον ορίσατε εσείς και επιλέγει τον δικό του. Οι συνομιλίες και οι ψηφιακοί υπάλληλοί του μένουν.",
+  "You will know this password: until they choose their own, you could sign in as them with it.":
+    "Θα γνωρίζετε αυτόν τον κωδικό: μέχρι να επιλέξει τον δικό του, θα μπορούσατε να συνδεθείτε με αυτόν στη θέση του.",
   "The new first password for {name} is set. Give it to them yourself.":
     "Ο νέος πρώτος κωδικός για {name} ορίστηκε. Δώστε τον εσείς στο άτομο αυτό.",
   "Move these digital employees?": "Μεταφορά αυτών των ψηφιακών υπαλλήλων;",

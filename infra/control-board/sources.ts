@@ -111,12 +111,25 @@ export type CheckinExport = {
   }[];
   /**
    * The emails with a code for a new password sent in the last 24 hours (v0.1.80): counts only, and the
-   * most blackark.uk sends in a day. Absent from older exports.
+   * most blackark.uk sends in a day, with the part of it kept for customers who pay. Absent from older
+   * exports.
    */
   passwordMails?: {
     sent: number;
     limit: number;
+    keptForPaying?: number;
     customers: { customerId: string; sent: number }[];
+  };
+  /**
+   * blackark.uk's own emails in the last 24 hours (v0.1.81) that were certainly not sent, those with no
+   * clear answer, those refused for their address, and those not sent because the most it may send was
+   * reached: counts, nothing about whom they were for. Absent from older exports.
+   */
+  mailFailures?: {
+    notSent: number;
+    unclear: number;
+    address?: number;
+    limit?: number;
   };
   /** Payment work begun over an hour ago and not finished (the check-in Worker only). */
   unfinished?: { stripeEvents: number; topups: number };

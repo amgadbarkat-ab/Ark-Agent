@@ -166,6 +166,18 @@ export function unfinishedWarning(
   return html`${events > 0 ? html`<p class="error" role="alert">${t(lang, "Payment messages from Stripe that stopped half-way: {count}. Look for failed webhook events in Stripe and send them again.", { count: String(events) })}</p>` : ""}${topups > 0 ? html`<p class="error" role="alert">${t(lang, "Automatic phone top-ups that stopped half-way: {count}. Look at the customer's invoices in Stripe before you add any credit by hand.", { count: String(topups) })}</p>` : ""}`;
 }
 
+/** The warning when blackark.uk could not send its own emails in the last 24 hours, or nothing. */
+export function mailWarning(
+  lang: Lang,
+  failures: CheckinExport["mailFailures"],
+): Html {
+  const notSent = failures?.notSent ?? 0;
+  const unclear = failures?.unclear ?? 0;
+  const address = failures?.address ?? 0;
+  const limit = failures?.limit ?? 0;
+  return html`${notSent > 0 ? html`<p class="error" role="alert">${t(lang, "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.", { count: String(notSent) })}</p>` : ""}${limit > 0 ? html`<p class="error" role="alert">${t(lang, "blackark.uk reached the most emails it may send today: {count} were not sent (20 a minute, 300 an hour and 1,500 a day, trial codes at most half; last 24 hours). See who asks for so many.", { count: String(limit) })}</p>` : ""}${unclear > 0 ? html`<p class="error" role="alert">${t(lang, "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.", { count: String(unclear) })}</p>` : ""}${address > 0 ? html`<p class="muted">${t(lang, "Emails refused for their address today: {count} (last 24 hours). The address was most likely written wrong; the settings are not the cause.", { count: String(address) })}</p>` : ""}`;
+}
+
 // ---- Sign-in and setup -------------------------------------------------------------------------
 
 export type FirstFactor = "access" | "passkey";
@@ -731,7 +743,7 @@ export function passwordMailsSection(
 ): Html {
   const mails = snap.value?.passwordMails;
   const body = mails
-    ? html`<p>${t(l, "Sent: {sent} of at most {limit}.", { sent: mails.sent, limit: mails.limit })}</p>
+    ? html`<p>${t(l, "Sent: {sent} of at most {limit}.", { sent: mails.sent, limit: mails.limit })}${mails.keptForPaying ? html` ${t(l, "The last {count} of a day are kept for paying customers.", { count: mails.keptForPaying })}` : ""}</p>
 <div class="wrap"><table><thead><tr><th>${t(l, "Customer")}</th><th>${t(l, "Sent")}</th></tr></thead><tbody>
 ${mails.customers.length === 0 ? html`<tr><td colspan="2" class="muted">${t(l, "None")}</td></tr>` : ""}
 ${mails.customers.map(

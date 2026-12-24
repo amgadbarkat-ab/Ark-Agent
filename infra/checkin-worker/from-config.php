@@ -75,7 +75,7 @@ if ($self !== false && strlen($self) === 64) {
     // the move still work.
     $out['TRIAL_CODE_SECRET'] = (string) $config['selfserve_trial_secret_key'];
 }
-// blackark.uk's own emails still leave from one.com (checkin/mail/).
+// blackark.uk's own emails leave from one.com (checkin/mail/) until the MAIL_ settings of mail.ts are there.
 $settings['mail_url'] = rtrim((string) ($config['public_base_url'] ?? 'https://blackark.uk/checkin'), '/') . '/mail/';
 $out['CHECKIN_CONFIG'] = json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 if (strlen($out['CHECKIN_CONFIG']) > 5000) {

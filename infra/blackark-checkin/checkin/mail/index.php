@@ -9,7 +9,7 @@
  *
  * Signed with `mail_secret` (config.php, and MAIL_SECRET on the Worker), which opens nothing else:
  * X-Ark-Time, X-Ark-Nonce (taken once) and X-Ark-Signature, the hex HMAC-SHA256 of
- * "<time>.<nonce>.<body>". At most `mail_per_hour` (300) an hour. Nothing about an email is kept or
+ * "<time>.<nonce>.<body>". `sent` false in the answer: certainly not sent, so it may be asked again. At most `mail_per_hour` (300) an hour. Nothing about an email is kept or
  * logged. Always answered here, never passed on (forward.php).
  */
 
@@ -25,7 +25,8 @@ header('X-Robots-Tag: noindex, nofollow');
 function mail_answer(int $status, string $message): void
 {
     http_response_code($status);
-    echo json_encode($status === 200 ? ['sent' => true] : ['error' => $message]);
+    // A refusal here comes before anything is sent; 409 is an email this took before.
+    echo json_encode($status === 200 ? ['sent' => true] : ['error' => $message] + ($status === 409 ? [] : ['sent' => false]));
     exit;
 }
 
@@ -69,5 +70,9 @@ $take->execute([$nonce, time()]);
 if ($take->rowCount() === 0) {
     mail_answer(409, 'Already taken.');
 }
-ark_send_mail($to, $subject, $body, $language, $name, ($mail['code'] ?? false) === true);
+if (!ark_send_mail($to, $subject, $body, $language, $name, ($mail['code'] ?? false) === true)) {
+    http_response_code(502);
+    echo json_encode(['error' => ARK_MAIL_NOT_SENT, 'sent' => false]);
+    exit;
+}
 mail_answer(200, '');

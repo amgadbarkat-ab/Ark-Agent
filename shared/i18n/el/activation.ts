@@ -135,6 +135,9 @@ export const EL_ACTIVATION: Record<string, string> = {
     "Μόλις στάλθηκε κωδικός. Περιμένετε ένα λεπτό πριν ζητήσετε άλλον.",
   "Too many tries. Wait an hour and try again.":
     "Πάρα πολλές προσπάθειες. Περιμένετε μία ώρα και δοκιμάστε ξανά.",
+  // blackark.uk could not send the email (v0.1.81).
+  "The email could not be sent. Try again in a few minutes, or contact BlackArk.":
+    "Το email δεν μπόρεσε να σταλεί. Δοκιμάστε ξανά σε λίγα λεπτά ή επικοινωνήστε με την BlackArk.",
   "Write a valid email address.": "Γράψτε μια έγκυρη διεύθυνση email.",
   "Free trials cannot be started here yet. Contact BlackArk.":
     "Η δωρεάν δοκιμή δεν είναι ακόμη διαθέσιμη. Επικοινωνήστε με την BlackArk.",

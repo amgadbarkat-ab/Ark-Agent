@@ -23,6 +23,12 @@
  */
 import { Buffer } from "node:buffer";
 import {
+  GRAPH,
+  type GraphApp,
+  GraphError,
+  graphToken,
+} from "../microsoft-graph";
+import {
   type MailMessage,
   type MailSource,
   SUPPORT_ADDRESS,
@@ -30,21 +36,11 @@ import {
 } from "./intake";
 import type { OutgoingMail, ReplyMailer } from "./replies";
 
-/** The Worker's log line names only the error's name, so it is set: never a message, never a secret. */
-export class GraphError extends Error {
-  override name = "GraphError";
-}
-
-export type GraphSettings = {
-  tenantId: string;
-  clientId: string;
-  clientSecret: string;
+export type GraphSettings = GraphApp & {
   /** The mailbox to read: General@blackark.uk. */
   mailbox: string;
 };
 
-const LOGIN = "https://login.microsoftonline.com";
-const GRAPH = "https://graph.microsoft.com/v1.0";
 const PAGE = 50;
 
 type Address = { emailAddress?: { address?: string; name?: string } };
@@ -111,41 +107,6 @@ function sender(from: Address | undefined): string {
     0,
     300,
   );
-}
-
-/** The few characters a Graph tenant id or GUID may hold; anything else is refused before a request. */
-const SAFE_TENANT = /^[A-Za-z0-9.-]{1,100}$/;
-
-/**
- * An app-only token for Graph (client credentials). One per run: the Cron Trigger is a fresh
- * invocation each time, so there is nothing to keep it in.
- */
-export async function graphToken(
-  settings: Pick<GraphSettings, "tenantId" | "clientId" | "clientSecret">,
-  fetcher: typeof fetch = fetch,
-): Promise<string> {
-  if (!SAFE_TENANT.test(settings.tenantId))
-    throw new GraphError("MS_TENANT_ID is not a tenant id");
-  const response = await fetcher(
-    `${LOGIN}/${settings.tenantId}/oauth2/v2.0/token`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: settings.clientId,
-        client_secret: settings.clientSecret,
-        scope: "https://graph.microsoft.com/.default",
-        grant_type: "client_credentials",
-      }).toString(),
-    },
-  );
-  const json = (await response.json().catch(() => null)) as {
-    access_token?: unknown;
-  } | null;
-  if (!response.ok || typeof json?.access_token !== "string")
-    // The answer can name the app or tenant; only the status is passed on.
-    throw new GraphError(`sign-in refused (HTTP ${response.status})`);
-  return json.access_token;
 }
 
 /** Reads General@ through Graph. `fetcher` is a stand-in in the tests. */

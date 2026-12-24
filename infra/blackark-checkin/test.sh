@@ -1521,12 +1521,50 @@ password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHER
 is "and blackark.uk sends at most 500 a day in all" "$(password_many 2 demo-prepaid "$prepaid" pN@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" "1 202 1 429"
 password_export="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
 is "the board is told how many were sent, in all and by customer, and the day's limit" "$(php -r '$m = json_decode($argv[1], true)["passwordMails"]; $mine = array_values(array_filter($m["customers"], fn ($c) => $c["customerId"] === "demo-prepaid")); echo $m["sent"], " of ", $m["limit"], ", ", count($m["customers"]), " customers, ", json_encode($mine);' "$password_export")" '500 of 500, 51 customers, [{"customerId":"demo-prepaid","sent":1}]'
+is "the board is told how many of them are kept for paying customers" "$(printf %s "$password_export" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["passwordMails"]["keptForPaying"] ?? "none";')" 200
+password_fresh
+password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 299) INSERT INTO password_mails SELECT 'someone-' || (i % 50), 'x', 'h' || i, strftime('%s','now') FROM n"
+is "200 of the 500 are kept for paying customers: a trial, or a licence that ended, gets none of them" "$(password_many 2 demo-lab "$lab" pN@demo-lab.example 9b0c1d2e-0000-4000-8000-000000000001)" "1 202 1 429"
+is "and a paying customer still does" "$(password_for demo-prepaid "$prepaid" p1@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" 202
 password_fresh
 password_db "DELETE FROM licenses WHERE subscription_id = 'sub_pw'"; password_db "DELETE FROM licenses_issued WHERE customer_id = 'demo-prepaid'"
 password_for demo-prepaid "$prepaid" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001 >/dev/null
 password_rows="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($db->query("SELECT * FROM password_mails")->fetchAll(PDO::FETCH_ASSOC));' "$work/checkin/data/checkins.sqlite")"
 [[ "$password_rows" == *demo-prepaid* ]] && ! grep -q '41526374\|@' <<<"$password_rows" \
   && { pass=$((pass+1)); echo "ok   and keeps neither the code nor the address"; } || { fail=$((fail+1)); echo "FAIL password_mails holds more than it should"; }
+
+# An email that cannot be sent (v0.1.81): said, the same for everybody, and nothing is used up. The outbox
+# is a file here in place of a folder, so writing to it fails as a mail server that refuses does.
+failing_config() { php -r '$c = require $argv[1]; $c["mail_outbox_dir"] = $argv[2]; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php" "$1"; }
+db_value() { php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($db->query($argv[2])->fetchAll(PDO::FETCH_NUM));' "$work/checkin/data/checkins.sqlite" "$1"; }
+answer_to() { curl -s -w ' %{http_code}' -X POST --data "$1" "$2"; }
+not_sent='{"error":"The email could not be sent. Try again in a few minutes, or contact BlackArk."} 502'
+fail1=9a0b1c2d-0000-4000-8000-0000000000c1; fail2=9a0b1c2d-0000-4000-8000-0000000000c2
+password_db "DELETE FROM request_log"
+ask_trial "$(start_body Failing eva@failing.example "$fail1")" >/dev/null; kept_code="$(mailed_code "$fail1")"
+age_pending
+password_fresh
+: > "$work/no-outbox"
+cp "$work/checkin/config.php" "$work/config.mails"
+failing_config "$work/no-outbox"
+is "a trial code that cannot be sent: 502, said plainly" "$(answer_to "$(start_body Failing eva@failing.example "$fail1")" "$trial_url")" "$not_sent"
+is "the same for an address that never asked" "$(answer_to "$(start_body Failing2 dora@failing2.example "$fail2")" "$trial_url")" "$not_sent"
+is "and for one whose trial was used" "$(answer_to "$(start_body Lambrou maria@lambrou.example "$fail2")" "$trial_url")" "$not_sent"
+is "none of them counts as one of the day's codes" "$(db_value "SELECT codes FROM selfserve_pending WHERE email_key IN ('eva@failing.example', 'dora@failing2.example') ORDER BY email_key")" '[[0],[1]]'
+is "a password code that cannot be sent: the same answer" "$(answer_to "$(password_body send nikos@demo-shop.example 41526374)" "$password_url")" "$not_sent"
+is "and it does not count against the day's limits" "$(db_value "SELECT COUNT(*) FROM password_mails")" '[[0]]'
+is "the failures are counted, with nothing about whom they were for" "$(db_value "SELECT kind, COUNT(*) FROM mail_failures GROUP BY kind") $(db_value "SELECT name FROM pragma_table_info('mail_failures')")" '[["not_sent",4]] [["kind"],["at"]]'
+password_export="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
+is "and the board is told how many" "$(php -r 'echo json_encode(json_decode($argv[1], true)["mailFailures"] ?? null);' "$password_export")" '{"notSent":4,"unclear":0,"address":0,"limit":0}'
+password_db "UPDATE phone_accounts SET low_notified_at = NULL, balance_mils = 5000, email = 'owner@shop.example' WHERE customer_id = 'demo-phone'"
+relay_call "$(call 901 '[{"kind":"incoming","seconds":60}]')" >/dev/null
+is "a low-balance email that was not sent is still to send" "$(db_value "SELECT low_notified_at FROM phone_accounts WHERE customer_id = 'demo-phone'")" '[[null]]'
+cp "$work/config.mails" "$work/checkin/config.php"
+rm -f "$eml"
+relay_call "$(call 902 '[{"kind":"incoming","seconds":60}]')" >/dev/null
+[[ -f "$work/outbox/demo-phone.eml" ]] && { pass=$((pass+1)); echo "ok   and goes out after the next call"; } || { fail=$((fail+1)); echo "FAIL the low-balance email was not sent again"; }
+is "the code sent before the failure still works" "$(ask_trial "{\"action\":\"confirm\",\"email\":\"eva@failing.example\",\"installId\":\"$fail1\",\"code\":\"$kept_code\"}")" 200
+password_fresh; password_db "DELETE FROM mail_failures"
 
 # Signed buy links (v0.1.57; the independent assessment of 26 Nov, F1): only an install that proves it
 # is the customer gets a link that opens a checkout for that customer id.

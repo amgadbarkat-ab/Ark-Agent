@@ -8,6 +8,7 @@ import { createAuth } from "../src/auth";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import {
+  accounts,
   agentProfiles,
   agents,
   auditEvents,
@@ -167,6 +168,12 @@ test("the administrator sets a staff member's new first password: signed out, un
   });
 
   const { cookie } = await signIn(admin.email, admin.password);
+  // They were added an hour ago, and until now nobody has set their password again.
+  await database
+    .update(accounts)
+    .set({ createdAt: new Date(Date.now() - 3_600_000) })
+    .where(eq(accounts.userId, staff.userId));
+  expect((await team.me(staff.userId)).passwordSetAt).toBeNull();
   expect((await signIn(staff.email, staff.password)).status).toBe(200);
   for (let i = 0; i < 5; i++) await signIn(staff.email, `wrong-password-${i}`);
   expect((await signIn(staff.email, staff.password)).status).toBe(429);
@@ -196,8 +203,15 @@ test("the administrator sets a staff member's new first password: signed out, un
   expect((await signIn(staff.email, staff.password)).status).toBe(401);
   expect((await signIn(staff.email, FIRST)).status).toBe(200);
   // As when they were added: nothing is used until they choose their own.
-  expect((await team.me(staff.userId)).mustChangePassword).toBe(true);
+  const me = await team.me(staff.userId);
+  expect(me.mustChangePassword).toBe(true);
+  // They are told that the administrator set it, and when.
+  expect(
+    Math.abs(Date.now() - Date.parse(me.passwordSetAt as string)),
+  ).toBeLessThan(60_000);
   expect((await team.mayAct(staff.userId)).ok).toBe(false);
+  await team.changePassword(staff.userId, FIRST, "their-own-password");
+  expect((await team.me(staff.userId)).passwordSetAt).toBeNull();
   // The same person, with their employees.
   const listed = (await team.list(admin.userId)).find(
     (one) => one.userId === staff.userId,
@@ -233,4 +247,16 @@ test("nobody else can, and never for an administrator or somebody removed", asyn
   expect((await signIn(staff.email, staff.password)).status).toBe(200);
   expect(await passwordSetRows(staff.userId)).toEqual([]);
   expect(await passwordSetRows(admin.userId)).toEqual([]);
+});
+
+test("somebody just added is not told that their password was set again", async () => {
+  const staff = await person("subprofile");
+  await database
+    .update(teamMembers)
+    .set({ mustChangePassword: true })
+    .where(eq(teamMembers.userId, staff.userId));
+  expect(await team.me(staff.userId)).toMatchObject({
+    mustChangePassword: true,
+    passwordSetAt: null,
+  });
 });

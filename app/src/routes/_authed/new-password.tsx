@@ -6,7 +6,7 @@ import { ArkAgentPortrait } from "@/components/brand/arkagent-portrait";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
-import { sentenceNow, useT } from "@/lib/i18n";
+import { dateLocale, sentenceNow, useT } from "@/lib/i18n";
 import { changePasswordMutationOptions } from "@/lib/team/mutations";
 import { teamMeQueryOptions } from "@/lib/team/queries";
 import { queryClient } from "@/query-client";
@@ -30,7 +30,8 @@ export const Route = createFileRoute("/_authed/new-password")({
 function NewPassword() {
   const t = useT();
   const navigate = useNavigate();
-  useQuery(teamMeQueryOptions());
+  const me = useQuery(teamMeQueryOptions());
+  const setAt = me.data?.passwordSetAt;
   const change = useMutation(changePasswordMutationOptions(queryClient));
   const signOut = useMutation(signOutMutationOptions(queryClient));
   const [current, setCurrent] = useState("");
@@ -66,9 +67,19 @@ function NewPassword() {
             {t("Choose your password")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {t(
-              "Your administrator gave you a first password. Choose your own now: only you will know it.",
-            )}
+            {setAt
+              ? t(
+                  "Your administrator set a new first password for you on {date}. Choose your own now: only you will know it. If you did not ask for this, ask your administrator why.",
+                  {
+                    date: new Date(setAt).toLocaleString(dateLocale(), {
+                      dateStyle: "long",
+                      timeStyle: "short",
+                    }),
+                  },
+                )
+              : t(
+                  "Your administrator gave you a first password. Choose your own now: only you will know it.",
+                )}
           </p>
         </div>
         <Field>

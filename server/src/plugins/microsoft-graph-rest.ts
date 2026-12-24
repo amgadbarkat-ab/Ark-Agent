@@ -1,4 +1,5 @@
 import {
+  CODE_MAIL_HEADER,
   CODE_MAIL_REFUSAL,
   CODE_MAIL_SPARE,
   isCodeMail,
@@ -176,7 +177,10 @@ async function request(
     body?: unknown;
     prefer?: string[];
   } = {},
-): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; response: Response }
+  | { ok: false; message: string; status?: number }
+> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
   }
@@ -236,6 +240,7 @@ async function request(
         : "";
     return {
       ok: false,
+      status: response.status,
       message: `${
         detail
           ? `Microsoft 365 refused this request (${response.status}): ${detail}`
@@ -320,7 +325,23 @@ type Message = {
   webLink?: string;
   isRead?: boolean;
   hasAttachments?: boolean;
+  internetMessageHeaders?: { name?: string; value?: string }[];
 };
+
+/** BlackArk's own email with a code for the person: never shown to a digital employee. */
+const codeMail = (message: Message) =>
+  isCodeMail({
+    subject: message.subject,
+    // Null when Graph did not give the headers.
+    header: message.internetMessageHeaders
+      ? (message.internetMessageHeaders.find(
+          (one) => one.name?.toLowerCase() === CODE_MAIL_HEADER.toLowerCase(),
+        )?.value ?? "")
+      : null,
+    from: message.from?.emailAddress?.address,
+    text: message.body?.content,
+    preview: message.bodyPreview,
+  });
 
 function mailLine(message: Message): string {
   const parts = [
@@ -425,18 +446,22 @@ export async function callTool(
     const query = stringArg("query");
     if (!query) return failure("A search needs something to search for.");
     const wanted = count(args.top, DEFAULT_RESULTS, MAX_RESULTS);
-    const result = await request(connection, "/me/messages", {
-      query: {
-        $search: searchTerm(query),
-        $top: String(wanted + CODE_MAIL_SPARE),
-        $select: MAIL_FIELDS,
-      },
-    });
+    const search = (fields: string) =>
+      request(connection, "/me/messages", {
+        query: {
+          $search: searchTerm(query),
+          $top: String(wanted + CODE_MAIL_SPARE),
+          $select: fields,
+        },
+      });
+    let result = await search(`${MAIL_FIELDS},internetMessageHeaders`);
+    // Microsoft documents the headers for one message; should a search refuse them, it goes without.
+    if (!result.ok && result.status === 400) result = await search(MAIL_FIELDS);
     if (!result.ok) return failure(result.message);
     const body = (await result.response.json()) as { value?: Message[] };
     return asResult(
       (body.value ?? [])
-        .filter((message) => !isCodeMail(message))
+        .filter((message) => !codeMail(message))
         .slice(0, wanted)
         .map(mailLine)
         .join("\n"),
@@ -452,14 +477,14 @@ export async function callTool(
       {
         query: {
           $select:
-            "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,webLink,hasAttachments",
+            "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,webLink,hasAttachments,internetMessageHeaders",
         },
         prefer: ['outlook.body-content-type="text"'],
       },
     );
     if (!result.ok) return failure(result.message);
     const message = (await result.response.json()) as Message;
-    if (isCodeMail(message)) return failure(CODE_MAIL_REFUSAL);
+    if (codeMail(message)) return failure(CODE_MAIL_REFUSAL);
     const content = message.body?.content ?? message.bodyPreview ?? "";
     return asResult(
       [
