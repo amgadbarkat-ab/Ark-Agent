@@ -12,6 +12,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Routines of ArkAgent's built-in digital employees now use your own AI account too,** as their chats do, so their cost is charged there. Until now they used the AI that comes with ArkAgent. If your AI cannot answer, the routine fails and says why.
 
+### ArkAgent opens after a restart of the computer (v0.1.80)
+
+- **Opening ArkAgent after you restart the computer now starts the software it runs on by itself.** Before, on Windows and Mac, it could say that it cannot start, and only Repair installation helped.
+
 ### Shorter searches, and care with medical results (v0.1.80)
 
 - **A data file is found by the name people use:** "stock", "Stock", "stock.csv", or the name of the file you uploaded. When there is no such file, the digital employee gets the list of the files there are.

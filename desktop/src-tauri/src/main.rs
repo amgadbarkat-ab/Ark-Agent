@@ -297,6 +297,64 @@ fn ready_responding_engine_after_compose_repair(
     }))
 }
 
+/// The engine ArkAgent opens with, after its own machine was started when it was only stopped.
+///
+/// A restart of the computer leaves the engine's machine stopped, and so does closing WSL. Opening only
+/// looked whether the engine answered, so it failed after every restart, and the one thing that started
+/// the machine was Repair installation (Amgad, 24 Dec 2026). Only a machine of ours that exists is
+/// started: nothing is installed or made here, and any other reason is reported as before.
+fn awake_engine(
+    found: engine::EngineStatus,
+    machine_exists: impl FnOnce() -> Result<bool, String>,
+    start: impl FnOnce() -> acquire::StepOutcome,
+    answers: impl FnOnce() -> acquire::StepOutcome,
+    look_again: impl FnOnce() -> engine::EngineStatus,
+) -> Result<engine::EngineStatus, Problem> {
+    if found.responding || !machine_exists().unwrap_or(false) {
+        return Ok(found);
+    }
+    let started = start();
+    if !started.ok {
+        return Err(started.problem());
+    }
+    let answering = answers();
+    if !answering.ok {
+        return Err(answering.problem());
+    }
+    Ok(look_again())
+}
+
+/// Before Start takes its lock: starting the machine can take a minute, and Quit must be heard meanwhile.
+async fn wake_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
+    // Linux runs the engine itself; there is no machine to start.
+    if cfg!(target_os = "linux") {
+        return Ok(());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        awake_engine(
+            engine::detect(),
+            acquire::machine_exists,
+            || {
+                report_running(&app, "start-machine", "Starting the engine machine.", None);
+                let started = acquire::start_machine();
+                report(&app, "start-machine", started.ok, started.said.clone());
+                started
+            },
+            || acquire::health_gate(&acquire::address()),
+            engine::detect,
+        )
+        .map(|_| ())
+    })
+    .await
+    .map_err(|error| {
+        Problem::with(
+            "ArkAgent could not start the software it runs on. Try again.",
+            error.to_string(),
+        )
+    })?
+}
+
 fn report<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     step: &str,
@@ -1550,6 +1608,7 @@ async fn start_stack_inner<R: tauri::Runtime>(
     if let Some(tag) = deployment_release::behind_app(&root) {
         return Err(openbot_desktop_lib::preparation::update_required(&tag));
     }
+    wake_engine(&app).await?;
     let model = if model.is_local() {
         start_local_model(&app, &root, model.model.clone()).await?
     } else {
@@ -7014,6 +7073,99 @@ mod tests {
             result.err().unwrap().detail.as_deref(),
             Some("podman native operation failed")
         );
+    }
+
+    fn engine_status(responding: bool) -> engine::EngineStatus {
+        engine::EngineStatus {
+            engine: Some(engine::Engine::Podman),
+            address: Some(engine::Address::new(
+                engine::Engine::Podman,
+                Some("openbot".into()),
+            )),
+            responding,
+            engine_socket: None,
+            detail: if responding {
+                "podman is answering on openbot.".into()
+            } else {
+                "podman is installed and nothing is answering.".into()
+            },
+        }
+    }
+
+    fn step(ok: bool, said: &str) -> acquire::StepOutcome {
+        acquire::StepOutcome {
+            step: acquire::Step::StartMachine,
+            ok,
+            said: said.into(),
+            detail: None,
+            leftover_machine: false,
+        }
+    }
+
+    /// After a restart of the computer the engine's machine is stopped, and nothing else is wrong.
+    #[test]
+    fn opening_starts_the_machine_that_a_restart_left_stopped() {
+        let trace = std::cell::RefCell::new(Vec::new());
+        let ready = awake_engine(
+            engine_status(false),
+            || Ok(true),
+            || {
+                trace.borrow_mut().push("start");
+                step(true, "openbot started.")
+            },
+            || {
+                trace.borrow_mut().push("answers");
+                step(true, "answering")
+            },
+            || {
+                trace.borrow_mut().push("look again");
+                engine_status(true)
+            },
+        )
+        .expect("a stopped machine is started, not reported");
+        assert!(ready.responding);
+        assert_eq!(&*trace.borrow(), &["start", "answers", "look again"]);
+    }
+
+    #[test]
+    fn opening_leaves_an_answering_engine_and_one_that_is_not_ours_alone() {
+        let ready = awake_engine(
+            engine_status(true),
+            || panic!("an answering engine is not looked into"),
+            || panic!("nor started"),
+            || panic!("nor waited for"),
+            || panic!("nor looked for again"),
+        )
+        .unwrap();
+        assert!(ready.responding);
+        for exists in [Ok(false), Err("podman is not installed".to_string())] {
+            let same = awake_engine(
+                engine_status(false),
+                || exists,
+                || panic!("nothing of ours to start"),
+                || panic!("nor to wait for"),
+                || panic!("nor to look for"),
+            )
+            .unwrap();
+            assert!(!same.responding, "the reason given today stays");
+        }
+    }
+
+    #[test]
+    fn opening_says_why_the_machine_did_not_start() {
+        for (starts, answers) in [(false, true), (true, false)] {
+            let said = awake_engine(
+                engine_status(false),
+                || Ok(true),
+                || step(starts, "The machine did not start."),
+                || step(answers, "The machine did not answer."),
+                || engine_status(false),
+            )
+            .expect_err("a machine that stays down is a problem")
+            .said;
+            let expected = if starts { "answer" } else { "start" };
+            assert!(said.contains(expected), "{said}");
+        }
     }
 
     #[test]
