@@ -169,6 +169,21 @@ describe("Overview", () => {
     expect(row(page, "not-seen-yet")).toContain("2");
   });
 
+  test("warns when blackark.uk's own emails were not sent today: counts only", async () => {
+    const { t, browser } = await signedIn();
+    expect((await browser.get("/")).text).not.toContain("today:");
+    t.sources.mailFailures = { notSent: 0, unclear: 0 };
+    await t.refresh();
+    expect((await browser.get("/")).text).not.toContain("today:");
+    t.sources.mailFailures = { notSent: 3, unclear: 1 };
+    await t.refresh();
+    for (const path of ["/", "/services"]) {
+      const page = (await browser.get(path)).text;
+      expect(page).toContain("Emails not sent today: 3 ");
+      expect(page).toContain("Emails with no clear answer today: 1 ");
+    }
+  });
+
   test("warns when the export itself was made more than a day ago", async () => {
     const { t, browser } = await signedIn();
     t.sources.exportAgeMs = 2 * 86_400_000;

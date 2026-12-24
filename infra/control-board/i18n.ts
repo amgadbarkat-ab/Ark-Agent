@@ -315,6 +315,10 @@ export const EL: Record<string, string> = {
     "Μηνύματα πληρωμής από το Stripe που σταμάτησαν στη μέση: {count}. Δείτε στο Stripe τα συμβάντα webhook που απέτυχαν και στείλτε τα ξανά.",
   "Automatic phone top-ups that stopped half-way: {count}. Look at the customer's invoices in Stripe before you add any credit by hand.":
     "Αυτόματες ανανεώσεις χρόνου τηλεφώνου που σταμάτησαν στη μέση: {count}. Δείτε τα τιμολόγια του πελάτη στο Stripe πριν προσθέσετε υπόλοιπο με το χέρι.",
+  "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.":
+    "Email που δεν στάλθηκαν σήμερα: {count} (κωδικοί δοκιμής, κωδικοί πρόσβασης ή χαμηλό υπόλοιπο τηλεφώνου, τελευταίες 24 ώρες). Ελέγξτε τις ρυθμίσεις και το μυστικό με το οποίο το blackark.uk στέλνει τα email του.",
+  "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.":
+    "Email χωρίς σαφή απάντηση σήμερα: {count} (τελευταίες 24 ώρες). Ίσως έφτασαν, γι' αυτό δεν στέλνονται ξανά.",
   "Last updated": "Τελευταία ενημέρωση",
   Installs: "Εγκαταστάσεις",
   Install: "Εγκατάσταση",

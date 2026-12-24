@@ -166,6 +166,16 @@ export function unfinishedWarning(
   return html`${events > 0 ? html`<p class="error" role="alert">${t(lang, "Payment messages from Stripe that stopped half-way: {count}. Look for failed webhook events in Stripe and send them again.", { count: String(events) })}</p>` : ""}${topups > 0 ? html`<p class="error" role="alert">${t(lang, "Automatic phone top-ups that stopped half-way: {count}. Look at the customer's invoices in Stripe before you add any credit by hand.", { count: String(topups) })}</p>` : ""}`;
 }
 
+/** The warning when blackark.uk could not send its own emails in the last 24 hours, or nothing. */
+export function mailWarning(
+  lang: Lang,
+  failures: CheckinExport["mailFailures"],
+): Html {
+  const notSent = failures?.notSent ?? 0;
+  const unclear = failures?.unclear ?? 0;
+  return html`${notSent > 0 ? html`<p class="error" role="alert">${t(lang, "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.", { count: String(notSent) })}</p>` : ""}${unclear > 0 ? html`<p class="error" role="alert">${t(lang, "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.", { count: String(unclear) })}</p>` : ""}`;
+}
+
 // ---- Sign-in and setup -------------------------------------------------------------------------
 
 export type FirstFactor = "access" | "passkey";

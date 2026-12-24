@@ -130,6 +130,11 @@ export const TABLES: Record<string, Covered> = {
     manage: [],
     note: "The emails with a code for a new password sent in the last 24 hours, in all and by customer. Read-only: the limits are blackark.uk's own.",
   },
+  mail_failures: {
+    page: "services",
+    manage: [],
+    note: "blackark.uk's own emails that were not sent, or had no clear answer, in the last 24 hours: a warning here and on the overview. Counts only, never whom they were for. Read-only: the settings are the check-in service's own.",
+  },
   support_requests: { page: "cases", manage: ["cases.write"] },
   support_unverified: { page: "cases", manage: ["cases.write"] },
   support_reply_reads: {

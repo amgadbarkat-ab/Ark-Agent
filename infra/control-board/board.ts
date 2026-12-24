@@ -827,7 +827,7 @@ export function createBoard(options: BoardOptions) {
     const checkins = () => context.snapshot<CheckinExport>("checkins");
     const banner = (snap: Snapshot<CheckinExport>) => {
       const updatedAt = checkinDataUpdatedAt(snap.value, snap.fetchedAt);
-      return html`${pages.staleBanner(lang, snap.fetchedAt, snap.error)}${pages.ageWarning(lang, updatedAt, checkinDataStale(updatedAt, context.now))}${pages.unfinishedWarning(lang, snap.value?.unfinished)}`;
+      return html`${pages.staleBanner(lang, snap.fetchedAt, snap.error)}${pages.ageWarning(lang, updatedAt, checkinDataStale(updatedAt, context.now))}${pages.unfinishedWarning(lang, snap.value?.unfinished)}${pages.mailWarning(lang, snap.value?.mailFailures)}`;
     };
 
     if (path === "/logout" && method === "POST") {
@@ -963,6 +963,7 @@ export function createBoard(options: BoardOptions) {
             now(),
             { known, customer: null },
           ),
+          pages.mailWarning(frame.lang, checkins.value?.mailFailures),
           pages.passwordMailsSection(frame.lang, checkins, known),
         ]),
       );
