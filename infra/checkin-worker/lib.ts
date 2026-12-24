@@ -1494,7 +1494,7 @@ function phoneEmailText(
   };
 }
 
-/** ark_phone_low_email: once per block, only while `phone_low_email` is on. */
+/** ark_phone_low_email: once per block (again after the next call if it was not sent), only while `phone_low_email` is on. */
 export async function phoneLowEmail(
   ctx: Ctx,
   customerId: string,
@@ -1510,9 +1510,10 @@ export async function phoneLowEmail(
     customerId,
   );
   if (!row || row.low_notified_at || !isEmail(str(row.email))) return;
+  const at = now(ctx);
   const mark = await ctx.db.run(
     "UPDATE phone_accounts SET low_notified_at = ? WHERE customer_id = ? AND low_notified_at IS NULL",
-    now(ctx),
+    at,
     customerId,
   );
   if (mark.changes === 0) return;
@@ -1522,7 +1523,7 @@ export async function phoneLowEmail(
     .join(String(view.minutesLeftAtLeast))
     .split("{link}")
     .join(view.topUpUrl);
-  await sendMail(
+  const sent = await sendMail(
     ctx,
     str(row.email),
     text.subject,
@@ -1530,6 +1531,13 @@ export async function phoneLowEmail(
     text.language,
     customerId,
   );
+  // Not sent, so not this block's one email yet: the next call sends it.
+  if (!sent)
+    await ctx.db.run(
+      "UPDATE phone_accounts SET low_notified_at = NULL WHERE customer_id = ? AND low_notified_at = ?",
+      customerId,
+      at,
+    );
 }
 
 // ---- Private servers, phone numbers, the phone add-on -------------------------------------------

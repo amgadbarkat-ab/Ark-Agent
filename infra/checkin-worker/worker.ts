@@ -10,7 +10,13 @@
 import { BRAND } from "./brand.gen";
 import { type Config, Ctx, type Handler } from "./ctx";
 import { type Caller, forwardedCaller } from "./forwarded";
-import { blackarkMailer, type Mailer } from "./mail";
+import {
+  blackarkMailer,
+  graphApp,
+  graphMailer,
+  type Mailer,
+  type SignIn,
+} from "./mail";
 import { retentionSweep } from "./retention";
 import { routes } from "./routes";
 import { makeSigner } from "./signer";
@@ -50,6 +56,12 @@ export const SECRETS: Record<string, string> = {
   FORWARD_SECRET: "forward_secret",
   // Asks blackark.uk's mail/ to send an email (mail.ts). Opens nothing else.
   MAIL_SECRET: "mail_secret",
+  // Sends the emails through Microsoft Graph, with an app of its own (mail.ts). One missing: mail/ sends.
+  MAIL_TENANT_ID: "mail_tenant_id",
+  MAIL_CLIENT_ID: "mail_client_id",
+  MAIL_CLIENT_SECRET: "mail_client_secret",
+  // Not a secret, and needed only for a mailbox other than MAIL_SENDER_DEFAULT.
+  MAIL_SENDER: "mail_sender",
   // The licence signer's CALLER_SECRET and ADMIN_TOKEN.
   SIGNER_SECRET: "signer_secret",
   SIGNER_ADMIN_TOKEN: "signer_admin_token",
@@ -110,7 +122,10 @@ export function route(pathname: string): { handler?: Handler; brand?: string } {
   return { handler: Object.hasOwn(routes, rest) ? routes[rest] : undefined };
 }
 
+const MAIL_SENDER_DEFAULT = "no-reply@blackark.uk";
+
 export function createWorker(platform: Platform = {}) {
+  const signIn: SignIn = { current: null };
   const settings = (env: Env) =>
     platform.config ? platform.config(env) : configFromEnv(env);
   const contextFor = (
@@ -127,14 +142,23 @@ export function createWorker(platform: Platform = {}) {
       now: platform.now,
       log,
     });
+    const app = graphApp(config);
     const mailer = platform.mailer
       ? platform.mailer(config)
-      : blackarkMailer({
-          url: String(config.mail_url ?? ""),
-          secret: String(config.mail_secret ?? ""),
-          fetch: platform.fetch,
-          now: platform.now,
-        });
+      : app
+        ? graphMailer({
+            app,
+            sender: String(config.mail_sender || MAIL_SENDER_DEFAULT),
+            signIn,
+            fetch: platform.fetch,
+            now: platform.now,
+          })
+        : blackarkMailer({
+            url: String(config.mail_url ?? ""),
+            secret: String(config.mail_secret ?? ""),
+            fetch: platform.fetch,
+            now: platform.now,
+          });
     return new Ctx({
       config,
       db: env.DB,

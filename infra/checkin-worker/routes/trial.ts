@@ -15,7 +15,7 @@ import {
   NO_INDEX,
 } from "../ctx";
 import { requestAllowed, selfservePublic, signSelfserveTrial } from "../lib";
-import { sendMail } from "../mail";
+import { NOT_SENT, sendMail } from "../mail";
 import {
   INSTALL_ID,
   isArray,
@@ -292,6 +292,25 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
         error: "Too many codes for this address today. Try again tomorrow.",
       });
     }
+    /**
+     * An email that was not sent takes nothing from the person: the last code sent works again, and
+     * neither the day's codes nor the minute between two count it. Wrong codes typed stay counted.
+     */
+    const notSent = async (hash: string) => {
+      await db.run(
+        `UPDATE selfserve_pending SET install_id = ?, name = ?, company = ?, code_hash = ?, sent_at = ?, codes = codes - 1
+          WHERE email_key = ? AND sent_at = ? AND code_hash = ?`,
+        str(pending?.install_id ?? install),
+        str(pending?.name ?? name),
+        str(pending?.company ?? companyName),
+        str(pending?.code_hash ?? "-"),
+        Number(pending?.sent_at ?? 0),
+        emailKey,
+        at,
+        hash,
+      );
+      return reply(502, { error: NOT_SENT });
+    };
     if ((await used()) && !(await mine())) {
       await db.run(
         `INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
@@ -309,7 +328,7 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       const text =
         "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n" +
         "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
-      await sendMail(
+      const told = await sendMail(
         ctx,
         email,
         greek ? "Δοκιμή ArkAgent" : "Your ArkAgent trial",
@@ -317,10 +336,13 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
         greek ? "el" : "en",
         `trial-${install}`,
       );
-      return reply(202, { sent: true });
+      return told
+        ? reply(202, { sent: true })
+        : notSent(str(pending?.code_hash ?? "-"));
     }
     const draw = crypto.getRandomValues(new Uint32Array(1))[0] as number;
     const code = String(draw % 1000000).padStart(6, "0");
+    const hash = await codeHash(code);
     await db.run(
       `INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
        VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
@@ -330,7 +352,7 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       install,
       name,
       companyName,
-      await codeHash(code),
+      hash,
       at,
       at,
     );
@@ -339,7 +361,7 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n" +
       `Your ArkAgent free trial code is: ${code}\n\n` +
       "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
-    await sendMail(
+    const sent = await sendMail(
       ctx,
       email,
       greek ? "Ο κωδικός δοκιμής ArkAgent" : "Your ArkAgent trial code",
@@ -348,7 +370,7 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       `trial-${install}`,
       true,
     );
-    return reply(202, { sent: true });
+    return sent ? reply(202, { sent: true }) : notSent(hash);
   }
 
   if (action === "confirm") {

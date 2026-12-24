@@ -1,10 +1,20 @@
 /**
  * Email from blackark.uk (lib.php ark_send_mail, ark_email_html): the text as written (text/plain),
- * and the same words in BlackArk's look (text/html), as one multipart/alternative message, from
- * no-reply@ with Reply-To General@. It still leaves from one.com: the Worker asks blackark.uk's mail/
- * to send it (`blackarkMailer`), and the tests write it to a folder, byte for byte as the PHP's test
- * outbox did.
+ * and the same words in BlackArk's look (text/html), from no-reply@ with Reply-To General@. The Worker
+ * sends it through Microsoft Graph (`graphMailer`) once its three settings are there; until then it asks
+ * blackark.uk's mail/ on one.com to (`blackarkMailer`). The tests write it to a folder, byte for byte as
+ * the PHP's test outbox did.
+ *
+ * NO EMAIL IS EVER TRIED AGAIN HERE. A mailer says one of three things: sent (it returns), certainly not
+ * sent (`NotSent`), or no clear answer (any other error), which counts as sent, since the email may
+ * have gone. The person who asked is told of the second; the Control Board counts both.
  */
+import {
+  GRAPH,
+  type GraphApp,
+  GraphError,
+  graphSignIn,
+} from "../microsoft-graph";
 import { base64url, hmacHex, randomBytes, toBase64, utf8 } from "./crypto";
 import type { Ctx } from "./ctx";
 import { h, phpTrim } from "./php";
@@ -14,6 +24,8 @@ export type Mail = {
   to: string;
   /** The encoded Subject header value (=?UTF-8?B?…?=). */
   subject: string;
+  /** Where an answer goes, or "". */
+  replyTo: string;
   /** From, Reply-To, MIME-Version and Content-Type, each ending in CRLF. */
   headers: string;
   /** The multipart body. */
@@ -21,6 +33,8 @@ export type Mail = {
   /** What it was made from: blackark.uk's mail/ makes the same message of these again. */
   subjectText: string;
   text: string;
+  /** The same words in BlackArk's look. */
+  html: string;
   language: string;
   /** It carries a code for the person alone: a header of its own says so (shared/code-mail.ts). */
   code: boolean;
@@ -29,8 +43,20 @@ export type Mail = {
 };
 
 export interface Mailer {
+  /** Resolves when the email is taken, throws `NotSent` when it certainly was not. */
   send(mail: Mail): Promise<void>;
+  /** Throws when no email can be sent now, whoever it is for. Without it, nothing is known. */
+  ready?(): Promise<void>;
 }
+
+/** The email was certainly not sent. Its message is our own words: never an address or a code. */
+export class NotSent extends Error {
+  override name = "NotSent";
+}
+
+/** What the person who asked for the email reads: the same whoever it was for. */
+export const NOT_SENT =
+  "The email could not be sent. Try again in a few minutes, or contact BlackArk.";
 
 export const NO_MAILER: Mailer = { send: async () => undefined };
 
@@ -82,7 +108,53 @@ export function emailHtml(
   );
 }
 
-/** lib.php ark_send_mail: one email, the text and its HTML; never fails the request that sends it. */
+/**
+ * Notes for the Control Board that an email was not sent, or had no clear answer: which of the two and
+ * when, for a day. Never whom it was for. A note that cannot be kept changes nothing for the caller.
+ */
+async function noteFailure(
+  ctx: Ctx,
+  kind: "not_sent" | "unclear",
+  error: unknown,
+): Promise<void> {
+  // Only our own words, or an error's name: what another service or library wrote may hold anything.
+  const why =
+    error instanceof NotSent || error instanceof GraphError
+      ? error.message
+      : error instanceof Error
+        ? error.name
+        : "unknown";
+  ctx.log(
+    kind === "not_sent"
+      ? `ark-mail: not sent: ${why}`
+      : `ark-mail: no clear answer, counted as sent: ${why}`,
+  );
+  try {
+    await ctx.db.run(
+      "INSERT INTO mail_failures (kind, at) VALUES (?, ?)",
+      kind,
+      ctx.time(),
+    );
+  } catch {
+    ctx.log("ark-mail: the count for the Control Board was not kept");
+  }
+}
+
+/** Whether an email could be sent now, as far as that can be known without sending one. */
+export async function mailReady(ctx: Ctx): Promise<boolean> {
+  try {
+    await ctx.mailer.ready?.();
+    return true;
+  } catch (error) {
+    await noteFailure(ctx, "not_sent", error);
+    return false;
+  }
+}
+
+/**
+ * lib.php ark_send_mail: one email, the text and its HTML. False only when it was certainly not sent;
+ * never fails the request that sends it.
+ */
 export async function sendMail(
   ctx: Ctx,
   to: string,
@@ -91,7 +163,7 @@ export async function sendMail(
   language: string,
   name: string,
   code = false,
-): Promise<void> {
+): Promise<boolean> {
   const from = ctx.text("phone_low_email_from", "no-reply@blackark.uk");
   const replyTo = ctx.text("phone_low_email_reply_to", "");
   const boundary = `ark-${Array.from(randomBytes(12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -112,24 +184,27 @@ export async function sendMail(
     await ctx.mailer.send({
       to,
       subject,
+      replyTo,
       headers,
       body: encoded,
       subjectText,
       text: body,
+      html,
       language,
       name,
       code,
     });
+    return true;
   } catch (error) {
-    ctx.log(
-      `ark-mail: not sent: ${error instanceof Error ? error.message : error}`,
-    );
+    const not = error instanceof NotSent;
+    await noteFailure(ctx, not ? "not_sent" : "unclear", error);
+    return !not;
   }
 }
 
 /**
- * The Worker's mailer: blackark.uk's own mail/ on one.com, which sends each email as the PHP always
- * did. It is told to whom and what, signed with `mail_secret`; the sender and the look are its own.
+ * The mailer without Graph's settings: blackark.uk's own mail/ on one.com, which sends each email as the
+ * PHP always did. It is told to whom and what, signed with `mail_secret`; the sender and the look are its own.
  */
 export function blackarkMailer(options: {
   url: string;
@@ -142,7 +217,7 @@ export function blackarkMailer(options: {
   return {
     async send(mail) {
       if (options.url === "" || options.secret.length < 32)
-        throw new Error("mail_url or mail_secret is not set.");
+        throw new NotSent("mail_url or mail_secret is not set.");
       const body = JSON.stringify({
         to: mail.to,
         subject: mail.subjectText,
@@ -168,8 +243,126 @@ export function blackarkMailer(options: {
         redirect: "manual",
         signal: AbortSignal.timeout(15_000),
       });
-      if (response.status !== 200)
-        throw new Error(`blackark.uk answered ${response.status}.`);
+      if (response.status === 200) return;
+      const said = `blackark.uk answered ${response.status}.`;
+      const answer = (await response.json().catch(() => null)) as {
+        sent?: unknown;
+      } | null;
+      // mail/ says so itself when an email was not sent; 409 is one it took before.
+      if (
+        answer?.sent === false ||
+        (refused(response.status) && response.status !== 409)
+      )
+        throw new NotSent(said);
+      throw new Error(said);
+    },
+  };
+}
+
+/** A refusal: what was asked was not done. 408 is no clear answer, as every 5xx is. */
+const refused = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
+
+/** The Worker's own Microsoft app, when all three of its settings are there. */
+export function graphApp(config: Record<string, unknown>): GraphApp | null {
+  const text = (key: string) =>
+    typeof config[key] === "string" ? (config[key] as string).trim() : "";
+  const app = {
+    tenantId: text("mail_tenant_id"),
+    clientId: text("mail_client_id"),
+    clientSecret: text("mail_client_secret"),
+  };
+  return app.tenantId && app.clientId && app.clientSecret ? app : null;
+}
+
+/** One sign-in, kept in memory for as long as it is good, for the settings it was made with. */
+export type SignIn = {
+  current: { app: string; token: string; until: number } | null;
+};
+
+/** A sign-in is not used in its last five minutes. */
+const SPARE_SECONDS = 300;
+
+/**
+ * Sends as `sender` through Graph's sendMail. The app may send as that one mailbox and read nothing. No
+ * copy stays in Sent Items: a code is for the person alone. Graph takes one body, so the HTML goes and
+ * Exchange writes the plain text beside it.
+ */
+export function graphMailer(options: {
+  app: GraphApp;
+  sender: string;
+  signIn: SignIn;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  now?: () => number;
+}): Mailer {
+  const { app, signIn } = options;
+  const call = options.fetch ?? ((input, init) => fetch(input, init));
+  const now = options.now ?? (() => Math.floor(Date.now() / 1000));
+  const key = JSON.stringify([app.tenantId, app.clientId, app.clientSecret]);
+  /** Whatever goes wrong here, no email has been handed over yet. */
+  async function token(): Promise<string> {
+    const kept = signIn.current;
+    if (kept?.app === key && kept.until > now()) return kept.token;
+    try {
+      const made = await graphSignIn(app, {
+        fetch: call,
+        tenantSetting: "MAIL_TENANT_ID",
+        signal: AbortSignal.timeout(5_000),
+      });
+      signIn.current = {
+        app: key,
+        token: made.token,
+        until: now() + made.seconds - SPARE_SECONDS,
+      };
+      return made.token;
+    } catch (error) {
+      throw new NotSent(
+        error instanceof GraphError
+          ? error.message
+          : "Microsoft's sign-in could not be reached.",
+      );
+    }
+  }
+  return {
+    async ready() {
+      await token();
+    },
+    async send(mail) {
+      const bearer = await token();
+      const to = (address: string) => [{ emailAddress: { address } }];
+      const response = await call(
+        `${GRAPH}/users/${encodeURIComponent(options.sender)}/sendMail`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${bearer}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            message: {
+              subject: mail.subjectText,
+              body: { contentType: "HTML", content: mail.html },
+              toRecipients: to(mail.to),
+              ...(mail.replyTo ? { replyTo: to(mail.replyTo) } : {}),
+              ...(mail.code
+                ? {
+                    internetMessageHeaders: [
+                      { name: "X-Ark-Mail", value: "code" },
+                    ],
+                  }
+                : {}),
+            },
+            saveToSentItems: false,
+          }),
+          redirect: "manual",
+          signal: AbortSignal.timeout(8_000),
+        },
+      );
+      if (response.ok) return;
+      // A sign-in that is no longer taken is not kept for the next email.
+      if (response.status === 401) signIn.current = null;
+      const said = `sendMail answered HTTP ${response.status}`;
+      throw refused(response.status) ? new NotSent(said) : new GraphError(said);
     },
   };
 }

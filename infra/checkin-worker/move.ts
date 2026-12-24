@@ -27,6 +27,7 @@ export const LEFT = new Set([
   "chat_unverified",
   "export_nonces",
   "login_failures",
+  "mail_failures",
   "mail_nonces",
   "maintenance",
   "password_mails",
