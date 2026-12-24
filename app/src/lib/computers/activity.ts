@@ -32,6 +32,10 @@ export type ComputerActivity = {
   exitCode?: number;
   /** A boundary refused it. Drawn differently from a command that ran and failed. */
   refused?: boolean;
+  /** Put in front of a person to approve. It has not happened. */
+  held?: boolean;
+  /** It never got as far as an answer of its own: not reached, not found, or stopped. */
+  failed?: boolean;
   /** The far side cut the output short, or stopped the command. Said out loud rather than implied. */
   truncated?: boolean;
   timedOut?: boolean;

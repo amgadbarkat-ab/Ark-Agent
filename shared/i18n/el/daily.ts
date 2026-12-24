@@ -79,6 +79,12 @@ export const EL_DAILY: Record<string, string> = {
   "Listed files": "Έδειξε τα αρχεία",
   "Read file": "Διάβασε αρχείο",
   "Ran a command": "Εκτέλεσε εντολή",
+  // The Activity list: what became of a step.
+  Ran: "Εκτελέστηκε",
+  Read: "Διαβάστηκε",
+  Listed: "Εμφανίστηκε λίστα",
+  "Held for approval": "Περιμένει έγκριση",
+  "Did not work": "Δεν ολοκληρώθηκε",
   Scrolled: "Κύλισε",
   Drawing: "Σχεδίαση",
   "Asked you": "Σας ρώτησε",

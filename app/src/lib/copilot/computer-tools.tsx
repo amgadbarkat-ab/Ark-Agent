@@ -4,7 +4,11 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { CommandOutput } from "@/components/computer/command-output";
 import { ComputerView } from "@/components/computer/computer-view";
 import { tryClient } from "@/lib/client";
-import { noteBrowsed, recordActivity } from "@/lib/computers/activity";
+import {
+  type ComputerActivity,
+  noteBrowsed,
+  recordActivity,
+} from "@/lib/computers/activity";
 import { type ControlState, readControl } from "@/lib/computers/control";
 import { tNow, useT } from "@/lib/i18n";
 import { useActiveBotHolder } from "./active-bot";
@@ -275,6 +279,15 @@ function ActionLine({
       running={running}
     />
   );
+}
+
+/** Why a call did not happen, for the Activity list; nothing when it did. */
+function didNotHappen(
+  result: ToolOutcome,
+): Pick<ComputerActivity, "refused" | "held" | "failed"> {
+  if (result.refused === true) return { refused: true };
+  if (result.held === true) return { held: true };
+  return result.ok ? {} : { failed: true };
 }
 
 /** Whether a result is an ordinary failure rather than a refusal, so the two can render differently. */
@@ -752,7 +765,7 @@ export function ComputerTools() {
         kind: "list_files",
         subject: input?.path ?? "the workspace",
         output: outputOf(result),
-        ...(result.refused === true ? { refused: true } : {}),
+        ...didNotHappen(result),
       });
       return result;
     },
@@ -799,7 +812,7 @@ export function ComputerTools() {
         kind: "read_file",
         subject: input.path,
         output: outputOf(result),
-        ...(result.refused === true ? { refused: true } : {}),
+        ...didNotHappen(result),
       });
       return result;
     },
@@ -865,7 +878,7 @@ export function ComputerTools() {
         ...(typeof result.exitCode === "number"
           ? { exitCode: result.exitCode }
           : {}),
-        ...(result.refused === true ? { refused: true } : {}),
+        ...didNotHappen(result),
         ...(result.truncated === true ? { truncated: true } : {}),
         ...(result.timedOut === true ? { timedOut: true } : {}),
       });
@@ -953,13 +966,12 @@ export function ComputerTools() {
         ...(agent?.threadId ? { threadId: agent.threadId } : {}),
         kind: "write_file",
         subject: input.path,
-        output:
-          result.refused === true
-            ? outputOf(result)
-            : typeof result.bytes === "number"
-              ? `${result.bytes} bytes${input.append === true ? ", appended" : ""}`
-              : "",
-        ...(result.refused === true ? { refused: true } : {}),
+        output: !result.ok
+          ? outputOf(result)
+          : typeof result.bytes === "number"
+            ? `${result.bytes} bytes${input.append === true ? ", appended" : ""}`
+            : "",
+        ...didNotHappen(result),
       });
       return result;
     },

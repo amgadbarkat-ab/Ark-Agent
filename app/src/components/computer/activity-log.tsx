@@ -28,13 +28,28 @@ const ICONS = {
   list_files: IconFolder,
 } as const;
 
-/** What the line says was done. The subject beside it says what it was done to. */
-const LABELS = {
-  command: "Ran",
-  read_file: "Read",
-  write_file: "Saved",
-  list_files: "Listed",
-} as const;
+/**
+ * What the line says became of it; the subject beside it says what it was done to. Only a step that
+ * happened gets the word that says so: "Ran" beside a command that was blocked is not true.
+ */
+function whatHappened(
+  entry: ComputerActivity,
+  t: ReturnType<typeof useT>,
+): string {
+  if (entry.refused === true) return t("Blocked");
+  if (entry.held === true) return t("Held for approval");
+  if (entry.failed === true) return t("Did not work");
+  switch (entry.kind) {
+    case "command":
+      return t("Ran");
+    case "read_file":
+      return t("Read");
+    case "write_file":
+      return t("Saved");
+    case "list_files":
+      return t("Listed");
+  }
+}
 
 function timeOf(at: number): string {
   return new Date(at).toLocaleTimeString(dateLocale(), {
@@ -47,8 +62,10 @@ function timeOf(at: number): string {
 function Entry({ entry }: { entry: ComputerActivity }) {
   const t = useT();
   const Icon = ICONS[entry.kind];
+  const didNotHappen =
+    entry.refused === true || entry.held === true || entry.failed === true;
   const failed =
-    entry.refused === true ||
+    (didNotHappen && entry.held !== true) ||
     (typeof entry.exitCode === "number" && entry.exitCode !== 0);
 
   return (
@@ -60,8 +77,10 @@ function Entry({ entry }: { entry: ComputerActivity }) {
             failed ? "text-destructive" : "text-muted-foreground"
           }`}
         />
-        <span className="shrink-0 text-muted-foreground text-xs">
-          {LABELS[entry.kind]}
+        <span
+          className={`shrink-0 text-xs ${didNotHappen && failed ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {whatHappened(entry, t)}
         </span>
         {/*
           The command wraps rather than truncating. In the transcript one line per call is what keeps
@@ -76,9 +95,12 @@ function Entry({ entry }: { entry: ComputerActivity }) {
         </span>
       </div>
 
-      {entry.refused === true ? (
-        <p className="mt-1 pl-5 text-destructive text-xs">
-          {entry.output || t("A boundary refused it.")}
+      {didNotHappen ? (
+        <p
+          className={`mt-1 pl-5 text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {entry.output ||
+            (entry.refused === true ? t("A boundary refused it.") : null)}
         </p>
       ) : (
         <div className="mt-1 max-h-64 overflow-auto pl-5">
