@@ -375,10 +375,15 @@ export type StandIns = Sources & {
   exportAgeMs: number;
   /** Payment work that stopped half-way at blackark.uk, as the export counts it. */
   unfinished: { stripeEvents: number; topups: number };
+  /** The day's emails with a password code; absent, as from an older blackark.uk. */
+  passwordMails?: CheckinExport["passwordMails"];
 };
 
 export function standIns(now: () => number): StandIns {
-  const state = {
+  const state: Omit<
+    StandIns,
+    "checkins" | "relay" | "relayLines" | "signings" | "issues" | "billing"
+  > = {
     checkinsDown: false,
     relayDown: false,
     relayLinesConnected: true,
@@ -399,6 +404,7 @@ export function standIns(now: () => number): StandIns {
       const data = {
         ...demoExport(now()),
         unfinished: state.unfinished,
+        ...(state.passwordMails ? { passwordMails: state.passwordMails } : {}),
       };
       return state.exportAgeMs
         ? {

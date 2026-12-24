@@ -6,7 +6,7 @@
 #
 # Multi-stage so the build's dependencies do not ship. Non-root because nothing here needs to be.
 
-FROM oven/bun:1.3.14 AS deps
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS deps
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ COPY docs/legal docs/legal
 RUN bun run --cwd app build
 
 
-FROM oven/bun:1.3.14 AS runtime
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS runtime
 
 # Not root. The API opens a socket and talks to Postgres; neither needs privileges, and a Chromium
 # container is a separate image with its own reasons.

@@ -8,6 +8,7 @@ import {
   DEFAULT_DELIVERY_DEADLINE_MS,
 } from "../src/agents/handoff-delivery";
 import type { HandoffWork } from "../src/agents/handoff-runner";
+import { createRunDeadlines } from "../src/agents/run-limits";
 
 /**
  * Turning a hop into a turn.
@@ -49,7 +50,12 @@ function delivery(
   events: BaseEvent[],
   agent: AbstractAgent | null = stubAgent(),
   lockHeld = true,
-  options: { history?: readonly unknown[]; deadlineMs?: number } = {},
+  options: {
+    history?: readonly unknown[];
+    deadlineMs?: number;
+    deadlines?: ReturnType<typeof createRunDeadlines>;
+    onRun?: (runId: string) => void;
+  } = {},
 ) {
   const requests: Array<{
     threadId: string;
@@ -68,6 +74,7 @@ function delivery(
       ...(options.deadlineMs === undefined
         ? {}
         : { deadlineMs: options.deadlineMs }),
+      ...(options.deadlines ? { deadlines: options.deadlines } : {}),
       agentFor: async (input) => {
         builtFor.push(input);
         return agent;
@@ -91,6 +98,7 @@ function delivery(
       },
       runner: {
         run: (request) => {
+          options.onRun?.((request.input as { runId: string }).runId);
           requests.push({
             threadId: request.threadId,
             input: request.input as Record<string, unknown>,
@@ -107,6 +115,28 @@ function delivery(
     }),
   };
 }
+
+describe("the time limit of handed-on work, as the colleague is told it", () => {
+  test("is known by the platform's run id while it runs, and forgotten after", async () => {
+    const deadlines = createRunDeadlines(() => 0);
+    let during: number | undefined;
+    const { delivery: deliver } = delivery(FINISHED, stubAgent(), true, {
+      deadlines,
+      deadlineMs: 600_000,
+      onRun: (runId) => {
+        during = deadlines.left(runId);
+      },
+    });
+    await deliver.deliver({
+      work: WORK,
+      message: "m",
+      shown: "s",
+      assertion: "signed",
+    });
+    expect(during).toBe(600_000);
+    expect(deadlines.left("platform-run")).toBeUndefined();
+  });
+});
 
 describe("turning a hop into a turn", () => {
   test("the addressed Bot reads the conversation before the ask", async () => {
@@ -353,10 +383,15 @@ describe("a delivery that never finishes", () => {
     const { delivery: deliver, lockCalls } = delivery([], stubAgent(), true, {
       deadlineMs: 20,
     });
+    const agent = stubAgent();
+    let stopped = 0;
+    agent.abortRun = () => {
+      stopped++;
+    };
     // A run that emits nothing and never completes, which is what a stalled Bot looks like.
     const stalled = createHandoffDelivery({
       deadlineMs: 20,
-      agentFor: async () => stubAgent(),
+      agentFor: async () => agent,
       history: async () => PRIOR,
       newRunId: () => "run-2",
       mintThreadId: () => "scratch-thread",
@@ -375,6 +410,8 @@ describe("a delivery that never finishes", () => {
     ).rejects.toThrow("did not finish within");
     // Given back, or the conversation stays unusable until the lock expires.
     expect(lockCalls).toContain("release");
+    // And the run is ended, or it goes on working beside the one that is tried again.
+    expect(stopped).toBe(1);
     void deliver;
   });
 

@@ -222,7 +222,8 @@ test("provides PostgreSQL with pgvector for local development", () => {
   const compose = composeFile();
 
   expect(compose).toContain("postgres:");
-  expect(compose).toContain("pgvector/pgvector:");
+  // By digest, never by a tag alone: a tag can be moved to other contents after a release.
+  expect(compose).toMatch(/image: pgvector\/pgvector@sha256:[0-9a-f]{64}/);
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${...}` is the fixture — this asserts on unexpanded placeholder text, so a real template would break the test.
   expect(compose).toContain("${POSTGRES_PORT:-5432}:5432");
 });
@@ -434,6 +435,66 @@ test("runs migrations after PostgreSQL becomes healthy", () => {
   expect(compose).toContain('"drizzle-kit", "migrate"');
 });
 
+test("checks the database's text indexes before anything else opens it", () => {
+  const { services } = Bun.YAML.parse(composeFile()) as {
+    services: Record<
+      string,
+      {
+        image?: string;
+        command?: string[];
+        restart?: string;
+        networks?: string[];
+        environment?: Record<string, string>;
+        depends_on?: Record<string, { condition: string }>;
+      }
+    >;
+  };
+  const check = services["database-check"];
+
+  expect(check?.command).toEqual(["bun", "scripts/check-text-indexes.ts"]);
+  // The image every install already has for its migrations: nothing more to download.
+  expect(check?.image).toBe(services.migrate?.image);
+  expect(check?.environment?.DATABASE_URL).toBe(
+    services.migrate?.environment?.DATABASE_URL,
+  );
+  expect(check?.restart).toBe("no");
+  // The database's own network only, which no Bot's computer is on.
+  expect(check?.networks).toEqual(["data"]);
+  expect(check?.depends_on).toEqual({
+    postgres: { condition: "service_healthy" },
+  });
+
+  // Whoever opens the database by name waits for it, or writes through an index that is still wrong.
+  const opensDatabase = Object.entries(services)
+    .filter(([name]) => name !== "database-check")
+    .filter(([, service]) =>
+      Object.values(service.environment ?? {}).some((value) =>
+        String(value).includes("@postgres:5432/"),
+      ),
+    );
+  expect(opensDatabase.map(([name]) => name).sort()).toEqual([
+    "hub",
+    "migrate",
+  ]);
+  for (const [, service] of opensDatabase) {
+    expect(service.depends_on?.["database-check"]).toEqual({
+      condition: "service_completed_successfully",
+    });
+  }
+});
+
+test("CI tests against the very database image customers get", () => {
+  const image = /image: (pgvector\/pgvector\S+)/g;
+  const [ours] = [...composeFile().matchAll(image)].map((match) => match[1]);
+  const ci = readFileSync(
+    join(import.meta.dir, "..", ".github", "workflows", "ci.yml"),
+    "utf8",
+  );
+  const theirs = [...ci.matchAll(image)].map((match) => match[1]);
+  expect(theirs.length).toBeGreaterThan(0);
+  expect(new Set(theirs)).toEqual(new Set([ours]));
+});
+
 test("builds the deployment image with Playwright's Chromium payload only", () => {
   for (const dockerfile of [rootDockerfile(), agentComputerDockerfile()]) {
     expect(dockerfile).toContain(
@@ -523,6 +584,73 @@ test("takes Bun from the same immutable release in both computer images", () => 
     sources.push(source);
   }
   expect(sources[0]).toBe(sources[1]);
+});
+
+/**
+ * One Bun everywhere, named exactly.
+ *
+ * A security update of the runtime is only done when every place that ships it has it: the published
+ * images, the checks and the release that build them, and the Windows, Mac and Linux app, which
+ * fetches its own copy. A moving tag (`1.3-alpine`) or one file left behind would keep the old one.
+ */
+test("every image, workflow and the desktop app run the Bun that package.json names", () => {
+  const root = join(import.meta.dir, "..");
+  const read = (path: string) => readFileSync(join(root, path), "utf8");
+  const tracked = execFileSync("git", ["ls-files"], {
+    cwd: root,
+    encoding: "utf8",
+  }).split("\n");
+  const bunVersion = JSON.parse(read("package.json")).packageManager.replace(
+    "bun@",
+    "",
+  );
+  expect(bunVersion).toMatch(/^\d+\.\d+\.\d+$/);
+
+  // The same tag is the same digest in every file, so a rebuilt tag cannot reach one image alone.
+  const digests = new Map<string, string>();
+  const images = tracked
+    .filter((path) => /(^|\/)Dockerfile$/.test(path))
+    .flatMap((path) =>
+      [...read(path).matchAll(/^FROM (oven\/bun\S*)/gm)].map((match) => ({
+        path,
+        source: match[1] as string,
+      })),
+    );
+  expect(images.length).toBeGreaterThan(10);
+  for (const { path, source } of images) {
+    const [, tag, digest] =
+      source.match(/^oven\/bun:([^@]+)@(sha256:[a-f0-9]{64})$/) ?? [];
+    expect({ path, version: tag?.replace(/-(alpine|slim)$/, "") }).toEqual({
+      path,
+      version: bunVersion,
+    });
+    expect({ path, digest }).toEqual({
+      path,
+      digest: digests.get(tag as string) ?? digest,
+    });
+    digests.set(tag as string, digest as string);
+  }
+
+  const workflows = tracked.filter((path) =>
+    /^\.github\/workflows\/.*\.ya?ml$/.test(path),
+  );
+  for (const path of workflows) {
+    const workflow = read(path);
+    const versions = [...workflow.matchAll(/^ +bun-version: (\S+)$/gm)].map(
+      (match) => match[1],
+    );
+    // One version for each set-up: without one, the action takes the newest Bun there is.
+    expect({ path, versions }).toEqual({
+      path,
+      versions: Array(
+        workflow.split("uses: oven-sh/setup-bun@").length - 1,
+      ).fill(bunVersion),
+    });
+  }
+
+  expect(read("desktop/src-tauri/src/install.rs")).toContain(
+    `pub const BUN: &str = "${bunVersion}";`,
+  );
 });
 
 /**

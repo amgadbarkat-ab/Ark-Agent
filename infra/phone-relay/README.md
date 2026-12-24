@@ -54,7 +54,7 @@ If the install is not connected, or drops mid-call, the caller goes to the line'
 - **With billing (v0.1.47):**
   - outbound HTTPS to `blackark.uk`, for the balance and the charges;
   - outbound SMTP over TLS to `send.one.com:465`, only for BlackArk's internal alert.
-- **Images:** `oven/bun:1.3.14-slim` and `caddy:2.10.2-alpine`. Nothing else is installed: there is no Twilio SDK, and signatures are checked with Bun's built-in crypto.
+- **Images:** `oven/bun:1.4.5-slim` and `caddy:2.10.2-alpine`. Nothing else is installed: there is no Twilio SDK, and signatures are checked with Bun's built-in crypto.
 - **Only one copy per set of lines.** The relay is a single process.
 
 ### Environment (`.env`, written by `setup`)

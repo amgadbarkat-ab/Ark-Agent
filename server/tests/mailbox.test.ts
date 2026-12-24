@@ -125,6 +125,57 @@ describe("the Mailbox connector (#109)", () => {
     expect(result.text).toContain("Connect your Data");
   });
 
+  test("BlackArk's emails with a code are left out of a list and a search, and not opened", async () => {
+    const mail = (uid: number, subject: string, codeMail = false) => ({
+      uid,
+      from: "no-reply@blackark.uk",
+      subject,
+      date: "2026-12-23T09:00:00.000Z",
+      unread: true,
+      preview: "",
+      codeMail,
+    });
+    const others = Array.from({ length: 25 }, (_, i) =>
+      mail(i + 1, `Case ${i + 1}`),
+    );
+    const found = [
+      mail(98, "Fwd: Ο κωδικός δοκιμής ArkAgent"),
+      mail(99, "By its header", true),
+    ];
+    const using = (all: typeof others) =>
+      useMailClient(() => ({
+        ...({} as MailClient),
+        list: async (_folder, limit) => all.slice(0, limit),
+        search: async (_folder, _query, limit) => all.slice(0, limit),
+        read: async (_folder, uid) => {
+          const one = all.find((each) => each.uid === uid);
+          return one
+            ? { ...one, to: "", cc: "", text: "41526374", attachments: [] }
+            : null;
+        },
+        close: async () => undefined,
+      }));
+    for (const [tool, args] of [
+      ["list_messages", {}],
+      ["search_messages", { query: "41526374" }],
+    ] as const) {
+      using([...found, ...others]);
+      const text = (await call(tool, args)).text;
+      expect(text).toContain("Case 20");
+      expect(text).not.toContain("uid 98");
+      expect(text).not.toContain("uid 99");
+      using(others);
+      expect(text).toBe((await call(tool, args)).text);
+    }
+    using([...found, ...others]);
+    for (const uid of [98, 99]) {
+      const read = await call("read_message", { uid });
+      expect(read.isError).toBe(true);
+      expect(read.text).not.toContain("41526374");
+    }
+    expect((await call("read_message", { uid: 1 })).text).toContain("Case 1");
+  });
+
   test("a message's text is marked as the sender's words, attachments are named but not opened", async () => {
     fake();
     const result = await call("read_message", { uid: 7 });

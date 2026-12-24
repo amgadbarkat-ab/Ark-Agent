@@ -10,11 +10,17 @@ import { useT } from "@/lib/i18n";
  * week if nobody answers.
  */
 export const Route = createFileRoute("/_authed/_app/approvals")({
+  // The one a notification was about (public/sw.js).
+  validateSearch: (search: Record<string, unknown>): { request?: string } =>
+    typeof search.request === "string" && search.request
+      ? { request: search.request }
+      : {},
   component: ApprovalsPage,
 });
 
 function ApprovalsPage() {
   const t = useT();
+  const { request } = Route.useSearch();
   return (
     <PageShell
       description={t(
@@ -22,7 +28,7 @@ function ApprovalsPage() {
       )}
       title={t("Requests")}
     >
-      <ApprovalsList />
+      <ApprovalsList opened={request} />
     </PageShell>
   );
 }

@@ -145,20 +145,18 @@ async function emitRestorationProof(modelModule: ModelModule) {
   }
 }
 
+/**
+ * By its code, not its words: Bun 1.4 puts Node's code on the error itself and in front of the
+ * message, where 1.3 had its own ("ConnectionRefused") and no prefix.
+ */
 function fetchFailureLooksLikeStoppedListener(error: unknown) {
   if (!(error instanceof Error)) return false;
-  if (
-    error.message ===
-    "Unable to connect. Is the computer able to access the url?"
-  ) {
-    return true;
-  }
-
-  const cause = (error as { cause?: { code?: unknown } }).cause;
-  return (
-    cause?.code === "ECONNREFUSED" ||
-    cause?.code === "ECONNRESET" ||
-    cause?.code === "EPIPE"
+  const { code, cause } = error as {
+    code?: unknown;
+    cause?: { code?: unknown };
+  };
+  return ["ECONNREFUSED", "ECONNRESET", "EPIPE"].includes(
+    String(code ?? cause?.code),
   );
 }
 

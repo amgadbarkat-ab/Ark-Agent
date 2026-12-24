@@ -170,6 +170,71 @@ export async function subscribeDevice(
 
 /** This browser's current subscription, for the server to be told to forget it. */
 export async function currentSubscription(): Promise<PushSubscription | null> {
-  const registration = await navigator.serviceWorker.getRegistration();
-  return (await registration?.pushManager.getSubscription()) ?? null;
+  const registration = await navigator.serviceWorker?.getRegistration();
+  return (await registration?.pushManager?.getSubscription()) ?? null;
+}
+
+/** What the worker tags a request's notification with (public/sw.js, `requestTag`). */
+const REQUEST_TAG = "request-";
+/** Room for a request made while the list was being read. */
+const JUST_ARRIVED_MS = 5_000;
+
+/**
+ * Take down this device's notifications about requests: the one just answered here, every one that
+ * no longer waits, or all of them.
+ *
+ * `waiting` is a list read at `asOf`, so a notification that came after it was read stays: the list
+ * knows nothing about that request yet. The worker notes when each one arrived (`data.at`).
+ *
+ * Never throws: a browser that cannot list them keeps them, and answering one of those changes
+ * nothing, because the server refuses it.
+ */
+export async function closeRequestNotifications(
+  which:
+    | "all"
+    | { decided: string }
+    | { waiting: ReadonlySet<string>; asOf: number },
+): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const shown = (await registration?.getNotifications?.()) ?? [];
+    for (const notification of shown) {
+      if (!notification.tag.startsWith(REQUEST_TAG)) continue;
+      const id = notification.tag.slice(REQUEST_TAG.length);
+      const at = (notification.data as { at?: unknown } | null)?.at;
+      const over =
+        which === "all" ||
+        ("decided" in which
+          ? id === which.decided
+          : !which.waiting.has(id) &&
+            typeof at === "number" &&
+            at < which.asOf - JUST_ARRIVED_MS);
+      if (over) notification.close();
+    }
+  } catch {
+    // Nothing to take down here.
+  }
+}
+
+/**
+ * A note to the worker, kept on this device alone, that somebody signed out here (public/sw.js,
+ * `signedOutHere`): it shows no details, whatever the server still sends.
+ *
+ * The server stops by itself when the session ends. This is for the sign-out it never heard of.
+ */
+const SIGNED_OUT = "/__ark/hide-requests";
+
+export async function noteSignedOut(signedOut: boolean): Promise<void> {
+  const cache = await globalThis.caches?.open("ark-settings");
+  if (signedOut) await cache?.put(SIGNED_OUT, new Response("1"));
+  else await cache?.delete(SIGNED_OUT);
+}
+
+export async function signedOutHere(): Promise<boolean> {
+  try {
+    const cache = await globalThis.caches?.open("ark-settings");
+    return (await cache?.match(SIGNED_OUT)) !== undefined;
+  } catch {
+    return false;
+  }
 }

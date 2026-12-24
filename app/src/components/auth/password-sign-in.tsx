@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { PasswordReset } from "@/components/auth/password-reset";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,9 @@ export function PasswordSignIn() {
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(notice);
+  const [resetting, setResetting] = useState(false);
+  /** A new password was just set with a code. */
+  const [reset, setReset] = useState(false);
 
   const making = setup.data === true;
 
@@ -76,6 +80,7 @@ export function PasswordSignIn() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setReset(false);
     if (making && password !== again) {
       setError(t("The two passwords are not the same."));
       return;
@@ -126,6 +131,20 @@ export function PasswordSignIn() {
   }
 
   if (setup.isPending) return null;
+  if (resetting && !making)
+    return (
+      <PasswordReset
+        email={email}
+        onBack={() => setResetting(false)}
+        onDone={(address) => {
+          setEmail(address);
+          setPassword("");
+          setError(null);
+          setReset(true);
+          setResetting(false);
+        }}
+      />
+    );
   return (
     <form className="flex w-full flex-col gap-3" onSubmit={submit}>
       {making ? (
@@ -186,6 +205,11 @@ export function PasswordSignIn() {
           />
         </Field>
       ) : null}
+      {reset ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("Your new password is set. Sign in with it.")}
+        </p>
+      ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
@@ -194,6 +218,19 @@ export function PasswordSignIn() {
       <Button disabled={busy} type="submit">
         {making ? t("Make the account and sign in") : t("Sign in")}
       </Button>
+      {making ? null : (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setReset(false);
+            setResetting(true);
+          }}
+          type="button"
+          variant="ghost"
+        >
+          {t("Reset password")}
+        </Button>
+      )}
     </form>
   );
 }

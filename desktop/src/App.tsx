@@ -14,6 +14,8 @@ import {
 import { isHttpEndpointUrl } from "./http-endpoint-url";
 import { languageForApp, sentenceNow, tNow, useT } from "./i18n";
 import { JoinCompany } from "./JoinCompany";
+import { MachineCopy } from "./MachineCopy";
+import { MachineRepair } from "./MachineRepair";
 import { asProblem, Failure, type Problem } from "./Problem";
 import {
   type HeldConfiguration,
@@ -133,6 +135,16 @@ export function App() {
   const [step, setStep] = useState<SetupStep>("welcome");
   const [steps, setSteps] = useState<Progress[]>([]);
   const [busy, setBusy] = useState(false);
+  /*
+   * Set while the person is leaving a model download for another AI. A ref as well, because whoever is
+   * waiting for the download reads it when the download ends, not when this was drawn.
+   */
+  const [leaving, setLeaving] = useState(false);
+  const leavingDownload = useRef(false);
+  /** Bytes of a model download that never finished, still on this computer. */
+  const [unfinished, setUnfinished] = useState(0);
+  // Where the copy of what an unfinished set-up left was put. The person needs it after set-up has gone on.
+  const [keptCopy, setKeptCopy] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
   const [checkingResume, setCheckingResume] = useState(true);
   const savedLaunch = useRef<string | null>(null);
@@ -425,7 +437,11 @@ export function App() {
         root: root.trim(),
         harness: nextHarness,
       });
-      setSteps((current) => settleProgress(current));
+      // Everything but the model, which has an end of its own and may be hours from it.
+      setSteps((current) => [
+        ...settleProgress(current.filter((entry) => entry.step !== "model")),
+        ...current.filter((entry) => entry.step === "model"),
+      ]);
       setPreparation({ key, status: "complete" });
       installed = true;
     } catch (error) {
@@ -435,6 +451,11 @@ export function App() {
       setFailure(problem);
     }
     const modelProblem = await modelDownload;
+    // Asked to stop, and it has: nothing is downloading any more, however it ended.
+    if (leavingDownload.current) {
+      leaveForAnotherAi();
+      return false;
+    }
     if (!(keepBusyForStart && installed && !modelProblem)) setBusy(false);
     if (modelProblem) {
       // The install is kept: only the model is outstanding, and trying again picks it up where it stopped.
@@ -444,6 +465,35 @@ export function App() {
       return false;
     }
     return installed;
+  }
+
+  /**
+   * Leave the model download for another AI. It ends the download and nothing else: what is installed
+   * stays. The page changes only when whoever started the download has heard that it is over (see
+   * `leaveForAnotherAi`), so the next choice never runs beside it.
+   */
+  async function stopDownload() {
+    leavingDownload.current = true;
+    setLeaving(true);
+    setFailure(null);
+    setRecoveryFailure(null);
+    try {
+      await invoke("local_model_cancel");
+    } catch (error) {
+      leavingDownload.current = false;
+      setLeaving(false);
+      setFailure(asProblem(error));
+    }
+  }
+
+  function leaveForAnotherAi() {
+    leavingDownload.current = false;
+    setLeaving(false);
+    setSteps([]);
+    setFailure(null);
+    setRecoveryFailure(null);
+    setBusy(false);
+    setStep("model");
   }
 
   /** Raise the stack with the model chosen, once everything it needs is installed. */
@@ -486,8 +536,12 @@ export function App() {
        */
       setStep("ask");
     } catch (error) {
-      recoverFromStart(error);
+      // Stopped by the person, inside the start: not a failure to be told about.
+      if (leavingDownload.current) leaveForAnotherAi();
+      else recoverFromStart(error);
     } finally {
+      leavingDownload.current = false;
+      setLeaving(false);
       setBusy(false);
       invoke<EngineStatus>("detect_engine")
         .then(setEngine)
@@ -542,6 +596,38 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Clear what an unfinished set-up left, and carry on with the one that ran into it. */
+  async function repairLeftoverMachine(withoutCopy: boolean) {
+    setBusy(true);
+    try {
+      const { copy } = await invoke<{ copy: string | null }>(
+        "repair_leftover_machine",
+        { confirmed: true, withoutCopy },
+      );
+      setKeptCopy(copy);
+    } catch (error) {
+      const problem = asProblem(error);
+      setSteps((current) => settleProgress(current, problem));
+      setRecoveryFailure(null);
+      setFailure(problem);
+      setBusy(false);
+      return;
+    }
+    if (model) await installThenStart(model, harness);
+    else await repair();
+  }
+
+  /** The model is arriving, and it is all that is: ArkAgent's own software is in place or has failed. */
+  function onlyTheModelIsDownloading() {
+    const going = steps.filter((entry) => entry.running);
+    return (
+      preparation?.status !== "preparing" &&
+      going.length === 1 &&
+      going[0]?.step === "model" &&
+      going[0].downloadTotal !== undefined
+    );
   }
 
   function modelCanStart() {
@@ -604,6 +690,45 @@ export function App() {
     void start();
   });
 
+  // Said on the AI page whenever there is one, not only after leaving it: it can be gigabytes, and this
+  // is the only place that would tell somebody it is there.
+  const choosingAi = !running && !busy && step === "model";
+  useEffect(() => {
+    if (!choosingAi || !root.trim()) return;
+    let active = true;
+    invoke<number>("local_model_unfinished", { root: root.trim() })
+      .catch(() => 0)
+      .then((bytes) => {
+        if (active) setUnfinished(bytes);
+      });
+    return () => {
+      active = false;
+    };
+  }, [choosingAi, root]);
+
+  // Not only in the session that kept it: a person decides about it days later.
+  useEffect(() => {
+    let active = true;
+    invoke<string | null>("kept_machine_copy")
+      .catch(() => null)
+      .then((copy) => {
+        if (active && copy) setKeptCopy(copy);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function deleteUnfinished() {
+    setFailure(null);
+    try {
+      await invoke("local_model_discard", { root: root.trim() });
+      setUnfinished(0);
+    } catch (error) {
+      setFailure(asProblem(error));
+    }
+  }
+
   // Nothing else on this screen can be done until the machine allows it, so nothing else is shown.
   if (blockerFailure) {
     return (
@@ -660,6 +785,20 @@ export function App() {
     );
   }
 
+  const machineRepair = displayedFailure?.leftover_machine && (
+    <MachineRepair
+      // A copy that could not be kept is a new question, asked from the start.
+      key={displayedFailure.leftover_machine}
+      busy={busy}
+      found={displayedFailure.leftover_machine}
+      setUpBefore={displayedFailure.set_up_before ?? false}
+      onRepair={repairLeftoverMachine}
+    />
+  );
+  const copyKept = keptCopy && (
+    <MachineCopy key={keptCopy} path={keptCopy} onDeleted={setKeptCopy} />
+  );
+
   if (!running && step === "welcome") {
     return (
       <main className="welcome-main">
@@ -712,15 +851,31 @@ export function App() {
               onReset={resetLeftoverDatabase}
             />
           )}
+          {machineRepair}
+          {copyKept}
           <div className="row">
-            <button
-              type="button"
-              className="quiet"
-              disabled={busy}
-              onClick={() => setStep("model")}
-            >
-              {t("Change the AI")}
-            </button>
+            {/* The one long wait a person can leave: the model is gigabytes, and nothing else is going on. */}
+            {leaving || (busy && onlyTheModelIsDownloading()) ? (
+              <button
+                type="button"
+                className="quiet"
+                disabled={leaving}
+                onClick={() => void stopDownload()}
+              >
+                {leaving
+                  ? t("Stopping the download…")
+                  : t("Stop the download and choose another AI")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy}
+                onClick={() => setStep("model")}
+              >
+                {t("Change the AI")}
+              </button>
+            )}
             {/* Not while a first attempt is simply in progress, and still there, held, while a recovery
                 is: it is the button that carries on once the recovery is done. */}
             {model && (!busy || displayedFailure) && (
@@ -759,6 +914,7 @@ export function App() {
           }}
           onBack={changeModelAfterAskFailure}
         />
+        {copyKept}
         {displayedFailure && <Failure problem={displayedFailure} />}
       </main>
     );
@@ -842,6 +998,24 @@ export function App() {
             </div>
           )}
         />
+        {unfinished > 0 && (
+          <div className="sheet" role="status">
+            <p className="footnote">
+              {t(
+                "{size} of a model download that did not finish is kept on this computer. Choose “On this computer” again and it continues from there, or delete it to free the space.",
+                { size: formatBytes(unfinished) },
+              )}
+            </p>
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() => void deleteUnfinished()}
+            >
+              {t("Delete the unfinished download")}
+            </button>
+          </div>
+        )}
         <SetupProgress steps={steps} />
         {displayedFailure?.database_reset && (
           <DatabaseReset
@@ -851,6 +1025,8 @@ export function App() {
             onReset={resetLeftoverDatabase}
           />
         )}
+        {machineRepair}
+        {copyKept}
         {displayedFailure && <Failure problem={displayedFailure} />}
       </main>
     );
@@ -872,6 +1048,8 @@ export function App() {
             onReset={resetLeftoverDatabase}
           />
         )}
+        {machineRepair}
+        {copyKept}
         {displayedFailure && <Failure problem={displayedFailure} />}
         <button
           type="button"
@@ -1118,8 +1296,12 @@ function label(step: string): string {
       return tNow("Containers");
     case "migrate":
       return tNow("Database");
+    case "database-check":
+      return tNow("Database check");
     case "model":
       return tNow("Model on this computer");
+    case "quit":
+      return tNow("Closing ArkAgent");
     default:
       return step;
   }

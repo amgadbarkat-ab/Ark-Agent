@@ -1,4 +1,8 @@
-import { IconBell, IconBellRinging } from "@tabler/icons-react";
+import {
+  IconBell,
+  IconBellRinging,
+  IconMessageQuestion,
+} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -17,10 +21,12 @@ import type { DeviceSupport } from "@/lib/push/device";
 import {
   disablePushMutationOptions,
   enablePushMutationOptions,
+  pushDetailsMutationOptions,
   testPushMutationOptions,
 } from "@/lib/push/mutations";
 import {
   type PushTestResult,
+  pushDetailsQueryOptions,
   pushDeviceQueryOptions,
   pushStatusQueryOptions,
 } from "@/lib/push/queries";
@@ -60,12 +66,14 @@ export function testOutcome(result: PushTestResult): string {
 }
 
 /**
- * Whether this device is told when a routine finishes, fails or is switched off.
+ * Whether this device is told when a routine finishes, fails or is switched off, and when a digital
+ * employee's request waits.
  *
  * Per device, not per account: a person who wants their phone buzzed does not necessarily want the
  * same on a work laptop, and only the browser can be asked for permission, so the switch is the
  * browser's. The messages never say what a routine was or what it produced, because a lock screen is
- * read by whoever is standing next to the phone.
+ * read by whoever is standing next to the phone. For the same reason a request says only that it
+ * waits, until the person switches details on here, for this device alone.
  */
 export function NotificationSettings() {
   const t = useT();
@@ -74,15 +82,25 @@ export function NotificationSettings() {
   const enable = useMutation(enablePushMutationOptions(queryClient));
   const disable = useMutation(disablePushMutationOptions(queryClient));
   const test = useMutation(testPushMutationOptions());
+  const details = useQuery({
+    ...pushDetailsQueryOptions(),
+    enabled: device.data?.subscribed === true,
+  });
+  const setDetails = useMutation(pushDetailsMutationOptions(queryClient));
 
   const publicKey = status.data?.publicKey ?? null;
   const busy = enable.isPending || disable.isPending;
-  const failure = enable.error ?? disable.error ?? test.error;
+  const failure =
+    enable.error ??
+    disable.error ??
+    test.error ??
+    setDetails.error ??
+    details.error;
 
   return (
     <PageSection
       description={t(
-        "Ark can tell you on this device when a routine finishes or needs you, even when Ark is closed. A notification says that something happened, never what it was.",
+        "Ark can tell you on this device when a routine finishes, or when a digital employee waits for your answer, even when Ark is closed. A notification says that something happened, not what it was, unless you choose otherwise below.",
       )}
       title={t("Notifications")}
     >
@@ -107,7 +125,9 @@ export function NotificationSettings() {
                   : device.data.support !== "ready"
                     ? CANNOT[device.data.support]
                     : device.data.subscribed
-                      ? t("This device is told when a routine finishes.")
+                      ? t(
+                          "This device is told when a routine finishes and when a request waits for you.",
+                        )
                       : t("Off. Nothing is sent to this device.")}
               </ItemDescription>
             </ItemContent>
@@ -134,6 +154,41 @@ export function NotificationSettings() {
           </Item>
           {device.data.subscribed ? (
             <>
+              <Separator />
+              <Item size="sm">
+                <ItemMedia variant="icon">
+                  <IconMessageQuestion />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>
+                    {t("Show what is asked, and answer from the notification")}
+                  </ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    {details.data
+                      ? t(
+                          "On. A notification shows what a digital employee asks for. Where your browser has buttons, you can decline there, and approve a few simple requests. The rest open in Ark. Signing out switches this off.",
+                        )
+                      : t(
+                          "Off. A notification says only that a request waits for you, and opens it in Ark.",
+                        )}{" "}
+                    {t(
+                      "Anyone who can see or hold this device may read and answer what it shows, on some phones even while it is locked.",
+                    )}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Switch
+                    aria-label={t(
+                      "Show what is asked, and answer from the notification",
+                    )}
+                    checked={details.data === true}
+                    disabled={
+                      details.data === undefined || setDetails.isPending
+                    }
+                    onCheckedChange={(on) => setDetails.mutate(on)}
+                  />
+                </ItemActions>
+              </Item>
               <Separator />
               <Item size="sm">
                 <ItemMedia variant="icon">

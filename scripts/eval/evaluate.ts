@@ -19,6 +19,7 @@ import { listTools as priceListTools } from "../../server/src/plugins/price-list
 import { listTools as priceWatchTools } from "../../server/src/plugins/price-watch";
 import { listTools as skroutzTools } from "../../server/src/plugins/skroutz";
 import { listTools as wooTools } from "../../server/src/plugins/woocommerce";
+import { OFFICE_GUIDANCE } from "../../shared/bot-prompt";
 import type {
   RosterConnector,
   RosterEntry,
@@ -108,7 +109,8 @@ export async function employeeTools(entry: RosterEntry): Promise<ToolSpec[]> {
 }
 
 /**
- * What the employee model is told: who it is and the standing instruction. Not the customer's name:
+ * What the employee model is told: who it is, the standing instruction, and the office rules every
+ * employee gets in the app (the app's other shared rules are not sent here). Not the customer's name:
  * only our own instruction text leaves this computer, and it says what it needs to.
  */
 export function employeePrompt(
@@ -121,6 +123,8 @@ export function employeePrompt(
     "",
     "Your standing instruction:",
     instructions,
+    "",
+    OFFICE_GUIDANCE,
   ].join("\n");
 }
 

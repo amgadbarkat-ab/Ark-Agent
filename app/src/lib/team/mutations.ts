@@ -70,6 +70,19 @@ export function setSubprofileAgentsMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** A new first password for a staff member: they choose their own at the next sign-in. */
+export function setFirstPasswordMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: (input: { userId: string; password: string }) =>
+      send(
+        `/api/team/members/${encodeURIComponent(input.userId)}/password`,
+        "PUT",
+        { password: input.password },
+      ),
+    onSuccess: () => refresh(queryClient),
+  });
+}
+
 export function removeSubprofileMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (userId: string) =>

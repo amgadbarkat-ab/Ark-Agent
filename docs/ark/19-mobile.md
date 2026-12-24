@@ -37,7 +37,7 @@ Rejected, and why:
 | Piece | Where | State |
 | --- | --- | --- |
 | Installable web app: manifest, icons, a service worker that never keeps anything from `/api`, an offline page | `app/public/`, `app/index.html` | Built; walked in a real browser, including with the server stopped. |
-| Notifications (Web Push, VAPID): subscriptions per device, sent when a routine finishes, fails or is switched off; opt-in per device on Settings | `server/src/push/`, `app/src/components/settings/notifications.tsx` | Built and tested. **Delivery through a real push service is not verified** (needs real keys and a device). Setup in 13-azure-hosting.md. |
+| Notifications (Web Push, VAPID): subscriptions per device, sent when a routine finishes, fails or is switched off, and when a digital employee's request waits (v0.1.79); opt-in per device on Settings | `server/src/push/`, `server/src/approvals/notify.ts`, `app/public/sw.js`, `app/src/components/settings/notifications.tsx` | Built and tested. **Delivery through a real push service is not verified** (needs real keys and a device). Setup in 13-azure-hosting.md. |
 | `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`, from `ARK_ANDROID_APP_ID`, `ARK_ANDROID_CERT_SHA256`, `ARK_IOS_APP_ID` | `server/src/mobile/links.ts` | Built and tested. Nothing is served until the operator names the apps. |
 | Nothing to buy inside the store apps | `app/src/lib/store-app.ts`, the Plan screen, `server/src/accounts/run-gate.ts`, `server/src/cloud/gate.ts` | Built and tested (below). |
 | Android package (Trusted Web Activity), its build checks and release workflow | `mobile/android/`, `mobile/scripts/`, `.github/workflows/mobile-android.yml` | Built here with the real Android SDK; see "Android". |
@@ -167,6 +167,32 @@ of the web app is bundled). How to make and build it and the settings it needs a
 Web Push everywhere a browser can receive it: Chrome, the Android app (it is Chrome), and the Home
 Screen web app on iOS 16.4 or later (not in an ordinary Safari tab, which the Settings screen says).
 A notification never says what a routine was or what it produced.
+
+**A request that waits for a person (v0.1.79).** Its owner's devices are told once, and the
+notification opens that request. Whether it says what is asked is chosen per device and is **off by
+default**. The choice is tied to the session it was made on (`push_subscriptions.details_session_id`), so
+it ends when that session is signed out, runs out or is taken away; the browser also keeps a note of its
+own when somebody signs out without a connection. Somebody else switching notifications on in the same
+browser ends it too. A removed or suspended person is sent nothing. With it on:
+
+- **Decline** is offered on every request. **Approve** is offered only for the kinds listed in
+  `server/src/approvals/notify.ts` (one today: rewording one memory), and only while the notification
+  holds the whole request in both languages, and the new text has no address, link, phone number, other
+  alphabet or right-to-left text. A new kind is Open only until it is added there, with the
+  reason. The server checks both again when the answer arrives.
+- The answer is the Requests screen's own call, with the browser's own session. The notification holds
+  the request's id and a mark of what was shown (`seenMark`), and neither decides anything without
+  that session. A request that changed, was decided or has lapsed is refused, and the notification
+  says so. An expired session opens the app.
+- One person gets at most five of these in ten minutes, then one that says more are waiting. When a
+  request is decided, or closes because its conversation or digital employee was deleted, its
+  notification is replaced without a sound. One that runs out of time is replaced when the server next
+  reads that person's requests, not at the minute it lapses.
+- Buttons need a browser that has them (Chrome, Edge, the Android app). On an iPhone or iPad, and in
+  Safari, a tap opens the request.
+- **Not verified on a real device:** delivery, how much of the text each system shows, and whether a
+  given phone lets a button be pressed while it is locked. Some do, which is why it is off by default
+  and why the setting says so.
 
 The iOS **store** shell is a web view, and Apple does not allow Web Push in one. If the shell is to
 notify, it needs Apple's push service (APNs) with a key from the owner's Apple developer account and a

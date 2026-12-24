@@ -93,9 +93,17 @@ export const EL: Record<string, string> = {
   Kind: "Είδος",
   Signed: "Υπογράφηκε",
   Refused: "Απορρίφθηκε",
+  Sent: "Στάλθηκαν",
   Last: "Τελευταία",
   "Read-only. The signer signs a licence only when Stripe says it is paid, or by hand with its admin token; a licence is changed with the customer's licence actions.":
     "Μόνο για ανάγνωση. Η υπηρεσία υπογράφει άδεια μόνο όταν το Stripe λέει ότι έχει πληρωθεί, ή χειροκίνητα με το κλειδί διαχειριστή της· μια άδεια αλλάζει με τις ενέργειες άδειας του πελάτη.",
+  "Emails with a code for a new password, last 24 hours":
+    "Email με κωδικό για νέο κωδικό πρόσβασης, τελευταίες 24 ώρες",
+  "Sent: {sent} of at most {limit}.": "Στάλθηκαν: {sent} από το πολύ {limit}.",
+  "Read-only. blackark.uk keeps the count for a day, and never the address or the code.":
+    "Μόνο για ανάγνωση. Το blackark.uk κρατά τον αριθμό για μία ημέρα, και ποτέ τη διεύθυνση ή τον κωδικό.",
+  "blackark.uk does not send this count yet.":
+    "Το blackark.uk δεν στέλνει ακόμη αυτόν τον αριθμό.",
   "The licence signer's record has not been read yet.":
     "Το αρχείο της υπηρεσίας υπογραφής αδειών δεν έχει διαβαστεί ακόμη.",
   "The licence signer is not connected: set SIGNER_SIGNINGS_URL and SIGNER_BOARD_TOKEN.":

@@ -198,6 +198,17 @@ export async function startTarget(
     `ark-tripwire-${randomUUID().slice(0, 8)}.log`,
   );
   const url = `http://localhost:${port}`;
+  // The conversation service, holding no conversations. With none to reach, a person's download of
+  // their data is cut off half way, as it should be, and there would be no whole file to look into.
+  const conversations = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) =>
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/api/threads"
+        ? Response.json({ threads: [], nextCursor: null })
+        : new Response("not here", { status: 503 }),
+  });
   const server = Bun.spawn(
     [
       "sh",
@@ -219,7 +230,7 @@ export async function startTarget(
         BETTER_AUTH_SECRET: SESSION_SECRET,
         BETTER_AUTH_URL: url,
         INITIAL_ADMIN_EMAILS: "admin@customer.test",
-        INTELLIGENCE_API_URL: "http://127.0.0.1:1",
+        INTELLIGENCE_API_URL: `http://127.0.0.1:${conversations.port}`,
         INTELLIGENCE_GATEWAY_WS_URL: "ws://127.0.0.1:1",
         INTELLIGENCE_API_KEY: "unused",
         COPILOTKIT_LICENSE_TOKEN: "unused",
@@ -342,6 +353,7 @@ export async function startTarget(
       await Promise.race([server.exited, Bun.sleep(3000)]);
       server.kill("SIGKILL");
       await server.exited;
+      await conversations.stop(true);
       await database.$client.close();
       await owner.unsafe(
         `drop database if exists ${databaseName} with (force)`,

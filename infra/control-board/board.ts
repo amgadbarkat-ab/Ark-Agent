@@ -963,6 +963,7 @@ export function createBoard(options: BoardOptions) {
             now(),
             { known, customer: null },
           ),
+          pages.passwordMailsSection(frame.lang, checkins, known),
         ]),
       );
     }

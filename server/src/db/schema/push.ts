@@ -15,7 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { users } from "./core";
+import { sessions, users } from "./core";
 
 export const pushSubscriptions = pgTable(
   "push_subscriptions",
@@ -27,6 +27,17 @@ export const pushSubscriptions = pgTable(
     endpoint: text("endpoint").notNull(),
     p256dh: text("p256dh").notNull(),
     auth: text("auth").notNull(),
+    /**
+     * The signed-in session on which the person chose that notifications to this device say what a
+     * digital employee asks for, and offer to answer it there. Null: they do not, which is how every
+     * device starts, because a lock screen is read by whoever is standing next to it.
+     *
+     * A session and not a yes, so the choice ends when the session does, however it ends: signed
+     * out, run out, or taken away. Read together with that session's end (push/store.ts).
+     */
+    detailsSessionId: text("details_session_id").references(() => sessions.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

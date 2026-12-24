@@ -104,6 +104,11 @@ export const EL_DESKTOP: Record<string, string> = {
   Containers: "Κοντέινερ",
   Database: "Βάση δεδομένων",
   "Model on this computer": "Μοντέλο σε αυτόν τον υπολογιστή",
+  "Database check": "Έλεγχος βάσης δεδομένων",
+  "Two entries in the database hold a value only one may have, so a search can miss one of them. Nothing was deleted and ArkAgent works as usual. Contact support to put it right.":
+    "Δύο εγγραφές στη βάση δεδομένων έχουν μια τιμή που επιτρέπεται μόνο σε μία, οπότε μια αναζήτηση μπορεί να μη βρει κάποια από τις δύο. Δεν διαγράφηκε τίποτα και το ArkAgent λειτουργεί κανονικά. Επικοινωνήστε με την υποστήριξη για να διορθωθεί.",
+  "The database's search order could not be checked to the end. Nothing was lost, and ArkAgent tries again at the next start.":
+    "Ο έλεγχος της σειράς αναζήτησης στη βάση δεδομένων δεν ολοκληρώθηκε. Δεν χάθηκε τίποτα και το ArkAgent θα δοκιμάσει ξανά στην επόμενη εκκίνηση.",
   "Gemma 4 E4B tuned by NVIDIA for tool use, only if you choose it":
     "Gemma 4 E4B ρυθμισμένο από τη NVIDIA για χρήση εργαλείων, μόνο αν το επιλέξετε",
   "Best for agents: plans and uses tools well":
@@ -208,6 +213,33 @@ export const EL_DESKTOP: Record<string, string> = {
     "το όνομα με το οποίο το ξέρει το σημείο πρόσβασης",
   "API key, if the endpoint needs one":
     "κλειδί API, αν το χρειάζεται το σημείο πρόσβασης",
+  "Free and private. ArkAgent downloads a model once and runs it here; it works without internet and needs no account or key.":
+    "Δωρεάν και ιδιωτικό. Το ArkAgent κατεβάζει ένα μοντέλο μία φορά και το τρέχει εδώ· λειτουργεί χωρίς internet και δεν χρειάζεται λογαριασμό ή κλειδί.",
+  "ArkAgent's server": "Ο διακομιστής του ArkAgent",
+  "Nothing to download. Answers come from a larger model that ArkAgent runs for you.":
+    "Χωρίς λήψη. Οι απαντήσεις έρχονται από ένα μεγαλύτερο μοντέλο που τρέχει το ArkAgent για εσάς.",
+  "Arrives with your ArkAgent account.":
+    "Έρχεται με τον λογαριασμό σας στο ArkAgent.",
+  "Use an OpenAI API key.": "Με κλειδί API της OpenAI.",
+  "Use an Anthropic API key.": "Με κλειδί API της Anthropic.",
+  "A Claude.ai plan cannot be used here. Use an API key from the Anthropic Console; it is billed to you by Anthropic.":
+    "Μια συνδρομή Claude.ai δεν μπορεί να χρησιμοποιηθεί εδώ. Χρησιμοποιήστε κλειδί API από το Anthropic Console· η χρέωση γίνεται σε εσάς από την Anthropic.",
+  "Use a Google AI Studio key or sign in for Gemini API access.":
+    "Με κλειδί του Google AI Studio ή με σύνδεση για πρόσβαση στο Gemini API.",
+  "Use an xAI API key or sign in to your xAI account.":
+    "Με κλειδί API της xAI ή με σύνδεση στον λογαριασμό σας xAI.",
+  "Any OpenAI-compatible endpoint":
+    "Οποιοδήποτε σημείο πρόσβασης συμβατό με OpenAI",
+  "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.":
+    "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM ή δικό σας.",
+  "Stop the download and choose another AI":
+    "Διακοπή της λήψης και επιλογή άλλου AI",
+  "Stopping the download…": "Η λήψη διακόπτεται…",
+  "{size} of a model download that did not finish is kept on this computer. Choose “On this computer” again and it continues from there, or delete it to free the space.":
+    "{size} από λήψη μοντέλου που δεν ολοκληρώθηκε έχουν κρατηθεί σε αυτόν τον υπολογιστή. Επιλέξτε ξανά «Σε αυτόν τον υπολογιστή» και συνεχίζει από εκεί, ή διαγράψτε τα για να ελευθερωθεί ο χώρος.",
+  "Delete the unfinished download": "Διαγραφή της ημιτελούς λήψης",
+  "ArkAgent could not delete the unfinished download. Close other programs and try again.":
+    "Το ArkAgent δεν μπόρεσε να διαγράψει την ημιτελή λήψη. Κλείστε άλλα προγράμματα και δοκιμάστε ξανά.",
   "Get a {name} API key": "Πάρτε ένα κλειδί API του {name}",
   "What this means": "Τι σημαίνει αυτό",
   "Could not open your browser. Try the link again or open {href} manually. ({failure})":
@@ -608,4 +640,73 @@ export const EL_DESKTOP: Record<string, string> = {
     "Το ArkAgent χρειάζεται άδεια για να διαβάσει αποθηκευμένα διαπιστευτήρια για αυτή την ενέργεια.",
   "Windows virtualization support (powershell)":
     "Υποστήριξη εικονικοποίησης των Windows (powershell)",
+  "An earlier set-up on this computer was closed before it finished, and what it left is in the way. ArkAgent can clear it and go on.":
+    "Μια προηγούμενη εγκατάσταση σε αυτόν τον υπολογιστή έκλεισε πριν ολοκληρωθεί και ό,τι άφησε εμποδίζει τη συνέχεια. Το ArkAgent μπορεί να το καθαρίσει και να συνεχίσει.",
+  "ArkAgent is closing. Open it again to go on with the set-up.":
+    "Το ArkAgent κλείνει. Ανοίξτε το ξανά για να συνεχίσετε την εγκατάσταση.",
+  "Closing ArkAgent": "Κλείσιμο του ArkAgent",
+  "Finishing one step of the set-up first, so that it is not left half done. ArkAgent closes by itself after it. Leave the computer on.":
+    "Πρώτα ολοκληρώνεται ένα βήμα της εγκατάστασης, ώστε να μη μείνει στη μέση. Μετά το ArkAgent κλείνει μόνο του. Αφήστε τον υπολογιστή ανοιχτό.",
+  Repair: "Επιδιόρθωση",
+  "Clear what the earlier set-up left?":
+    "Να καθαριστεί ό,τι άφησε η προηγούμενη εγκατάσταση;",
+  "Delete it without a copy?": "Να διαγραφεί χωρίς αντίγραφο;",
+  "If ArkAgent has never worked on this computer, there is nothing of yours in it. If it has, your chats and digital employees may be in it.":
+    "Αν το ArkAgent δεν έχει λειτουργήσει ποτέ σε αυτόν τον υπολογιστή, δεν περιέχει τίποτα δικό σας. Αν έχει λειτουργήσει, μπορεί να περιέχει τις συνομιλίες και τους ψηφιακούς υπαλλήλους σας.",
+  "Without a copy this cannot be undone. To keep one, free some disk space and choose Try again.":
+    "Χωρίς αντίγραφο αυτό δεν αναιρείται. Για να κρατήσετε αντίγραφο, ελευθερώστε χώρο στον δίσκο και επιλέξτε «Δοκιμάστε ξανά».",
+  "ArkAgent keeps a copy in a folder on this computer first, then clears it and goes on with the set-up. If it cannot keep a copy, it deletes nothing and asks you again. Nothing else on this computer is touched.":
+    "Το ArkAgent κρατά πρώτα αντίγραφο σε φάκελο σε αυτόν τον υπολογιστή, μετά το καθαρίζει και συνεχίζει την εγκατάσταση. Αν δεν μπορεί να κρατήσει αντίγραφο, δεν διαγράφει τίποτα και σας ρωτά ξανά. Τίποτα άλλο σε αυτόν τον υπολογιστή δεν αλλάζει.",
+  "Leave it as it is": "Να μείνει όπως είναι",
+  "Clearing it…": "Γίνεται καθαρισμός…",
+  "Delete it without a copy": "Διαγραφή χωρίς αντίγραφο",
+  "Keep a copy and clear it": "Κράτηση αντιγράφου και καθαρισμός",
+  "A copy of what the earlier set-up left is in {path}. Delete it when you are sure you do not need it.":
+    "Αντίγραφο όσων άφησε η προηγούμενη εγκατάσταση υπάρχει στο {path}. Διαγράψτε το όταν είστε βέβαιοι ότι δεν το χρειάζεστε.",
+  "ArkAgent could not check the engine's machines, so it left everything as it is. Nothing was deleted.":
+    "Το ArkAgent δεν μπόρεσε να ελέγξει τις εικονικές μηχανές του λογισμικού κοντέινερ και άφησε τα πάντα όπως είναι. Δεν διαγράφηκε τίποτα.",
+  "ArkAgent could not read the engine's machines, so it left everything as it is. Nothing was deleted.":
+    "Το ArkAgent δεν μπόρεσε να διαβάσει τις εικονικές μηχανές του λογισμικού κοντέινερ και άφησε τα πάντα όπως είναι. Δεν διαγράφηκε τίποτα.",
+  "The engine knows this machine after all, so there is nothing to clear. Try again. Nothing was deleted.":
+    "Τελικά το λογισμικό κοντέινερ αναγνωρίζει αυτή την εικονική μηχανή, οπότε δεν υπάρχει κάτι να καθαριστεί. Δοκιμάστε ξανά. Δεν διαγράφηκε τίποτα.",
+  "ArkAgent could not look at Windows Subsystem for Linux, so it left everything as it is. Nothing was deleted.":
+    "Το ArkAgent δεν μπόρεσε να ελέγξει το Windows Subsystem for Linux και άφησε τα πάντα όπως είναι. Δεν διαγράφηκε τίποτα.",
+  "The unfinished part is not there any more. Try again. Nothing was deleted.":
+    "Το μισοτελειωμένο μέρος δεν υπάρχει πια. Δοκιμάστε ξανά. Δεν διαγράφηκε τίποτα.",
+  "ArkAgent could not clear the unfinished part's connections. Nothing was deleted.":
+    "Το ArkAgent δεν μπόρεσε να καθαρίσει τις συνδέσεις του μισοτελειωμένου μέρους. Δεν διαγράφηκε τίποτα.",
+  "ArkAgent could not keep a copy. Nothing was deleted.":
+    "Το ArkAgent δεν μπόρεσε να κρατήσει αντίγραφο. Δεν διαγράφηκε τίποτα.",
+  "There is not enough free disk space to keep a copy. Nothing was deleted.":
+    "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο για αντίγραφο. Δεν διαγράφηκε τίποτα.",
+  "Windows did not let ArkAgent clear the unfinished part. Restart the computer and try again.":
+    "Τα Windows δεν επέτρεψαν στο ArkAgent να καθαρίσει το μισοτελειωμένο μέρος. Επανεκκινήστε τον υπολογιστή και δοκιμάστε ξανά.",
+  "Checking what the unfinished set-up left.":
+    "Έλεγχος όσων άφησε η μισοτελειωμένη εγκατάσταση.",
+  "Keeping a copy first. This can take several minutes.":
+    "Πρώτα κρατιέται αντίγραφο. Μπορεί να πάρει αρκετά λεπτά.",
+  "Clearing the unfinished part.": "Καθαρισμός του μισοτελειωμένου μέρους.",
+  "Confirm that ArkAgent may clear the unfinished set-up first.":
+    "Επιβεβαιώστε πρώτα ότι το ArkAgent μπορεί να καθαρίσει τη μισοτελειωμένη εγκατάσταση.",
+  "ArkAgent is running. Choose Stop ArkAgent before clearing an unfinished set-up.":
+    "Το ArkAgent λειτουργεί. Επιλέξτε Διακοπή του ArkAgent πριν καθαρίσετε μια μισοτελειωμένη εγκατάσταση.",
+  "There is no unfinished set-up to clear now. Try again.":
+    "Δεν υπάρχει τώρα μισοτελειωμένη εγκατάσταση για καθαρισμό. Δοκιμάστε ξανά.",
+  "This copy is not protected and may hold your chats and sign-ins.":
+    "Αυτό το αντίγραφο δεν είναι προστατευμένο και μπορεί να περιέχει τις συνομιλίες και τα στοιχεία σύνδεσής σας.",
+  "Delete the copy for good? If your chats and digital employees were in it, this cannot be undone.":
+    "Να διαγραφεί οριστικά το αντίγραφο; Αν περιείχε τις συνομιλίες και τους ψηφιακούς υπαλλήλους σας, αυτό δεν αναιρείται.",
+  "Delete it for good": "Οριστική διαγραφή",
+  "Delete this copy": "Διαγραφή αυτού του αντιγράφου",
+  "Your work may be in the way": "Ίσως πρόκειται για τη δουλειά σας",
+  "ArkAgent has worked on this computer before, so your chats and digital employees may be in what the earlier set-up left. Our support can help you keep them.":
+    "Το ArkAgent έχει λειτουργήσει ξανά σε αυτόν τον υπολογιστή, οπότε οι συνομιλίες και οι ψηφιακοί υπάλληλοί σας μπορεί να βρίσκονται σε όσα άφησε η προηγούμενη εγκατάσταση. Η υποστήριξή μας μπορεί να σας βοηθήσει να τα κρατήσετε.",
+  "Write to {address} from your registered email and say what this window shows. Until you have an answer, leave ArkAgent and its folder on this computer as they are.":
+    "Γράψτε στο {address} από το εγγεγραμμένο email σας και πείτε τι δείχνει αυτό το παράθυρο. Μέχρι να πάρετε απάντηση, αφήστε το ArkAgent και τον φάκελό του σε αυτόν τον υπολογιστή όπως είναι.",
+  "Repair without support": "Επιδιόρθωση χωρίς υποστήριξη",
+  "Contact support first": "Πρώτα επικοινωνία με την υποστήριξη",
+  "ArkAgent could not delete the copy. Delete it yourself in the folder shown.":
+    "Το ArkAgent δεν μπόρεσε να διαγράψει το αντίγραφο. Διαγράψτε το εσείς από τον φάκελο που φαίνεται.",
+  "ArkAgent tries to keep a copy first. Nothing was deleted.":
+    "Το ArkAgent προσπαθεί πρώτα να κρατήσει αντίγραφο. Δεν διαγράφηκε τίποτα.",
 };

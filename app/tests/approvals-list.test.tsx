@@ -69,7 +69,12 @@ const chatCard = {
   channelId: "ch-2",
 };
 
-function serve(rows: unknown[]) {
+/** `elsewhere` are requests that exist and are not in the list: decided, or older than it shows. */
+function serve(
+  rows: unknown[],
+  elsewhere: unknown[] = [],
+  outcome: object = { status: "approved" },
+) {
   const posts: string[] = [];
   globalThis.fetch = Object.assign(
     async (
@@ -79,7 +84,19 @@ function serve(rows: unknown[]) {
       const url = String(path);
       if (init?.method === "POST") {
         posts.push(url);
-        return Response.json({ approval: { ...pending, status: "approved" } });
+        return Response.json({ approval: { ...pending, ...outcome } });
+      }
+      const one = url.match(/^\/api\/approvals\/([^/?]+)$/)?.[1];
+      if (one) {
+        const row = [...rows, ...elsewhere].find(
+          (candidate) => (candidate as { id: string }).id === one,
+        );
+        return row
+          ? Response.json({ approval: row })
+          : Response.json(
+              { error: "There is no such approval." },
+              { status: 404 },
+            );
       }
       if (url.startsWith("/api/approvals")) {
         return Response.json({ approvals: rows, pending: rows.length });
@@ -91,13 +108,15 @@ function serve(rows: unknown[]) {
   return posts;
 }
 
-function draw() {
+function draw(opened?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   // A router, because a request asked in a conversation links back to it.
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <ApprovalsList /> }),
+    routeTree: createRootRoute({
+      component: () => <ApprovalsList opened={opened} />,
+    }),
     history: createMemoryHistory({ initialEntries: ["/approvals"] }),
   });
   return render(
@@ -159,4 +178,50 @@ test("with nothing waiting it says so, and offers no buttons", async () => {
   const view = draw();
   expect(await view.findByText("Nothing is waiting for you")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Approve" })).toBeNull();
+});
+
+test("a request opened from a notification comes first, once, and can be answered there", async () => {
+  const posts = serve([heldCall, pending]);
+  const view = draw("apr_1");
+  const user = userEvent.setup({ document: view.baseElement.ownerDocument });
+  const opened = await view.findByRole("region", {
+    name: "The request you opened",
+  });
+  expect(within(opened).getByText("Ana · for Ben")).toBeTruthy();
+  const list = await view.findByRole("list", { name: "Requests" });
+  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  await user.click(within(opened).getByRole("button", { name: "Decline" }));
+  await waitFor(() => expect(posts).toEqual(["/api/approvals/apr_1/reject"]));
+});
+
+test("one that was answered meanwhile says so and has no buttons, and one that is gone says that", async () => {
+  serve([], [{ ...pending, status: "approved" }]);
+  const answered = draw("apr_1");
+  const opened = await answered.findByRole("region", {
+    name: "The request you opened",
+  });
+  expect(within(opened).getByText(/Approved/)).toBeTruthy();
+  expect(within(opened).queryByRole("button")).toBeNull();
+  expect(await answered.findByText("Nothing is waiting for you")).toBeTruthy();
+  cleanup();
+
+  serve([]);
+  const gone = draw("apr_gone");
+  expect(
+    await gone.findByText(/The request you opened could not be shown/),
+  ).toBeTruthy();
+});
+
+test("an approval that could not be carried out says so, and why", async () => {
+  serve([pending], [], {
+    status: "failed",
+    result:
+      "This memory was changed after this was asked, so it was left as it is now.",
+  });
+  const view = draw();
+  const user = userEvent.setup({ document: view.baseElement.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Approve" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toContain("could not be carried out");
+  expect(alert.textContent).toContain("left as it is now");
 });

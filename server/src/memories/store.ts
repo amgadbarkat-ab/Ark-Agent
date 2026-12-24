@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
 import { agentMemories, agentProfiles } from "../db/schema";
@@ -43,6 +44,21 @@ export class MemoryNotFoundError extends Error {
   }
 }
 
+/** It no longer says what it said when somebody asked to change it. */
+export class MemoryChangedError extends Error {
+  constructor() {
+    super(
+      "This memory was changed after this was asked, so it was left as it is now.",
+    );
+    this.name = "MemoryChangedError";
+  }
+}
+
+/** Tells one wording of a memory from another, without keeping a second copy of it. */
+export function memoryMark(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
 /** The memory cannot be kept. Its message is written to be said to the person or read by the model. */
 export class MemoryRefusedError extends Error {
   constructor(message: string) {
@@ -70,8 +86,11 @@ export type MemoryStore = {
     id: string,
     content: string,
     source?: MemorySource,
+    /** The mark of the wording this replaces. Any other wording there now is left alone. */
+    was?: string,
   ): Promise<Memory>;
-  remove(ownerUserId: string, id: string): Promise<void>;
+  /** `was` as for `update`: a memory that says something else by now is kept. */
+  remove(ownerUserId: string, id: string, was?: string): Promise<void>;
 };
 
 /** What is wrong with this text as a memory, or null. */
@@ -135,6 +154,21 @@ export function createMemoryStore(
         source: memory.source,
       },
     });
+  };
+
+  /** Refuses unless the memory still has the wording `was` marks. Held, so it cannot change after. */
+  const stillSays = async (
+    transaction: Pick<Database, "select">,
+    which: SQL | undefined,
+    was: string | undefined,
+  ) => {
+    if (was === undefined) return;
+    const [now] = await transaction
+      .select({ content: agentMemories.content })
+      .from(agentMemories)
+      .where(which)
+      .for("update");
+    if (now && memoryMark(now.content) !== was) throw new MemoryChangedError();
   };
 
   return {
@@ -226,39 +260,43 @@ export function createMemoryStore(
       return memory;
     },
 
-    async update(ownerUserId, id, content, source) {
+    async update(ownerUserId, id, content, source, was) {
       const refusal = refusalFor(content);
       if (refusal) throw new MemoryRefusedError(refusal);
-      const [row] = await database
-        .update(agentMemories)
-        .set({
-          content: content.trim(),
-          updatedAt: new Date(),
-          ...(source ? { source } : {}),
-        })
-        .where(
-          and(
-            eq(agentMemories.id, id),
-            eq(agentMemories.ownerUserId, ownerUserId),
-          ),
-        )
-        .returning(select);
+      const theirs = and(
+        eq(agentMemories.id, id),
+        eq(agentMemories.ownerUserId, ownerUserId),
+      );
+      const [row] = await database.transaction(async (transaction) => {
+        await stillSays(transaction, theirs, was);
+        return transaction
+          .update(agentMemories)
+          .set({
+            content: content.trim(),
+            updatedAt: new Date(),
+            ...(source ? { source } : {}),
+          })
+          .where(theirs)
+          .returning(select);
+      });
       if (!row) throw new MemoryNotFoundError();
       const memory = asMemory(row);
       await audit("memory.changed", ownerUserId, memory);
       return memory;
     },
 
-    async remove(ownerUserId, id) {
-      const [row] = await database
-        .delete(agentMemories)
-        .where(
-          and(
-            eq(agentMemories.id, id),
-            eq(agentMemories.ownerUserId, ownerUserId),
-          ),
-        )
-        .returning(select);
+    async remove(ownerUserId, id, was) {
+      const theirs = and(
+        eq(agentMemories.id, id),
+        eq(agentMemories.ownerUserId, ownerUserId),
+      );
+      const [row] = await database.transaction(async (transaction) => {
+        await stillSays(transaction, theirs, was);
+        return transaction
+          .delete(agentMemories)
+          .where(theirs)
+          .returning(select);
+      });
       if (!row) throw new MemoryNotFoundError();
       await audit("memory.deleted", ownerUserId, asMemory(row));
     },

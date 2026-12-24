@@ -370,6 +370,11 @@ export const auditEventTypes = [
   "team.member_removed",
   "team.member_agents_changed",
   "team.password_changed",
+  // A code to set a new password was emailed to the person, and a new password set with it (v0.1.80).
+  "team.password_code_sent",
+  // The administrator gave a staff member a new first password (v0.1.80).
+  "team.member_password_set",
+  "team.password_reset",
   "team.billing_synced",
   "office.settings_changed",
   "office.join_code_renewed",

@@ -7,6 +7,7 @@
  * - GET  /                    the team (administrator)
  * - POST /members             {name, email, password, agentIds, move?}: a sub-profile (administrator)
  * - PUT  /members/:id/agents  {agentIds, move?}: which employees it has (administrator)
+ * - PUT  /members/:id/password {password}: a new first password for them (administrator)
  * - DELETE /members/:id       takes it off the team (administrator)
  * - POST /billing/sync        BlackArk's paid number applied now (administrator)
  * A 409 from a member change with `conflicts` lists the employees another person has, and who: the
@@ -54,6 +55,18 @@ function sameSecret(offered: string, expected: string): boolean {
   const a = Buffer.from(offered);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Whether a request carries the set-up secret, as only this install's own window does. */
+export function fromOwnWindow(
+  context: Context,
+  setupToken: string | undefined,
+): boolean {
+  const expected = setupToken?.trim();
+  return (
+    !!expected &&
+    sameSecret(context.req.header(SETUP_TOKEN_HEADER) ?? "", expected)
+  );
 }
 
 /**
@@ -106,10 +119,7 @@ export function teamSetupRoutes(
         },
         403,
       );
-    if (
-      expected &&
-      !sameSecret(context.req.header(SETUP_TOKEN_HEADER) ?? "", expected)
-    )
+    if (expected && !fromOwnWindow(context, expected))
       return context.json(
         {
           error:
@@ -139,7 +149,14 @@ export function teamSetupRoutes(
   return app;
 }
 
-export function teamRoutes(requireUser: Middleware, service: TeamService) {
+export function teamRoutes(
+  requireUser: Middleware,
+  service: TeamService,
+  options: {
+    /** An administrator just set somebody's first password. */
+    onFirstPassword?: (person: { userId: string; email: string }) => void;
+  } = {},
+) {
   const app = new Hono<{ Variables: AppVariables }>();
   app.use("*", requireUser);
 
@@ -222,6 +239,21 @@ export function teamRoutes(requireUser: Middleware, service: TeamService) {
       ),
     );
   });
+  app.put("/members/:id/password", (context) =>
+    run(context, async () => {
+      const parsed = z
+        .strictObject({ password: z.string().max(1_000) })
+        .safeParse(await context.req.json().catch(() => null));
+      options.onFirstPassword?.(
+        await service.setFirstPassword(
+          context.var.actor.id,
+          context.req.param("id"),
+          // Nothing readable is a password too short, once it is known who asks.
+          parsed.success ? parsed.data.password : "",
+        ),
+      );
+    }),
+  );
   app.delete("/members/:id", (context) =>
     run(context, () =>
       service.remove(context.var.actor.id, context.req.param("id")),

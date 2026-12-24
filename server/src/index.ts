@@ -31,6 +31,7 @@ import {
   TRIAL_PUBLIC_KEYS,
 } from "../../shared/trial-public-key";
 import { workOwner } from "../../shared/work-owner";
+import { cullStagedAttachments } from "../scripts/cull-staged-attachments";
 import { RunGateAgent } from "./accounts/run-gate";
 import { createRunSlots } from "./accounts/run-slots";
 import { billingModeFrom, createAccountStore } from "./accounts/store";
@@ -54,10 +55,22 @@ import {
 import { createTeamReach } from "./agents/lead-reach";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
+import {
+  createRunDeadlines,
+  createRunLimits,
+  RunLimitsAgent,
+} from "./agents/run-limits";
 import { createRunTools } from "./agents/run-tools";
 import { createRuntimeAgentLoader } from "./agents/runtime-agents";
+import {
+  createStoppedRuns,
+  refuseWhenStopped,
+  StoppableAgent,
+} from "./agents/stopped-runs";
 import { teamTools } from "./agents/team-tools";
+import { createAgentUsage } from "./agents/usage";
 import { createApp } from "./app";
+import type { ClosedApproval } from "./approvals/close";
 import { approvalExecutors } from "./approvals/executors";
 import {
   CHAT_CARD_KIND,
@@ -70,6 +83,7 @@ import {
   toolCallApprovals,
   toolCallExecutor,
 } from "./approvals/held";
+import { createRequestNotifier, requestPosition } from "./approvals/notify";
 import { createApprovalStore } from "./approvals/store";
 import {
   type AuditInitiator,
@@ -87,6 +101,7 @@ import { createRoleRepository } from "./auth/guards";
 import { createIdentityProviderStore } from "./auth/identity-provider-store";
 import { createOrganizationAuth } from "./auth/organization";
 import { organizationUserStore } from "./auth/organization-store";
+import { blackarkPasswordMail } from "./auth/password-reset";
 import type { OpenBotRole } from "./auth/roles";
 import type { BillingProvider } from "./billing/provider";
 import { billingFromEnvironment } from "./billing/select";
@@ -102,14 +117,17 @@ import {
 } from "./channels/events";
 import { createChannelStore } from "./channels/routes";
 import { websocket as channelSocket } from "./channels/socket";
+import { startStagedCleanup } from "./channels/staged-cleanup";
 import { createStallGuard } from "./channels/stall-guard";
 import {
+  firstEmployeeOf,
   forgetSettledSummaries,
   offerChannelsAwaitingSummary,
   summariseClaimedChannels,
 } from "./channels/summary";
 import { createThreadIdentity } from "./channels/thread-identity";
 import { createChannelTitler, withPersonalModel } from "./channels/titler";
+import { untilHiddenChatsAreEmptied } from "./chat-summary/cleaned-chats";
 import { summaryModel } from "./chat-summary/model";
 import { createChatSummaryService } from "./chat-summary/service";
 import { createCloudGate } from "./cloud/gate";
@@ -172,7 +190,9 @@ import {
   createModelForActor,
   createModelHeaderForActor,
   modelForBot,
+  modelHeaderForRun,
 } from "./models/for-actor";
+import type { PersonalModel } from "./models/personal-text";
 import { createPublicModelFetch, modelFetchFor } from "./models/public-fetch";
 import { createStarterModel } from "./models/starter";
 import {
@@ -245,11 +265,12 @@ import { createProviderOAuthProxy } from "./provider-oauth";
 import { createPushSender, webPushSend } from "./push/sender";
 import { createPushStore } from "./push/store";
 import { dropRetiredPlanCredentials } from "./retired-plan-credentials";
+import { createRoutineAgentBuilder } from "./routines/routine-agent";
 import { createTurnRunner } from "./routines/run-turn";
 import { createRoutineRunner } from "./routines/runner";
 import { createRoutineStore } from "./routines/store";
 import { createIntentRouter } from "./routing/classify";
-import { createModelCompleter } from "./routing/model";
+import { createModelCompleter, withPersonalCompleter } from "./routing/model";
 import { captureConsole } from "./support/scrub";
 import { createSupportService } from "./support/service";
 import {
@@ -270,7 +291,7 @@ import { createUserPreferencesStore } from "./user-preferences";
 import { callGoingOn } from "./voice/live-calls";
 import { createVoiceSessionStore } from "./voice/sessions";
 import { createVoiceSettings } from "./voice/settings";
-import { createVoiceSummarizer } from "./voice/summary";
+import { createVoiceSummarizer, withPersonalSummarizer } from "./voice/summary";
 import { repeatAfterEach } from "./work/loop";
 import {
   createWorkQueue,
@@ -427,11 +448,28 @@ const accountStore = withTrialEntitlement(
   }),
   activation,
 );
+/**
+ * The requests a deletion closed are taken back from their owners' devices. Started and not waited
+ * for: the deletion is done. Bound late, since the notifier is made further down.
+ */
+const requestsClosed = (closed: ClosedApproval[]) => {
+  for (const one of closed)
+    void requestNotifier?.decided(one).catch((error) =>
+      console.warn(
+        JSON.stringify({
+          type: "approval-notification-failed",
+          approval: one.id,
+          error: error instanceof Error ? error.name : "unknown",
+        }),
+      ),
+    );
+};
 const unguardedProfileStore = createAgentProfileStore(
   database,
   config.managedAgent?.endpoint,
   agentVault,
   accountStore,
+  requestsClosed,
 );
 /*
  * Ark Team's agent limit (v0.1.49): agents per seat times seats, from the licence key or the trial.
@@ -481,6 +519,7 @@ const channelStore = createChannelStore(
   database,
   agentProfileStore,
   threadIdentity,
+  requestsClosed,
 );
 const channelEvents = createChannelEventHub();
 /**
@@ -526,10 +565,11 @@ const chatSummary = createChatSummaryService({
   callGoingOn: (channelId) => callGoingOn(channelId),
   model: (userId, instruction, text, agentId) =>
     summaryModel({
-      personal: async (id) => modelForBot(await modelForActor(id), agentId),
+      personal: (id) => personalModel(id, agentId),
       model: runtimeModel,
       resolveApiKey: resolveRuntimeModelApiKey,
     })(userId, instruction, text, agentId),
+  mintThreadId: () => threadIdentity.mint(),
   log: (line) => console.info(JSON.stringify(line)),
 });
 const loadAgentsForActor = createRuntimeAgentLoader(
@@ -547,6 +587,7 @@ const loadAgentsForActor = createRuntimeAgentLoader(
   containerRelayCheck(process.env.ARK_CONTAINER_RELAY),
   // Reads only: each employee's weekly summary, which it starts every request from.
   chatSummary,
+  (header, runId) => modelHeaderForRun(header, runId, config.keyEncryptionKey),
 );
 await synchronizeTenantPackage(database, tenantPackage);
 /*
@@ -953,6 +994,33 @@ const outgoingDialer = {
       : ({ ok: false, reason: "unavailable" } as const),
 };
 
+/*
+ * Notifications to phones and browsers: only when the deployment has been given keys for them. The store
+ * exists either way, so a person's devices are never lost to a restart without them.
+ */
+const pushStore = createPushStore(database);
+const pushSender = config.webPush
+  ? createPushSender({
+      store: pushStore,
+      send: webPushSend({
+        publicKey: config.webPush.publicKey,
+        privateKey: config.webPush.privateKey,
+        subject: config.webPush.subject,
+      }),
+    })
+  : undefined;
+
+/*
+ * A request that waits is told to its owner's devices, and taken back once decided (approvals/notify.ts).
+ * Nothing at all where the deployment sends no notifications.
+ */
+const requestNotifier = pushSender
+  ? createRequestNotifier({
+      sender: pushSender,
+      position: requestPosition(database),
+    })
+  : undefined;
+
 const approvalStore = createApprovalStore(database, {
   executors: {
     // An outgoing call a digital employee asked for: dialled only once the person approves it.
@@ -971,6 +1039,12 @@ const approvalStore = createApprovalStore(database, {
     [COMPUTER_ACTION_KIND]: resumeHeldWork,
   },
   auditStore: bootAuditStore,
+  ...(requestNotifier
+    ? {
+        onRequested: requestNotifier.asked,
+        onDecided: requestNotifier.decided,
+      }
+    : {}),
 });
 useRoutineTools(routineStore);
 
@@ -1129,37 +1203,30 @@ for (const name of dropRetiredPlanCredentials()) {
 normalizeModelBaseUrls();
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
 
-const intentRouter = createIntentRouter({
-  complete: createModelCompleter({
-    model: runtimeModel,
-    resolveApiKey: () =>
-      resolveModelApiKey({
-        encryptionKey: config.keyEncryptionKey,
-        reader: credentialStore,
-        provider: runtimeModel.provider,
-        keyId: tenantPackage.model.credentialSecretRef,
-        environment: process.env,
-      }),
-  }),
-});
+/**
+ * The AI a person chose, for one digital employee or for all of theirs. What they write goes to it and
+ * to no other; the deployment's own answers only for somebody who chose none.
+ *
+ * Deferred: `modelForActor` is defined further down, and is only called once a message arrives.
+ */
+const personalModel: PersonalModel = async (actorId, agentId) =>
+  modelForBot(await modelForActor(actorId), agentId);
 
 /**
- * Pass one of tool selection: which skills a message needs, on the deployment's own model.
+ * The two short questions asked before a run: who a message is for, and which skills it needs.
  *
- * Built once rather than per request, because it holds nothing about a person: the key is resolved
- * on every call, so a credential rotated a moment ago is used by the next run.
+ * Built once rather than per request, because it holds nothing about a person: the key is resolved on
+ * every call, so a credential rotated a moment ago is used by the next run.
  */
-const chooseSkills = createModelCompleter({
-  model: runtimeModel,
-  resolveApiKey: () =>
-    resolveModelApiKey({
-      encryptionKey: config.keyEncryptionKey,
-      reader: credentialStore,
-      provider: runtimeModel.provider,
-      keyId: tenantPackage.model.credentialSecretRef,
-      environment: process.env,
-    }),
-});
+const completeShort = withPersonalCompleter(
+  createModelCompleter({
+    model: runtimeModel,
+    resolveApiKey: () => resolveRuntimeModelApiKey(),
+  }),
+  personalModel,
+);
+
+const intentRouter = createIntentRouter({ complete: completeShort });
 
 /*
  * WHY THESE ARE NAMED CONSTANTS RATHER THAN ARGUMENTS WRITTEN INLINE.
@@ -1203,35 +1270,54 @@ const teamToolDependencies = {
   auditStore: bootAuditStore,
 };
 
+// Outgoing calls (v0.1.72): only while an administrator allows them; each one only asks.
+const phoneToolsFor = (actorId: string, botId: string) =>
+  phoneCallTools({
+    dialer: outgoingDialer,
+    approvals: approvalStore,
+    auditStore: bootAuditStore,
+    botId,
+    actorId,
+  });
+
+/** Runs that were stopped, whose tool calls are refused on every server. See stopped-runs.ts. */
+const stoppedRuns = createStoppedRuns(database);
+
 const loadToolsForActor =
   (actorId: string, initiator: AuditInitiator = PERSON_INITIATOR) =>
-  async (botId: string) => [
-    ...(await grantedTools({
-      store: pluginStore,
-      botId,
-      actorId,
-      initiator,
-      limitsOf: (run) => limitsOfRun(run, actorId, config.keyEncryptionKey),
-    })),
-    // Only the lead of the team, and only for its own owner; empty for everybody else.
-    ...(await teamTools({ deps: teamToolDependencies, botId, actorId })),
-    ...memoryTools({ store: memoryStore, botId, actorId }),
-    // Outgoing calls (v0.1.72): only while an administrator allows them; each one only asks.
-    ...(await phoneCallTools({
-      dialer: outgoingDialer,
-      approvals: approvalStore,
+  async (botId: string) =>
+    refuseWhenStopped(await toolsFor(actorId, initiator, botId), {
+      stops: stoppedRuns,
       auditStore: bootAuditStore,
       botId,
       actorId,
-    })),
-    ...hostAccessTools({
-      broker: hostAccessBroker,
-      botId,
-      actorId,
-      auditStore: bootAuditStore,
       initiator,
-    }),
-  ];
+    });
+
+const toolsFor = async (
+  actorId: string,
+  initiator: AuditInitiator,
+  botId: string,
+) => [
+  ...(await grantedTools({
+    store: pluginStore,
+    botId,
+    actorId,
+    initiator,
+    limitsOf: (run) => limitsOfRun(run, actorId, config.keyEncryptionKey),
+  })),
+  // Only the lead of the team, and only for its own owner; empty for everybody else.
+  ...(await teamTools({ deps: teamToolDependencies, botId, actorId })),
+  ...memoryTools({ store: memoryStore, botId, actorId }),
+  ...(await phoneToolsFor(actorId, botId)),
+  ...hostAccessTools({
+    broker: hostAccessBroker,
+    botId,
+    actorId,
+    auditStore: bootAuditStore,
+    initiator,
+  }),
+];
 
 /** One person's standing instructions, for both the /api/settings routes and every run they start. */
 const userInstructionsStore = createUserInstructionsStore(database);
@@ -1351,10 +1437,11 @@ const loadVendors = async () =>
  */
 const selectionForActor = (actorId: string): ToolSelection => ({
   loadSkills: (botId) => grantedSkills({ store: pluginStore, botId }),
-  // The deployment's own model and key, the same pair the intent router uses, so selection is
-  // never a second thing to configure. It throws on a missing key, which reads as "could not
-  // choose" and leaves the whole catalogue offered.
-  choose: chooseSkills,
+  // The same question-and-answer the intent router uses, so selection is never a second thing to
+  // configure. It throws on a missing key, which reads as "could not choose" and leaves the whole
+  // catalogue offered.
+  choose: (prompt, signal, agentId) =>
+    completeShort(prompt, { actorId, ...(agentId ? { agentId } : {}) }, signal),
   record: async (botId, selection) => {
     await recordAuditEvent(bootAuditStore, {
       eventType: "mcp.tools_discovered",
@@ -1458,61 +1545,43 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
  * routine row — which is the whole point of doing it here rather than adding an impersonation path to
  * a public route.
  */
-const buildAgentFor = async ({
-  ownerUserId,
-  agentId,
-  initiator,
-}: {
-  ownerUserId: string;
-  agentId: string;
-  initiator: AuditInitiator;
-}) => {
-  const actor = await actorFor(ownerUserId);
-  const agents = await resolveRuntimeAgents(
-    () => loadAgentsForActor(actor),
-    runtimeModel,
-    resolveRuntimeModelApiKey,
-    stallGuard,
-    loadToolsForActor(actor.id, initiator),
-    signRunForActor(actor.id, initiator),
-    config.computer ? COMPUTER_GUIDANCE : undefined,
-    loadVendors,
-    selectionForActor(actor.id),
-    agentFetch,
-    undefined,
-    // Only the Bot this routine names. Same reason as the hop delivery: the roster is still read in
-    // full so a Bot this owner cannot see is still absent, but the other Bots are neither built nor
-    // asked what they hold.
-    agentId,
-    // The owner's own standing instructions. A routine is their work done while they are asleep, so
-    // it is written the way they asked for it to be written, exactly as their chat turn would be.
-    loadInstructionsForActor(actor.id),
-    initiator,
-    // The same reader the request path gets, bound to the owner the routine runs as, so a file
-    // attached in a channel reads the same way on a routine's turn as it does on the person's own —
-    // and is refused the same way when the owner is not in that channel.
-    loadAttachmentForActor(actor.id),
-    // And the same recorder, so the files on a routine's own message stop counting as staged the
-    // moment it sends them, exactly as a person's do.
-    markAttachmentsSentForActor(actor.id),
-  );
-  const agent = agents[agentId];
-  if (!agent) {
-    /*
-     * Named, and raised rather than swallowed. The routine's Bot was deleted, or made private by
-     * somebody else, or the owner lost the role that could see it. The runner turns this into a
-     * failed run row with this sentence on it, the first failure is said once in the channel, and
-     * the fatigue rule switches the routine off after ten — which is exactly the right handling for
-     * a routine pointed at something that is not coming back.
-     */
-    const error = new Error(
-      `That digital employee is no longer registered, so this routine has nothing to run: ${agentId}.`,
-    );
-    error.name = "RoutineBotNotRegistered";
-    throw error;
-  }
-  return agent;
-};
+const buildAgentFor = createRoutineAgentBuilder({
+  actorFor: (ownerUserId) => actorFor(ownerUserId),
+  model: runtimeModel,
+  // Deferred with the limits below: both are defined further down, before any routine is due.
+  modelForActor: (actorId) => modelForActor(actorId),
+  limits: (who, runId) => runLimits(who, runId),
+  stoppedRuns,
+  build: ({ actor, model, agentId, initiator }) =>
+    resolveRuntimeAgents(
+      () => loadAgentsForActor(actor),
+      model,
+      resolveRuntimeModelApiKey,
+      stallGuard,
+      loadToolsForActor(actor.id, initiator),
+      signRunForActor(actor.id, initiator),
+      config.computer ? COMPUTER_GUIDANCE : undefined,
+      loadVendors,
+      selectionForActor(actor.id),
+      agentFetch,
+      undefined,
+      // Only the Bot this routine names. Same reason as the hop delivery: the roster is still read in
+      // full so a Bot this owner cannot see is still absent, but the other Bots are neither built nor
+      // asked what they hold.
+      agentId,
+      // The owner's own standing instructions. A routine is their work done while they are asleep, so
+      // it is written the way they asked for it to be written, exactly as their chat turn would be.
+      loadInstructionsForActor(actor.id),
+      initiator,
+      // The same reader the request path gets, bound to the owner the routine runs as, so a file
+      // attached in a channel reads the same way on a routine's turn as it does on the person's own —
+      // and is refused the same way when the owner is not in that channel.
+      loadAttachmentForActor(actor.id),
+      // And the same recorder, so the files on a routine's own message stop counting as staged the
+      // moment it sends them, exactly as a person's do.
+      markAttachmentsSentForActor(actor.id),
+    ),
+});
 
 /*
  * The pair a headless turn is driven through, built ONCE.
@@ -1541,25 +1610,15 @@ const routineAgentRunner = new IntelligenceAgentRunner({
   authToken: routineIntelligence.ɵgetRunnerAuthToken(),
 });
 
-/*
- * Notifications to phones and browsers: only when the deployment has been given keys for them. The store
- * exists either way, so a person's devices are never lost to a restart without them.
- */
-const pushStore = createPushStore(database);
-const pushSender = config.webPush
-  ? createPushSender({
-      store: pushStore,
-      send: webPushSend({
-        publicKey: config.webPush.publicKey,
-        privateKey: config.webPush.privateKey,
-        subject: config.webPush.subject,
-      }),
-    })
-  : undefined;
+/** When each routine's turn and each handed-on piece of work is stopped, so the employee can be told. */
+const runDeadlines = createRunDeadlines();
 
 const routineRunner = createRoutineRunner({
   routineStore,
   channelStore,
+  bringBackChat: async (routineId) => {
+    await chatSummary.bringBackRoutineChats(routineId);
+  },
   ...(pushSender
     ? { notify: (userId, message) => pushSender.notify(userId, message) }
     : {}),
@@ -1567,6 +1626,7 @@ const routineRunner = createRoutineRunner({
     intelligence: routineIntelligence,
     runner: routineAgentRunner,
     buildAgentFor,
+    deadlines: runDeadlines,
   }),
 });
 
@@ -1597,6 +1657,23 @@ const runGateOptions = {
   slots: runSlots,
   cloud: { gate: cloudGate, meter: cloudMeter },
 };
+/** What each run is told it has left. It informs; the gates above and the relay decide. */
+const runLimits = createRunLimits({
+  entitlementFor: (actorId) => accountStore.entitlementFor(actorId),
+  activeBots: (tenantId) => runSlots.activeBots(tenantId),
+  // Only where cloud running is paid for by use is there a limit to read.
+  ...(config.cloud.mode === "metered"
+    ? { cloudStatus: (tenantId: string) => cloudGate.status(tenantId) }
+    : {}),
+  // The phone line and its balance are the whole install's, so they are told only where the install
+  // is one business's, and only to an employee that has the tools the balance pays for.
+  phoneBalance: async ({ actorId, botId }) =>
+    accountStore.billingMode === "internal" &&
+    (await phoneToolsFor(actorId, botId)).length > 0
+      ? (phoneLineRef?.balanceNow() ?? null)
+      : null,
+  deadlines: runDeadlines,
+});
 
 const copilotRuntime = mountCopilotRuntime(
   config,
@@ -1628,6 +1705,7 @@ const copilotRuntime = mountCopilotRuntime(
     botsReachableFrom: (botId) => pluginStore.botsReachableFrom(botId),
     auditStore: bootAuditStore,
     team: teamToolDependencies,
+    stops: stoppedRuns,
   }),
   // A run started or ended on a thread; light the channel it belongs to. Fire-and-forget, keyed by
   // thread, and a scratch thread maps to no channel and signals nowhere.
@@ -1644,18 +1722,34 @@ const copilotRuntime = mountCopilotRuntime(
   markAttachmentsSentForActor,
   // The model this person chose for themselves, if they chose one. See models/for-actor.ts.
   modelForActor,
+  // Outermost, what makes Stop end the work and not only the answer (agents/stopped-runs.ts).
   // The plan's limit on how many Bots work at once. See accounts/run-gate.ts. Inside it, a Legal Helper's
   // answers get their fixed disclaimer and a definite NDA rating (marketplace/legal-answer.ts); the
-  // gate's own notices about waiting for a place are not legal answers and stay outside.
+  // gate's own notices about waiting for a place are not legal answers and stay outside. Between the
+  // two, what the run has left (agents/run-limits.ts): after any wait, for every way a run starts.
   (actor) => (botId, agent) =>
-    new RunGateAgent(
-      new LegalHelperAgent(
-        agent,
-        async () =>
-          (await marketplaceStore.installedRole(botId)) === "legal-helper",
+    new StoppableAgent(
+      new RunGateAgent(
+        new RunLimitsAgent(
+          new LegalHelperAgent(
+            agent,
+            async () =>
+              (await marketplaceStore.installedRole(botId)) === "legal-helper",
+          ),
+          (runId) =>
+            runLimits(
+              {
+                actorId: actor.id,
+                botId,
+                seesBalance: actor.role === "admin",
+              },
+              runId,
+            ),
+        ),
+        { actorId: actor.id, botId },
+        runGateOptions,
       ),
-      { actorId: actor.id, botId },
-      runGateOptions,
+      stoppedRuns,
     ),
 );
 
@@ -1745,6 +1839,7 @@ let workOfferedListener: WorkOfferedListener | undefined;
       // to its channel by the store; a scratch thread maps to none and signals nowhere.
       setBusy: (input) => channelStore.signalBusy(input.threadId, input.busy),
       newRunId: () => randomUUID(),
+      deadlines: runDeadlines,
       // The same address and the same token the runtime uses. Assembling either from configuration
       // produced a runner every join was refused for, because the thread's active run is a lock the
       // platform issues rather than something an API key can claim.
@@ -1851,6 +1946,11 @@ repeatAfterEach(
   60 * 60 * 1_000,
 );
 
+// Files added to a message and never sent. In a cluster the chart's own job does this instead.
+startStagedCleanup({
+  cull: (options) => cullStagedAttachments(database, options),
+});
+
 /*
  * Naming conversations, in the API process rather than `worker/`, which the single-image container
  * does not run. Its own loop, so a slow model never delays a hop.
@@ -1864,8 +1964,7 @@ const channelSummaries = {
       model: runtimeModel,
       resolveApiKey: resolveRuntimeModelApiKey,
     }),
-    async (userId, agentId) =>
-      modelForBot(await modelForActor(userId), agentId),
+    personalModel,
   ),
   owner: workOwner("summariser"),
 };
@@ -2103,15 +2202,9 @@ const app = createApp(
       return { text, isError: text.startsWith(REFUSAL_MARKER) };
     }
     if (name.startsWith(PHONE_TOOL_PREFIX)) {
-      const tool = (
-        await phoneCallTools({
-          dialer: outgoingDialer,
-          approvals: approvalStore,
-          auditStore: bootAuditStore,
-          botId,
-          actorId,
-        })
-      ).find((candidate) => candidate.name === name);
+      const tool = (await phoneToolsFor(actorId, botId)).find(
+        (candidate) => candidate.name === name,
+      );
       if (!tool) {
         return {
           text: `${REFUSAL_MARKER} ${OUTGOING_NOT_ALLOWED}`,
@@ -2150,10 +2243,14 @@ const app = createApp(
   createUserPreferencesStore(database),
   {
     store: createVoiceSessionStore(database, channelStore),
-    summarize: createVoiceSummarizer({
-      model: runtimeModel,
-      resolveApiKey: resolveRuntimeModelApiKey,
-    }),
+    summarize: withPersonalSummarizer(
+      createVoiceSummarizer({
+        model: runtimeModel,
+        resolveApiKey: resolveRuntimeModelApiKey,
+      }),
+      personalModel,
+      (channelId) => firstEmployeeOf(database, channelId),
+    ),
     channels: channelStore,
   },
   {
@@ -2350,7 +2447,30 @@ const app = createApp(
     ...(config.voice ? { environment: config.voice } : {}),
   }),
   training,
+  // Runs that were stopped: the door an employee's tool calls come back through refuses them.
+  stoppedRuns,
+  // How much each digital employee has been used, on its own page.
+  createAgentUsage(database),
+  // Codes to set a new password, emailed by blackark.uk with this install's own proof.
+  blackarkPasswordMail(database, {
+    ...(process.env.ARK_PASSWORD_MAIL_URL?.trim()
+      ? { url: process.env.ARK_PASSWORD_MAIL_URL.trim() }
+      : {}),
+  }),
 );
+// Stopped runs that can no longer make a call anyway.
+repeatAfterEach(async () => {
+  try {
+    await stoppedRuns.purge();
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "stopped-runs-purge-failed",
+        errorName: (error as Error)?.name,
+      }),
+    );
+  }
+}, 10 * 60_000);
 // A paid "Train your agents" package goes within the hour, even if nobody opens the page again.
 repeatAfterEach(async () => {
   try {
@@ -2364,6 +2484,39 @@ repeatAfterEach(async () => {
     );
   }
 }, 60 * 60_000);
+/*
+ * Routines the weekly cleanup of v0.1.53 to v0.1.78 left without a chat get a new one: now, and then
+ * every 15 minutes, for a conversation service that was not up yet. A chat the person deleted stays
+ * deleted.
+ */
+const bringBackRoutineChats = async () => {
+  try {
+    await chatSummary.bringBackRoutineChats();
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "routine-chats-bring-back-failed",
+        errorName: (error as Error)?.name,
+      }),
+    );
+  }
+};
+void bringBackRoutineChats();
+repeatAfterEach(bringBackRoutineChats, 15 * 60_000);
+// Chats the cleanup of v0.1.53 to v0.1.78 only hid are emptied, as the ones cleaned from now on are.
+untilHiddenChatsAreEmptied(async () => {
+  try {
+    return (await chatSummary.emptyHiddenChats()).finished;
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "hidden-chats-empty-failed",
+        errorName: (error as Error)?.name,
+      }),
+    );
+    return false;
+  }
+});
 // The Sunday-night summary and cleanup, checked every 15 minutes; each person's own window.
 repeatAfterEach(async () => {
   try {

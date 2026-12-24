@@ -96,3 +96,20 @@ export const workItems = pgTable(
     index("work_items_claimable_idx").on(table.kind, table.runAt),
   ],
 );
+
+/**
+ * Runs that were stopped, so a tool call one makes afterwards is refused on every server.
+ *
+ * An id and a time, and nothing about the person or the work. Deleted once the run's signed statement
+ * can no longer be used (`agents/stopped-runs.ts`).
+ */
+export const stoppedRuns = pgTable(
+  "stopped_runs",
+  {
+    runId: text("run_id").primaryKey(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("stopped_runs_stopped_at_idx").on(table.stoppedAt)],
+);

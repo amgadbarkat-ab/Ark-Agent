@@ -50,7 +50,7 @@ export function ChatSummarySection({ agentId }: { agentId: string }) {
           </ItemTitle>
           <ItemDescription className="line-clamp-none">
             {t(
-              "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. It starts every request from the summary, for lower usage and cost of your language model.",
+              "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. Files sent in them are deleted too: only their names are kept, in the summary. It starts every request from the summary, for lower usage and cost of your language model.",
             )}
           </ItemDescription>
         </ItemContent>
@@ -69,7 +69,7 @@ export function ChatSummarySection({ agentId }: { agentId: string }) {
       {data.lastError ? (
         <p className="text-sm text-muted-foreground">
           {t(
-            "The last summary could not be made, so nothing was deleted. It is tried again next time.",
+            "The last cleanup did not finish. A conversation that could not be read or deleted was kept. It is tried again next time.",
           )}
         </p>
       ) : null}

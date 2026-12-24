@@ -1,9 +1,13 @@
-"""Compatibility boundary for ag-ui-langgraph 0.0.45's single tool stream slot.
+"""Compatibility boundary for ag-ui-langgraph 0.0.45: tool streams, and the last words of an answer.
 
 Upstream #1016 handles only the first indexed chunk and conflates interleaved
 arguments. Keep its emitter, ID mapping, snapshots and lifecycle; give each
 model call/index its own upstream slot. Remove this shim when an upstream
 release passes the protocol/client regressions, then deliberately update the pin.
+
+Upstream also reads one piece of content from a chunk, and none from a chunk that carries a finish
+reason. Many providers send the last words of an answer together with the finish reason, or text beside a
+model's thinking, so each chunk is handed over in parts it reads whole; see `_readable_parts`.
 """
 
 from contextlib import aclosing
@@ -37,6 +41,47 @@ def _chunk_event(event, *, chunks, content=None):
         else chunk.model_copy(update=update)
     )
     return {**event, "data": {**event["data"], "chunk": clean}}
+
+
+def _readable_parts(event):
+    """One model chunk as the chunks upstream reads whole: one per piece of content, then the end."""
+    chunk = event.get("data", {}).get("chunk")
+    metadata = _get(chunk, "response_metadata") or {}
+    content = _get(chunk, "content")
+    tools = _get(chunk, "tool_call_chunks") or []
+    pieces = (
+        # Text may stand in the list as a plain string, which upstream reads only on its own.
+        [piece if isinstance(piece, str) else [piece] for piece in content]
+        if isinstance(content, list) and content
+        else [content]
+    )
+    ends = bool(metadata.get("finish_reason") and (content or tools))
+    if pieces == [content] and not ends:
+        return [event]
+
+    def part(**update):
+        clean = (
+            {**chunk, **update}
+            if isinstance(chunk, dict)
+            else chunk.model_copy(update=update)
+        )
+        return {**event, "data": {**event["data"], "chunk": clean}}
+
+    # Only the last part keeps the usage, because upstream adds up every chunk that carries it.
+    going_on = {
+        "response_metadata": {k: v for k, v in metadata.items() if k != "finish_reason"},
+        "usage_metadata": None,
+    }
+    parts = [
+        part(content=piece, tool_call_chunks=[], **going_on) for piece in pieces[:-1]
+    ]
+    if not ends:
+        return [*parts, part(content=pieces[-1])]
+    return [
+        *parts,
+        part(content=pieces[-1], **going_on),
+        part(content="", tool_call_chunks=[], additional_kwargs={}),
+    ]
 
 
 class ParallelToolAgent(LangGraphAgent):
@@ -81,6 +126,15 @@ class ParallelToolAgent(LangGraphAgent):
         return prepared
 
     async def _handle_single_event(self, event, state):
+        if event.get("event") == "on_chat_model_stream":
+            parts = _readable_parts(event)
+        else:
+            parts = [event]
+        for part in parts:
+            async for result in self._handle_part(part, state):
+                yield result
+
+    async def _handle_part(self, event, state):
         active_run = self.active_run
         kind = event.get("event")
         model_key = (self._current_lane(), event.get("run_id"))

@@ -14,6 +14,7 @@ import { useState } from "react";
 import type { ZodType } from "zod";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { AgentIconItem } from "@/components/agents/agent-icon-item";
+import { AgentUsageSection } from "@/components/agents/agent-usage-section";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
 import { ChatSummarySection } from "@/components/agents/chat-summary-section";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
@@ -397,6 +398,8 @@ function GeneralSection({
           </Button>
         </ItemActions>
       </Item>
+
+      <AgentUsageSection agentId={agentId} />
     </>
   );
 }

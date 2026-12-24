@@ -83,7 +83,7 @@ function RouteComponent() {
                 if (draft.agentId) {
                   // Recorded and started as one sequence, shared with `/channel/new`: the person
                   // already decided, and the trail has to say so wherever they decided it.
-                  await startChosen(draft.agentId, draft.text);
+                  await startChosen(draft.agentId, draft);
                   return;
                 }
                 let agentId: string | undefined;
@@ -93,7 +93,7 @@ function RouteComponent() {
                   agentId = fallback?.id;
                 }
                 if (!agentId) return;
-                await start(agentId, draft.text);
+                await start(agentId, draft);
               } catch (caught) {
                 setError(
                   caught instanceof Error

@@ -3499,3 +3499,33 @@ describe("what a failed call is evidence of", () => {
     expect(calls.map((call) => call.connectedAccountId)).toEqual([undefined]);
   });
 });
+
+describe("BlackArk's emails with a code", () => {
+  test("are left out of what a mail app answers", async () => {
+    useComposioClient(
+      recording({
+        execute: async () => ({
+          data: {
+            messages: [
+              {
+                subject: "Your ArkAgent verification code",
+                messageText: "41526374",
+              },
+              { subject: "Case 41", messageText: "Hello" },
+            ],
+          },
+          error: null,
+          successful: true,
+        }),
+      }).client,
+    );
+    const result = await callTool(
+      { url: "composio://gmail", actorId: "user_asker" },
+      "GMAIL_FETCH_EMAILS",
+      { __version: "20260903_00" },
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Case 41");
+    expect(result.text).not.toContain("41526374");
+  });
+});

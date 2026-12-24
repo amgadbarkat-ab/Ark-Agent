@@ -5,7 +5,11 @@ import type {
   ChannelActivity,
   ChannelStore,
 } from "../src/channels/routes";
-import { createRoutineRunner, type TurnRunner } from "../src/routines/runner";
+import {
+  CHAT_DELETED,
+  createRoutineRunner,
+  type TurnRunner,
+} from "../src/routines/runner";
 import type {
   RoutineRunContext,
   RoutineRunOutcome,
@@ -83,6 +87,7 @@ function harness(options: {
     dueRoutines: () => unreachable("dueRoutines"),
     advanceNextRun: () => unreachable("advanceNextRun"),
     insertRun: () => unreachable("insertRun"),
+    lastRunError: async () => null,
 
     async runContext(runId) {
       expect(runId).toBe(RUN_ID);
@@ -242,7 +247,7 @@ describe("createRoutineRunner", () => {
     expect(recorded.turns).toEqual([]);
     expect(recorded.activity).toEqual([]);
     expect(recorded.finished).toEqual([
-      { runId: RUN_ID, status: "skipped", error: "the channel is gone" },
+      { runId: RUN_ID, status: "skipped", error: CHAT_DELETED },
     ]);
   });
 

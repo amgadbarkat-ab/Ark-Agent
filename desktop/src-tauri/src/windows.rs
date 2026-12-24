@@ -336,7 +336,7 @@ fn probe_text(
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn decode_probe_text(bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn decode_probe_text(bytes: &[u8]) -> Result<String, String> {
     // wsl.exe writes UTF-16LE to redirected pipes on inbox builds. Stripping NUL bytes corrupts
     // non-ASCII diagnostics; PowerShell's ASCII boolean results and modern UTF-8 also work here.
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.contains(&0) {

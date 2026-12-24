@@ -276,6 +276,41 @@ pub fn ensure_model(
     Ok(file)
 }
 
+/// The part files in the models' own folder: what a download that never finished left.
+fn unfinished(root: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(models_dir(root))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "part")
+        })
+}
+
+/// How much of a model that was never finished is on this computer. Kept so that choosing the model
+/// again goes on where it stopped, and said on the AI page because it can be gigabytes.
+pub fn unfinished_bytes(root: &Path) -> u64 {
+    unfinished(root)
+        .filter_map(|path| fs::metadata(path).ok())
+        .map(|meta| meta.len())
+        .sum()
+}
+
+/// Delete what an unfinished download left. A model that is whole is not touched.
+pub fn discard_unfinished(root: &Path) -> Result<(), Problem> {
+    for path in unfinished(root) {
+        fs::remove_file(&path).map_err(|error| {
+            Problem::with(
+                "ArkAgent could not delete the unfinished download. Close other programs and try again.",
+                format!("{}: {error}", path.display()),
+            )
+        })?;
+    }
+    Ok(())
+}
+
 /// The build of the engine `server` is, read from where it was unpacked.
 fn backend_of(server: &Path) -> String {
     if server
@@ -805,6 +840,27 @@ mod tests {
         let again = ensure_model(&dir, &model, &url, &cancel, &mut |_| {}).unwrap();
         assert_eq!(again, file);
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_unfinished_download_is_counted_and_deleted_and_a_finished_model_is_neither() {
+        let dir = root("unfinished");
+        assert_eq!(unfinished_bytes(&dir), 0);
+        discard_unfinished(&dir).unwrap();
+
+        let body = vec![5u8; 50_000];
+        let (url, _hits) = serve_bytes(body.clone());
+        let model = tiny(&body);
+        let whole = ensure_model(&dir, &model, &url, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        let part = models_dir(&dir).join("other.gguf.part");
+        fs::write(&part, vec![1u8; 1_234]).unwrap();
+        assert_eq!(unfinished_bytes(&dir), 1_234);
+
+        discard_unfinished(&dir).unwrap();
+        assert!(!part.exists());
+        assert_eq!(unfinished_bytes(&dir), 0);
+        assert!(whole.exists());
+        assert!(model_ready(&dir, &model));
     }
 
     #[test]

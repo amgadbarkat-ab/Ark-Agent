@@ -111,7 +111,14 @@ function app(
   } as unknown as AgentProfileStore;
 
   const router = {
-    route: async (text: string, _candidates: unknown, defaultId: string) => {
+    route: async (
+      text: string,
+      _candidates: unknown,
+      defaultId: string,
+      actorId?: string,
+    ) => {
+      // Whose message it is, so the AI they chose is the one that reads it.
+      expect(actorId).toBe(ACTOR.id);
       asked.push(text);
       defaults.push(defaultId);
       const chosen = options.routed ?? "knowledge";

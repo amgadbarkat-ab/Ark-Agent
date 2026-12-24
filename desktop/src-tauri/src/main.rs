@@ -12,8 +12,9 @@ mod test_support;
 
 use openbot_desktop_lib::{
     about, acquire, crash_log, deployment, deployment_release, engine, env as openbot_env, harness,
-    healthcheck, host_access, install, own_browser, preparation, problem::Problem, provider,
-    pull_metrics, quiet, stack, supervise, tray, windows as win,
+    healthcheck, host_access, install, own_browser, preparation,
+    problem::{LeftoverMachine, Problem},
+    provider, pull_metrics, quiet, stack, supervise, tray, windows as win,
 };
 
 const QUIT_CLEANUP_NOTICE_FILE: &str = ".openbot-quit-cleanup-notice";
@@ -64,6 +65,9 @@ struct Shell {
     recovery_required: Mutex<Option<RecoveryRequired>>,
     /// An explicit reset remains bound to the engine that found the leftover database.
     leftover_database: Mutex<Option<LeftoverDatabase>>,
+    /// Set-up stopped at a machine that was never finished, so its repair may be asked for, and how far
+    /// that has got: deleting without a copy is only for one whose copy was tried and could not be kept.
+    leftover_machine: Mutex<Option<LeftoverMachine>>,
     selected_root: Mutex<Option<PathBuf>>,
     root: Mutex<Option<PathBuf>>,
     /// The model ArkAgent runs on this computer, when "On this computer" was chosen. Started before
@@ -678,8 +682,12 @@ async fn engine_ready(app: &tauri::AppHandle) -> Result<engine::Address, Problem
     let created = acquire::create_machine(4, 6144, 60);
     report(app, "create-machine", created.ok, created.said.clone());
     if !created.ok {
-        return Err(created.problem());
+        let mut problem = created.problem();
+        problem.set_up_before = problem.leftover_machine.is_some() && set_up_before(app);
+        *app.state::<Shell>().leftover_machine.lock().unwrap() = problem.leftover_machine;
+        return Err(problem);
     }
+    *app.state::<Shell>().leftover_machine.lock().unwrap() = None;
 
     report_running(app, "start-machine", "Starting the engine machine.", None);
     let started = acquire::start_machine();
@@ -1013,6 +1021,20 @@ async fn local_model_prepare<R: tauri::Runtime>(
     .map_err(|error| Problem::with("ArkAgent could not get the model ready.", error.to_string()))?
 }
 
+/// How much of an unfinished model download is kept on this computer, for the AI page to say.
+#[tauri::command]
+async fn local_model_unfinished(root: String) -> u64 {
+    openbot_desktop_lib::local_setup::unfinished_bytes(&stack::root_from(&root))
+}
+
+/// Delete an unfinished model download, when the person asks for it on the AI page.
+#[tauri::command]
+async fn local_model_discard(root: String) -> Result<(), Problem> {
+    openbot_desktop_lib::local_setup::discard_unfinished(&stack::root_from(&root))
+}
+
+/// Ask the download, or the start of the model, to stop. It has stopped when `local_model_prepare` or
+/// `start_stack`, whichever was running it, answers.
 #[tauri::command]
 fn local_model_cancel<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     app.state::<Shell>()
@@ -1293,6 +1315,144 @@ async fn reset_leftover_database<R: tauri::Runtime>(
         },
         |address, secrets| stack::reset_leftover_database(address, &root, secrets, &volume),
     )
+}
+
+/// Whether an installation has been completed on this computer, in this Windows account. The note of it is
+/// written after the engine's machine worked and is outside ArkAgent's folder, so it outlives both.
+fn set_up_before<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.path()
+        .app_config_dir()
+        .is_ok_and(|config| preparation::selected_root(&config).is_some())
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepairedMachine {
+    /// Where the copy is, when one was kept.
+    copy: Option<PathBuf>,
+}
+
+/// Only what set-up itself just ran into, only with the person's yes, and never beside services that run.
+fn repair_leftover_machine_with(
+    shell: &Shell,
+    confirmed: bool,
+    without_copy: bool,
+    repair: impl FnOnce() -> Result<Option<PathBuf>, Problem>,
+) -> Result<RepairedMachine, Problem> {
+    if !confirmed {
+        return Err(Problem::plain(
+            "Confirm that ArkAgent may clear the unfinished set-up first.",
+        ));
+    }
+    let attempt = StartAttempt::begin(shell)?;
+    let _startup = attempt.lock_current()?;
+    if shell.containers.lock().unwrap().is_some()
+        || shell.root.lock().unwrap().is_some()
+        || !shell.children.lock().unwrap().is_empty()
+    {
+        return Err(Problem::plain(
+            "ArkAgent is running. Choose Stop ArkAgent before clearing an unfinished set-up.",
+        ));
+    }
+    let mut found = shell.leftover_machine.lock().unwrap();
+    if found.is_none() {
+        return Err(Problem::plain(
+            "There is no unfinished set-up to clear now. Try again.",
+        ));
+    }
+    // The window asks in this order. This is what makes it so.
+    if without_copy && *found != Some(LeftoverMachine::CopyFailed) {
+        return Err(Problem::plain(
+            "ArkAgent tries to keep a copy first. Nothing was deleted.",
+        ));
+    }
+    // Quit waits for this as it does for making a machine: it is the same machine.
+    let Some(_step) = acquire::MACHINE_WORK.begin() else {
+        return Err(Problem::plain(
+            "ArkAgent is closing. Open it again to go on with the set-up.",
+        ));
+    };
+    let copy = repair().inspect_err(|problem| {
+        if problem.leftover_machine.is_some() {
+            *found = problem.leftover_machine;
+        }
+    })?;
+    *found = None;
+    Ok(RepairedMachine { copy })
+}
+
+/// The copy a repair kept, while it is still on this computer: also after ArkAgent was closed and opened.
+#[tauri::command]
+fn kept_machine_copy() -> Option<PathBuf> {
+    openbot_desktop_lib::machine_repair::kept_copy()
+}
+
+/// Delete that copy. What the window sends is checked to be one, in the one folder they are kept in.
+#[tauri::command]
+async fn delete_machine_copy(copy: PathBuf) -> Result<Option<PathBuf>, Problem> {
+    tauri::async_runtime::spawn_blocking(move || {
+        openbot_desktop_lib::machine_repair::delete_copy(&copy)?;
+        Ok(openbot_desktop_lib::machine_repair::kept_copy())
+    })
+    .await
+    .map_err(|error| Problem::from(error.to_string()))?
+}
+
+#[tauri::command]
+async fn repair_leftover_machine<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    confirmed: bool,
+    without_copy: bool,
+) -> Result<RepairedMachine, Problem> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        repair_leftover_machine_with(&shell, confirmed, without_copy, || {
+            if !cfg!(target_os = "windows") {
+                return Err(Problem::plain(
+                    "There is no unfinished set-up to clear now. Try again.",
+                ));
+            }
+            openbot_desktop_lib::machine_repair::repair(without_copy, &mut |doing| {
+                report_running(&app, "create-machine", doing, None)
+            })
+        })
+        .map_err(|mut problem| {
+            problem.set_up_before = problem.leftover_machine.is_some() && set_up_before(&app);
+            problem
+        })
+    })
+    .await
+    .map_err(|error| {
+        Problem::with(
+            "Windows did not let ArkAgent clear the unfinished part. Restart the computer and try again.",
+            error.to_string(),
+        )
+    })?
+}
+
+/// How long Quit waits for the engine's machine to be made. A first set-up downloads it, so minutes; and
+/// a download that has stalled must not keep the app from closing for ever.
+const FINISH_MACHINE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Before anything is stopped: the step that makes or starts the engine's machine is let finish, and the
+/// person is shown what is being waited for, in the window, wherever they pressed Quit.
+fn finish_machine_step<R: tauri::Runtime>(app: &tauri::AppHandle<R>, work: &acquire::MachineWork) {
+    let finished = work.close(FINISH_MACHINE_WITHIN, || {
+        report_running(
+            app,
+            "quit",
+            "Finishing one step of the set-up first, so that it is not left half done. ArkAgent closes by itself after it. Leave the computer on.",
+            None,
+        );
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    });
+    if !finished {
+        eprintln!("[exit] the engine's machine was still being prepared at the limit");
+    }
 }
 
 /// Write the `.env`, raise the containers, migrate, then start the three host processes.
@@ -1595,6 +1755,10 @@ async fn start_stack_inner<R: tauri::Runtime>(
         let requested_services =
             stack::up(&found, &root, installed_harness, bundled_bots, &secrets)?;
         report(&app, "services", true, "containers up");
+        // Said, never fatal: the start goes on, and the next one tries again.
+        if let Some(problem) = stack::database_check_problem(&found, &root) {
+            report(&app, "database-check", false, problem);
+        }
 
         report_running(&app, "migrate", "applying migrations", None);
         stack::migrate(&found, &root, &secrets)?;
@@ -4397,6 +4561,9 @@ fn main() {
             prepare_installation,
             start_stack,
             reset_leftover_database,
+            repair_leftover_machine,
+            kept_machine_copy,
+            delete_machine_copy,
             stop_stack,
             show_openbot,
             show_setup,
@@ -4413,6 +4580,8 @@ fn main() {
             local_model_plan,
             local_model_prepare,
             local_model_cancel,
+            local_model_unfinished,
+            local_model_discard,
             ask_the_bot,
             joined_company,
             join_company,
@@ -4612,6 +4781,7 @@ fn main() {
                         code,
                         || api.prevent_exit(),
                         move || {
+                            finish_machine_step(&cleaning_app, &acquire::MACHINE_WORK);
                             let shell = cleaning_app.state::<Shell>();
                             exit_cleanup_with(
                                 &shell,
@@ -4630,6 +4800,7 @@ fn main() {
                                 write_quit_cleanup_notice(&root, &failures)
                             },
                             failed: move |error: String| {
+                                acquire::MACHINE_WORK.reopen();
                                 publish_quit_notice_failure(notice_failure_app.clone(), error)
                             },
                         },
@@ -4642,6 +4813,7 @@ fn main() {
                         },
                     ) {
                         eprintln!("[exit] could not start cleanup: {error}");
+                        acquire::MACHINE_WORK.reopen();
                         report(
                             app,
                             "quit",
@@ -5846,6 +6018,100 @@ mod tests {
     }
 
     #[test]
+    fn quit_waits_for_the_engine_machine_and_shows_what_it_waits_for() {
+        use tauri::Listener;
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let (told, tells) = std::sync::mpsc::channel();
+        app.listen("setup:progress", move |event| {
+            told.send(event.payload().to_string()).unwrap();
+        });
+        let work = acquire::MachineWork::default();
+        let step = work.begin().unwrap();
+        let (finished, finishes) = std::sync::mpsc::channel();
+        let handle = app.handle().clone();
+        std::thread::scope(|scope| {
+            let work = &work;
+            scope.spawn(move || {
+                finish_machine_step(&handle, work);
+                finished.send(()).unwrap();
+            });
+            let said: serde_json::Value = serde_json::from_str(
+                &tells
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(said["step"], "quit");
+            assert_eq!(said["running"], true);
+            let early = finishes.recv_timeout(std::time::Duration::from_millis(100));
+            drop(step);
+            assert!(early.is_err(), "it did not wait");
+            finishes
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+        });
+        assert!(work.begin().is_none(), "nothing new begins while closing");
+        // With nothing under way there is nothing to say and nothing to wait for.
+        finish_machine_step(app.handle(), &work);
+        assert!(tells.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_unfinished_machine_is_cleared_only_when_set_up_met_it_and_the_person_said_yes() {
+        let shell = Shell::default();
+        let never = || -> Result<Option<PathBuf>, Problem> { panic!("nobody agreed to this") };
+        let offer = |found| *shell.leftover_machine.lock().unwrap() = found;
+        offer(Some(LeftoverMachine::Found));
+        assert!(repair_leftover_machine_with(&shell, false, false, never).is_err());
+        offer(None);
+        assert!(repair_leftover_machine_with(&shell, true, false, never).is_err());
+        offer(Some(LeftoverMachine::Found));
+        *shell.root.lock().unwrap() = Some("running".into());
+        assert!(repair_leftover_machine_with(&shell, true, false, never).is_err());
+        *shell.root.lock().unwrap() = None;
+
+        // One that did not work is still there to be cleared.
+        assert!(
+            repair_leftover_machine_with(&shell, true, false, || Err("in use".into())).is_err()
+        );
+        let done =
+            repair_leftover_machine_with(&shell, true, false, || Ok(Some("kept.tar".into())))
+                .unwrap();
+        assert_eq!(
+            serde_json::to_value(done).unwrap(),
+            serde_json::json!({ "copy": "kept.tar" })
+        );
+        assert!(repair_leftover_machine_with(&shell, true, false, never).is_err());
+    }
+
+    #[test]
+    fn deleting_without_a_copy_is_only_for_one_whose_copy_was_tried_and_failed() {
+        let shell = Shell::default();
+        *shell.leftover_machine.lock().unwrap() = Some(LeftoverMachine::Found);
+        let never = || -> Result<Option<PathBuf>, Problem> { panic!("a copy was never tried") };
+        assert!(repair_leftover_machine_with(&shell, true, true, never).is_err());
+        // Some other failure is not a copy that was tried.
+        assert!(
+            repair_leftover_machine_with(&shell, true, false, || Err("in use".into())).is_err()
+        );
+        assert!(repair_leftover_machine_with(&shell, true, true, never).is_err());
+
+        let failed = || {
+            let mut problem = Problem::plain("no room");
+            problem.leftover_machine = Some(LeftoverMachine::CopyFailed);
+            Err(problem)
+        };
+        assert!(repair_leftover_machine_with(&shell, true, false, failed).is_err());
+        assert_eq!(
+            repair_leftover_machine_with(&shell, true, true, || Ok(None)).unwrap(),
+            RepairedMachine { copy: None }
+        );
+        assert!(repair_leftover_machine_with(&shell, true, true, never).is_err());
+    }
+
+    #[test]
     fn leftover_database_recovery_is_offered_only_for_a_proven_fresh_root() {
         let root = temp_root("leftover-database-offer");
         std::fs::create_dir_all(&root).unwrap();
@@ -6660,6 +6926,31 @@ mod tests {
         }
     }
 
+    /// The NVIDIA tile sends its address, key and model as an endpoint, and they arrive as they are.
+    #[test]
+    fn the_nvidia_tile_becomes_an_endpoint_with_its_own_key_and_model() {
+        let mut choice = compatible_choice(
+            Some("https://integrate.api.nvidia.com/v1"),
+            Some("nvidia/nemotron-3.5-super-vl-120b-a12b"),
+        );
+        choice.api_key = Some("synthetic-nvidia-key".into());
+        let credential =
+            start_stack_credential(Path::new("synthetic-unused-nvidia-root"), choice).unwrap();
+        let openbot_env::ModelCredential::Compatible {
+            base_url,
+            container_base_url,
+            api_key,
+            model,
+        } = credential
+        else {
+            panic!("NVIDIA is an endpoint");
+        };
+        assert_eq!(base_url, "https://integrate.api.nvidia.com/v1");
+        assert_eq!(container_base_url, None);
+        assert_eq!(api_key, "synthetic-nvidia-key");
+        assert_eq!(model, "nvidia/nemotron-3.5-super-vl-120b-a12b");
+    }
+
     #[test]
     fn linux_first_install_redetects_native_podman_without_a_virtual_machine() {
         let missing = engine::EngineStatus {
@@ -7187,6 +7478,8 @@ fn main() {
         while Instant::now()<deadline {
             match listener.accept() {
                 Ok((mut stream,_)) => {
+                    // macOS hands the listener's non-blocking mode to what it accepts; Linux does not.
+                    stream.set_nonblocking(false).unwrap();
                     stream.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
                     stream.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
                     let mut request=Vec::new();
@@ -7622,6 +7915,8 @@ fn main() {
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(1)))
                             .unwrap();
+                        // Accepted before anything is sent: the stand-in must wait for the request.
+                        std::thread::sleep(std::time::Duration::from_millis(50));
                         stream.write_all(b"GET /_ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
                         let mut response = String::new();
                         let read = stream.read_to_string(&mut response);

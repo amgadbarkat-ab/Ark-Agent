@@ -10,6 +10,7 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatSummarySection } from "@/components/agents/chat-summary-section";
+import { setLanguage } from "@/lib/i18n";
 
 /**
  * Weekly summary, then chat cleanup (Amgad, 24 Nov 2026): on for a new employee; switching it off
@@ -107,4 +108,26 @@ test("the summary it starts from can be read", async () => {
   expect(
     await screen.findByText("Facts: Maria runs Demo Shop.", {}, SLOW),
   ).toBeTruthy();
+});
+
+test("says plainly, in English and in Greek, that files are deleted and only their names kept", async () => {
+  serve();
+  const english = render(inClient(<ChatSummarySection agentId="a1" />));
+  expect(
+    await english.findByText(
+      /Files sent in them are deleted too: only their names are kept/,
+    ),
+  ).toBeTruthy();
+  cleanup();
+  setLanguage("el");
+  try {
+    const greek = render(inClient(<ChatSummarySection agentId="a1" />));
+    expect(
+      await greek.findByText(
+        /Διαγράφονται και τα αρχεία που στάλθηκαν σε αυτές: κρατιούνται μόνο τα ονόματά τους/,
+      ),
+    ).toBeTruthy();
+  } finally {
+    setLanguage("en");
+  }
 });

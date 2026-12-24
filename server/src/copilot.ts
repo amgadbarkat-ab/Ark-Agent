@@ -14,6 +14,7 @@ import {
   COMPUTER_GUIDANCE,
   CONVERSATION_GUIDANCE,
   LANGUAGE_GUIDANCE,
+  OFFICE_GUIDANCE,
   PROVENANCE_GUIDANCE,
   SELF_DESCRIPTION_GUIDANCE,
   withoutRetiredLanguage,
@@ -23,6 +24,11 @@ import {
   leftOutNote,
   windowFromEnvironment,
 } from "../../shared/prompt-budget";
+import {
+  RUN_LIMITS_PROP,
+  runLimitsOf,
+  withRunLimits,
+} from "../../shared/run-limits";
 import { withSingleTypes } from "../../shared/tool-schema";
 import { sanitizeSeededHistory } from "./agents/history-sanitize";
 import type { AgentActor } from "./agents/profile-types";
@@ -40,10 +46,12 @@ import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
 import { observeIntelligenceAuthentication } from "./intelligence-client";
 import { withoutPlaceholderCompany } from "./marketplace/official";
+import { modelForBot, UnusableConnectionError } from "./models/for-actor";
 import {
   type ConnectionLanguageModel,
   deploymentChatModel,
 } from "./models/language-model";
+import { withPickedSkills } from "./plugins/picked-skills";
 import type { SelectableSkill, Selection } from "./plugins/selection";
 import {
   latestUserText,
@@ -88,6 +96,8 @@ type RegisteredRemoteAgentFacts = {
   standingMessage: StandingRoleMessage;
   /** The key this agent sits behind, resolved from the vault at load time. Never logged. */
   headers?: Record<string, string>;
+  /** Headers that have to name the run they are sent with, laid over the others as it begins. */
+  headersForRun?: (runId: string) => Record<string, string>;
 };
 
 /**
@@ -184,6 +194,7 @@ export function standingRoleMessage(
        * "Investigate policies, transaction monitoring, and control evidence."
        */
       PROVENANCE_GUIDANCE,
+      OFFICE_GUIDANCE,
     ].join("\n\n"),
   };
 }
@@ -200,8 +211,9 @@ export type RuntimeModel = {
    */
   connection?: ConnectionLanguageModel;
   /**
-   * The model the same person chose for one particular Bot, which wins over `connection` for that
-   * Bot alone. Set per request beside `connection`, for the same reason: it holds their key.
+   * The model a person's choices give one particular Bot: the one chosen for it, else their default.
+   * Wins over `connection`. Set per request, for the same reason: it holds their key. Throws
+   * `UnusableConnectionError` when the one this Bot needs cannot be used.
    */
   connectionFor?: (botId: string) => ConnectionLanguageModel | undefined;
 };
@@ -459,6 +471,7 @@ export function builtInAgentConfiguration(
        * it says comes from its own knowledge, and saying so is the only honest move available.
        */
       PROVENANCE_GUIDANCE,
+      OFFICE_GUIDANCE,
       ...(grantedToolGuidance(tools, connectedVendors)
         ? [grantedToolGuidance(tools, connectedVendors)]
         : []),
@@ -860,9 +873,23 @@ async function buildAgent(
     return new UnavailableAgent(agent);
   }
 
-  // The person's choice for this Bot, if they made one, over their default for all of them.
-  const chosenHere = model.connectionFor?.(agent.id);
-  if (chosenHere) model = { ...model, connection: chosenHere };
+  // The person's choice for this Bot, if they made one, over their default for all of them. A Bot at
+  // an endpoint is told its model by its header, and has no use for one here.
+  if (agent.type === "built_in") {
+    try {
+      const chosenHere = model.connectionFor?.(agent.id);
+      if (chosenHere) model = { ...model, connection: chosenHere };
+    } catch (error) {
+      if (!(error instanceof UnusableConnectionError)) throw error;
+      // This one cannot run, and says why. The others on the roster can.
+      return new UnavailableAgent({
+        id: agent.id,
+        name: agent.name,
+        type: "unavailable",
+        reason: error.message,
+      });
+    }
+  }
 
   const granted = await loadTools(agent.id);
 
@@ -919,7 +946,7 @@ async function buildAgent(
       tools: granted,
       skills,
       text: latestUserText(input.messages),
-      choose: narrowing.choose,
+      choose: (prompt, signal) => narrowing.choose(prompt, signal, agent.id),
       signal,
       ...(narrowing.floor === undefined ? {} : { floor: narrowing.floor }),
     });
@@ -987,6 +1014,7 @@ async function buildAgent(
       ),
       loadAttachment,
       markAttachmentsSent,
+      skills,
     );
 
   const whole = withTools(granted);
@@ -1134,10 +1162,14 @@ export type HandoffForRun = (
  * are allowed to throw.
  */
 export type ToolSelection = {
-  /** What this Bot's granted skills declare. Failure is diagnosed and treated as "no skills". */
+  /** This Bot's granted skills: what they declare, and what they say. Failure is diagnosed and treated as "no skills". */
   loadSkills: (botId: string) => Promise<SelectableSkill[]>;
-  /** Pass one. Ordinary failures skip narrowing; cancellation stops the run. */
-  choose: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
+  /** Pass one, for this Bot. Ordinary failures skip narrowing; cancellation stops the run. */
+  choose: (
+    prompt: string,
+    signal?: AbortSignal,
+    botId?: string,
+  ) => Promise<string | null>;
   /** Writes the discovery row. Never allowed to fail a run. */
   record?: (botId: string, selection: Selection<GrantedTool>) => Promise<void>;
   /** Overrides the default catalogue size below which nothing is narrowed. */
@@ -1326,6 +1358,15 @@ function remoteAgentWithStandingRole(
   /** How this run records that those files were sent. See {@link buildAgents}. */
   markAttachmentsSent?: MarkAttachmentsSent,
 ) {
+  /** Whether the endpoint is a Bot this deployment runs itself, rather than somebody else's server. */
+  const isOurs = () =>
+    !!process.env.MANAGED_AGENT_TOKEN &&
+    agent.headers?.["x-openbot-agent-token"] ===
+      process.env.MANAGED_AGENT_TOKEN &&
+    [process.env.PICKED_HARNESS_URL, process.env.MANAGED_AGENT_AG_UI_URL].some(
+      (url) => url?.replace(/\/$/, "") === agent.endpoint.replace(/\/$/, ""),
+    );
+
   /*
    * What this Bot holds, as a second standing message.
    *
@@ -1369,8 +1410,17 @@ function remoteAgentWithStandingRole(
         )
       : undefined;
     const deploymentTools = tools.map((tool) => tool.name);
+    const { [RUN_LIMITS_PROP]: limits, ...props } = isPlainObject(
+      input.forwardedProps,
+    )
+      ? input.forwardedProps
+      : {};
     const forwardedProps = {
-      ...(isPlainObject(input.forwardedProps) ? input.forwardedProps : {}),
+      ...props,
+      // What this account has left is for BlackArk's own Bots, never for somebody else's server.
+      ...(isOurs() && limits !== undefined
+        ? { [RUN_LIMITS_PROP]: limits }
+        : {}),
       openbotBotId: agent.id,
       /*
        * Which of those tools this deployment runs, as opposed to the surface.
@@ -1491,24 +1541,18 @@ function remoteAgentWithStandingRole(
    * straight away. `defer` puts the work on the subscription, which is where the run actually
    * begins, so nothing happens until somebody is listening and a retried run chooses again.
    */
-  return new CloningRemoteAgent(remote, (input, next) => {
-    const stream = defer(() =>
-      from(narrow ? narrow(input) : Promise.resolve(tools)).pipe(
-        switchMap((offered) => runWith(offered, input, next)),
-      ),
-    );
-    const owned =
-      !!process.env.MANAGED_AGENT_TOKEN &&
-      agent.headers?.["x-openbot-agent-token"] ===
-        process.env.MANAGED_AGENT_TOKEN &&
-      [
-        process.env.PICKED_HARNESS_URL,
-        process.env.MANAGED_AGENT_AG_UI_URL,
-      ].some(
-        (url) => url?.replace(/\/$/, "") === agent.endpoint.replace(/\/$/, ""),
+  return new CloningRemoteAgent(
+    remote,
+    (input, next) => {
+      const stream = defer(() =>
+        from(narrow ? narrow(input) : Promise.resolve(tools)).pipe(
+          switchMap((offered) => runWith(offered, input, next)),
+        ),
       );
-    return owned ? observeModelConnection(stream) : stream;
-  });
+      return isOurs() ? observeModelConnection(stream) : stream;
+    },
+    agent.headersForRun,
+  );
 }
 
 const RESERVED_MASTRA_CONTEXT_DESCRIPTIONS = new Set([
@@ -1590,6 +1634,7 @@ class CloningRemoteAgent extends AbstractAgent {
       input: RunAgentInput,
       next: AbstractAgent,
     ) => Observable<BaseEvent>,
+    private readonly headersForRun?: (runId: string) => AgentHeaders,
   ) {
     super({
       agentId: remote.agentId,
@@ -1607,7 +1652,10 @@ class CloningRemoteAgent extends AbstractAgent {
 
   run(input: RunAgentInput): Observable<BaseEvent> {
     if (this.headers) {
-      this.remote.headers = { ...this.headers };
+      this.remote.headers = {
+        ...this.headers,
+        ...this.headersForRun?.(input.runId),
+      };
     }
     return this.wrap(input, this.remote);
   }
@@ -1623,7 +1671,11 @@ class CloningRemoteAgent extends AbstractAgent {
 
   clone() {
     const clonedRemote = this.remote.clone() as AbstractAgent;
-    const clone = new CloningRemoteAgent(clonedRemote, this.wrap);
+    const clone = new CloningRemoteAgent(
+      clonedRemote,
+      this.wrap,
+      this.headersForRun,
+    );
     if (this.headers) {
       clone.headers = { ...this.headers };
     }
@@ -1670,24 +1722,31 @@ class BuiltInAgentWithSaneHistory extends BuiltInAgent {
    * of THIS class, and a seam lost in a clone is a seam that never runs.
    */
   private readonly markAttachmentsSent: MarkAttachmentsSent | undefined;
+  /** What this Bot holds, so a `/skill` the person picked can be given its text. Held for {@link clone} too. */
+  private readonly skills: readonly SelectableSkill[];
 
   constructor(
     configuration: BuiltInAgentConfiguration,
     loadAttachment?: LoadAttachment,
     markAttachmentsSent?: MarkAttachmentsSent,
+    skills: readonly SelectableSkill[] = [],
   ) {
     super(configuration);
     this.configuration = configuration;
     this.loadAttachment = loadAttachment;
     this.markAttachmentsSent = markAttachmentsSent;
+    this.skills = skills;
   }
 
-  run(input: RunAgentInput): Observable<BaseEvent> {
+  run(asked: RunAgentInput): Observable<BaseEvent> {
+    const input = withPickedSkills(asked, this.skills);
     const answeredByResume = new Set(
       (input.resume ?? []).map((entry) => entry.interruptId),
     );
     const history = sanitizeSeededHistory(input.messages, answeredByResume);
     const load = this.loadAttachment;
+    // What is left for this run, after the last thing said; see `shared/run-limits.ts`.
+    const limits = runLimitsOf(input.forwardedProps);
     /*
      * ALONGSIDE THE GUARD ABOVE, NOT INSTEAD OF IT. One drops a conversation the model provider is
      * going to refuse; this replaces the stored reference a person's attachment arrives as with the
@@ -1705,7 +1764,11 @@ class BuiltInAgentWithSaneHistory extends BuiltInAgent {
     }));
     if (!load)
       return observeModelConnection(
-        super.run({ ...input, tools, messages: history }),
+        super.run({
+          ...input,
+          tools,
+          messages: withRunLimits(history, limits),
+        }),
       );
     /*
      * Deferred, because `run` has to answer with a stream straight away and reading the bytes is a
@@ -1723,7 +1786,13 @@ class BuiltInAgentWithSaneHistory extends BuiltInAgent {
         ),
       ).pipe(
         switchMap((messages) =>
-          observeModelConnection(super.run({ ...input, tools, messages })),
+          observeModelConnection(
+            super.run({
+              ...input,
+              tools,
+              messages: withRunLimits(messages, limits),
+            }),
+          ),
         ),
       ),
     );
@@ -1744,6 +1813,7 @@ class BuiltInAgentWithSaneHistory extends BuiltInAgent {
       this.configuration,
       this.loadAttachment,
       this.markAttachmentsSent,
+      this.skills,
     );
     type WithMiddlewares = { middlewares: unknown[] };
     (cloned as unknown as WithMiddlewares).middlewares = [
@@ -2001,12 +2071,15 @@ export type ModelForActor = (
   actorId: string,
 ) => Promise<PersonalModels | undefined>;
 
-/** What one person has chosen to think with. */
+/** A model a person chose, or why the one they chose cannot be used. */
+export type ChosenModel = ConnectionLanguageModel | UnusableConnectionError;
+
+/** What one person has chosen to think with. Read through `modelForBot`, which raises the unusable. */
 export type PersonalModels = {
   /** Their default, for every Bot they have not pointed elsewhere. */
-  connection?: ConnectionLanguageModel;
+  connection?: ChosenModel;
   /** Models they chose for particular Bots, by Bot id. */
-  forBot: ReadonlyMap<string, ConnectionLanguageModel>;
+  forBot: ReadonlyMap<string, ChosenModel>;
 };
 
 /**
@@ -2037,13 +2110,8 @@ export function withPersonalModels(
   personal: PersonalModels | undefined,
 ): RuntimeModel {
   if (!personal) return model;
-  return {
-    ...model,
-    ...(personal.connection ? { connection: personal.connection } : {}),
-    ...(personal.forBot.size > 0
-      ? { connectionFor: (botId) => personal.forBot.get(botId) }
-      : {}),
-  };
+  // One question per Bot, which raises the unusable connection for the Bots that use it and no other.
+  return { ...model, connectionFor: (botId) => modelForBot(personal, botId) };
 }
 
 /** Who is asking. Agent visibility is decided per person, so a run has to know this first. */
@@ -2384,9 +2452,10 @@ export function mountCopilotRuntime(
    */
   modelForActor?: ModelForActor,
   /**
-   * The plan's limit, applied on this path for the same reason as on the request path: a routine's
-   * turn at three in the morning and a hand-off from another Bot are runs like any other, and a
-   * limit that only a person typing could hit would not be a limit.
+   * The plan's limit, applied on this path for the same reason as on the request path: a hand-off
+   * from another Bot is a run like any other, and a limit that only a person typing could hit would
+   * not be a limit. A routine's own turn is built elsewhere and does not pass it
+   * (routines/routine-agent.ts).
    */
   runGateForActor?: RunGateForActor,
 ) {

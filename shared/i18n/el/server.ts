@@ -416,6 +416,8 @@ export const EL_SERVER: Record<string, string> = {
   "Choose a provider and a model.": "Επιλέξτε πάροχο και μοντέλο.",
   "No such connection.": "Δεν υπάρχει τέτοια σύνδεση.",
   "Those changes are not valid.": "Αυτές οι αλλαγές δεν είναι έγκυρες.",
+  "This address is on another server, and the saved key is not sent there. Enter the key again.":
+    "Αυτή η διεύθυνση είναι σε άλλον διακομιστή και το αποθηκευμένο κλειδί δεν στέλνεται εκεί. Εισαγάγετε ξανά το κλειδί.",
   "{name} needs an API key, so it cannot be removed.":
     "Το {name} χρειάζεται κλειδί API, οπότε δεν μπορεί να αφαιρεθεί.",
   "Choose one of your models, or the default.":
@@ -896,6 +898,8 @@ export const EL_SERVER: Record<string, string> = {
   "{ref} is not a tool.": "Το {ref} δεν είναι εργαλείο.",
   "This call has no approval that matches it, so it was not made.":
     "Αυτή η κλήση δεν έχει αντίστοιχη έγκριση, οπότε δεν έγινε.",
+  "This run was already stopped, so the call was not made.":
+    "Αυτή η εκτέλεση είχε ήδη σταματήσει, οπότε η κλήση δεν έγινε.",
   "The tool call was refused because its arguments contain credential material.":
     "Η κλήση εργαλείου απορρίφθηκε επειδή οι παράμετροί της περιέχουν διαπιστευτήρια.",
   "The tool call was refused because its arguments could not be inspected safely.":
@@ -969,4 +973,34 @@ export const EL_SERVER: Record<string, string> = {
     "Δεν ήταν δυνατή η ανάκληση της άδειας φακέλου.",
   "No host folders are granted to this digital employee.":
     "Δεν έχουν δοθεί φάκελοι του υπολογιστή σε αυτόν τον ψηφιακό υπάλληλο.",
+  // A digital employee's request, on a device's notification (server/src/approvals/notify.ts).
+  "{name} asks for your approval": "{name}: ζητά την έγκρισή σας",
+  "A digital employee asks for your approval":
+    "Ένας ψηφιακός υπάλληλος ζητά την έγκρισή σας",
+  "A request is waiting for you": "Ένα αίτημα σας περιμένει",
+  "Open Ark to read it and answer.":
+    "Ανοίξτε το Ark για να το διαβάσετε και να απαντήσετε.",
+  "More requests are waiting for you": "Σας περιμένουν κι άλλα αιτήματα",
+  "Open Ark to read them and answer.":
+    "Ανοίξτε το Ark για να τα διαβάσετε και να απαντήσετε.",
+  "Request approved": "Το αίτημα εγκρίθηκε",
+  "Request declined": "Το αίτημα απορρίφθηκε",
+  "This request is closed": "Αυτό το αίτημα έκλεισε",
+  "This memory was changed after this was asked, so it was left as it is now.":
+    "Αυτή η ανάμνηση άλλαξε μετά το αίτημα, οπότε έμεινε όπως είναι τώρα.",
+  "Details cannot be shown with this way of signing in.":
+    "Οι λεπτομέρειες δεν μπορούν να εμφανιστούν με αυτόν τον τρόπο σύνδεσης.",
+  "Nothing more is needed from you.": "Δεν χρειάζεται κάτι άλλο από εσάς.",
+  "Nothing was done. Nothing more is needed from you.":
+    "Δεν έγινε τίποτα. Δεν χρειάζεται κάτι άλλο από εσάς.",
+  "Open Ark to see why.": "Ανοίξτε το Ark για να δείτε γιατί.",
+  "This request has changed since you were shown it. Open it again.":
+    "Το αίτημα άλλαξε από τότε που το είδατε. Ανοίξτε το ξανά.",
+  "Open this request in Requests to approve it.":
+    "Ανοίξτε αυτό το αίτημα στα Αιτήματα για να το εγκρίνετε.",
+  // What a lead asks to change, as the request says it (server/src/agents/team-tools.ts).
+  'Change this memory of {name}\'s from "{was}" to "{content}". Why: {reason}':
+    "Αλλαγή ανάμνησης ({name}): από «{was}» σε «{content}». Γιατί: {reason}",
+  'Delete this memory of {name}\'s: "{was}". Why: {reason}':
+    "Διαγραφή ανάμνησης ({name}): «{was}». Γιατί: {reason}",
 };

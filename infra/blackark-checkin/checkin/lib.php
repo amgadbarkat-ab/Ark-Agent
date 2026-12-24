@@ -445,6 +445,34 @@ function ark_paid_or_recent(PDO $db, $proof, string $customerId): ?bool
 }
 
 /**
+ * Whether the customer has a licence that runs now: the install's own (its proof, already checked), or
+ * one on file here. A trial, and a licence that ended, are not.
+ */
+function ark_paid_now(PDO $db, $proof, string $customerId): bool
+{
+    if (is_array($proof) && ($proof['kind'] ?? '') === 'code') {
+        $data = json_decode((string) ark_base64url_decode((string) ($proof['payload'] ?? '')), true);
+        $end = ark_proof_end($proof);
+        if (is_array($data) && ($data['action'] ?? '') === 'license' && ($end === null || $end >= time())) {
+            return true;
+        }
+    }
+    $paid = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' AND held IN (0, 2) AND plan IS NOT NULL AND (valid_until IS NULL OR valid_until > ?) LIMIT 1");
+    $paid->execute([$customerId, ark_now()]);
+    return (bool) $paid->fetchColumn();
+}
+
+/** The most emails with a password code blackark.uk sends in a day, to everybody together. */
+const ARK_PASSWORD_MAILS_PER_DAY = 500;
+
+/** The emails with a password code sent in the last day (password/), for their limits and the board. */
+function ark_password_mails_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS password_mails (customer_id TEXT NOT NULL, install_id TEXT NOT NULL, email_hash TEXT NOT NULL, at INTEGER NOT NULL)');
+    $db->prepare('DELETE FROM password_mails WHERE at < ?')->execute([time() - 86400]);
+}
+
+/**
  * A per-hour limit on one kind of request, by install id and by address (v0.1.57; the independent
  * assessment's per-address finding): the install id is whatever the caller says, so a limit on it
  * alone is no limit for somebody who makes up a new one each time. Records the request when allowed.
@@ -491,8 +519,25 @@ function ark_address_net(string $address): string
  */
 function ark_address_key(): string
 {
-    $key = (string) (ark_config('buy_link_secret', '') ?: ark_config('relay_secret', '') ?: ark_config('admin_password_hash', ''));
-    return 'ip:' . hash_hmac('sha256', ark_address_net((string) ($_SERVER['REMOTE_ADDR'] ?? '')), $key);
+    return 'ip:' . hash_hmac('sha256', ark_address_net((string) ($_SERVER['REMOTE_ADDR'] ?? '')), ark_limit_key());
+}
+
+/** The key that what a limit counts by is hashed with. */
+function ark_limit_key(): string
+{
+    return (string) (ark_config('buy_link_secret', '') ?: ark_config('relay_secret', '') ?: ark_config('admin_password_hash', ''));
+}
+
+/** An email address as a limit compares it: without a +tag, and without dots for Gmail. */
+function ark_email_key(string $email): string
+{
+    [$local, $domain] = explode('@', $email, 2);
+    $local = explode('+', $local, 2)[0];
+    if ($domain === 'gmail.com' || $domain === 'googlemail.com') {
+        $local = str_replace('.', '', $local);
+        $domain = 'gmail.com';
+    }
+    return $local . '@' . $domain;
 }
 
 /**
@@ -1844,15 +1889,18 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
 /**
  * One email from blackark.uk (v0.1.47; shared from v0.1.58): the text as written (text/plain), and the
  * same words in BlackArk's HTML for mail apps that show it (multipart/alternative; Amgad, 23 Nov).
+ * `$code`: it carries a code for the person alone, and says so in a header of its own, by which ArkAgent
+ * keeps it from digital employees (shared/code-mail.ts; the subject and first sentence are listed there).
  * Sent with PHP's own mail() on one.com, or, in tests, written to `mail_outbox_dir` as <name>.eml.
  */
-function ark_send_mail(string $to, string $subjectText, string $body, string $language, string $name): void
+function ark_send_mail(string $to, string $subjectText, string $body, string $language, string $name, bool $code = false): void
 {
     $from = (string) ark_config('phone_low_email_from', 'no-reply@blackark.uk');
     $replyTo = (string) ark_config('phone_low_email_reply_to', '');
     $boundary = 'ark-' . bin2hex(random_bytes(12));
     $headers = "From: $from\r\n"
         . ($replyTo !== '' ? "Reply-To: $replyTo\r\n" : '')
+        . ($code ? "X-Ark-Mail: code\r\n" : '')
         . "MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"$boundary\"\r\n";
     $subject = '=?UTF-8?B?' . base64_encode($subjectText) . '?=';
     $html = ark_email_html($body, $language, $subjectText);
@@ -2244,7 +2292,7 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400],
         ['team_changes', 'at < ?', $now - 86400], ['login_failures', 'at < ?', $now - 900],
         ['export_nonces', 'at < ?', $now - 900], ['board_nonces', 'at < ?', $now - 900],
-        ['audit_copy_nonces', 'at < ?', $now - 900], ['selfserve_pending', 'day_from < ?', $now - 86400],
+        ['audit_copy_nonces', 'at < ?', $now - 900], ['password_mails', 'at < ?', $now - 86400], ['selfserve_pending', 'day_from < ?', $now - 86400],
         ['selfserve_trials', 'until < ?', $now - 730 * 86400],
         ['support_plans', "status = 'cancelled' AND updated_at < ?", $cutoff],
         ['private_servers', "status = 'cancelled' AND updated_at < ?", $cutoff],

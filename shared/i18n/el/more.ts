@@ -19,6 +19,8 @@ export const EL_MORE: Record<string, string> = {
   "A digital employee": "Ένας ψηφιακός υπάλληλος",
   // Conversation
   "Remove queued message: {value1}": "Αφαίρεση μηνύματος σε αναμονή: {value1}",
+  "The digital employee you are writing to does not have the skill /{slug}. Remove the skill from your message, or choose another digital employee.":
+    "Ο ψηφιακός υπάλληλος στον οποίο γράφετε δεν έχει τη δεξιότητα /{slug}. Αφαιρέστε τη δεξιότητα από το μήνυμά σας ή επιλέξτε άλλον ψηφιακό υπάλληλο.",
   "Untitled file": "Αρχείο χωρίς τίτλο",
   "Attachment: {filename}": "Συνημμένο: {filename}",
   "This attachment is unavailable.": "Αυτό το συνημμένο δεν είναι διαθέσιμο.",
@@ -159,6 +161,19 @@ export const EL_MORE: Record<string, string> = {
   "Plan your next project": "Σχεδιάστε το επόμενο έργο σας",
   "Team name": "Όνομα ομάδας",
   "Work email": "Επαγγελματικό email",
+  // How much a digital employee has worked, on its own page
+  "Work this week": "Εργασία αυτή την εβδομάδα",
+  "Work this month": "Εργασία αυτόν τον μήνα",
+  "None yet": "Καμία ακόμη",
+  "1 run": "1 εκτέλεση",
+  "{count} runs": "{count} εκτελέσεις",
+  "less than 1 min": "λιγότερο από 1 λεπτό",
+  "{minutes} min": "{minutes} λ.",
+  "{hours} h {minutes} min": "{hours} ώ. {minutes} λ.",
+  "For everyone who works with it. One task with several steps can count as several runs. Phone and voice calls are not counted.":
+    "Για όλους όσοι εργάζονται μαζί του. Μια εργασία με πολλά βήματα μπορεί να μετρά ως πολλές εκτελέσεις. Οι τηλεφωνικές και οι φωνητικές κλήσεις δεν μετρούν.",
+  "Could not load how much this digital employee worked.":
+    "Δεν φορτώθηκε πόσο εργάστηκε αυτός ο ψηφιακός υπάλληλος.",
   "This week": "Αυτή την εβδομάδα",
   "This month": "Αυτόν τον μήνα",
   "People involved": "Συμμετέχοντες",
@@ -369,8 +384,8 @@ export const EL_MORE: Record<string, string> = {
     "Δεν υπάρχει καταχωρισμένη συσκευή, οπότε δεν στάλθηκε τίποτα.",
   "Not set up on this server. An administrator has to switch notifications on first.":
     "Δεν έχει ρυθμιστεί σε αυτόν τον διακομιστή. Ο διαχειριστής πρέπει πρώτα να ενεργοποιήσει τις ειδοποιήσεις.",
-  "This device is told when a routine finishes.":
-    "Αυτή η συσκευή ειδοποιείται όταν ολοκληρώνεται μια ρουτίνα.",
+  "This device is told when a routine finishes and when a request waits for you.":
+    "Αυτή η συσκευή ειδοποιείται όταν ολοκληρώνεται μια ρουτίνα και όταν σας περιμένει ένα αίτημα.",
   "Off. Nothing is sent to this device.":
     "Ανενεργό. Τίποτα δεν στέλνεται σε αυτή τη συσκευή.",
   "Sends a notification to your devices now, to see that it arrives.":

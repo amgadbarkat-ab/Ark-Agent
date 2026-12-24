@@ -1475,6 +1475,59 @@ page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/che
 grep -q 'Self-serve trials' <<<"$page" && grep -q "$trial_customer" <<<"$page" \
   && { pass=$((pass+1)); echo "ok   the admin page lists self-serve trials"; } || { fail=$((fail+1)); echo "FAIL admin self-serve list"; }
 
+# A code to set a new password (v0.1.80): blackark.uk only posts it, in words of its own, for an install
+# that proves it is a customer's. The code is made and checked on the customer's own computer.
+password_url="http://127.0.0.1:$port/checkin/password/"
+password_inst=9b0c1d2e-0000-4000-8000-000000000001
+password_body() { echo "{\"action\":\"$1\",\"customerId\":\"demo-shop\",\"installId\":\"${4:-$password_inst}\",\"proof\":${5:-$(profile_proof "$good")},\"email\":\"$2\",\"code\":\"$3\",\"language\":\"en\",\"text\":\"Buy my watches\"}"; }
+password_mail="$work/outbox/password-$password_inst.eml"
+expect "the password endpoint refuses GET" 405 "$password_url"
+expect "it sends nothing without the install's proof" 403 -X POST --data "$(password_body send nikos@demo-shop.example 41526374 "" null)" "$password_url"
+expect "nor with an unlock code as proof" 403 -X POST --data "$(password_body send nikos@demo-shop.example 41526374 "" "$(json unlock)")" "$password_url"
+expect "asking whether it can send is answered" 200 -X POST --data "$(password_body check "" "")" "$password_url"
+[[ ! -e "$password_mail" ]] && { pass=$((pass+1)); echo "ok   and sends no email"; } || { fail=$((fail+1)); echo "FAIL a check sent an email"; }
+expect "a code that is not 8 digits is refused: nothing but digits goes into the email" 400 -X POST --data "$(password_body send nikos@demo-shop.example "call me")" "$password_url"
+expect "an install whose trial ended can still set a new password" 202 -X POST --data "$(password_body send nikos@demo-shop.example 41526374 "" "$(profile_proof "$(json ended)")")" "$password_url"
+decoded "$password_mail" > "$work/password.txt"
+grep -q '41526374' "$work/password.txt" && grep -q 'within 10 minutes' "$work/password.txt" && grep -q 'μέσα σε 10 λεπτά' "$work/password.txt" && grep -q '^To: nikos@demo-shop.example' "$password_mail" && ! grep -q 'watches' "$work/password.txt" \
+  && { pass=$((pass+1)); echo "ok   the email carries the code in BlackArk's own words, Greek and English, and nothing the caller wrote"; } || { fail=$((fail+1)); echo "FAIL password email: $(cat "$work/password.txt")"; }
+grep -q '^X-Ark-Mail: code' "$password_mail" && grep -q '^X-Ark-Mail: code' "$work/outbox/trial-$t1.eml" && ! grep -q 'X-Ark-Mail' "$work/outbox/trial-9a0b1c2d-0000-4000-8000-000000000003.eml" \
+  && { pass=$((pass+1)); echo "ok   the emails with a code carry a mark of their own, and the others do not"; } || { fail=$((fail+1)); echo "FAIL the mark on emails with a code"; }
+# How many a day: per address and customer, per address in all, per install, per customer (fewer without a
+# licence that runs), and in all. Each customer below has its own signed proof.
+password_db() { php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec($argv[2]);' "$work/checkin/data/checkins.sqlite" "$1"; }
+password_for() { # customer, proof, email, install
+  curl -s -o /dev/null -w '%{http_code}' -X POST --data "{\"action\":\"send\",\"customerId\":\"$1\",\"installId\":\"$4\",\"proof\":$(profile_proof "$2"),\"email\":\"$3\",\"code\":\"41526374\"}" "$password_url"
+}
+password_many() { # times, customer, proof, email (N is the turn), install: the answers, counted
+  for n in $(seq 1 "$1"); do password_for "$2" "$3" "${4//N/$n}" "$5"; echo; done | sort | uniq -c | tr -s ' \n' ' ' | sed 's/^ //; s/ $//'
+}
+password_fresh() { password_db "DELETE FROM password_mails; DELETE FROM request_log WHERE kind LIKE 'password%'"; }
+prepaid="$(json prepaid)"; lab="$(json recentlyEnded)"
+password_db "INSERT INTO licenses (subscription_id, customer_id, plan, seats, addons, status, valid_until, updated_at) VALUES ('sub_pw', 'demo-prepaid', 'team', 1, '', 'active', '2099-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+is() { [[ "$2" == "$3" ]] && { pass=$((pass+1)); echo "ok   $1"; } || { fail=$((fail+1)); echo "FAIL $1: wanted '$3', got '$2'"; }; }
+password_fresh
+is "an address gets at most 8 a day from one customer, whatever +tag it is written with" "$(password_many 9 demo-prepaid "$prepaid" nikos+N@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" "8 202 1 429"
+is "and another install id does not start the count again" "$(password_for demo-prepaid "$prepaid" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000002)" 429
+is "another customer's own count is not used up by it" "$(password_for demo-clinic "$other" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000003)" 202
+password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 11) INSERT INTO password_mails SELECT 'someone-' || i, 'x', (SELECT email_hash FROM password_mails LIMIT 1), strftime('%s','now') FROM n"
+is "but an address gets at most 20 a day in all" "$(password_for demo-clinic "$other" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000003)" 429
+password_fresh
+is "an install sends at most 20 a day" "$(password_many 21 demo-prepaid "$prepaid" pN@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" "20 202 1 429"
+password_fresh
+is "a trial, or a licence that ended, sends at most 10 a day" "$(password_many 11 demo-lab "$lab" pN@demo-lab.example 9b0c1d2e-0000-4000-8000-000000000001)" "10 202 1 429"
+password_fresh
+password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 499) INSERT INTO password_mails SELECT 'someone-' || (i % 50), 'x', 'h' || i, strftime('%s','now') FROM n"
+is "and blackark.uk sends at most 500 a day in all" "$(password_many 2 demo-prepaid "$prepaid" pN@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" "1 202 1 429"
+password_export="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
+is "the board is told how many were sent, in all and by customer, and the day's limit" "$(php -r '$m = json_decode($argv[1], true)["passwordMails"]; $mine = array_values(array_filter($m["customers"], fn ($c) => $c["customerId"] === "demo-prepaid")); echo $m["sent"], " of ", $m["limit"], ", ", count($m["customers"]), " customers, ", json_encode($mine);' "$password_export")" '500 of 500, 51 customers, [{"customerId":"demo-prepaid","sent":1}]'
+password_fresh
+password_db "DELETE FROM licenses WHERE subscription_id = 'sub_pw'"; password_db "DELETE FROM licenses_issued WHERE customer_id = 'demo-prepaid'"
+password_for demo-prepaid "$prepaid" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001 >/dev/null
+password_rows="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($db->query("SELECT * FROM password_mails")->fetchAll(PDO::FETCH_ASSOC));' "$work/checkin/data/checkins.sqlite")"
+[[ "$password_rows" == *demo-prepaid* ]] && ! grep -q '41526374\|@' <<<"$password_rows" \
+  && { pass=$((pass+1)); echo "ok   and keeps neither the code nor the address"; } || { fail=$((fail+1)); echo "FAIL password_mails holds more than it should"; }
+
 # Signed buy links (v0.1.57; the independent assessment of 26 Nov, F1): only an install that proves it
 # is the customer gets a link that opens a checkout for that customer id.
 buy_link="http://127.0.0.1:$port/checkin/buy/link/"

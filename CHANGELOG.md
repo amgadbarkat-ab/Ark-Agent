@@ -8,6 +8,125 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Please note before you update: routines use your own AI account (v0.1.80)
+
+- **Routines of ArkAgent's built-in digital employees now use your own AI account too,** as their chats do, so their cost is charged there. Until now they used the AI that comes with ArkAgent. If your AI cannot answer, the routine fails and says why.
+
+### Shorter searches, and care with medical results (v0.1.80)
+
+- **A data file is found by the name people use:** "stock", "Stock", "stock.csv", or the name of the file you uploaded. When there is no such file, the digital employee gets the list of the files there are.
+- **"Not found" is an answer.** Digital employees are told to make only the lookups the question needs, to stop when it is answered, and to say "I cannot tell from this data" when a cost, for example, is not there. "Not verified" is no longer to be reported as "failed".
+- **A tool that gives the same error three times in a row in one answer** tells the digital employee to stop and to say what it could not check.
+- **Medical results:** every digital employee is told not to read out, interpret or release them, and not to ask for them to be uploaded for that. It says that a qualified clinician of the practice does this and how to reach them, that identity and consent come first, and warns before personal health data is uploaded. Bookings, prices and preparation instructions go on as before. Employees on the phone keep their own rules.
+- **"Friday" alone is asked about:** which date, and which service.
+- **Greek:** "callback" is «επανάκληση», with a few more office words.
+- These are instructions to the AI you chose, about 270 to 300 tokens with every message. How well they are followed depends on that AI.
+
+### The end of an answer is no longer lost
+
+- **An answer keeps its last words.** Some AI services send the last words of an answer together with the signal that it is finished. The standard digital employee engine left those words out, so the test question at the end of set-up could show "17 × 23 = 39" in place of 391. In a conversation the missing words came back as soon as the answer was complete. In work one digital employee did for another, they stayed missing.
+- **An answer that comes as one piece with that signal is shown.** Before, it could look as if there was no answer.
+- **Text sent together with a model's thinking is shown too.** The thinking itself is still not part of the answer.
+
+### Reset password (v0.1.80)
+
+- **Every sign-in page has Reset password.** Write your registered email, and a verification code comes to it. Type the code with a new password, and sign in with that. Staff can do it on every computer they sign in on, in the office or away. The administrator does it in the ArkAgent window on the main computer.
+- **The code has 8 digits, works once, for 10 minutes, and ends after 5 wrong tries.** It is made and checked on your company's own computer. BlackArk only sends the email, and never gets your password.
+- **A new password signs that person out everywhere** and lifts the 15-minute lock after wrong passwords. The administrator's record of actions shows it.
+- **The page never says whether an email is registered.** It needs the internet, an activated ArkAgent, and a registered email whose mailbox you can open. Without one, staff ask their administrator, and the administrator writes to support@blackark.uk.
+- **The administrator can set a new first password for a staff member,** under Settings, then Team, for somebody who cannot open their registered mailbox. The person is signed out everywhere, signs in with it once and chooses their own. Their chats and digital employees stay. It is never possible for an administrator's account, and the record of actions shows who did it.
+- **A digital employee never sees BlackArk's emails with a code** (a new password, a trial). Its mail tools leave them out when they list or search, and do not open one. BlackArk's other emails, such as answers to your support cases, are there as before. A mail server you added yourself under custom connections is read as it is.
+- **Privacy notice:** what BlackArk gets to send the email, and that it keeps neither the address nor the code.
+- **BlackArk side:** a new address, `checkin/password/`, on blackark.uk (one.com and the check-in Worker, with migration `0005_password.sql`). Until it is there, the page says codes cannot be sent right now, and nothing else changes. The emails sent in a day are limited by address, install and customer, and in all; the Control Board shows the count under Services.
+
+### A skill in the first message is used (v0.1.80)
+
+- **A skill you pick with `/` in the first message of a new conversation now reaches the digital employee.** Before, the message arrived with the name of the skill and without its instructions.
+- **The same when you write `@` and the message starts a conversation with another digital employee:** the skill is used as that employee holds it. If they do not have it, the message stays in the box and the app says so.
+- **Files on such a message go with it.** Before, they were left behind.
+- **Only a skill you pick counts:** from the `/` menu, or typed at the very start of your message. A skill's name inside text you paste does nothing. A routine still uses the skills its own instruction names.
+- **Files you add to a message and never send are deleted after a day on every install,** the desktop app included.
+- **A skill works with every digital employee, General Assistant and Knowledge included.** Employees that run inside the ArkAgent server itself got the name of the skill you picked and not its instructions, in any message. That was also every employee you hired on an install set up without a model key, and on a company server with no separate address for its employees. ArkAgent now adds the instructions itself, from the skills that employee holds.
+
+### Setting up: leave the model download, and NVIDIA (v0.1.80)
+
+- **You can leave the download of the model on this computer and choose another AI.** While only the model is still downloading, the install screen has a button for it. What is already installed stays, so the other AI starts at once.
+- **What was downloaded is kept,** so it continues from there if you change your mind. The AI page says how much space it takes and has a button to delete it.
+- **A download whose connection goes silent is tried again after a minute.** It used to wait without end.
+- **NVIDIA is on the AI page of the set-up too,** with your own key, as in Settings → Models.
+- **The list of AIs in the set-up is in Greek** when you set up in Greek.
+
+### Set-up on Windows that was closed half way (v0.1.80)
+
+- **Closing ArkAgent during set-up no longer leaves something half made.** While Windows is preparing the part ArkAgent runs in, Quit waits for that one step, says so in the window, and then closes by itself. After ten minutes it closes anyway. An update of the app waits for the same step.
+- **If an earlier set-up was cut off, ArkAgent says so and offers a Repair button.** The set-up used to stop there every time, with a technical message. This can still happen when the computer is switched off or ArkAgent is ended by force.
+- **Nothing is deleted without your yes.** The page says that your chats and digital employees may be in what is cleared, if ArkAgent has worked on that computer before. It keeps a copy first and tells you where, then goes on with the set-up. If there is no room for a copy, nothing is deleted and it asks you again.
+- **The copy it keeps is not protected and may hold your chats and sign-ins.** It is in the folder `ArkAgent-copies`, beside the ArkAgent folder, and stays there until you delete it. The set-up window has a button for that.
+- **If ArkAgent has worked on that computer before, the page offers support first** and the repair second.
+
+### Stop stops the work (v0.1.80)
+
+- **When you press Stop, a digital employee does nothing more in that task.** Before, the answer stopped on the screen, but a hired employee could carry on working. Now every step after Stop is refused, and the record of actions shows it as blocked.
+- **It also stops asking the AI,** so you do not pay for an answer you will not read. If you connected an AI of your own, ArkAgent refuses it any further request for that task as well.
+- **Something already under way when you press Stop may still finish,** for example an email that is just being sent. Stop cannot undo it. Work already handed to a colleague is not called back either.
+- **Reloading the page or losing the network does not stop anything,** as before, and your next message is answered as usual.
+
+### Answer a request from a notification (v0.1.80)
+
+- **Your phone or browser tells you when a digital employee waits for your answer,** on every device where you switched notifications on. Tap it and that request opens. A device that has notifications on gets these too, without a new setting. Notifications work, as before, only where the server has been given notification keys.
+- **Answer from the notification, if you choose to.** Settings → Notifications → "Show what is asked, and answer from the notification", for each device on its own. It is off until you switch it on, and until then a notification says only that a request waits: a lock screen is read by others. It ends when you sign out or your sign-in runs out, also when you sign out without a connection.
+- **Somebody you remove, or a suspended sub-profile, gets no more notifications** of any kind, and a removed person's devices are forgotten.
+- **You can decline any request there. You can approve only a change to one memory of a digital employee, and only when the notification shows all of it** and the new text has no address, link or phone number in it. Everything else opens in Ark to be read first: anything on a browser or computer, payments, deletions, calls, messages, tools, routines and instructions.
+- **What you approve is what you saw.** If the request changed, was answered already or has expired, nothing runs and the notification says so. If you are signed out, Ark opens instead.
+- **At most five of these in ten minutes,** then one that says more are waiting. Once a request is answered, expires, or closes because you deleted its conversation or digital employee, the notification is replaced on your devices.
+- **Approving a change to a memory, or its deletion, no longer undoes what you changed yourself in the meantime.** The memory stays as you left it, and Ark says so. This holds in Requests too.
+- **When an approval could not be carried out, Requests says so and why.** The request used to leave the list without a word.
+
+### Your digital employees know what they have left, and you see how much each has worked
+
+- **A digital employee is told what is left for the work it is doing,** where there is a limit and it is known: how many may work at the same time on your plan, the phone balance if it can place calls and an administrator is asking, cloud running this month where you pay for it by use, and how long a routine or a piece of work from a colleague may take. It can plan the work to fit, and say what is left to do.
+- **This only informs it.** The limits themselves are checked where they always were, and have not changed. What is not known is left out. None of it is sent to a digital employee that runs on somebody else's server.
+- **Digital employee → General shows how much it has worked:** its runs and its working time, this week and this month, from Monday and from the 1st in your own time zone. Only people who can see the digital employee can see it, and an account sees only its own use. Phone and voice calls are not counted, and no cost is shown.
+
+### What you write goes to the AI you chose (v0.1.80)
+
+- **Choosing which digital employee answers, choosing the skills for a message, and the summary of a spoken conversation now use the AI you chose:** the one for that digital employee, or your default. The AI that comes with ArkAgent does it only if you chose none.
+- **If your AI does not answer, no other AI is asked.** The message goes to your usual digital employee with all its skills, and a spoken conversation is kept without a summary.
+- **An AI connection that cannot be opened stops only the digital employees that use it.** The others go on, in chats and in routines. It used to stop them all.
+- **Changing the address of an AI to another server asks for its key again.** The saved key is not sent to the new address, and "Test connection" asks for the key too instead of testing the old address.
+
+### Security (v0.1.80)
+
+- **Bun is 1.4.5,** in every image and in the Windows, Mac and Linux app, with Bun's own security fixes up to November 2026: how it unpacks compressed answers from other servers, and which certificate authorities it trusts. The app fetches the new Bun once, the first time it starts after the update, so that start needs the internet.
+- **Every image names its Bun exactly.** Three of the digital employees' images followed a moving version before.
+- **A download or an answer that breaks off half way now fails** instead of looking finished: for example, your copy of your own data when Ark Hub cannot be reached.
+- **Stricter checks on internal addresses,** wherever ArkAgent refuses addresses inside its own network.
+
+### Routines keep running after the weekly chat cleanup (v0.1.80)
+
+- **A routine no longer stops when the weekly cleanup deletes its chat.** The chat's messages are deleted as before. The routine goes on in a new, empty chat with the same digital employee, and a pinned chat stays pinned.
+- **Routines that had already stopped this way start again by themselves** after the update, from their next time. Missed times are not made up. A routine whose chat you deleted yourself stays stopped.
+- **A routine that cannot run because its chat was deleted says so,** in English and in Greek: on the routine, with what to do about it, and once as a notification when those are on. It no longer shows a next time.
+
+### The weekly chat cleanup deletes the whole chat (v0.1.80)
+
+- **With the messages, it now deletes the chat's files, its spoken conversations with their transcripts, its title and its last line.** Until now these were hidden but stayed on your computer.
+- **Files sent in a chat are deleted with it. What is in them is not read first: only their names are kept, in the summary.** Save a file you need somewhere else before the weekly cleanup. A file that a memory, a routine or a skill still names is kept.
+- **Chats that earlier cleanups had only hidden are emptied too,** once, a few minutes after the update. This does not touch a chat you deleted yourself.
+- **What was said aloud is written into the weekly summary** before it is deleted, like what was typed.
+- **What was said aloud in the chats that were only hidden is summarised soon after the update, at any hour, with your own AI,** so you may see some use of it then. Only after that is it deleted. If the weekly summary is switched off, or no AI answers, it is kept and tried again, less often each time and at least once a day.
+- **A chat with a request still waiting for you is left alone** until you have answered or the request has run out.
+- **Everything said in a chat is read too, not only what was written.** Of files, only the names are read.
+- **One chat that cannot be read or deleted no longer holds up the others.** It is kept, and tried again the next time, and the next cleanup starts from another chat.
+- **A chat opened within the last hour stays,** also when nothing has been written in it yet.
+
+### The database is pinned to the exact version we tested
+
+- **A new install or an update downloads one fixed database image,** checked by its fingerprint, instead of whatever its name points at that day. Your data stays where it is.
+- **An update to a newer database image puts the search order right by itself.** The first start after it rebuilds the database's text indexes once, before anything else opens it: a few seconds for most, about a minute and a half for a database of 3 GB. No row is changed or deleted, and it is safe to switch the computer off meanwhile: the next start does it again.
+- **If it cannot finish, ArkAgent still starts,** says so, and tries again at the next start.
+- **Fixed: an install from before v0.1.33 could stop at "Part of ArkAgent stopped during startup"** when it moved to the newer database image, because the database refused to make the place where conversations are kept.
+
 ## 0.1.79
 
 ### Requests that wait for you (v0.1.79)

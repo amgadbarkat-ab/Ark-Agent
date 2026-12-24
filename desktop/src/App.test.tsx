@@ -41,13 +41,17 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
+type ModelProgress = { stage: string; downloaded: number; total: number };
+const modelListeners = new Set<(event: { payload: ModelProgress }) => void>();
+
 mock.module("@tauri-apps/api/event", () => ({
-  listen: async (
-    name: string,
-    listener: (event: { payload: ProgressEvent }) => void,
-  ) => {
+  listen: async (name: string, listener: never) => {
     if (name === "setup:progress") progressListeners.add(listener);
-    return () => progressListeners.delete(listener);
+    if (name === "local-model:progress") modelListeners.add(listener);
+    return () => {
+      progressListeners.delete(listener);
+      modelListeners.delete(listener);
+    };
   },
 }));
 
@@ -62,6 +66,7 @@ afterEach(() => {
   invokeCalls = [];
   cleanup();
   progressListeners.clear();
+  modelListeners.clear();
 });
 afterAll(() => GlobalRegistrator.unregister());
 
@@ -326,6 +331,223 @@ test.each([
       ).toHaveProperty("disabled", false);
   },
 );
+
+/** Set-up on the model on this computer: the install and the download are held, to be let go by the test. */
+async function beginLocalModel(root: string) {
+  setupRootConfiguration(root, async () => emptyConfiguration());
+  const previous = invokeHandler;
+  const installing = deferred<void>();
+  const downloading = deferred<void>();
+  const held = {
+    unfinished: 0,
+    cancel: async (): Promise<unknown> => null,
+    start: async (): Promise<unknown> => null,
+  };
+  const model = {
+    id: "gemma-4-e4b",
+    label: "Gemma 4 E4B",
+    sizeBytes: 5_000_000_000,
+    licence: null,
+    optIn: false,
+    recommended: true,
+    ready: false,
+  };
+  invokeHandler = async (command, args) => {
+    if (command === "providers") {
+      return [
+        {
+          id: "local",
+          name: "On this computer",
+          summary: "Free and private.",
+          logins: ["managed"],
+          mark: null,
+          caution: null,
+        },
+        ...((await previous(command, args)) as unknown[]),
+      ];
+    }
+    if (command === "local_model_plan") {
+      return {
+        ramGib: 16,
+        cores: 8,
+        gpu: false,
+        recommendation: { kind: "model", model },
+        models: [model],
+        chosen: model.id,
+        toDownloadBytes: model.sizeBytes,
+        ready: false,
+        engine: "cpu",
+      };
+    }
+    if (command === "prepare_installation") return installing.promise;
+    if (command === "local_model_prepare") return downloading.promise;
+    if (command === "local_model_cancel") return held.cancel();
+    if (command === "local_model_unfinished") return held.unfinished;
+    if (command === "local_model_discard") {
+      held.unfinished = 0;
+      return null;
+    }
+    if (command === "start_stack") return held.start();
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  await enterInstallation(view);
+  await userEvent.click(
+    await view.findByRole("radio", { name: /On this computer/ }),
+  );
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  const progress = (downloaded: number) =>
+    act(async () => {
+      held.unfinished = downloaded;
+      for (const listener of modelListeners)
+        listener({
+          payload: { stage: "model", downloaded, total: model.sizeBytes },
+        });
+    });
+  const calls = (command: string) =>
+    invokeCalls.filter((call) => call.command === command);
+  return { view, installing, downloading, held, progress, calls };
+}
+
+const LEAVE = "Stop the download and choose another AI";
+
+test("a model download can be left for another AI, and what was installed is kept", async () => {
+  const { view, installing, downloading, progress, calls } =
+    await beginLocalModel("/tmp/leave-download");
+  await progress(1_000_000_000);
+  // Not while ArkAgent itself is still being installed: that is not a download of the model.
+  expect(view.queryByRole("button", { name: LEAVE })).toBeNull();
+  await act(async () => installing.resolve());
+  // The download is still running, and says so without waiting for its next byte.
+  expect(
+    within(
+      view.getByRole("listitem", { name: "Model on this computer" }),
+    ).getByText("In progress"),
+  ).toBeTruthy();
+  await progress(2_100_000_000);
+  await userEvent.click(view.getByRole("button", { name: LEAVE }));
+  expect(calls("local_model_cancel")).toHaveLength(1);
+
+  // Asked is not stopped: it waits here, and cannot be pressed twice, until the download has ended.
+  expect(
+    view.getByRole("button", { name: "Stopping the download…" }),
+  ).toHaveProperty("disabled", true);
+  expect(view.queryByRole("heading", { name: "Connect your AI" })).toBeNull();
+  await act(async () =>
+    downloading.reject({ said: "The download was stopped.", detail: null }),
+  );
+  await view.findByRole("heading", { name: "Connect your AI" });
+  // The person stopped it. That is not a failure to be told about.
+  expect(view.queryByText("The download was stopped.")).toBeNull();
+  expect(calls("start_stack")).toEqual([]);
+
+  // What is left on the disk is said, and can be deleted.
+  expect(await view.findByText(/2\.1 GB/)).toBeTruthy();
+  await userEvent.click(
+    view.getByRole("button", { name: "Delete the unfinished download" }),
+  );
+  expect(calls("local_model_discard").map((call) => call.args)).toEqual([
+    { root: "/tmp/leave-download" },
+  ]);
+  await waitFor(() => expect(view.queryByText(/2\.1 GB/)).toBeNull());
+
+  // Another AI starts at once, on the installation that is already there.
+  await userEvent.click(view.getByRole("radio", { name: /OpenAI/ }));
+  await userEvent.type(view.getByLabelText("OpenAI API key"), "model-test-key");
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await view.findByRole("button", { name: "Ask" });
+  expect(calls("prepare_installation")).toHaveLength(1);
+  expect(getStartStackPayload()).toMatchObject({
+    model: { provider: "openai", login: "api-key" },
+  });
+});
+
+test("a download that finished just as it was being left starts nothing", async () => {
+  const { view, installing, downloading, progress, calls, held } =
+    await beginLocalModel("/tmp/leave-finished");
+  await act(async () => installing.resolve());
+  await progress(4_900_000_000);
+  await userEvent.click(view.getByRole("button", { name: LEAVE }));
+  held.unfinished = 0;
+  await act(async () => downloading.resolve());
+  await view.findByRole("heading", { name: "Connect your AI" });
+  expect(calls("start_stack")).toEqual([]);
+  expect(
+    view.queryByRole("button", { name: "Delete the unfinished download" }),
+  ).toBeNull();
+});
+
+test("a download that goes on inside a start can be left as well", async () => {
+  const { view, installing, downloading, held, calls } =
+    await beginLocalModel("/tmp/leave-start");
+  await act(async () => installing.resolve());
+  // The connection was lost for good, so the first attempt ends with a failure and Try again.
+  await act(async () =>
+    downloading.reject({ said: "The download paused.", detail: null }),
+  );
+  const starting = deferred<void>();
+  held.start = () => starting.promise;
+  await userEvent.click(await view.findByRole("button", { name: "Try again" }));
+  const row = { step: "model", ok: true, running: true };
+  await emitProgress({ ...row, detail: "Getting the model ready." });
+  expect(view.queryByRole("button", { name: LEAVE })).toBeNull();
+  await emitProgress({
+    ...row,
+    detail: "Downloading the model. This happens once.",
+    downloadBytes: 3_000_000_000,
+    downloadTotal: 5_000_000_000,
+  });
+  await userEvent.click(view.getByRole("button", { name: LEAVE }));
+  expect(calls("local_model_cancel")).toHaveLength(1);
+  await act(async () =>
+    starting.reject({ said: "The download was stopped.", detail: null }),
+  );
+  await view.findByRole("heading", { name: "Connect your AI" });
+  expect(view.queryByText("The download was stopped.")).toBeNull();
+});
+
+test("a model that is being started, not downloaded, does not offer to stop a download", async () => {
+  const { view, installing, downloading, held } =
+    await beginLocalModel("/tmp/no-download");
+  held.start = () => new Promise(() => {});
+  await act(async () => installing.resolve());
+  await act(async () => downloading.resolve());
+  await emitProgress({
+    step: "model",
+    ok: true,
+    running: true,
+    detail: "Starting the model. Reading it from disk can take up to a minute.",
+  });
+  expect(view.queryByRole("button", { name: LEAVE })).toBeNull();
+  expect(view.getByRole("button", { name: "Change the AI" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});
+
+test("a download that could not be told to stop says so, and can be asked again", async () => {
+  const { view, installing, progress, held } =
+    await beginLocalModel("/tmp/leave-refused");
+  held.cancel = async () => {
+    throw { said: "ArkAgent could not stop the download.", detail: null };
+  };
+  await act(async () => installing.resolve());
+  await progress(1_000_000_000);
+  await userEvent.click(view.getByRole("button", { name: LEAVE }));
+  expect(
+    await view.findByText("ArkAgent could not stop the download."),
+  ).toBeTruthy();
+  expect(view.getByRole("button", { name: LEAVE })).toHaveProperty(
+    "disabled",
+    false,
+  );
+});
 
 test("the AI is chosen first, and installing and starting then run by themselves", async () => {
   setupRootConfiguration("/tmp/ai-before-install", async () =>
@@ -1155,6 +1377,241 @@ test("leftover database recovery requires confirmation and keeps setup ready to 
   await userEvent.click(view.getByRole("button", { name: "Try again" }));
   await view.findByRole("button", { name: "Ask" });
   expect(installationCalls()).toHaveLength(1);
+});
+
+const LEFT_BEHIND = {
+  said: "An earlier set-up on this computer was closed before it finished, and what it left is in the way. ArkAgent can clear it and go on.",
+  detail: "Error: openbot already exists on hypervisor",
+  leftover_machine: "found",
+};
+
+test("what an unfinished set-up left is cleared only after a yes, with a copy, and set-up goes on by itself", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  const repaired = deferred<{ copy: string | null }>();
+  let installs = 0;
+  let tries = 0;
+  invokeHandler = async (command, args) => {
+    if (command === "prepare_installation" && ++installs === 1)
+      throw LEFT_BEHIND;
+    if (command === "repair_leftover_machine") return repaired.promise;
+    if (command === "delete_machine_copy") {
+      if (++tries === 1) throw { said: "The copy is in use." };
+      return null;
+    }
+    return previous(command, args);
+  };
+  const view = await enterCompatibleEndpoint(
+    "https://model.example/v1",
+    "synthetic-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  const repairs = () =>
+    invokeCalls.filter((call) => call.command === "repair_leftover_machine");
+  await userEvent.click(await view.findByRole("button", { name: "Repair" }));
+  // It may be somebody's work, and the page says so before anything happens.
+  expect(view.getByText(/chats and digital employees/)).toBeTruthy();
+  expect(view.getByText(/keeps a copy/)).toBeTruthy();
+  expect(repairs()).toHaveLength(0);
+  await userEvent.click(
+    view.getByRole("button", { name: "Leave it as it is" }),
+  );
+  expect(repairs()).toHaveLength(0);
+  await userEvent.click(view.getByRole("button", { name: "Repair" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Keep a copy and clear it" }),
+  );
+  expect(repairs()).toEqual([
+    {
+      command: "repair_leftover_machine",
+      args: { confirmed: true, withoutCopy: false },
+    },
+  ]);
+  expect(view.getByRole("button", { name: "Clearing it…" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(installs).toBe(1);
+  await act(async () => repaired.resolve({ copy: "C:\\copies\\kept.tar" }));
+  await view.findByRole("button", { name: "Ask" });
+  expect(installs).toBe(2);
+  // Where it is, what is in it, and a way to be rid of it: asked once more, and only that file.
+  expect(view.getByText(/C:\\copies\\kept\.tar/)).toBeTruthy();
+  expect(
+    view.getByText(
+      /This copy is not protected and may hold your chats and sign-ins\./,
+    ),
+  ).toBeTruthy();
+  const deletions = () =>
+    invokeCalls.filter((call) => call.command === "delete_machine_copy");
+  await userEvent.click(view.getByRole("button", { name: "Delete this copy" }));
+  await userEvent.click(view.getByRole("button", { name: "Keep it" }));
+  expect(deletions()).toHaveLength(0);
+  await userEvent.click(view.getByRole("button", { name: "Delete this copy" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Delete it for good" }),
+  );
+  expect(await view.findByText(/copy is in use/)).toBeTruthy();
+  expect(view.getByText(/C:\\copies\\kept\.tar/)).toBeTruthy();
+  await userEvent.click(
+    view.getByRole("button", { name: "Delete it for good" }),
+  );
+  await waitFor(() =>
+    expect(view.queryByText(/C:\\copies\\kept\.tar/)).toBeNull(),
+  );
+  expect(deletions().map((call) => call.args)).toEqual([
+    { copy: "C:\\copies\\kept.tar" },
+    { copy: "C:\\copies\\kept.tar" },
+  ]);
+});
+
+test("a copy an earlier repair kept is still shown when ArkAgent is opened again", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) =>
+    command === "kept_machine_copy"
+      ? "C:\\copies\\older.tar"
+      : previous(command, args);
+  const view = await renderApp();
+  await enterInstallation(view);
+  expect(await view.findByText(/C:\\copies\\older\.tar/)).toBeTruthy();
+  expect(view.getByRole("button", { name: "Delete this copy" })).toBeTruthy();
+});
+
+test("where set-up has finished before, support comes first and the repair second", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "prepare_installation")
+      throw { ...LEFT_BEHIND, set_up_before: true };
+    return previous(command, args);
+  };
+  const view = await enterCompatibleEndpoint(
+    "https://model.example/v1",
+    "synthetic-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  const support = await view.findByRole("button", {
+    name: "Contact support first",
+  });
+  expect(support.className).toBe("");
+  expect(view.getByText(/has worked on this computer before/)).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
+  expect(
+    view.getByRole("button", { name: "Repair without support" }).className,
+  ).toBe("quiet");
+  await userEvent.click(support);
+  expect(view.getByText(/support@blackark\.uk/)).toBeTruthy();
+  // The repair is still there, with the same questions.
+  await userEvent.click(
+    view.getByRole("button", { name: "Repair without support" }),
+  );
+  expect(
+    view.getByRole("button", { name: "Keep a copy and clear it" }),
+  ).toBeTruthy();
+  expect(
+    invokeCalls.filter((call) => call.command === "repair_leftover_machine"),
+  ).toHaveLength(0);
+});
+
+test("without room for a copy nothing is deleted until the person says yes to that as well", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  let installs = 0;
+  const asked: unknown[] = [];
+  invokeHandler = async (command, args) => {
+    if (command === "prepare_installation" && ++installs === 1)
+      throw LEFT_BEHIND;
+    if (command === "repair_leftover_machine") {
+      asked.push(args);
+      if (asked.length === 1)
+        throw {
+          said: "There is not enough free disk space to keep a copy. Nothing was deleted.",
+          leftover_machine: "copy-failed",
+        };
+      return { copy: null };
+    }
+    return previous(command, args);
+  };
+  const view = await enterCompatibleEndpoint(
+    "https://model.example/v1",
+    "synthetic-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await userEvent.click(await view.findByRole("button", { name: "Repair" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Keep a copy and clear it" }),
+  );
+  expect(await view.findByText(/not enough free disk space/)).toBeTruthy();
+  expect(installs).toBe(1);
+  // Back at the start: one more yes, to something that now says it cannot be undone.
+  await userEvent.click(view.getByRole("button", { name: "Repair" }));
+  expect(view.getByText(/cannot be undone/)).toBeTruthy();
+  expect(asked).toHaveLength(1);
+  await userEvent.click(
+    view.getByRole("button", { name: "Delete it without a copy" }),
+  );
+  await view.findByRole("button", { name: "Ask" });
+  expect(asked).toEqual([
+    { confirmed: true, withoutCopy: false },
+    { confirmed: true, withoutCopy: true },
+  ]);
+  expect(view.queryByText(/A copy of/)).toBeNull();
+});
+
+test("a repair that is refused says why, and other failures offer none", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "prepare_installation") throw LEFT_BEHIND;
+    if (command === "repair_leftover_machine")
+      throw {
+        said: "The engine knows this machine after all, so there is nothing to clear. Try again. Nothing was deleted.",
+      };
+    return previous(command, args);
+  };
+  const view = await enterCompatibleEndpoint(
+    "https://model.example/v1",
+    "synthetic-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await userEvent.click(await view.findByRole("button", { name: "Repair" }));
+  await userEvent.click(
+    view.getByRole("button", { name: "Keep a copy and clear it" }),
+  );
+  expect(await view.findByText(/nothing to clear/)).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Repair" })).toBeNull();
+  expect(view.getByRole("button", { name: "Try again" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+});
+
+test("the window says that ArkAgent is closing while one step finishes", async () => {
+  useCompatibleEndpointSetup({});
+  const previous = invokeHandler;
+  const installing = deferred<null>();
+  invokeHandler = async (command, args) =>
+    command === "prepare_installation"
+      ? installing.promise
+      : previous(command, args);
+  const view = await enterCompatibleEndpoint(
+    "https://model.example/v1",
+    "synthetic-key",
+  );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
+  await act(async () => {
+    const payload = {
+      step: "quit",
+      ok: true,
+      running: true,
+      detail: "Finishing one step of the set-up first.",
+    };
+    for (const listener of progressListeners) listener({ payload });
+  });
+  expect(view.getByText("Closing ArkAgent")).toBeTruthy();
+  await act(async () => installing.resolve(null));
+  await view.findByRole("button", { name: "Ask" });
 });
 
 test("database recovery failure is shown without restarting services", async () => {

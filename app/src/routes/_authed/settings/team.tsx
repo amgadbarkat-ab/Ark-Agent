@@ -8,6 +8,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { FirstPasswordDialog } from "@/components/settings/first-password-dialog";
 import { OfficeNetworkSection } from "@/components/settings/office-network-section";
 import { MemberForm } from "@/components/settings/team-member-form";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,9 @@ function TeamPage() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [giving, setGiving] = useState<TeamMember | null>(null);
+  /** Who was just given a new first password. */
+  const [passwordSetFor, setPasswordSetFor] = useState<string | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const names = new Map((agents.data ?? []).map((a) => [a.id, a.name]));
 
@@ -98,13 +102,23 @@ function TeamPage() {
                     </ItemDescription>
                   </ItemContent>
                   {member.role === "subprofile" ? (
-                    <ItemActions>
+                    <ItemActions className="flex-wrap">
                       <Button
                         onClick={() => setEditing(member)}
                         size="sm"
                         variant="outline"
                       >
                         {t("Digital employees")}
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          setPasswordSetFor(null);
+                          setGiving(member);
+                        }}
+                        size="sm"
+                        variant="outline"
+                      >
+                        {t("Set a new first password")}
                       </Button>
                       <Button
                         onClick={() => setRemoving(member)}
@@ -120,6 +134,14 @@ function TeamPage() {
             ))}
           </PageRows>
         )}
+        {passwordSetFor ? (
+          <p className="mt-4 text-sm" role="status">
+            {tNow(
+              "The new first password for {name} is set. Give it to them yourself.",
+              { name: passwordSetFor },
+            )}
+          </p>
+        ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button onClick={() => setAdding(true)} size="sm">
             <IconUserPlus />
@@ -158,6 +180,15 @@ function TeamPage() {
           agents={agents.data ?? []}
           member={editing}
           onClose={() => setEditing(null)}
+        />
+      ) : null}
+      {giving ? (
+        <FirstPasswordDialog
+          member={giving}
+          onClose={(done) => {
+            if (done) setPasswordSetFor(giving.name);
+            setGiving(null);
+          }}
         />
       ) : null}
       <Dialog

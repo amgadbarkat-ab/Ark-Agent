@@ -425,6 +425,8 @@ run("one customer against another", () => {
   test("the account export holds the customer's own things and nobody else's, and no key", async () => {
     const answer = await target.call(target.a, "GET", "/api/account/export");
     expect(answer.status).toBe(200);
+    // The whole file, to its last part.
+    expect(JSON.parse(answer.text).conversations).toEqual([]);
     expect(answer.text).toContain("ALICESECRET");
     expect(answer.text).not.toContain("BOBSECRET");
     expect(answer.text).not.toContain(`sk-ALICESECRET`);

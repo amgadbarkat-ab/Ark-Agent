@@ -49,6 +49,8 @@ test("an export is stored under its name and its rows are found as written", asy
     {},
   );
   expect(listed.text).toContain("stock: pylon-stock.csv, 2 rows");
+  // Said with the list, where a model otherwise goes on to look for the file on its computer.
+  expect(listed.text).toContain("not in your workspace");
 
   const found = await callTool(
     { url: "builtin://business-files" },
@@ -74,6 +76,66 @@ test("an export is stored under its name and its rows are found as written", asy
   );
   expect(missing.isError).toBe(true);
   expect(missing.text).toContain("The files are: stock");
+});
+
+const find = (file: string, query: string) =>
+  callTool({ url: "builtin://business-files" }, "find_rows", { file, query });
+
+test("a data file is found by its name in any case, with its extension, or by the file it came from", async () => {
+  await database.delete(businessFiles);
+  await saveBusinessFile({
+    name: "opening-hours",
+    fileName: "Ωράριο 2027.csv",
+    bytes: bytes("day,open\nMonday,08:15\n"),
+    by: null,
+  });
+  for (const asked of [
+    "opening-hours",
+    "Opening-Hours",
+    "opening-hours.csv",
+    "OPENING-HOURS.XLSX",
+    "Opening Hours.csv",
+    "ωραριο 2027.csv",
+    "Ωράριο 2027",
+  ]) {
+    const found = await find(asked, "monday");
+    expect(found.isError).toBe(false);
+    expect(found.text).toContain("Monday,08:15");
+  }
+});
+
+test("a name is never shortened into another file's name", async () => {
+  await database.delete(businessFiles);
+  await saveBusinessFile({
+    name: "2027",
+    fileName: "2027.csv",
+    bytes: bytes("day,open\nMonday,08:15\n"),
+    by: null,
+  });
+  for (const asked of ["Πωλήσεις 2027.csv", "2027.old"])
+    expect((await find(asked, "monday")).isError).toBe(true);
+});
+
+test("a file name two data files share is not guessed", async () => {
+  await database.delete(businessFiles);
+  for (const name of ["north", "south"])
+    await saveBusinessFile({
+      name,
+      fileName: "export.csv",
+      bytes: bytes(`item,shelf\nLAMP,${name}-1\n`),
+      by: null,
+    });
+  const asked = await find("export.csv", "lamp");
+  expect(asked.isError).toBe(true);
+  expect(asked.text).toContain("The files are: north, south.");
+  expect(asked.text).not.toContain("-1");
+});
+
+test("an empty lookup is an answer, and the search stays in the file that was asked about", async () => {
+  const none = await find("north.csv", "chair");
+  expect(none.isError).toBe(false);
+  expect(none.text).toContain("Not found");
+  expect(none.text).toContain("Do not search elsewhere unless asked");
 });
 
 test("a bad name or an empty file is refused, and a new upload replaces the old", async () => {

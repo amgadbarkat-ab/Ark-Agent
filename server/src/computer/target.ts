@@ -61,6 +61,15 @@ const INTERNAL_HOSTNAMES = new Set([
   "::1",
 ]);
 
+/**
+ * One of those names, or any name under `localhost`: RFC 6761 gives the whole of `.localhost` to the
+ * computer itself, and browsers and Bun (from 1.4.1) go there without asking a resolver. So the name
+ * decides, whatever a look-up answers.
+ */
+function isInternalHostname(hostname: string): boolean {
+  return INTERNAL_HOSTNAMES.has(hostname) || hostname.endsWith(".localhost");
+}
+
 export type TargetVerdict =
   | { allowed: true; url: string }
   | { allowed: false; reason: string };
@@ -211,7 +220,7 @@ export function isInternalAddress(address: string): boolean {
   const host = canonicalHostname(
     address.includes(":") ? `[${address.toLowerCase()}]` : address,
   );
-  if (isNeverAllowedHostname(host) || INTERNAL_HOSTNAMES.has(host)) return true;
+  if (isNeverAllowedHostname(host) || isInternalHostname(host)) return true;
   if (isPrivateIpv4(host) || isPrivateIpv6(host)) return true;
 
   // Multicast and reserved space, which no public service lives in.
@@ -308,7 +317,7 @@ export function checkNavigationTarget(
   }
 
   if (
-    INTERNAL_HOSTNAMES.has(hostname) ||
+    isInternalHostname(hostname) ||
     isPrivateIpv4(hostname) ||
     isPrivateIpv6(hostname)
   ) {

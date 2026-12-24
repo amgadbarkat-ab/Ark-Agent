@@ -418,3 +418,31 @@ test("tells the model which tools were left out of this turn", () => {
     ),
   ).not.toContain("not offered on this turn");
 });
+
+describe("what is left on this run, as the server tells it", () => {
+  const note = "[Note from ArkAgent] Phone balance: €12.40";
+  const said = [
+    { id: "standing", role: "system", content: "You are Ada." },
+    { id: "m1", role: "user", content: "Hello" },
+    { id: "m2", role: "assistant", content: "Hi" },
+    { id: "m3", role: "user", content: "Call them" },
+  ];
+
+  for (const provider of ["openai", "anthropic", "google"]) {
+    test(`comes last and never in the system prompt (${provider})`, () => {
+      const without = toLangChainMessages(input(said), provider);
+      const sent = toLangChainMessages(
+        {
+          ...input(said),
+          forwardedProps: { openbotRunLimits: note },
+        } as RunAgentInput,
+        provider,
+      );
+      expect(sent.slice(0, -1).map((message) => message.content)).toEqual(
+        without.slice(0, -1).map((message) => message.content),
+      );
+      expect(sent.at(-1)?.content).toBe(`Call them\n\n${note}`);
+      expect(sent.at(-1)?.getType()).toBe("human");
+    });
+  }
+});

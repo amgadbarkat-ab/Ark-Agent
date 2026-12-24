@@ -13,6 +13,8 @@
  * not sure who to ask" into "your message went nowhere".
  */
 
+import type { WordsOf } from "../models/personal-text";
+
 export type RoutingCandidate = {
   id: string;
   name: string;
@@ -186,13 +188,15 @@ function onlyCoworkerReaching(
 
 export function createIntentRouter(deps: {
   /** Runs the prompt and returns the model's raw text. May reject; the router absorbs it. */
-  complete: (prompt: string) => Promise<string>;
+  complete: (prompt: string, who: WordsOf) => Promise<string>;
 }) {
   return {
     async route(
       text: string,
       candidates: readonly RoutingCandidate[],
       defaultId: string,
+      /** Whose message it is, so it is read by the AI they chose. */
+      actorId?: string,
     ): Promise<RoutingDecision> {
       const byId = new Map(candidates.map((c) => [c.id, c]));
       const fallback = (
@@ -248,7 +252,11 @@ export function createIntentRouter(deps: {
 
       let raw: string;
       try {
-        raw = await this._complete(text, candidates);
+        // For the digital employee it goes to when nothing is sure: nobody has been chosen yet.
+        raw = await this._complete(text, candidates, {
+          ...(actorId ? { actorId } : {}),
+          agentId: defaultId,
+        });
       } catch {
         return fallback(
           "sent to your default while the router was unreachable",
@@ -319,8 +327,9 @@ export function createIntentRouter(deps: {
     async _complete(
       text: string,
       candidates: readonly RoutingCandidate[],
+      who: WordsOf,
     ): Promise<string> {
-      return deps.complete(routingPrompt(text, candidates));
+      return deps.complete(routingPrompt(text, candidates), who);
     },
   };
 }

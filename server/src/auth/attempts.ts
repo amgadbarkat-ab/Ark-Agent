@@ -100,6 +100,12 @@ export function createAttemptLimiter(
     succeed(key: string) {
       failures.delete(key);
     },
+
+    /** Nothing counted and nothing locked: the person proved who they are another way. */
+    clear(key: string) {
+      failures.delete(key);
+      lockedUntil.delete(key);
+    },
   };
 }
 

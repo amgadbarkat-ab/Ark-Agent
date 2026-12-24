@@ -15,6 +15,7 @@ import { businessFiles } from "../db/schema";
 import { answer } from "./business-http";
 import type { McpCallResult, McpTool } from "./mcp";
 import {
+  fold,
   matchingRows,
   PriceListRefusedError,
   priceRowsFrom,
@@ -110,6 +111,25 @@ export async function removeBusinessFile(name: string): Promise<void> {
   await database.delete(businessFiles).where(eq(businessFiles.name, name));
 }
 
+const DATA_FILE_ENDING = /\.(csv|xlsx?|txt)$/i;
+
+/**
+ * The stored name of the file somebody asked for, or null when there is none or more than one fits.
+ *
+ * The list says `kb: kb.csv`, so a model asks for "kb.csv" as often as for "kb". Its own name wins,
+ * in any case and with or without its ending; then the name of the file it was uploaded from.
+ */
+function fileAskedFor(files: BusinessFileView[], asked: string): string | null {
+  const wanted = asked.toLowerCase().replace(DATA_FILE_ENDING, "");
+  const byName = files.find(
+    (file) => file.name === wanted.replace(/[\s_]+/g, "-"),
+  );
+  if (byName) return byName.name;
+  const plain = (name: string) => fold(name.replace(DATA_FILE_ENDING, ""));
+  const from = files.filter((file) => plain(file.fileName) === plain(asked));
+  return from.length === 1 && from[0] ? from[0].name : null;
+}
+
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_data_files",
@@ -155,29 +175,31 @@ export async function callTool(
     }
     return answer(
       outsideText(
-        files
-          .map(
+        [
+          "Read these with find_rows, by the name before the colon. They are not in your workspace.",
+          ...files.map(
             (file) =>
               `${file.name}: ${file.fileName}, ${file.rows} rows, uploaded ${file.uploadedAt.slice(0, 10)}. Columns: ${cutAtCodeUnits(file.header, 300)}`,
-          )
-          .join("\n"),
+          ),
+        ].join("\n"),
       ),
     );
   }
   if (toolName !== "find_rows") {
     return answer(`There is no data-file tool called ${toolName}.`, true);
   }
-  const name =
-    typeof args.file === "string" ? args.file.trim().toLowerCase() : "";
+  const asked =
+    typeof args.file === "string" ? cutAtCodeUnits(args.file.trim(), 200) : "";
   const query = typeof args.query === "string" ? args.query.trim() : "";
   if (!query || query.length > 200) {
     return answer("Say what to look for, in up to 200 characters.", true);
   }
-  if (!database || !files.some((file) => file.name === name)) {
+  const name = fileAskedFor(files, asked);
+  if (!database || !name) {
     return answer(
       files.length === 0
         ? "No data files are uploaded yet."
-        : `There is no data file called “${name}”. The files are: ${files.map((file) => file.name).join(", ")}.`,
+        : `There is no data file called “${asked}”. The files are: ${files.map((file) => file.name).join(", ")}. Use one of these names, or say that the file is not there.`,
       true,
     );
   }
@@ -189,7 +211,7 @@ export async function callTool(
   const found = matchingRows(row.rows, query);
   if (found.length === 0) {
     return answer(
-      `Nothing in ${name} (${row.fileName}) matches “${query}”. Try other words or the code.`,
+      `Not found: nothing in ${name} (${row.fileName}) matches “${query}”. That is an answer: say so. Do not search elsewhere unless asked. Try once more here only if the file may write it differently (another language, a code).`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);

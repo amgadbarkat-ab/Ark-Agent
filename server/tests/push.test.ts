@@ -135,7 +135,12 @@ function memoryStore() {
   const store: PushStore = {
     async save(userId: string, input: PushSubscriptionInput) {
       const at = rows.findIndex((row) => row.endpoint === input.endpoint);
-      const row = { id: `id-${rows.length}`, userId, ...input };
+      const row = {
+        id: `id-${rows.length}`,
+        userId,
+        showDetails: false,
+        ...input,
+      };
       if (at === -1) rows.push(row);
       else rows[at] = row;
     },
@@ -157,6 +162,17 @@ function memoryStore() {
     },
     async count(userId) {
       return rows.filter((row) => row.userId === userId).length;
+    },
+    async showsDetails(userId, endpoint) {
+      return rows.some(
+        (row) =>
+          row.userId === userId && row.endpoint === endpoint && row.showDetails,
+      );
+    },
+    async setShowDetails(userId, endpoint, sessionId) {
+      for (const row of rows)
+        if (row.userId === userId && row.endpoint === endpoint)
+          row.showDetails = sessionId === `session-of-${userId}`;
     },
   };
   return { store, rows, removed };
@@ -314,6 +330,8 @@ describe("the routes", () => {
     const as = context.req.header("x-as");
     if (!as) return context.json({ error: "Sign in" }, 401);
     context.set("actor", { id: as, email: `${as}@example.com`, role: "user" });
+    if (!context.req.header("x-no-session"))
+      context.set("sessionId", `session-of-${as}`);
     await next();
   };
   function build(clock = { now: 1_000_000 }) {
@@ -340,11 +358,13 @@ describe("the routes", () => {
       method: string,
       path: string,
       body?: unknown,
+      headers: Record<string, string> = {},
     ) =>
       app.request(`/api/push${path}`, {
         method,
         headers: {
           "content-type": "application/json",
+          ...headers,
           ...(as ? { "x-as": as } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -422,6 +442,50 @@ describe("the routes", () => {
       endpoint: device("a").endpoint,
     });
     expect(rows).toHaveLength(0);
+  });
+
+  test("a device shows no details until its owner says so there, and nobody else can say it", async () => {
+    const { call } = build();
+    await call("ann", "PUT", "/subscription", subscription("a"));
+    const endpoint = device("a").endpoint;
+    const read = async (as: string) =>
+      (await call(as, "POST", "/subscription/details", { endpoint })).json();
+    expect(await read("ann")).toEqual({ showDetails: false });
+    // The same answer for somebody else's device as for one nobody has.
+    const attempt = await call("bob", "PATCH", "/subscription/details", {
+      endpoint,
+      showDetails: true,
+    });
+    expect(attempt.status).toBe(200);
+    expect(await attempt.json()).toEqual({ showDetails: false });
+    expect(await read("ann")).toEqual({ showDetails: false });
+    await call("ann", "PATCH", "/subscription/details", {
+      endpoint,
+      showDetails: true,
+    });
+    expect(await read("ann")).toEqual({ showDetails: true });
+    expect(await read("bob")).toEqual({ showDetails: false });
+    // Off again; and never on without a session of the person's for it to end with.
+    const change = (showDetails: boolean, headers = {}) =>
+      call(
+        "ann",
+        "PATCH",
+        "/subscription/details",
+        { endpoint, showDetails },
+        headers,
+      );
+    await change(false);
+    expect(await read("ann")).toEqual({ showDetails: false });
+    expect((await change(true, { "x-no-session": "1" })).status).toBe(409);
+    expect(await read("ann")).toEqual({ showDetails: false });
+    expect((await change(false, { "x-no-session": "1" })).status).toBe(200);
+    for (const body of [{ endpoint }, { endpoint, showDetails: "yes" }, {}])
+      expect(
+        (await call("ann", "PATCH", "/subscription/details", body)).status,
+      ).toBe(400);
+    expect(
+      (await call(null, "POST", "/subscription/details", { endpoint })).status,
+    ).toBe(401);
   });
 
   test("a test notification goes to the person's own devices, and not twice in a row", async () => {

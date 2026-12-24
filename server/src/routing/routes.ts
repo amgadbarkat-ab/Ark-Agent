@@ -246,7 +246,12 @@ export function createRoutingRoutes(
       })),
     );
 
-    const decision = await router.route(text, candidates, preferred.id);
+    const decision = await router.route(
+      text,
+      candidates,
+      preferred.id,
+      actor?.id,
+    );
 
     await record(
       actorId(actor),

@@ -170,11 +170,16 @@ export class Ctx {
 
   /** lib.php ark_address_key: the caller's address as a keyed hash, never the address itself. */
   async addressKey(): Promise<string> {
-    const key =
+    return `ip:${await hmacHex(this.limitKey(), addressNet(this.ip))}`;
+  }
+
+  /** lib.php ark_limit_key: the key that what a limit counts by is hashed with. */
+  limitKey(): string {
+    return (
       this.text("buy_link_secret") ||
       this.text("relay_secret") ||
-      this.text("admin_password_hash");
-    return `ip:${await hmacHex(key, addressNet(this.ip))}`;
+      this.text("admin_password_hash")
+    );
   }
 }
 

@@ -126,6 +126,8 @@ export const EL_MESSAGES: Record<string, string> = {
   "Free models are shared and small. They often ignore a digital employee's role and instructions, or cannot use tools such as asking a colleague. For a demo or real work, choose a paid model.":
     "Τα δωρεάν μοντέλα είναι κοινόχρηστα και μικρά. Συχνά αγνοούν τον ρόλο και τις οδηγίες ενός ψηφιακού υπαλλήλου ή δεν μπορούν να χρησιμοποιήσουν εργαλεία, όπως την ερώτηση σε συνάδελφο. Για παρουσίαση ή πραγματική δουλειά, επιλέξτε επί πληρωμή μοντέλο.",
   "Could not save the model": "Δεν ήταν δυνατή η αποθήκευση του μοντέλου",
+  "You changed the address. Enter the key to test it.":
+    "Αλλάξατε τη διεύθυνση. Εισαγάγετε το κλειδί για να την ελέγξετε.",
   "Could not test that connection.":
     "Δεν ήταν δυνατός ο έλεγχος αυτής της σύνδεσης.",
   "Onboarding could not be saved":

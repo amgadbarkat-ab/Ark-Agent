@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   CONVERSATION_GUIDANCE,
   LANGUAGE_GUIDANCE,
+  OFFICE_GUIDANCE,
   PROVENANCE_GUIDANCE,
   SELF_DESCRIPTION_GUIDANCE,
 } from "../../shared/bot-prompt";
@@ -252,7 +253,7 @@ describe("registered Copilot agents", () => {
       // it. That Bot needs it most: nothing it says was read anywhere.
       // Who it is and how to talk, then where answers come from: a built-in employee is told what a
       // Bot at an endpoint hears in its standing role.
-      prompt: `Be helpful.\n\n${SELF_DESCRIPTION_GUIDANCE}\n\n${CONVERSATION_GUIDANCE}\n\n${LANGUAGE_GUIDANCE}\n\n${PROVENANCE_GUIDANCE}`,
+      prompt: `Be helpful.\n\n${SELF_DESCRIPTION_GUIDANCE}\n\n${CONVERSATION_GUIDANCE}\n\n${LANGUAGE_GUIDANCE}\n\n${PROVENANCE_GUIDANCE}\n\n${OFFICE_GUIDANCE}`,
       apiKey: "openai-secret",
     });
   });
@@ -581,6 +582,7 @@ describe("standing agent roles", () => {
         // travel in it or the Bot never hears it. Referenced rather than restated, so the assertion
         // stays exact without pinning the wording twice.
         PROVENANCE_GUIDANCE,
+        OFFICE_GUIDANCE,
       ].join("\n\n"),
     });
   });
@@ -853,6 +855,7 @@ describe("standing agent roles", () => {
         CONVERSATION_GUIDANCE,
         LANGUAGE_GUIDANCE,
         PROVENANCE_GUIDANCE,
+        OFFICE_GUIDANCE,
       ].join("\n\n"),
     );
   });
@@ -1250,7 +1253,7 @@ describe("a person's standing instructions", () => {
       // Byte for byte what a deployment had before any of this existed, which is what most people
       // on most days get.
       expect(prompt).toBe(
-        `Be helpful.\n\n${SELF_DESCRIPTION_GUIDANCE}\n\n${CONVERSATION_GUIDANCE}\n\n${LANGUAGE_GUIDANCE}\n\n${PROVENANCE_GUIDANCE}`,
+        `Be helpful.\n\n${SELF_DESCRIPTION_GUIDANCE}\n\n${CONVERSATION_GUIDANCE}\n\n${LANGUAGE_GUIDANCE}\n\n${PROVENANCE_GUIDANCE}\n\n${OFFICE_GUIDANCE}`,
       );
     },
   );

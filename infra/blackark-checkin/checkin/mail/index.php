@@ -5,7 +5,7 @@
  * blackark.uk's own emails (a trial's code, a phone balance running low) have always left from here,
  * with one.com's mail(). They still do: the Worker says to whom and what, and this sends it exactly as
  * before (lib.php, ark_send_mail): the same sender, the same look, one recipient. The sender, headers
- * and HTML cannot be given.
+ * and HTML cannot be given; `code` true says it carries a code, and adds that one header.
  *
  * Signed with `mail_secret` (config.php, and MAIL_SECRET on the Worker), which opens nothing else:
  * X-Ark-Time, X-Ark-Nonce (taken once) and X-Ark-Signature, the hex HMAC-SHA256 of
@@ -69,5 +69,5 @@ $take->execute([$nonce, time()]);
 if ($take->rowCount() === 0) {
     mail_answer(409, 'Already taken.');
 }
-ark_send_mail($to, $subject, $body, $language, $name);
+ark_send_mail($to, $subject, $body, $language, $name, ($mail['code'] ?? false) === true);
 mail_answer(200, '');

@@ -330,8 +330,19 @@ export const EL_COMPONENTS: Record<string, string> = {
   "Agent name": "Όνομα ψηφιακού υπαλλήλου",
   "Message list preview": "Προεπισκόπηση λίστας μηνυμάτων",
   "Plan next week": "Σχεδιασμός επόμενης εβδομάδας",
-  "Ark can tell you on this device when a routine finishes or needs you, even when Ark is closed. A notification says that something happened, never what it was.":
-    "Η Ark μπορεί να σας ειδοποιεί σε αυτή τη συσκευή όταν μια ρουτίνα ολοκληρώνεται ή σας χρειάζεται, ακόμη κι όταν είναι κλειστή. Η ειδοποίηση λέει ότι κάτι συνέβη, ποτέ τι ήταν.",
+  "Ark can tell you on this device when a routine finishes, or when a digital employee waits for your answer, even when Ark is closed. A notification says that something happened, not what it was, unless you choose otherwise below.":
+    "Η Ark μπορεί να σας ειδοποιεί σε αυτή τη συσκευή όταν ολοκληρώνεται μια ρουτίνα ή όταν ένας ψηφιακός υπάλληλος περιμένει την απάντησή σας, ακόμη κι όταν είναι κλειστή. Η ειδοποίηση λέει ότι κάτι συνέβη, όχι τι ήταν, εκτός αν επιλέξετε διαφορετικά πιο κάτω.",
+  "Show what is asked, and answer from the notification":
+    "Εμφάνιση του αιτήματος και απάντηση από την ειδοποίηση",
+  "On. A notification shows what a digital employee asks for. Where your browser has buttons, you can decline there, and approve a few simple requests. The rest open in Ark. Signing out switches this off.":
+    "Ενεργό. Η ειδοποίηση δείχνει τι ζητά ένας ψηφιακός υπάλληλος. Όπου ο περιηγητής σας έχει κουμπιά, μπορείτε να απορρίψετε από εκεί και να εγκρίνετε λίγα απλά αιτήματα. Τα υπόλοιπα ανοίγουν στο Ark. Με την αποσύνδεση απενεργοποιείται.",
+  "Off. A notification says only that a request waits for you, and opens it in Ark.":
+    "Ανενεργό. Η ειδοποίηση λέει μόνο ότι ένα αίτημα σας περιμένει και το ανοίγει στο Ark.",
+  "Anyone who can see or hold this device may read and answer what it shows, on some phones even while it is locked.":
+    "Όποιος βλέπει ή κρατά αυτή τη συσκευή μπορεί να διαβάσει και να απαντήσει ό,τι δείχνει, σε ορισμένα κινητά ακόμη κι όταν είναι κλειδωμένη.",
+  "The request you opened": "Το αίτημα που ανοίξατε",
+  "The request you opened could not be shown. It may have been deleted.":
+    "Το αίτημα που ανοίξατε δεν μπόρεσε να εμφανιστεί. Ίσως έχει διαγραφεί.",
   Notifications: "Ειδοποιήσεις",
   "Could not load notification settings.":
     "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων ειδοποιήσεων.",

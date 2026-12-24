@@ -1,13 +1,25 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { RunAgentInput } from "@ag-ui/client";
 import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
-import { decodeModelOverride } from "../../shared/model-header";
+import { decodeModelOverride, MODEL_HEADER } from "../../shared/model-header";
 import { createAgentFetch } from "../src/agents/endpoint";
+import { createAgentProfileStore } from "../src/agents/profile-store";
+import { createRuntimeAgentLoader } from "../src/agents/runtime-agents";
+import { resolveRuntimeAgents, withPersonalModels } from "../src/copilot";
 import { createDatabase } from "../src/db/client";
-import { agents, botModelChoices, users } from "../src/db/schema";
+import {
+  agents,
+  botModelChoices,
+  modelConnections,
+  users,
+} from "../src/db/schema";
 import { createModelConnectionStore } from "../src/models/connections";
-import { createModelHeaderForActor } from "../src/models/for-actor";
+import {
+  createModelForActor,
+  createModelHeaderForActor,
+} from "../src/models/for-actor";
 import { modelConnectionRoutes } from "../src/models/routes";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -126,6 +138,84 @@ describe("what a managed Bot is told", () => {
       expect(
         Buffer.from(header as string, "base64url").toString(),
       ).not.toContain("analyst-key");
+    }
+  });
+});
+
+describe("a hired employee", () => {
+  test("is untouched by an AI it does not use, and says so when it is its own", async () => {
+    const asked: string[] = [];
+    const engine = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (request) => {
+        asked.push(
+          decodeModelOverride(request.headers.get(MODEL_HEADER))?.model ?? "",
+        );
+        const { runId, threadId } = (await request.json()) as RunAgentInput;
+        return new Response(
+          ["RUN_STARTED", "RUN_FINISHED"]
+            .map(
+              (type) =>
+                `data: ${JSON.stringify({ type, runId, threadId })}\n\n`,
+            )
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+    try {
+      const ann = await person();
+      const actor = { id: ann, role: "user" as const };
+      const endpoint = new URL(`http://127.0.0.1:${engine.port}/ag-ui`);
+      const profiles = createAgentProfileStore(database, endpoint);
+      const hire = async (name: string) => {
+        const made = await profiles.create(actor, {
+          name,
+          title: "Teammate",
+          roleDescription: `${name} works.`,
+          visibility: "private",
+        });
+        bots.push(made.id);
+        return made.id;
+      };
+      const [ana, ben] = [await hire("Ana"), await hire("Ben")];
+      // The default is of a provider that is gone; Ana has an AI of her own.
+      await database.insert(modelConnections).values({
+        userId: ann,
+        providerId: "retired-provider",
+        label: "Old one",
+        baseUrl: "https://example.com/v1",
+        model: "gone",
+        isDefault: true,
+      });
+      const own = await connection(ann, "hers", "hers-model");
+      await store.setChoice(ann, ana, own.id);
+
+      const load = createRuntimeAgentLoader(
+        database,
+        undefined,
+        { endpoint, token: "agent-token" },
+        createModelHeaderForActor(store, KEY),
+      );
+      const built = await resolveRuntimeAgents(
+        () => load(actor),
+        withPersonalModels(
+          { provider: "openai", defaultModel: "unused" },
+          await createModelForActor(store, (url, init) => fetch(url, init))(
+            ann,
+          ),
+        ),
+        async () => null,
+      );
+      await built[ana]?.clone().runAgent();
+      expect(asked).toEqual(["hers-model"]);
+      await expect(built[ben]?.clone().runAgent()).rejects.toThrow(
+        /Old one.*no longer available/s,
+      );
+      expect(asked).toHaveLength(1);
+    } finally {
+      await engine.stop(true);
     }
   });
 });

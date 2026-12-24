@@ -47,18 +47,6 @@ const FREE_MAIL = [
     'hey.com', 'duck.com', 'mailbox.org', 'posteo.de', 'skynet.be', 'telenet.be', 'cyta.com.cy',
 ];
 
-/** The address as the one-trial rule compares it: without a +tag, and without dots for Gmail. */
-function trial_email_key(string $email): string
-{
-    [$local, $domain] = explode('@', $email, 2);
-    $local = explode('+', $local, 2)[0];
-    if ($domain === 'gmail.com' || $domain === 'googlemail.com') {
-        $local = str_replace('.', '', $local);
-        $domain = 'gmail.com';
-    }
-    return $local . '@' . $domain;
-}
-
 function trial_answer(int $status, array $body = []): void
 {
     http_response_code($status);
@@ -124,7 +112,7 @@ $email = strtolower(trim((string) ($body['email'] ?? '')));
 if (strlen($email) > 200 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     trial_answer(400, ['error' => 'Write a valid email address.', 'code' => 'email']);
 }
-$emailKey = trial_email_key($email);
+$emailKey = ark_email_key($email);
 $domain = substr($emailKey, strrpos($emailKey, '@') + 1);
 $company = in_array($domain, FREE_MAIL, true) ? null : $domain;
 if (ark_selfserve_secret() === null) {
@@ -194,7 +182,7 @@ if ($action === 'start') {
         . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n"
         . "Your ArkAgent free trial code is: $code\n\n"
         . "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
-    ark_send_mail($email, $greek ? 'Ο κωδικός δοκιμής ArkAgent' : 'Your ArkAgent trial code', $text, $greek ? 'el' : 'en', 'trial-' . $install);
+    ark_send_mail($email, $greek ? 'Ο κωδικός δοκιμής ArkAgent' : 'Your ArkAgent trial code', $text, $greek ? 'el' : 'en', 'trial-' . $install, true);
     trial_answer(202, ['sent' => true]);
 }
 

@@ -1,6 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
-import { type DeviceState, readDevice } from "@/lib/push/device";
+import {
+  currentSubscription,
+  type DeviceState,
+  readDevice,
+  signedOutHere,
+} from "@/lib/push/device";
 
 /**
  * What the server says about notifications, and what this browser says about itself.
@@ -29,6 +34,7 @@ export const pushKeys = {
   all: ["push"] as const,
   status: () => [...pushKeys.all, "status"] as const,
   device: () => [...pushKeys.all, "device"] as const,
+  details: () => [...pushKeys.all, "details"] as const,
 };
 
 export function pushStatusQueryOptions() {
@@ -48,5 +54,25 @@ export function pushDeviceQueryOptions() {
   return queryOptions({
     queryKey: pushKeys.device(),
     queryFn: (): Promise<DeviceState> => readDevice(),
+  });
+}
+
+/**
+ * Whether a notification to this browser may say what a digital employee asks for. The server's
+ * answer about this browser's own subscription; false where it holds none. A POST because the
+ * subscription's address is a credential, and an address in a URL ends up in logs.
+ */
+export function pushDetailsQueryOptions() {
+  return queryOptions({
+    queryKey: pushKeys.details(),
+    queryFn: async (): Promise<boolean> => {
+      const subscription = await currentSubscription();
+      if (!subscription || (await signedOutHere())) return false;
+      return client<boolean>("/api/push/subscription/details", "showDetails", {
+        method: "POST",
+        body: { endpoint: subscription.endpoint },
+        fallback: "Could not load notification settings",
+      });
+    },
   });
 }

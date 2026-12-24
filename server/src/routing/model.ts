@@ -1,4 +1,36 @@
 import type { RuntimeModel } from "../copilot";
+import {
+  askPersonalModel,
+  type PersonalModel,
+  type WordsOf,
+} from "../models/personal-text";
+
+/** How long the router and tool selection wait for an answer: a person is waiting behind both. */
+const ANSWER_WITHIN_MS = 10_000;
+
+/**
+ * The same question, asked of the AI the person chose, when they chose one.
+ *
+ * The prompt carries what the person wrote. Throws like the call below it, which both callers read as
+ * "could not say".
+ */
+export function withPersonalCompleter(
+  deployment: (prompt: string, signal?: AbortSignal) => Promise<string>,
+  personal: PersonalModel,
+  timeoutMs = ANSWER_WITHIN_MS,
+): (prompt: string, who?: WordsOf, signal?: AbortSignal) => Promise<string> {
+  return (prompt, who = {}, signal) =>
+    askPersonalModel({
+      personal,
+      who,
+      deployment: (limit) => deployment(prompt, limit),
+      text: prompt,
+      // Reasoning comes out of this budget too; the answer itself is one small object.
+      maxOutputTokens: 1024,
+      timeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+}
 
 /**
  * The one model call the router makes, kept apart from the routing logic so that logic stays a pure
@@ -52,8 +84,8 @@ export function createModelCompleter(deps: {
           messages: [{ role: "user", content: prompt }],
         }),
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(10_000)])
-          : AbortSignal.timeout(10_000),
+          ? AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)])
+          : AbortSignal.timeout(ANSWER_WITHIN_MS),
       },
     );
     if (!response.ok)

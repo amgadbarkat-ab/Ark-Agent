@@ -1,6 +1,10 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    # pgvector/pgvector:pg17, for amd64 and arm64, by its digest (22 Dec 2026): every customer gets the
+    # database this release was tested with, whatever the tag points at later. ci.yml names the same one.
+    # It is built on Debian 13; the tag was on Debian 12 until 8 Dec 2026, so an install can have either.
+    # `database-check` below is what makes changing it safe.
+    image: pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # Off the network the Bots are on, because a Bot's computer is on it and a Bot has a shell.
     #
     # With no `networks:` anywhere, Compose puts every service on one network with DNS by service
@@ -10,8 +14,8 @@ services:
     # says it plainly: isolation is the container's job, a shell can reach whatever the container
     # can reach.
     #
-    # `migrate` is the only service that reaches this by name, so the two of them are all that
-    # belongs here. Everything else that needs the database is outside this file: the API server
+    # `hub`, `migrate` and `database-check` are the only services that reach this by name, so they are
+    # all that belongs here. Everything else that needs the database is outside this file: the API server
     # runs on the host in local development and connects through the published port below.
     environment:
       POSTGRES_DB: openbot
@@ -45,6 +49,27 @@ services:
     networks:
       - data
 
+  # Puts the database's text indexes right when its image has moved to a system that sorts text by
+  # another version of the rules, and does nothing otherwise (server/src/db/text-index-check.ts says
+  # why). Before the hub and the migrations, which both write through those indexes. It runs to
+  # completion at every start and always succeeds, so it never keeps anybody out: what it could not do
+  # is in its log. The image is the one the migrations run in, for its `pull_policy` see there.
+  database-check:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: ${SERVER_IMAGE:-openbot-server:latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-build}
+    command: ["bun", "scripts/check-text-indexes.ts"]
+    environment:
+      DATABASE_URL: postgres://openbot:${POSTGRES_PASSWORD:-openbot}@postgres:5432/openbot
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - data
+
   # Ark Hub: where conversations are kept and a run is streamed to the window.
   #
   # Started by the desktop app, which gives it the two secrets below and a port of its own. A
@@ -73,6 +98,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      database-check:
+        condition: service_completed_successfully
     # Off the network the Bots are on, like the database it keeps its conversations in.
     networks:
       - data
@@ -99,6 +126,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      database-check:
+        condition: service_completed_successfully
     restart: "no"
     networks:
       - data

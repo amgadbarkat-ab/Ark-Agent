@@ -33,6 +33,10 @@ const text = (value: unknown, label: string): string => {
   return value;
 };
 
+/** What the person was shown as the memory's wording. A request from before v0.1.79 has none. */
+const oldWording = (payload: Record<string, unknown>): [was?: string] =>
+  payload.was === undefined ? [] : [text(payload.was, "The old wording")];
+
 function routinePatchFrom(value: unknown): RoutinePatch {
   const source = (typeof value === "object" && value ? value : {}) as Record<
     string,
@@ -83,6 +87,7 @@ export function approvalExecutors(dependencies: {
         text(payload.memoryId, "The memory"),
         text(payload.content, "The new wording"),
         "approved",
+        ...oldWording(payload),
       );
       return "The memory was changed.";
     },
@@ -92,6 +97,7 @@ export function approvalExecutors(dependencies: {
       await memories.remove(
         approval.ownerUserId,
         text(payload.memoryId, "The memory"),
+        ...oldWording(payload),
       );
       return "The memory was deleted.";
     },

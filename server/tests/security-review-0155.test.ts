@@ -199,6 +199,12 @@ describe("the audit trail of team and office changes (F6)", () => {
     expect(
       teamAuditEvent("PUT", "/api/team/members/u-2/agents")?.eventType,
     ).toBe("team.member_agents_changed");
+    expect(teamAuditEvent("PUT", "/api/team/members/u-2/password")).toEqual({
+      eventType: "team.member_password_set",
+      targetType: "person",
+      targetId: "u-2",
+    });
+    expect(teamAuditEvent("DELETE", "/api/team/members/u-2/agents")).toBeNull();
     expect(teamAuditEvent("POST", "/api/team/me/password")?.eventType).toBe(
       "team.password_changed",
     );

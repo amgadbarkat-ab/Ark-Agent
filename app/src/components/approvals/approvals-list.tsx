@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +19,11 @@ import {
 import { decideApprovalMutationOptions } from "@/lib/approvals/mutations";
 import {
   type ApprovalRecord,
+  approvalQueryOptions,
   approvalsQueryOptions,
 } from "@/lib/approvals/queries";
 import { type MessageKey, sentenceNow, useT } from "@/lib/i18n";
+import { closeRequestNotifications } from "@/lib/push/device";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
 import { withoutOutsideNote } from "../../../../shared/outside-text";
@@ -50,15 +52,36 @@ function kindWords(kind: string): MessageKey {
  * waiting for you" while a card waits in a chat (desk #69). Each says who asked and what will
  * happen, with the exact arguments where there are some. Nothing runs until Approve is pressed, and
  * a request nobody answers lapses on its own, so an unread list never does anything.
+ *
+ * `opened` is the request a notification was about: it is shown first, on its own, whatever became
+ * of it, so a person who tapped a notification is never left looking for it.
  */
-export function ApprovalsList() {
+export function ApprovalsList({ opened }: { opened?: string } = {}) {
   const t = useT();
   const [showAll, setShowAll] = useState(false);
   const approvals = useQuery(
     approvalsQueryOptions(showAll ? "all" : "pending"),
   );
   const decide = useMutation(decideApprovalMutationOptions(queryClient));
-  const rows = approvals.data?.approvals ?? [];
+  const one = useQuery(approvalQueryOptions(opened ?? null));
+  const all = approvals.data?.approvals ?? [];
+  const rows = one.data ? all.filter((row) => row.id !== one.data?.id) : all;
+
+  // Notifications here about requests that were answered or lapsed while this device was away. Only
+  // from the whole list: one that was cut short does not say what is no longer waiting.
+  const page = approvals.data;
+  const asOf = approvals.dataUpdatedAt;
+  useEffect(() => {
+    if (!page) return;
+    const waiting = page.approvals.filter((row) => row.status === "pending");
+    if (waiting.length < page.pending) return;
+    void closeRequestNotifications({
+      waiting: new Set(waiting.map((row) => row.id)),
+      asOf,
+    });
+  }, [page, asOf]);
+  // With the opened one waiting above, an empty list under it is not "nothing is waiting".
+  const nothing = rows.length === 0 && one.data?.status !== "pending";
 
   return (
     <PageSection>
@@ -68,11 +91,29 @@ export function ApprovalsList() {
         </p>
       ) : null}
 
+      {opened && one.error ? (
+        <p className="mb-4 text-muted-foreground text-sm" role="status">
+          {t(
+            "The request you opened could not be shown. It may have been deleted.",
+          )}
+        </p>
+      ) : one.data ? (
+        <section aria-label={t("The request you opened")} className="mb-4">
+          <ApprovalItem
+            deciding={decide.isPending}
+            onDecide={(decision) =>
+              one.data && decide.mutate({ id: one.data.id, decision })
+            }
+            row={one.data}
+          />
+        </section>
+      ) : null}
+
       {approvals.isPending ? null : approvals.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {t("Your requests could not be loaded.")}
         </p>
-      ) : rows.length === 0 ? (
+      ) : nothing ? (
         <Empty className="h-[180px] border border-dashed">
           <EmptyHeader>
             <EmptyTitle className="text-muted-foreground">
@@ -85,7 +126,7 @@ export function ApprovalsList() {
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
-      ) : (
+      ) : rows.length === 0 ? null : (
         <ul aria-label={t("Requests")} className="flex flex-col gap-2">
           {rows.map((row) => (
             <li key={row.id}>
@@ -166,7 +207,7 @@ export function ApprovalItem({
               ? ` · ${relativeTime(row.decidedAt)}`
               : ""}
           {row.result && row.status !== "pending"
-            ? ` · ${withoutOutsideNote(row.result)}`
+            ? ` · ${sentenceNow(withoutOutsideNote(row.result))}`
             : ""}
           {linkToConversation && row.channelId ? (
             <>

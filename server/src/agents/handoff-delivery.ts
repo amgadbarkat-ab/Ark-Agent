@@ -15,6 +15,7 @@ import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
 import type { Observable } from "rxjs";
 import type { HandoffDelivery } from "./handoff-runner";
 import { textOf } from "./message-text";
+import type { RunDeadlines } from "./run-limits";
 
 /** Whatever runs an agent against a thread and records what it did. */
 export type ThreadRunner = {
@@ -145,6 +146,8 @@ export function createHandoffDelivery(options: {
    * conversation it was asked in locked against them for as long as the process lives.
    */
   deadlineMs?: number;
+  /** Told when this run will be given up on, so the colleague can be told too. It enforces nothing. */
+  deadlines?: Pick<RunDeadlines, "start">;
 }): HandoffDelivery {
   const {
     agentFor,
@@ -156,6 +159,7 @@ export function createHandoffDelivery(options: {
     setBusy,
     newRunId,
     deadlineMs = DEFAULT_DELIVERY_DEADLINE_MS,
+    deadlines,
   } = options;
 
   return {
@@ -339,6 +343,7 @@ export function createHandoffDelivery(options: {
         const heartbeat = setInterval(() => {
           void lock.renew({ threadId: where.threadId, runId }).catch(() => {});
         }, LOCK_RENEW_EVERY_MS);
+        const forgetDeadline = deadlines?.start(runId, deadlineMs);
 
         try {
           await settled(
@@ -396,6 +401,8 @@ export function createHandoffDelivery(options: {
                   ? "and never reached its model"
                   : `after ${seen.count} events, the last ${seen.last}`
               }`,
+            // The hop may be tried again, so the run given up on has to be over.
+            () => agent.abortRun(),
           );
           /*
            * Only once the run is on record, and only when it said something: a conversation lifted to
@@ -415,6 +422,7 @@ export function createHandoffDelivery(options: {
           }
         } finally {
           clearInterval(heartbeat);
+          forgetDeadline?.();
           /*
            * Given back whatever happened. Left held, the conversation is unusable by anybody until the
            * lock expires: the person cannot ask a follow-up and the next hop is refused, which turns
@@ -563,6 +571,8 @@ function settled(
   deadlineMs: number,
   /** Written when the deadline passes, so it can say how far the run had got by then. */
   timedOut: () => string,
+  /** Ends the run itself when the deadline passes: letting go of its events does not. */
+  stop: () => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let failure: Error | undefined;
@@ -587,6 +597,11 @@ function settled(
     };
     const timer = setTimeout(() => {
       finish(() => reject(new Error(timedOut())));
+      try {
+        stop();
+      } catch {
+        // Given up on either way; an agent that cannot be stopped is not a second failure to report.
+      }
     }, deadlineMs);
     subscription = events.subscribe({
       next: (event) => {

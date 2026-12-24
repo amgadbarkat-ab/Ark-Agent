@@ -2,9 +2,9 @@
 //!
 //! OpenAI and Anthropic are connected with an API key. Neither offers a chat-subscription sign-in
 //! here: Anthropic does not allow a product to use plan credentials, and OpenAI allows it in a paid
-//! app only through its approved programme (docs/ark/04-llm-providers.md). Google and xAI use named
-//! endpoint presets with API keys, or their own sign-in; their official addresses are supplied by
-//! the frontend.
+//! app only through its approved programme (docs/ark/04-llm-providers.md). Google, xAI and
+//! NVIDIA use named endpoint presets with API keys, and the first two their own sign-in as well; their
+//! official addresses are supplied by the frontend.
 //!
 //! The row that asks for a URL is the last one, and it is the only one that asks. Keeping it there
 //! keeps a base URL off the main path.
@@ -140,6 +140,21 @@ pub fn catalogue() -> Vec<Provider> {
             unavailable: None,
         },
         Provider {
+            id: "nvidia".into(),
+            name: "NVIDIA".into(),
+            summary: "Open models hosted by NVIDIA, with your own key.".into(),
+            logins: vec![Login::Endpoint],
+            mark: None,
+            // The same sentence Settings, Models shows beside it.
+            caution: Some(Caution {
+                says: "Check the limits and terms on your NVIDIA account before using it with \
+                       customer data."
+                    .into(),
+                reads_more_at: "https://build.nvidia.com/".into(),
+            }),
+            unavailable: None,
+        },
+        Provider {
             id: "openai-compatible".into(),
             name: "Any OpenAI-compatible endpoint".into(),
             summary: "Azure, Bedrock, Mistral, DeepSeek, Ollama, vLLM or your own.".into(),
@@ -184,7 +199,7 @@ mod tests {
 
     /// Named providers stay ahead of the custom endpoint escape hatch.
     #[test]
-    fn the_free_ways_first_then_four_named_providers_and_one_custom_endpoint() {
+    fn the_free_ways_first_then_five_named_providers_and_one_custom_endpoint() {
         let rows = catalogue();
         let ids: Vec<&str> = rows.iter().map(|provider| provider.id.as_str()).collect();
         assert_eq!(
@@ -196,6 +211,7 @@ mod tests {
                 "anthropic",
                 "google",
                 "xai",
+                "nvidia",
                 "openai-compatible"
             ]
         );
@@ -218,6 +234,17 @@ mod tests {
         for other in rows.iter().filter(|p| p.id != "ark-server") {
             assert_eq!(other.unavailable, None, "{}", other.id);
         }
+    }
+
+    /// NVIDIA is reached with the person's own key, and says what to look at before customer data goes there.
+    #[test]
+    fn nvidia_takes_a_key_and_points_at_its_terms() {
+        let nvidia = catalogue().into_iter().find(|p| p.id == "nvidia").unwrap();
+        assert_eq!(nvidia.name, "NVIDIA");
+        assert_eq!(nvidia.logins, vec![Login::Endpoint]);
+        let caution = nvidia.caution.expect("nvidia carries no caution");
+        assert!(caution.says.contains("customer data"));
+        assert_eq!(caution.reads_more_at, "https://build.nvidia.com/");
     }
 
     /// Every row is readable without recognising a logo.

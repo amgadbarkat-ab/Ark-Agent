@@ -145,11 +145,19 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
   );
   const offered = fitted.tools ?? [];
   let stopBeating = () => {};
+  /*
+   * Stop arrives as the end of this connection: OpenBot's server lets go of the request, and nothing
+   * else is said. The model call ends with it, so nobody pays for an answer nobody will read.
+   */
+  const stop = new AbortController();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const utf8 = new TextEncoder();
-      const send = (event: BaseEvent) =>
+      const send = (event: BaseEvent) => {
+        // Nobody is reading any more, and a stream that was let go of cannot be written to.
+        if (stop.signal.aborted) return;
         controller.enqueue(utf8.encode(encoder.encodeSSE(event)));
+      };
 
       send({
         type: "RUN_STARTED",
@@ -184,12 +192,15 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
             toolsLeftOut: leftOut,
           }),
         );
-        const completion = await openai.chat.completions.create({
-          model: MODEL,
-          messages,
-          tools: toProviderTools(offered),
-          stream: true,
-        });
+        const completion = await openai.chat.completions.create(
+          {
+            model: MODEL,
+            messages,
+            tools: toProviderTools(offered),
+            stream: true,
+          },
+          { signal: stop.signal },
+        );
 
         const messageId = `msg_${input.runId}`;
         let textOpen = false;
@@ -288,10 +299,11 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
         } as BaseEvent);
       } finally {
         stopBeating();
-        controller.close();
+        if (!stop.signal.aborted) controller.close();
       }
     },
     cancel() {
+      stop.abort();
       stopBeating();
     },
   });

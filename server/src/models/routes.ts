@@ -13,6 +13,8 @@ import type { AppVariables } from "../auth/guards";
 import { isInternalAddress } from "../computer/target";
 import { createLimiter } from "../rate-limit";
 import {
+  KeyNeededAgainError,
+  type ModelConnection,
   type ModelConnectionStore,
   TooManyConnectionsError,
 } from "./connections";
@@ -432,12 +434,20 @@ export function modelConnectionRoutes(options: {
         );
       }
     }
-    const updated = await store.update(userId, current.id, {
-      ...(patch.label !== undefined ? { label: patch.label } : {}),
-      ...(patch.model !== undefined ? { model: patch.model } : {}),
-      ...(baseUrl !== undefined ? { baseUrl } : {}),
-      ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey || null } : {}),
-    });
+    let updated: ModelConnection | null;
+    try {
+      updated = await store.update(userId, current.id, {
+        ...(patch.label !== undefined ? { label: patch.label } : {}),
+        ...(patch.model !== undefined ? { model: patch.model } : {}),
+        ...(baseUrl !== undefined ? { baseUrl } : {}),
+        ...(patch.apiKey !== undefined ? { apiKey: patch.apiKey || null } : {}),
+      });
+    } catch (error) {
+      if (error instanceof KeyNeededAgainError) {
+        return context.json({ error: error.message }, 400);
+      }
+      throw error;
+    }
     if (!updated) return context.json({ error: "No such connection." }, 404);
     await record({
       eventType: "model.connection_changed",

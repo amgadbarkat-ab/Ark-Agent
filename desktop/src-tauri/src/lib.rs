@@ -20,6 +20,7 @@ pub mod llama_runtime;
 pub mod local_model;
 pub mod local_server;
 pub mod local_setup;
+pub mod machine_repair;
 pub mod own_browser;
 pub mod preparation;
 pub mod problem;

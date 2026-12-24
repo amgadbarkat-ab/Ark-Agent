@@ -1,3 +1,4 @@
+import { withoutCodeMail } from "../../../shared/code-mail";
 import { cutAtCodeUnits } from "../channels/text";
 import { brokerSentence, flagOf } from "./broker";
 import { type ListedTool, MAX_RESULT_CHARS, type McpCallResult } from "./mcp";
@@ -1404,7 +1405,7 @@ const NOTHING = new Set(["", "null", "{}"]);
  * CAN THROW, and is called from outside the vendor's `try` for that reason. See {@link callTool}.
  */
 function resultOf(data: ComposioResult["data"] | undefined): McpCallResult {
-  const text: string | undefined = JSON.stringify(data ?? null, null, 2);
+  let text: string | undefined = JSON.stringify(data ?? null, null, 2);
   /*
    * `JSON.stringify` ANSWERS `undefined` RATHER THAN THROWING for a value with no JSON form — a
    * function, a symbol — and this field is the vendor's while the type saying it is a record is
@@ -1418,6 +1419,9 @@ function resultOf(data: ComposioResult["data"] | undefined): McpCallResult {
       "its data has no JSON form at all, so there is nothing to show",
     );
   }
+  // BlackArk's emails with a code for the person are left out, whichever mail app answered.
+  const allowed = withoutCodeMail(data);
+  if (allowed !== data) text = JSON.stringify(allowed ?? null, null, 2);
   if (NOTHING.has(text)) {
     return {
       text: "The action returned nothing.",

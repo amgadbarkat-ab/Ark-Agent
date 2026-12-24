@@ -33,6 +33,8 @@ export type SelectableSkill = {
   summary: string;
   /** What the skill says it needs, as `<serverId>/<toolName>` refs. A declaration, not a grant. */
   tools: readonly string[];
+  /** The skill's own text, for a run whose person picked it. Choosing never reads it. */
+  instructions?: string;
 };
 
 /** A granted tool, as much of it as narrowing needs. */

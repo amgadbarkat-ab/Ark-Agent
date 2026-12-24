@@ -14,6 +14,7 @@ import {
   channels,
 } from "../db/schema";
 import { type MemoryStore, memoryGuidance } from "../memories/store";
+import { UnusableConnectionError } from "../models/for-actor";
 import { agentAuthHeaders, authFromConfiguration } from "./auth-header";
 import { RELAY_DOWN_MESSAGE } from "./container-relay";
 import type { AgentActor } from "./profile-types";
@@ -59,6 +60,8 @@ export function createRuntimeAgentLoader(
   summaries?: {
     forRun(userId: string, agentIds: string[]): Promise<Map<string, string>>;
   },
+  /** The model header with a grant naming one run, so a stopped run is refused a model as well. */
+  modelHeaderForRun?: (header: string, runId: string) => string,
 ) {
   return async (actor: AgentActor): Promise<RegisteredAgent[]> => {
     const [active, tombstones] = await Promise.all([
@@ -148,12 +151,30 @@ export function createRuntimeAgentLoader(
         if (ours) {
           // Asked per bot, because a person can point each one at a different connection, and
           // only for a bot this deployment runs.
-          const header = await modelHeaderForActor?.(actor.id, agent.id);
+          let header: string | undefined;
+          try {
+            header = await modelHeaderForActor?.(actor.id, agent.id);
+          } catch (error) {
+            if (!(error instanceof UnusableConnectionError)) throw error;
+            // This one cannot run, and says why. The others on the roster can.
+            registered.set(agent.id, {
+              id: agent.id,
+              name: agent.name,
+              type: "unavailable",
+              reason: error.message,
+            });
+            continue;
+          }
           agent.headers = {
             ...agent.headers,
             "x-openbot-agent-token": managedAgent.token,
             ...(header ? { [MODEL_HEADER]: header } : {}),
           };
+          if (header && modelHeaderForRun) {
+            agent.headersForRun = (runId) => ({
+              [MODEL_HEADER]: modelHeaderForRun(header, runId),
+            });
+          }
         }
       }
       registered.set(agent.id, agent);

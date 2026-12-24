@@ -9,7 +9,8 @@ import {
   channels,
   intelligenceChannelMappings,
 } from "../db/schema";
-import { closeWaitingApprovals } from "./close";
+import { type ClosedApproval, closeWaitingApprovals } from "./close";
+import { approvableFromNotification, seenMark } from "./notify";
 
 /**
  * What a digital employee wants done that waits for a person: one place, the person's "Needs you".
@@ -104,6 +105,22 @@ export class ApprovalNotPendingError extends Error {
   }
 }
 
+/** Answered from a notification that no longer says what is asked. */
+export class ApprovalChangedError extends Error {
+  constructor() {
+    super("This request has changed since you were shown it. Open it again.");
+    this.name = "ApprovalChangedError";
+  }
+}
+
+/** Approved from a notification that could not show all of it. */
+export class ApprovalNeedsAppError extends Error {
+  constructor() {
+    super("Open this request in Requests to approve it.");
+    this.name = "ApprovalNeedsAppError";
+  }
+}
+
 /** The ask itself is not acceptable. Its message is written for the digital employee that made it. */
 export class ApprovalRefusedError extends Error {
   constructor(message: string) {
@@ -155,6 +172,11 @@ export type ApprovalStore = {
     ownerUserId: string,
     id: string,
     decision: "approve" | "reject",
+    /**
+     * For an answer given on a notification: the mark of what it showed (`seenMark`). Decided only
+     * while the request is still exactly that, and approved only where a notification may.
+     */
+    notification?: { seen: string },
   ): Promise<ApprovalRecord>;
 };
 
@@ -172,6 +194,13 @@ export function createApprovalStore(
     afterDecision?: Record<string, ApprovalAfterDecision>;
     auditStore?: AuditStore;
     now?: () => Date;
+    /**
+     * A new request now waits, or one no longer does: decided, run out of time, or closed because
+     * what it was about is gone. For telling the person's devices: started and
+     * never waited for, so nothing that happens there holds up or changes the request itself.
+     */
+    onRequested?: (record: ApprovalRecord) => void | Promise<void>;
+    onDecided?: (closed: ClosedApproval) => void | Promise<void>;
   },
 ): ApprovalStore {
   const { executors, auditStore } = options;
@@ -195,6 +224,23 @@ export function createApprovalStore(
     }
   };
   const now = options.now ?? (() => new Date());
+
+  const tell = <T extends { id: string }>(
+    hook: ((record: T) => void | Promise<void>) | undefined,
+    record: T,
+  ) => {
+    if (!hook) return;
+    void (async () => hook(record))().catch((error) => {
+      // The kind of failure and which request, never its words.
+      console.warn(
+        JSON.stringify({
+          type: "approval-notification-failed",
+          approval: record.id,
+          error: error instanceof Error ? error.name : "unknown",
+        }),
+      );
+    });
+  };
 
   const audit = async (
     eventType:
@@ -229,8 +275,8 @@ export function createApprovalStore(
     });
   };
 
-  const select = () =>
-    database
+  const select = (from: Pick<Database, "select"> = database) =>
+    from
       .select({
         id: approvals.id,
         ownerUserId: approvals.ownerUserId,
@@ -271,8 +317,8 @@ export function createApprovalStore(
   const readOne = (id: string) => select().where(eq(approvals.id, id));
 
   /** Lapses whatever has waited too long, so a list never shows a request nobody can still act on. */
-  const lapse = (ownerUserId: string) =>
-    database
+  const lapse = async (ownerUserId: string) => {
+    const lapsed = await database
       .update(approvals)
       .set({ status: "expired", decidedAt: now() })
       .where(
@@ -281,7 +327,11 @@ export function createApprovalStore(
           eq(approvals.status, "pending"),
           lt(approvals.expiresAt, now()),
         ),
-      );
+      )
+      .returning({ id: approvals.id });
+    for (const { id } of lapsed)
+      tell(options.onDecided, { id, ownerUserId, status: "expired" });
+  };
 
   /** Whether the conversation, the digital employee that asks or the one it is about has been deleted. */
   const deletedMeanwhile = async (input: {
@@ -386,6 +436,7 @@ export function createApprovalStore(
       if (!row) throw new ApprovalNotFoundError();
       const record = asRecord(row);
       await audit("approval.requested", record);
+      tell(options.onRequested, record);
       return record;
     },
 
@@ -437,7 +488,7 @@ export function createApprovalStore(
       return row?.count ?? 0;
     },
 
-    async decide(ownerUserId, id, decision) {
+    async decide(ownerUserId, id, decision, notification) {
       await lapse(ownerUserId);
       // Asked in the moment something was being deleted, or left from before a delete closed them.
       const [waiting] = await readOne(id);
@@ -446,30 +497,48 @@ export function createApprovalStore(
         waiting.status === "pending" &&
         (await deletedMeanwhile(waiting))
       ) {
-        await database.transaction((transaction) =>
+        const closed = await database.transaction((transaction) =>
           closeWaitingApprovals(
             transaction,
             eq(approvals.id, id),
             "What it was about was deleted.",
           ),
         );
+        for (const one of closed) tell(options.onDecided, one);
       }
       // Claimed before anything runs: the condition is the lock, and exactly one caller gets a row back.
-      const claimed = await database
-        .update(approvals)
-        .set({
-          status: decision === "approve" ? "approved" : "rejected",
-          decidedAt: now(),
-          decidedBy: ownerUserId,
-        })
-        .where(
-          and(
-            eq(approvals.id, id),
-            eq(approvals.ownerUserId, ownerUserId),
-            eq(approvals.status, "pending"),
-          ),
-        )
-        .returning({ id: approvals.id });
+      const theirsAndWaiting = and(
+        eq(approvals.id, id),
+        eq(approvals.ownerUserId, ownerUserId),
+        eq(approvals.status, "pending"),
+      );
+      const claim = (on: Pick<Database, "update">) =>
+        on
+          .update(approvals)
+          .set({
+            status: decision === "approve" ? "approved" : "rejected",
+            decidedAt: now(),
+            decidedBy: ownerUserId,
+          })
+          .where(theirsAndWaiting)
+          .returning({ id: approvals.id });
+      const claimed = notification
+        ? await database.transaction(async (transaction) => {
+            // Held while it is compared, so what is claimed is what was compared.
+            const [row] = await select(transaction)
+              .where(theirsAndWaiting)
+              .for("update");
+            if (!row) return [];
+            const shown = asRecord(row);
+            if (seenMark(shown) !== notification.seen) {
+              throw new ApprovalChangedError();
+            }
+            if (decision === "approve" && !approvableFromNotification(shown)) {
+              throw new ApprovalNeedsAppError();
+            }
+            return claim(transaction);
+          })
+        : await claim(database);
       if (claimed.length === 0) {
         // Somebody else's id and a missing one read the same, so ids cannot be probed.
         const [existing] = await readOne(id);
@@ -481,10 +550,12 @@ export function createApprovalStore(
       const [row] = await readOne(id);
       if (!row) throw new ApprovalNotFoundError();
       const record = asRecord(row);
+      const where = notification ? { from: "notification" } : {};
 
       if (decision === "reject") {
-        await audit("approval.rejected", record, ownerUserId);
+        await audit("approval.rejected", record, ownerUserId, where);
         await settle(record, null);
+        tell(options.onDecided, record);
         return record;
       }
 
@@ -493,7 +564,7 @@ export function createApprovalStore(
        * when what they approved then fails — and in that order, so a reader sees the yes before the
        * row that records what the yes did.
        */
-      await audit("approval.approved", record, ownerUserId);
+      await audit("approval.approved", record, ownerUserId, where);
       const executor = executors[record.kind];
       let text: string | null = null;
       try {
@@ -518,6 +589,7 @@ export function createApprovalStore(
       const [after] = await readOne(id);
       const final = after ? asRecord(after) : record;
       await settle(final, text);
+      tell(options.onDecided, final);
       return final;
     },
   };

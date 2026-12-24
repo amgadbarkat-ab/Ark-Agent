@@ -23,6 +23,10 @@ const subscriptionBody = z.strictObject({
 });
 
 const removalBody = z.strictObject({ endpoint: z.string().max(2048) });
+const detailsBody = z.strictObject({
+  endpoint: z.string().max(2048),
+  showDetails: z.boolean(),
+});
 
 /**
  * A person's own devices for notifications.
@@ -78,6 +82,56 @@ export function pushRoutes(options: {
       auth: parsed.data.keys.auth,
     });
     return context.json({ ok: true });
+  });
+
+  /*
+   * What this device shows about a request. The endpoint is a credential, so it is asked for in a
+   * body and never in an address, where a log would keep it. Both answer the same for a device that
+   * is somebody else's as for one nobody has.
+   */
+  app.post("/subscription/details", async (context) => {
+    const parsed = removalBody.safeParse(
+      await context.req.json().catch(() => undefined),
+    );
+    if (!parsed.success) {
+      return context.json({ error: "Say which device." }, 400);
+    }
+    return context.json({
+      showDetails: await store.showsDetails(
+        context.var.actor.id,
+        parsed.data.endpoint,
+      ),
+    });
+  });
+
+  app.patch("/subscription/details", async (context) => {
+    const parsed = detailsBody.safeParse(
+      await context.req.json().catch(() => undefined),
+    );
+    if (!parsed.success) {
+      return context.json(
+        { error: "Say which device, and whether it shows details." },
+        400,
+      );
+    }
+    const { endpoint, showDetails } = parsed.data;
+    // Tied to this session, so it ends with it. A deployment whose sign-in keeps no session here
+    // has nothing to tie it to, and a choice that never ended is what this is there to prevent.
+    const sessionId = context.var.sessionId ?? null;
+    if (showDetails && sessionId === null) {
+      return context.json(
+        { error: "Details cannot be shown with this way of signing in." },
+        409,
+      );
+    }
+    await store.setShowDetails(
+      context.var.actor.id,
+      endpoint,
+      showDetails ? sessionId : null,
+    );
+    return context.json({
+      showDetails: await store.showsDetails(context.var.actor.id, endpoint),
+    });
   });
 
   app.delete("/subscription", async (context) => {

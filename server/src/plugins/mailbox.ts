@@ -25,6 +25,12 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import { z } from "zod";
+import {
+  CODE_MAIL_HEADER,
+  CODE_MAIL_REFUSAL,
+  CODE_MAIL_SPARE,
+  isCodeMail,
+} from "../../../shared/code-mail";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   bodyFrom,
@@ -152,6 +158,8 @@ export type Envelope = {
   date: string;
   unread: boolean;
   preview: string;
+  /** BlackArk's own email with a code for the person. */
+  codeMail?: boolean;
 };
 
 export type ReadMessage = {
@@ -162,6 +170,8 @@ export type ReadMessage = {
   date: string;
   text: string;
   attachments: string[];
+  /** BlackArk's own email with a code for the person. */
+  codeMail?: boolean;
 };
 
 export type Outgoing = {
@@ -258,7 +268,12 @@ export const imapSmtpClient: MailClientFactory = (settings) => {
     const out: Envelope[] = [];
     for await (const message of imap.fetch(
       uids.join(","),
-      { uid: true, envelope: true, flags: true },
+      {
+        uid: true,
+        envelope: true,
+        flags: true,
+        headers: [CODE_MAIL_HEADER],
+      },
       { uid: true },
     )) {
       out.push({
@@ -270,6 +285,10 @@ export const imapSmtpClient: MailClientFactory = (settings) => {
           : "",
         unread: !message.flags?.has("\\Seen"),
         preview: "",
+        codeMail: isCodeMail({
+          // The one header asked for: its line, or nothing.
+          header: message.headers?.toString().split(":")[1],
+        }),
       });
     }
     void folder;
@@ -333,6 +352,11 @@ export const imapSmtpClient: MailClientFactory = (settings) => {
           to: addressText(parsed.to),
           cc: addressText(parsed.cc),
           subject: parsed.subject ?? "",
+          codeMail: isCodeMail({
+            header: String(
+              parsed.headers.get(CODE_MAIL_HEADER.toLowerCase()) ?? "",
+            ),
+          }),
           date: parsed.date ? parsed.date.toISOString() : "",
           text:
             parsed.text?.trim() ||
@@ -560,6 +584,10 @@ function answer(text: string, isError = false): McpCallResult {
   };
 }
 
+/** The page of a listing, without BlackArk's emails that carry a code for the person. */
+const page = (found: Envelope[]) =>
+  found.filter((one) => !one.codeMail && !isCodeMail(one)).slice(0, PAGE_SIZE);
+
 function summary(envelopes: Envelope[], folder: string): string {
   if (envelopes.length === 0) return `No messages in ${folder}.`;
   return envelopes
@@ -640,7 +668,10 @@ export async function callTool(
       }
       case "list_messages":
         return answer(
-          summary(await client.list(folderArg, PAGE_SIZE), folderArg),
+          summary(
+            page(await client.list(folderArg, PAGE_SIZE + CODE_MAIL_SPARE)),
+            folderArg,
+          ),
         );
       case "search_messages": {
         const query = typeof args.query === "string" ? args.query.trim() : "";
@@ -651,7 +682,16 @@ export async function callTool(
           );
         }
         return answer(
-          summary(await client.search(folderArg, query, PAGE_SIZE), folderArg),
+          summary(
+            page(
+              await client.search(
+                folderArg,
+                query,
+                PAGE_SIZE + CODE_MAIL_SPARE,
+              ),
+            ),
+            folderArg,
+          ),
         );
       }
       case "read_message": {
@@ -665,6 +705,8 @@ export async function callTool(
         const message = await client.read(folderArg, uid);
         if (!message)
           return answer(`There is no message ${uid} in ${folderArg}.`, true);
+        if (message.codeMail || isCodeMail(message))
+          return answer(CODE_MAIL_REFUSAL, true);
         return answer(
           [
             `From: ${message.from}`,

@@ -19,6 +19,9 @@
  *    trial file for the desktop; the administrator signs in, and the trial activates the install
  *    with no Activate screen.
  *
+ * 5. A FORGOTTEN PASSWORD (v0.1.80): locked out after wrong passwords, the administrator resets it with
+ *    the code from the email, and signs in. BlackArk's mail service is a stand-in on this computer.
+ *
  * Every screen change is checked for the error page ("Something went wrong", "Too many redirects"),
  * and each step must arrive within a time limit, so a loop or a dead button fails here instead of on
  * a customer's computer.
@@ -172,6 +175,14 @@ async function startInstall(
     HOME: process.env.HOME ?? "",
     DATABASE_URL: databaseUrl.toString(),
   };
+  // What a start runs first (docker-compose.yml, `database-check`). It may never stop one.
+  const check = Bun.spawnSync(
+    ["bun", "--no-env-file", "scripts/check-text-indexes.ts"],
+    { cwd: SERVER_DIR, env: plain },
+  );
+  if (check.exitCode !== 0) {
+    throw new Error(`The database check failed: ${check.stderr.toString()}`);
+  }
   const migrate = Bun.spawnSync(
     ["bun", "--no-env-file", "scripts/migrate.ts"],
     { cwd: SERVER_DIR, env: plain },
@@ -582,6 +593,137 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await install.stop();
     }
   }, 180_000);
+  test("a forgotten password: sign out, reset it with the emailed code, sign in", async () => {
+    // blackark.uk's password/, as this computer: at first not there yet, as before its deploy.
+    const mails: Record<string, unknown>[] = [];
+    let deployed = false;
+    const blackark = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (!deployed) return new Response("Not Found", { status: 404 });
+        const body = (await request.json()) as Record<string, unknown>;
+        if (body.action === "check") return Response.json({ ready: true });
+        mails.push(body);
+        return Response.json({ sent: true }, { status: 202 });
+      },
+    });
+    const install = await startInstall({
+      env: {
+        ARK_PASSWORD_MAIL_URL: `http://127.0.0.1:${blackark.port}/checkin/password/`,
+      },
+    });
+    const made = await fetch(`${install.appUrl}/api/team/setup`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: install.appUrl,
+        "x-ark-setup-token": install.setupToken,
+      },
+      body: JSON.stringify(ADMIN),
+    });
+    expect(made.status).toBe(201);
+    const context = await browser.newContext();
+    // Signed in somewhere else as well: the reset must end that session too.
+    const elsewhere = await browser.newContext();
+    const page = await context.newPage();
+    const signIn = async (on: Page, password: string) => {
+      await on.getByLabel("Email").fill(ADMIN.email);
+      await on.getByLabel("Password", { exact: true }).fill(password);
+      await on.getByRole("button", { name: "Sign in", exact: true }).click();
+    };
+    try {
+      // ArkAgent's own window, as the desktop opens it.
+      await page.goto(`${install.appUrl}/#ark-setup=${install.setupToken}`);
+      await arriveAt(page, "Sign in to");
+      await signIn(page, ADMIN.password);
+      await acceptTerms(page);
+      await finishOnboarding(page);
+      await activate(page, install.licence);
+      await arriveHome(page);
+      const other = await elsewhere.newPage();
+      await other.goto(install.appUrl);
+      await arriveAt(other, "Sign in to");
+      await signIn(other, ADMIN.password);
+      await arriveHome(other);
+
+      // Signed out, then locked out by wrong passwords.
+      const out = await page.evaluate(
+        async () =>
+          (
+            await fetch("/api/auth/sign-out", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: "{}",
+            })
+          ).status,
+      );
+      expect(out).toBe(200);
+      await page.goto(install.appUrl);
+      await arriveAt(page, "Sign in to");
+      for (let i = 0; i < 6; i++) {
+        await signIn(page, `not-the-password-${i}`);
+        await page
+          .getByText(
+            i < 5
+              ? "That email and password do not match."
+              : "Too many wrong passwords. Try again in 15 minutes.",
+          )
+          .waitFor({ timeout: STEP_MS });
+        // The sentence is cleared when the next try starts, so each wait is for its own answer.
+      }
+
+      // BlackArk's side is not there yet: said, and nothing breaks.
+      await page.getByRole("button", { name: "Reset password" }).click();
+      await page.getByRole("button", { name: "Send the code" }).click();
+      await page
+        .getByText("Codes cannot be sent by email right now.")
+        .waitFor({ timeout: STEP_MS });
+      deployed = true;
+      await page.getByRole("button", { name: "Send the code" }).click();
+      const field = page.getByLabel("Code from the email");
+      await field.waitFor({ timeout: STEP_MS });
+      await expectSoon(async () => mails.length, 1);
+      const mail = mails[0] as Record<string, unknown>;
+      expect(mail).toMatchObject({
+        action: "send",
+        customerId: "first-run-test",
+        email: ADMIN.email,
+        proof: { kind: "code" },
+      });
+      const next = "first-run-password-2";
+      await field.fill(String(mail.code));
+      await page
+        .getByLabel("Your new password (at least 10 characters)")
+        .fill(next);
+      await page.getByLabel("The password again").fill(next);
+      await page.getByRole("button", { name: "Set the new password" }).click();
+      await arriveAt(page, "Your new password is set. Sign in with it.");
+      // The lock is lifted, and the new password is the one that works.
+      await signIn(page, next);
+      await arriveHome(page);
+
+      await other.goto(install.appUrl);
+      await arriveAt(other, "Sign in to");
+      const log = await Bun.file(install.serverLog).text();
+      expect(log).not.toContain(String(mail.code));
+      expect(log).not.toContain(next);
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(install.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await elsewhere.close();
+      await install.stop();
+      await blackark.stop(true);
+    }
+  }, 180_000);
+
   /*
    * Amgad, 8 Dec 2026, closed for good: an install trusts only the keys built into the release. A
    * customer who puts their own key in `.env` (ARK_LICENSE_PUBLIC_KEY, ARK_TRIAL_PUBLIC_KEY,

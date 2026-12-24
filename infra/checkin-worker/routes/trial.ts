@@ -346,6 +346,7 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       text,
       greek ? "el" : "en",
       `trial-${install}`,
+      true,
     );
     return reply(202, { sent: true });
   }

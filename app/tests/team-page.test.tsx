@@ -113,6 +113,41 @@ test(
 );
 
 test(
+  "the administrator sets a new first password for a staff member, and only for staff",
+  async () => {
+    const calls = serve((call) =>
+      call.method === "PUT"
+        ? Response.json({})
+        : call.url.includes("/api/agents")
+          ? Response.json({ agents: AGENTS })
+          : Response.json({ members: MEMBERS }),
+    );
+    const user = userEvent.setup({ document });
+    const Page = TeamRoute.options.component as () => React.ReactNode;
+    const screen = render(inClient(<Page />));
+    await screen.findByText(/Nikos · nikos@example.test/);
+    // One button: Maria is the administrator.
+    await user.click(
+      screen.getByRole("button", { name: "Set a new first password" }),
+    );
+    await screen.findByText("A new first password for Nikos");
+    await user.type(
+      screen.getByLabelText(/First password/),
+      "second-first-password",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "The new first password for Nikos is set. Give it to them yourself.",
+    );
+    expect(screen.queryByLabelText(/First password/)).toBeNull();
+    const put = calls.find((one) => one.method === "PUT");
+    expect(put?.url).toContain("/api/team/members/u-nikos/password");
+    expect(put?.body).toEqual({ password: "second-first-password" });
+  },
+  SLOW,
+);
+
+test(
   "adding a sub-profile with somebody's employee asks first, naming who loses it, then moves it",
   async () => {
     const calls = serve((call) => {

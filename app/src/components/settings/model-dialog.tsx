@@ -174,10 +174,22 @@ function ModelForm({
   async function test() {
     if (!provider) return;
     const { baseUrl, apiKey } = form.state.values;
+    // A saved key stays with the address it was saved for, so it can only test that one.
+    const moved =
+      connection !== undefined &&
+      provider.baseUrlEditable &&
+      baseUrl !== connection.baseUrl;
+    if (moved && !apiKey && connection.hasKey) {
+      setProbe({
+        ok: false,
+        reason: "You changed the address. Enter the key to test it.",
+      });
+      return;
+    }
     setTesting(true);
     try {
       setProbe(
-        connection && !apiKey
+        connection && !apiKey && !moved
           ? await probeSavedModelConnection(connection.id)
           : await probeModelConnection({
               providerId: provider.id,

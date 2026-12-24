@@ -39,8 +39,10 @@ test("the public notice names the company, and shows every row of what is collec
   // support email are the last six.
   // The phone line (Amgad, 1 Dec 2026) makes twenty rows; buying a plan or add-on (15 Dec 2026),
   // twenty-one; Chat with BlackArk (22 Dec 2026), twenty-two;
-  // Train your agents (22 Dec 2026), twenty-three.
-  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(24);
+  // Train your agents (22 Dec 2026), twenty-three; resetting a password with a code (23 Dec 2026),
+  // twenty-four.
+  expect(document.querySelectorAll("table")[0]?.rows.length).toBe(25);
+  expect(text).toContain("Codes to reset a password: BlackArk keeps no code");
   expect(text).toContain(
     "Train your agents, only if your company's administrator orders it",
   );
@@ -91,7 +93,7 @@ test("the public notice names the company, and shows every row of what is collec
   expect(text).not.toContain("multi-factor");
   // Amgad, 1 Dec: published as the notice, without the draft banner.
   expect(text).not.toContain("DRAFT");
-  expect(text).toContain("Last updated: 22 December 2026");
+  expect(text).toContain("Last updated: 23 December 2026");
   // Amgad's answers, 1 Dec: the contact, one week after the end, no DPO, the Greek authority.
   expect(text).toContain(
     "Questions and requests about your data: support@blackark.uk",

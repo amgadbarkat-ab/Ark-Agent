@@ -55,8 +55,9 @@ import type {
   RunAgentInput,
 } from "@ag-ui/client";
 import { EventType } from "@ag-ui/client";
-import { frameFiring } from "../../../shared/routine-firing";
+import { firingId, frameFiring } from "../../../shared/routine-firing";
 import { sanitizeSeededHistory } from "../agents/history-sanitize";
+import type { RunDeadlines } from "../agents/run-limits";
 import type { AuditInitiator } from "../audit";
 import { historyOrEmpty } from "../copilot";
 import type { TurnRunner } from "./runner";
@@ -244,6 +245,8 @@ export function createTurnRunner(options: {
   heartbeatMs?: number;
   /** See {@link DEFAULT_ABORT_GRACE_MS}. */
   abortGraceMs?: number;
+  /** Told when this turn will be stopped, so the employee can be told too. It enforces nothing. */
+  deadlines?: Pick<RunDeadlines, "start">;
 }): TurnRunner {
   const {
     intelligence,
@@ -253,6 +256,7 @@ export function createTurnRunner(options: {
     lockTtlSeconds = DEFAULT_LOCK_TTL_SECONDS,
     heartbeatMs = DEFAULT_HEARTBEAT_MS,
     abortGraceMs = DEFAULT_ABORT_GRACE_MS,
+    deadlines,
   } = options;
 
   return async ({ ownerUserId, routineId, agentId, threadId, instruction }) => {
@@ -307,7 +311,7 @@ export function createTurnRunner(options: {
      * firing's framed message (it persisted, so it is back here as history) from being framed twice.
      */
     const turn = {
-      id: crypto.randomUUID(),
+      id: firingId(),
       role: "user",
       content: frameFiring(instruction),
     } as Message;
@@ -433,6 +437,9 @@ export function createTurnRunner(options: {
     // So a heartbeat that is still pending cannot hold a one-shot process open.
     heartbeat.unref?.();
 
+    // Before the run starts, because it is read as the run starts; the deadline itself is set below.
+    const forgetDeadline = deadlines?.start(runId, turnTimeoutMs);
+
     try {
       const completed = new Promise<void>((resolve, reject) => {
         let terminal: Error | undefined;
@@ -492,6 +499,7 @@ export function createTurnRunner(options: {
        * replace the real failure with a second one — the TTL is the backstop for that case.
        */
       clearHeartbeat();
+      forgetDeadline?.();
       if (deadline !== undefined) clearTimeout(deadline);
       if (backstop !== undefined) clearTimeout(backstop);
       spoken.unsubscribe();

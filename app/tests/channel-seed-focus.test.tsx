@@ -167,7 +167,11 @@ function mount() {
 test("typing on after a first message sent from another screen lands in the composer while it is answered", async () => {
   // What the home composer and `/channel/new` do on send, before they navigate here. The caret
   // they held leaves with them: nothing on this page is focused when it mounts.
-  stashFirstMessage(channel.id, "Draft the weekly report.");
+  stashFirstMessage(channel.id, {
+    text: "Draft the weekly report.",
+    skills: [],
+    attachments: [],
+  });
   const view = mount();
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)).toMatchObject({
@@ -197,7 +201,11 @@ test("typing on after a first message sent from another screen lands in the comp
 test("what was typed on the home screen while the employee was picked is waiting in the box", async () => {
   // The home composer stays writable while the first message is routed, and the page is replaced
   // when the conversation opens; `useStartChannel` stashes what was in the box at that moment.
-  stashFirstMessage(channel.id, "Draft the weekly report.");
+  stashFirstMessage(channel.id, {
+    text: "Draft the weekly report.",
+    skills: [],
+    attachments: [],
+  });
   stashCarriedDraft(channel.id, "and send it to Maria");
   const view = mount();
   await waitFor(() => expect(runs).toHaveLength(1));

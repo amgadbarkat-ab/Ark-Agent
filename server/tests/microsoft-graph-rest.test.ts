@@ -131,6 +131,41 @@ describe("the entry and the transport", () => {
 });
 
 describe("Outlook mail", () => {
+  test("BlackArk's emails with a code are left out of a search, and not opened", async () => {
+    const mail = (id: string, subject: string) => ({
+      id,
+      subject,
+      bodyPreview: "41526374",
+      body: { contentType: "text", content: "41526374" },
+      from: { emailAddress: { address: "no-reply@blackark.uk" } },
+    });
+    const code = mail("code", "Your ArkAgent verification code");
+    const others = Array.from({ length: 5 }, (_, i) => ({
+      ...mail(`m${i}`, `Case ${i}`),
+      bodyPreview: "",
+    }));
+    const search = async (value: unknown[]) => {
+      stubFetch({ value });
+      return (
+        await callTool(connection, "outlook_search_mail", {
+          query: "blackark",
+          top: 3,
+        })
+      ).text;
+    };
+    const text = await search([code, ...others]);
+    expect(text).not.toContain("41526374");
+    expect(text).toContain("Case 2");
+    expect(text).toBe(await search(others));
+
+    stubFetch(code);
+    const read = await callTool(connection, "outlook_read_mail", {
+      messageId: "code",
+    });
+    expect(read.isError).toBe(true);
+    expect(read.text).not.toContain("41526374");
+  });
+
   test("a search asks Graph for the person's messages, with their own token", async () => {
     const seen = stubFetch({
       value: [
@@ -151,7 +186,7 @@ describe("Outlook mail", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]?.url.pathname).toBe("/v1.0/me/messages");
     expect(seen[0]?.url.searchParams.get("$search")).toBe('"invoice  42 "');
-    expect(seen[0]?.url.searchParams.get("$top")).toBe("3");
+    expect(seen[0]?.url.searchParams.get("$top")).toBe("13");
     expect(seen[0]?.authorization).toBe("Bearer test-token");
     expect(result.isError).toBe(false);
     expect(result.text).toContain(
@@ -186,9 +221,9 @@ describe("Outlook mail", () => {
       query: "x",
       top: 5000,
     });
-    expect(seen[0]?.url.searchParams.get("$top")).toBe("25");
+    expect(seen[0]?.url.searchParams.get("$top")).toBe("35");
     await callTool(connection, "outlook_search_mail", { query: "x", top: -3 });
-    expect(seen[1]?.url.searchParams.get("$top")).toBe("1");
+    expect(seen[1]?.url.searchParams.get("$top")).toBe("11");
   });
 
   test("a search that matched nothing says so, so it is not filled in from memory", async () => {

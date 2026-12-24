@@ -111,6 +111,7 @@ async function conversation(
     name: "Chat",
     description: "",
     lastMessageAt: lastAt,
+    createdAt: new Date(lastAt.getTime() - DAY),
   });
   await database.insert(channelMemberships).values({ channelId, userId });
   for (const agentId of agentIds)

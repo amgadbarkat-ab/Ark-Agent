@@ -401,3 +401,48 @@ test("tells the model which tools were left out of this turn", () => {
     "not offered on this turn",
   );
 });
+
+describe("what is left on this run, as the server tells it", () => {
+  const note = "[Note from ArkAgent] Phone balance: €12.40";
+  const noted = (messages: Message[]) =>
+    ({
+      messages,
+      forwardedProps: { openbotRunLimits: note },
+    }) as unknown as RunAgentInput;
+  const said: Message[] = [
+    { id: "standing", role: "system", content: "You are Ada." },
+    { id: "m1", role: "user", content: "Hello" },
+    { id: "m2", role: "assistant", content: "Hi" },
+    { id: "m3", role: "user", content: "Call them" },
+  ];
+
+  test("comes last, so everything in front of it can be read from the provider's cache", () => {
+    const without = toProviderMessages(input(said));
+    const sent = toProviderMessages(noted(said));
+    expect(sent.slice(0, -1)).toEqual(without.slice(0, -1));
+    expect(sent.at(-1)).toEqual({
+      role: "user",
+      content: `Call them\n\n${note}`,
+    });
+  });
+
+  test("follows a tool's result when that is what is being answered", () => {
+    const sent = toProviderMessages(
+      noted([
+        ...said,
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          toolCalls: [call("call_1", "computer_read")],
+        },
+        { id: "t1", role: "tool", toolCallId: "call_1", content: "a page" },
+      ]),
+    );
+    expect(sent.at(-1)).toMatchObject({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: `a page\n\n${note}`,
+    });
+  });
+});

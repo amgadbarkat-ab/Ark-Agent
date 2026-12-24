@@ -28,6 +28,9 @@ class RunTools:
     context: tuple[Context, ...] = ()
     deployment: frozenset[str] = frozenset()
     assertion: str = field(default="", repr=False)
+    # What the server says is left for this run, and the message it goes after; see `with_limits`.
+    limits: str = ""
+    limits_after: str | None = None
     connection: dict = field(default_factory=dict, compare=False, repr=False)
 
 
@@ -68,11 +71,24 @@ def lift_leading_system_turns(
     return messages[index:], tuple(lifted)
 
 
+def last_asked(messages: list) -> str | None:
+    """The id of the last thing this run is asked to answer: a person's message or a tool's result."""
+    return next(
+        (
+            getattr(message, "id", None)
+            for message in reversed(messages)
+            if getattr(message, "role", None) in ("user", "tool")
+        ),
+        None,
+    )
+
+
 class ToolAwareAgent(ParallelToolAgent):
     async def run(self, input: RunAgentInput):
         props = input.forwarded_props if isinstance(input.forwarded_props, dict) else {}
         names = props.get("openbotDeploymentTools", [])
         assertion = props.get("openbotRun", "")
+        limits = props.get("openbotRunLimits", "")
         messages, standing = lift_leading_system_turns(list(input.messages or []))
         # A small window cannot hold the screen kit; see `prompt_budget.without_screen`.
         tools, surface = without_screen(input.tools or [], input.context or [])
@@ -85,6 +101,8 @@ class ToolAwareAgent(ParallelToolAgent):
             if isinstance(names, list)
             else frozenset(),
             assertion=assertion if isinstance(assertion, str) else "",
+            limits=limits.strip() if isinstance(limits, str) else "",
+            limits_after=last_asked(messages),
         )
         # The maintained endpoint clones this subclass per request. ContextVar
         # also isolates graph tasks across concurrent requests and resets on
@@ -99,8 +117,10 @@ class ToolAwareAgent(ParallelToolAgent):
                 not in {
                     "openbotRun",
                     "openbotDeploymentTools",
+                    "openbotRunLimits",
                     "openbot_run",
                     "openbot_deployment_tools",
+                    "openbot_run_limits",
                 }
             }
             async with aclosing(
@@ -159,8 +179,39 @@ def model_messages(messages, left_out=()):
         parts.append(left_out_note(left_out))
     return [
         *([SystemMessage(content="\n\n".join(parts))] if parts else []),
-        *messages,
+        *with_limits(messages),
     ]
+
+
+def with_limits(messages):
+    """The messages with what is left for this run after the last thing said when it started.
+
+    The same rule as `shared/run-limits.ts`: the figures change every turn, so in the system prompt
+    they would undo the provider's cache of everything behind them. They stay on the message the run
+    began with while tool results follow it, so each step of a run repeats the one before. Outside
+    graph state, like the context above: a checkpoint or a snapshot must never carry them.
+    """
+    messages = list(messages)
+    run = current_tools()
+    if not run.limits:
+        return messages
+    places = [
+        index
+        for index, message in enumerate(messages)
+        if run.limits_after and message.id == run.limits_after
+    ] or [index for index, message in enumerate(messages) if message.type == "human"]
+    if not places:
+        return messages
+    at = places[-1]
+    content = messages[at].content
+    messages[at] = messages[at].model_copy(
+        update={
+            "content": f"{content}\n\n{run.limits}"
+            if isinstance(content, str)
+            else [*content, {"type": "text", "text": run.limits}]
+        }
+    )
+    return messages
 
 
 def lean_tools(messages):

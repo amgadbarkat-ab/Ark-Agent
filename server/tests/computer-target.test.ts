@@ -16,6 +16,11 @@ describe("navigation targets", () => {
   // the whole reason a browser running inside the deployment needs a floor under it.
   test.each([
     ["http://localhost:5432", "loopback by name"],
+    ["http://app.localhost:5432", "a name under localhost"],
+    [
+      "http://APP.LocalHost.:5432",
+      "a name under localhost, spelled another way",
+    ],
     ["http://127.0.0.1/admin", "loopback by address"],
     ["http://10.0.0.5/", "RFC1918 10/8"],
     ["http://192.168.1.1/", "RFC1918 192.168/16"],

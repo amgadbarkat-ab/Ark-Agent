@@ -7,7 +7,7 @@
 # supervisor reports and carries on from.
 FROM ghcr.io/spiffe/spire-server:1.15.1 AS spire
 
-FROM oven/bun:1.3.14-alpine
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 
 WORKDIR /app
 # The lockfile as well as the manifest: `--frozen-lockfile` with no lockfile present resolves afresh

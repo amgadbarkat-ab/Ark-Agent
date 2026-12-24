@@ -152,7 +152,10 @@ mod stop_ipc {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
             Err(error) => panic!("owned Compose barrier failed: {error}"),
         });
-        stream.unwrap()
+        let stream = stream.unwrap();
+        // macOS and Windows hand the listener's non-blocking mode to what it accepts.
+        stream.set_nonblocking(false).unwrap();
+        stream
     }
 
     fn release_compose(listener: &std::net::TcpListener, result: u8, dispatch: &Dispatch) {

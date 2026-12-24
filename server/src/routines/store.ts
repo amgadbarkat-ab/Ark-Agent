@@ -255,6 +255,8 @@ export type RoutineStore = {
    * channel to speak in, and the run history is what `listFor` surfaces to the owner.
    */
   markUnschedulable(id: string, reason: string): Promise<void>;
+  /** What the latest finished run recorded as its error, or null: none, or it had none. */
+  lastRunError(routineId: string): Promise<string | null>;
   /** How many failures the routine has at the tail, for the fatigue rule to read. */
   consecutiveFailures(routineId: string): Promise<number>;
 };
@@ -921,6 +923,21 @@ export function createRoutineStore(database: Database): RoutineStore {
         finishedAt: sql`now()`,
         error: Array.from(reason).slice(0, MAX_RUN_ERROR).join(""),
       });
+    },
+
+    async lastRunError(routineId) {
+      const [row] = await database
+        .select({ error: routineRuns.error })
+        .from(routineRuns)
+        .where(
+          and(
+            eq(routineRuns.routineId, routineId),
+            isNotNull(routineRuns.status),
+          ),
+        )
+        .orderBy(desc(routineRuns.startedAt), desc(routineRuns.id))
+        .limit(1);
+      return row?.error ?? null;
     },
 
     async consecutiveFailures(routineId) {
