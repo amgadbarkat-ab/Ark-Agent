@@ -1405,7 +1405,7 @@ describe("acting on a ref the server cannot resolve", () => {
 });
 
 /**
- * A page sent to a private address by a link, a redirect or a form (M129). The click is allowed and
+ * A page sent to a private address by a link, a redirect or a form. The click is allowed and
  * happens; the browser then refuses where it leads. Those are two facts, and both are on the trail.
  */
 describe("a navigation the browser refused because its address is private", () => {

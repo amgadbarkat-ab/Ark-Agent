@@ -84,7 +84,7 @@ test("one Bot's reset leaves another Bot's history alone", async () => {
   clearActivity("knowledge");
 });
 
-/** The panel of a new chat showed what the employee had done in the chat before it (M129). */
+/** The panel of a new chat showed what the employee had done in the chat before it. */
 test("a conversation shows what was done in it, and nothing from another one", () => {
   recordActivity("general-assistant", {
     kind: "read_file",

@@ -117,7 +117,7 @@ describe("a memory that was refused", () => {
   });
 });
 
-/** "Remember for this session only" went to the memory that outlives the session (M129, C05). */
+/** "Remember for this session only" went to the memory that outlives the session. */
 describe("what a digital employee is told about when to keep a memory", () => {
   test("nothing asked for this conversation only goes to the tool", () => {
     const description = harness().tools.find(
