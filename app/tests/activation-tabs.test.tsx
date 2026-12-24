@@ -125,5 +125,5 @@ test("the arrow keys go from one tab to the other", async () => {
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: KEY })),
   );
   await user.keyboard("{Enter}");
-  expect(screen.getByRole("textbox", { name: KEY_FIELD })).toBeTruthy();
+  expect(await screen.findByRole("textbox", { name: KEY_FIELD })).toBeTruthy();
 });

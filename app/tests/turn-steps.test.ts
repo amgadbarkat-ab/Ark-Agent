@@ -191,6 +191,24 @@ test("the steps are given turn by turn, and the last turn is there also without 
   );
 });
 
+test("the server's own words for a call that waits for a yes are known here", async () => {
+  const read = (path: string) =>
+    Bun.file(`${import.meta.dir}/../../server/src/${path}`).text();
+  for (const [path, openings] of [
+    ["plugins/call-outcome.ts", ["Waiting for approval."]],
+    ["phone-line/call-tool.ts", ["Asked the person."]],
+    ["agents/team-tools.ts", ["Asked your owner."]],
+  ] as const) {
+    const source = await read(path);
+    for (const opening of openings) {
+      expect([path, source.includes(opening)]).toEqual([path, true]);
+      expect(stepState(step(opening, "any", `${opening} More.`), false)).toBe(
+        "held",
+      );
+    }
+  }
+});
+
 test("a step that did not happen, or did not work, is never counted as done", () => {
   const cases: [string, string | undefined, StepState][] = [
     ["computer_run_command", '{"ok":true,"exitCode":0,"stdout":"a"}', "done"],
@@ -214,7 +232,23 @@ test("a step that did not happen, or did not work, is never counted as done", ()
     ["mcp__crm__find", "Three customers", "done"],
     ["mcp__crm__find", '"Refused. A rule does not allow this."', "blocked"],
     ["mcp__crm__send", '"Waiting for approval. It is in Requests."', "held"],
+    ["place_call", "Asked the person. Nothing is dialled until they", "held"],
+    [
+      "change_colleague",
+      "Asked your owner. Sales's instructions are unchanged",
+      "held",
+    ],
     ["mcp__crm__find", "The vendor reported an error: 500", "failed"],
+    ["mcp__crm__send", '{"success":false}', "failed"],
+    ["mcp__crm__send", '{"error":{"code":500}}', "failed"],
+    ["mcp__crm__send", '{"error":"No such customer"}', "failed"],
+    ["mcp__crm__send", '{"error":null,"success":true}', "done"],
+    ["mcp__crm__send", '{"error":""}', "done"],
+    ["mcp__crm__send", '{"errors":[]}', "done"],
+    ["bash", "exit status 1: permission denied", "failed"],
+    ["bash", "The command exited with 2.\nNo such file", "failed"],
+    ["bash", "exit status 0", "done"],
+    ["bash", "The command exited with 0.\nok", "done"],
     ["mcp__crm__find", "That tool could not be called: timeout", "failed"],
     [
       "mcp__crm__find",

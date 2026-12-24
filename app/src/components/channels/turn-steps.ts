@@ -96,8 +96,12 @@ export const ledToPrivateAddress = (result: Record<string, unknown>) =>
   (typeof result.reason === "string" &&
     result.reason.startsWith("blocked: private network address"));
 
-/** How the server starts its answer when a call was held, and when it could not be made. */
-const HELD_MARKER = "Waiting for approval.";
+/** How the server starts its answer when a call waits for a person's yes, and when it could not be made. */
+const HELD = [
+  "Waiting for approval.",
+  "Asked the person.",
+  "Asked your owner.",
+];
 const NOT_MADE = [
   "Error:",
   "The vendor reported an error",
@@ -106,6 +110,9 @@ const NOT_MADE = [
   "That could not be recorded",
   "That host operation could not be completed",
 ];
+/** A command's end, as words: everything but 0 is a failure. */
+const ENDED_BADLY =
+  /^(?:The command exited with|exit (?:status|code)) (?!0\b)-?\d/;
 
 /**
  * What became of each answered call, so that a long conversation is not read again for every word of
@@ -126,8 +133,9 @@ export function stepState(step: StepItem, active: boolean): StepState {
 function stateOf(name: string, answer: string): StepState {
   if (answer.startsWith(UNANSWERED_CALL)) return "stopped";
   if (answer.startsWith(REFUSAL_MARKER)) return "blocked";
-  if (answer.startsWith(HELD_MARKER)) return "held";
+  if (HELD.some((opening) => answer.startsWith(opening))) return "held";
   if (NOT_MADE.some((opening) => answer.startsWith(opening))) return "failed";
+  if (ENDED_BADLY.test(answer)) return "failed";
 
   if (name === "message_bot" || name === "team_ask") {
     return answer.startsWith(HANDED_OVER) ? "done" : "blocked";
@@ -138,6 +146,8 @@ function stateOf(name: string, answer: string): StepState {
   if (result.held === true) return "held";
   if (result.stopped === true || result.timedOut === true) return "stopped";
   if (result.ok === false || result.isError === true) return "failed";
+  // A connected service that says itself that it did not work.
+  if (result.success === false || result.error) return "failed";
   if (typeof result.exitCode === "number" && result.exitCode !== 0) {
     return "failed";
   }
