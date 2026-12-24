@@ -152,6 +152,24 @@ describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
     expect(OFFICE_GUIDANCE).toContain("ask which date and which service");
   });
 
+  test("told to wait for a word or a yes, it waits, for a look-up as well", () => {
+    expect(OFFICE_GUIDANCE).toContain("wait for a word or a yes");
+    expect(OFFICE_GUIDANCE).toContain("not even a lookup");
+    // Before the rule about lookups, which it limits.
+    expect(OFFICE_GUIDANCE.indexOf("wait for a word")).toBeLessThan(
+      OFFICE_GUIDANCE.indexOf("only the lookups"),
+    );
+  });
+
+  test("a draft is written with what is known, the rest in square brackets, and every date and time kept", () => {
+    expect(OFFICE_GUIDANCE).toContain("Asked for a draft, write it now");
+    expect(OFFICE_GUIDANCE).toContain("every date and time given");
+    expect(OFFICE_GUIDANCE).toContain("[square brackets]");
+    expect(OFFICE_GUIDANCE).toContain("at most one short question");
+    // The question about a weekday is for making a booking, not for a draft of one.
+    expect(OFFICE_GUIDANCE).toContain("To make a booking, a weekday alone");
+  });
+
   test("medical results: not read out, interpreted, released or asked for; a clinician does it", () => {
     expect(OFFICE_GUIDANCE).toContain(
       "never read them out, interpret or release",
@@ -178,6 +196,6 @@ describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
   });
 
   test("stays short: every message pays for it", () => {
-    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(1_350);
+    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(1_425);
   });
 });

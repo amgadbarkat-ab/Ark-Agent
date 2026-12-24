@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Drafts, and waiting for your word (v0.1.82)
+
+- **Asked for a draft, a digital employee is told to write it at once,** with what it knows. What is missing stands in [square brackets], every date and time you gave stays in, and it asks at most one short question. Before, it could ask the same questions twice and never write the draft.
+- **Told to wait for a word or a yes, it is told to wait, also before only looking something up.**
+- These are instructions to the AI you chose, about 50 tokens more with every message. How well they are followed depends on that AI.
+
 ## 0.1.81
 
 ### A new look for opening ArkAgent (v0.1.81)
