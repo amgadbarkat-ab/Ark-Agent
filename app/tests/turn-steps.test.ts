@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { GALLERY as DECISIONS } from "../src/components/gallery/decisions";
-import { GALLERY as FORMS } from "../src/components/gallery/form";
 import type { VisibleChatItem } from "../src/components/channels/chat-messages";
 import {
   type StepState,
@@ -8,6 +6,8 @@ import {
   stepsByTurn,
   transcriptRows,
 } from "../src/components/channels/turn-steps";
+import { GALLERY as DECISIONS } from "../src/components/gallery/decisions";
+import { GALLERY as FORMS } from "../src/components/gallery/form";
 
 /**
  * The chat holds what people and employees said; what was done leaves one line per turn and is kept
