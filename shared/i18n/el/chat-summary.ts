@@ -5,8 +5,8 @@
 export const EL_CHAT_SUMMARY: Record<string, string> = {
   "Weekly summary, then chat cleanup":
     "Εβδομαδιαία περίληψη και καθαρισμός συνομιλιών",
-  "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. Files sent in them are deleted too: only their names are kept, in the summary. It starts every request from the summary, for lower usage and cost of your language model.":
-    "Μία φορά την εβδομάδα, την Κυριακή τη νύχτα, ο ψηφιακός υπάλληλος γράφει μια περίληψη των συνομιλιών του μαζί σας, την κρατά και μετά διαγράφει αυτές τις συνομιλίες. Διαγράφονται και τα αρχεία που στάλθηκαν σε αυτές: κρατιούνται μόνο τα ονόματά τους, στην περίληψη. Ξεκινά κάθε αίτημα από την περίληψη, για χαμηλότερη χρήση και κόστος του γλωσσικού σας μοντέλου.",
+  "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. Files sent in them stay on this installation, but the chats that show them are gone. It starts every request from the summary, for lower usage and cost of your language model.":
+    "Μία φορά την εβδομάδα, την Κυριακή τη νύχτα, ο ψηφιακός υπάλληλος γράφει μια περίληψη των συνομιλιών του μαζί σας, την κρατά και μετά διαγράφει αυτές τις συνομιλίες. Τα αρχεία που στάλθηκαν σε αυτές μένουν σε αυτή την εγκατάσταση, αλλά οι συνομιλίες που τα δείχνουν δεν υπάρχουν πια. Ξεκινά κάθε αίτημα από την περίληψη, για χαμηλότερη χρήση και κόστος του γλωσσικού σας μοντέλου.",
   "The last cleanup did not finish. A conversation that could not be read or deleted was kept. It is tried again next time.":
     "Ο τελευταίος καθαρισμός δεν ολοκληρώθηκε. Μια συνομιλία που δεν ήταν δυνατό να διαβαστεί ή να διαγραφεί κρατήθηκε. Θα δοκιμαστεί ξανά την επόμενη φορά.",
   "The summary it starts from (made {date})":

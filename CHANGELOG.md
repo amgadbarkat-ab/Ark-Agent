@@ -51,7 +51,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **A new password signs that person out everywhere** and lifts the 15-minute lock after wrong passwords. The administrator's record of actions shows it.
 - **The page never says whether an email is registered.** It needs the internet, an activated ArkAgent, and a registered email whose mailbox you can open. Without one, staff ask their administrator, and the administrator writes to support@blackark.uk.
 - **The administrator can set a new first password for a staff member,** under Settings, then Team, for somebody who cannot open their registered mailbox. The person is signed out everywhere, signs in with it once and chooses their own. Their chats and digital employees stay. It is never possible for an administrator's account, and the record of actions shows who did it.
-- **A digital employee never sees BlackArk's emails with a code** (a new password, a trial). Its mail tools leave them out when they list or search, and do not open one. BlackArk's other emails, such as answers to your support cases, are there as before. A mail server you added yourself under custom connections is read as it is.
+- **ArkAgent's own mail tools leave out BlackArk's emails with a code** (a new password, a trial): a digital employee using them does not get these emails in a list or a search, and cannot open one. This does not cover a mailbox that is open in a browser. BlackArk's other emails, such as answers to your support cases, are there as before. A mail server you added yourself under custom connections is read as it is.
 - **Privacy notice:** what BlackArk gets to send the email, and that it keeps neither the address nor the code.
 - **BlackArk side:** a new address, `checkin/password/`, on blackark.uk (one.com and the check-in Worker, with migration `0005_password.sql`). Until it is there, the page says codes cannot be sent right now, and nothing else changes. The emails sent in a day are limited by address, install and customer, and in all; the Control Board shows the count under Services.
 
@@ -77,6 +77,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Closing ArkAgent during set-up no longer leaves something half made.** While Windows is preparing the part ArkAgent runs in, Quit waits for that one step, says so in the window, and then closes by itself. After ten minutes it closes anyway. An update of the app waits for the same step.
 - **If an earlier set-up was cut off, ArkAgent says so and offers a Repair button.** The set-up used to stop there every time, with a technical message. This can still happen when the computer is switched off or ArkAgent is ended by force.
 - **Nothing is deleted without your yes.** The page says that your chats and digital employees may be in what is cleared, if ArkAgent has worked on that computer before. It keeps a copy first and tells you where, then goes on with the set-up. If there is no room for a copy, nothing is deleted and it asks you again.
+- **A copy that was cut off half way is not shown as a copy,** and is cleared when the next one is made.
 - **The copy it keeps is not protected and may hold your chats and sign-ins.** It is in the folder `ArkAgent-copies`, beside the ArkAgent folder, and stays there until you delete it. The set-up window has a button for that.
 - **If ArkAgent has worked on that computer before, the page offers support first** and the repair second.
 
@@ -125,10 +126,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Routines that had already stopped this way start again by themselves** after the update, from their next time. Missed times are not made up. A routine whose chat you deleted yourself stays stopped.
 - **A routine that cannot run because its chat was deleted says so,** in English and in Greek: on the routine, with what to do about it, and once as a notification when those are on. It no longer shows a next time.
 
-### The weekly chat cleanup deletes the whole chat (v0.1.80)
+### The weekly chat cleanup deletes more of the chat (v0.1.80)
 
-- **With the messages, it now deletes the chat's files, its spoken conversations with their transcripts, its title and its last line.** Until now these were hidden but stayed on your computer.
-- **Files sent in a chat are deleted with it. What is in them is not read first: only their names are kept, in the summary.** Save a file you need somewhere else before the weekly cleanup. A file that a memory, a routine or a skill still names is kept.
+- **With the messages, it now deletes the chat's spoken conversations with their transcripts, its title and its last line.** Until now these were hidden but stayed on your computer.
+- **Files sent in a chat are not deleted.** They stay on your computer as before, but the chat that shows them is gone, so keep a file you need somewhere else too.
 - **Chats that earlier cleanups had only hidden are emptied too,** once, a few minutes after the update. This does not touch a chat you deleted yourself.
 - **What was said aloud is written into the weekly summary** before it is deleted, like what was typed.
 - **What was said aloud in the chats that were only hidden is summarised soon after the update, at any hour, with your own AI,** so you may see some use of it then. Only after that is it deleted. If the weekly summary is switched off, or no AI answers, it is kept and tried again, less often each time and at least once a day.

@@ -168,7 +168,7 @@ Web Push everywhere a browser can receive it: Chrome, the Android app (it is Chr
 Screen web app on iOS 16.4 or later (not in an ordinary Safari tab, which the Settings screen says).
 A notification never says what a routine was or what it produced.
 
-**A request that waits for a person (v0.1.79).** Its owner's devices are told once, and the
+**A request that waits for a person (v0.1.80).** Its owner's devices are told once, and the
 notification opens that request. Whether it says what is asked is chosen per device and is **off by
 default**. The choice is tied to the session it was made on (`push_subscriptions.details_session_id`), so
 it ends when that session is signed out, runs out or is taken away; the browser also keeps a note of its

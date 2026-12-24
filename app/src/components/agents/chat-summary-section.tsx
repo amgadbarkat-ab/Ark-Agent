@@ -50,7 +50,7 @@ export function ChatSummarySection({ agentId }: { agentId: string }) {
           </ItemTitle>
           <ItemDescription className="line-clamp-none">
             {t(
-              "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. Files sent in them are deleted too: only their names are kept, in the summary. It starts every request from the summary, for lower usage and cost of your language model.",
+              "Once a week, on Sunday night, this digital employee writes a summary of its conversations with you, keeps it, and then deletes those conversations. Files sent in them stay on this installation, but the chats that show them are gone. It starts every request from the summary, for lower usage and cost of your language model.",
             )}
           </ItemDescription>
         </ItemContent>

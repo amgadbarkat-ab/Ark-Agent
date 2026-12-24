@@ -15,7 +15,6 @@ import { createChatSummaryService } from "../src/chat-summary/service";
 import { createDatabase } from "../src/db/client";
 import {
   agentChatSummaries,
-  agentMemories,
   agentProfiles,
   agents,
   approvals,
@@ -510,42 +509,36 @@ async function kept(channelId: string) {
     ).length,
   };
 }
-const NOTHING = { text: ["", null, null, null], files: [], spoken: 0 };
+/** What is left of an emptied chat: the files sent in it, and nothing else. */
+const only = (...files: string[]) => ({
+  text: ["", null, null, null],
+  files,
+  spoken: 0,
+});
 
 describe("what the weekly cleanup deletes", () => {
-  test("the chat's files, spoken conversations, title and last line go with its messages; the empty row stays", async () => {
+  test("the spoken conversations, title and last line go with the messages; the files sent in the chat stay", async () => {
     const one = await office();
-    await fill(one, one.chat.id);
+    const file = await fill(one, one.chat.id);
     expect(await one.cleanup.cleanupOne(one.userId, one.agentId)).toBe("done");
     expect(one.threads).toEqual({});
-    expect(await kept(one.chat.id)).toEqual(NOTHING);
+    expect(await kept(one.chat.id)).toEqual(only(file));
     // Nothing is deleted that was not summarised first: what was spoken is in it too.
     expect(one.asked.join("\n")).toContain("Person: Ring Nikos on Friday.");
   });
 
   test("a chat that was only spoken in is summarised and deleted too", async () => {
     const one = await office({ routine: false });
-    await fill(one, one.chat.id);
+    const file = await fill(one, one.chat.id);
     one.threads[one.chat.threadId] = [];
     expect(await one.cleanup.cleanupOne(one.userId, one.agentId)).toBe("done");
     expect(one.asked).toHaveLength(1);
-    expect(await kept(one.chat.id)).toEqual(NOTHING);
+    expect(await kept(one.chat.id)).toEqual(only(file));
   });
 
-  test("a file a memory or a routine still names stays; other chats are not touched", async () => {
+  test("other chats are not touched", async () => {
     const one = await office();
-    const inMemory = await fill(one, one.chat.id);
-    const inRoutine = await fill(one, one.chat.id);
-    const inNothing = await fill(one, one.chat.id);
-    await database.insert(agentMemories).values({
-      id: randomUUID(),
-      agentId: one.agentId,
-      ownerUserId: one.userId,
-      content: `The price list is /api/attachments/${inMemory}`,
-    });
-    await routineStore.update(one.userId, one.routine?.id ?? "", {
-      instruction: `Read /api/attachments/${inRoutine} and report.`,
-    });
+    await fill(one, one.chat.id);
     const busy = await channelStore.create(one.owner, [one.agentId]);
     await channelStore.recordActivity(one.owner, busy.id, {
       text: "Still talking",
@@ -554,9 +547,6 @@ describe("what the weekly cleanup deletes", () => {
     });
     const theirs = await fill(one, busy.id);
     await one.cleanup.cleanupOne(one.userId, one.agentId);
-    const after = await kept(one.chat.id);
-    expect(after.files.sort()).toEqual([inMemory, inRoutine].sort());
-    expect(after.files).not.toContain(inNothing);
     expect(await kept(busy.id)).toMatchObject({ files: [theirs], spoken: 1 });
   });
 
@@ -605,14 +595,13 @@ describe("what the weekly cleanup deletes", () => {
 describe("chats an earlier version's cleanup only hid", () => {
   test("are emptied, once; run again, there is nothing left to do", async () => {
     const one = await office();
-    await fill(one, one.chat.id);
+    const file = await fill(one, one.chat.id);
     await one.oldCleanup();
-    expect((await kept(one.chat.id)).files).toHaveLength(1);
 
     const first = await one.cleanup.emptyHiddenChats();
     expect(first.finished).toBe(true);
     expect(first.emptied).toBeGreaterThanOrEqual(1);
-    expect(await kept(one.chat.id)).toEqual(NOTHING);
+    expect(await kept(one.chat.id)).toEqual(only(file));
     expect(await one.cleanup.emptyHiddenChats()).toMatchObject({ emptied: 0 });
     // The routine still gets its chat back afterwards: the proof does not need the text.
     await one.cleanup.bringBackRoutineChats(one.routine?.id);
@@ -621,7 +610,7 @@ describe("chats an earlier version's cleanup only hid", () => {
 
   test("goes on where it stopped when the conversation service was down", async () => {
     const one = await office({ routine: false });
-    await fill(one, one.chat.id);
+    const file = await fill(one, one.chat.id);
     await one.oldCleanup();
     const down = createChatSummaryService({
       database,
@@ -639,9 +628,9 @@ describe("chats an earlier version's cleanup only hid", () => {
       emptied: 0,
       finished: false,
     });
-    expect((await kept(one.chat.id)).files).toHaveLength(1);
+    expect(await kept(one.chat.id)).toMatchObject({ files: [file], spoken: 1 });
     expect((await one.cleanup.emptyHiddenChats()).finished).toBe(true);
-    expect(await kept(one.chat.id)).toEqual(NOTHING);
+    expect(await kept(one.chat.id)).toEqual(only(file));
   });
 
   test("a chat the person deleted, or one it cannot be sure about, is not touched", async () => {

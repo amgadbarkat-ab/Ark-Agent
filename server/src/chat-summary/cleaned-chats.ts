@@ -19,7 +19,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  not,
   notExists,
   or,
   type SQL,
@@ -28,7 +27,6 @@ import {
 import type { Database } from "../db/client";
 import {
   agentChatSummaries,
-  attachments,
   auditEvents,
   channelAgents,
   channelMemberships,
@@ -42,28 +40,9 @@ import type { ConversationService } from "../privacy/conversations";
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
- * Whether the files sent in a chat are deleted with it. This is the one place that decides it. Set to
- * false, they stay in the database with the hidden chat. The words that say so are in
- * `app/src/components/agents/chat-summary-section.tsx`, `shared/i18n/el/chat-summary.ts` and the
- * changelog.
+ * Empty chats that are already hidden. Safe to repeat; a chat that is still shown is left alone. The
+ * files sent in them stay in the database: they can be somebody's last copy, and nobody was warned.
  */
-const DELETE_FILES_WITH_CHAT = true;
-
-/**
- * Whether something the person keeps still names this file, by its id: a memory, a routine, a skill,
- * their instructions, an employee's own description or a request waiting for them. Another chat
- * cannot use it: a file is only ever served in the chat it was attached to (`channels/attachments`).
- */
-const usedElsewhere = sql`(
-  exists (select 1 from agent_memories x where strpos(x.content, ${attachments.id}::text) > 0)
-  or exists (select 1 from routines x where strpos(x.instruction, ${attachments.id}::text) > 0)
-  or exists (select 1 from skills x where strpos(x.instructions, ${attachments.id}::text) > 0)
-  or exists (select 1 from user_instructions x where strpos(x.instructions, ${attachments.id}::text) > 0)
-  or exists (select 1 from agent_profiles x where strpos(x.role_description || ' ' || coalesce(x.persona, ''), ${attachments.id}::text) > 0)
-  or exists (select 1 from approvals x where x.status = 'pending' and strpos(x.payload::text, ${attachments.id}::text) > 0)
-)`;
-
-/** Empty chats that are already hidden. Safe to repeat; a chat that is still shown is left alone. */
 export async function emptyChats(
   transaction: Transaction,
   channelIds: string[],
@@ -90,10 +69,6 @@ export async function emptyChats(
   await transaction
     .delete(voiceSessions)
     .where(inArray(voiceSessions.channelId, hidden));
-  if (!DELETE_FILES_WITH_CHAT) return;
-  await transaction
-    .delete(attachments)
-    .where(and(inArray(attachments.channelId, hidden), not(usedElsewhere)));
 }
 
 /**
@@ -254,9 +229,6 @@ export async function emptyHiddenChats(options: {
     isNotNull(channels.lastMessage),
     sql`${channels.description} <> ''`,
     sql`exists (select 1 from ${voiceSessions} vs where vs.channel_id = ${channels.id})`,
-    DELETE_FILES_WITH_CHAT
-      ? sql`exists (select 1 from ${attachments} where ${attachments.channelId} = ${channels.id} and not ${usedElsewhere})`
-      : undefined,
   );
   let emptied = 0;
   let finished = true;

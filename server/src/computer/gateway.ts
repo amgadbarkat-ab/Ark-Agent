@@ -1127,7 +1127,7 @@ export function createComputerGateway(
             botId,
             url,
             /*
-             * The person's own browser never opens a private address, whatever this deployment allows
+             * The person's own browser is refused private addresses, whatever this deployment allows
              * its sandboxes (finding 1): it sits on their office network, next to the router. The
              * browser process refuses these too; this is the same rule one step earlier, so the
              * trail says why.

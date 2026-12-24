@@ -113,6 +113,7 @@ fn keep_a_copy(tools: &mut dyn Tools, copies: &Path, name: &str) -> Result<PathB
             format!("{}: {error}", copies.display()),
         )
     })?;
+    clear_unfinished(copies);
     let free = tools.free_space(copies);
     if !free.is_some_and(|free| free >= needed) {
         return Err(no_copy(
@@ -125,19 +126,41 @@ fn keep_a_copy(tools: &mut dyn Tools, copies: &Path, name: &str) -> Result<PathB
         ));
     }
     let copy = copies.join(name);
-    let file = copy.to_string_lossy().into_owned();
+    // Under another name until it is whole: a computer that goes off half way must not leave something
+    // that looks like a copy.
+    let part = copies.join(format!("{name}{PART}"));
+    let file = part.to_string_lossy().into_owned();
     // It cannot be copied while it runs. Only this one is stopped, and one that is not running is fine.
     let _ = tools.wsl(&["--terminate", DISTRIBUTION]);
     let exported = tools.wsl(&["--export", DISTRIBUTION, &file]);
-    let kept = std::fs::metadata(&copy).is_ok_and(|meta| meta.len() > 0);
-    match exported {
-        Ok(_) if kept => Ok(copy),
-        other => {
-            let _ = std::fs::remove_file(&copy);
-            Err(no_copy(
-                "ArkAgent could not keep a copy. Nothing was deleted.",
-                other.err().unwrap_or_else(|| "the copy is empty".into()),
-            ))
+    let kept = std::fs::metadata(&part).is_ok_and(|meta| meta.len() > 0);
+    let named = match exported {
+        Ok(_) if kept => std::fs::rename(&part, &copy).map_err(|error| error.to_string()),
+        Ok(_) => Err("the copy is empty".into()),
+        Err(error) => Err(error),
+    };
+    named.map(|()| copy).map_err(|error| {
+        let _ = std::fs::remove_file(&part);
+        no_copy(
+            "ArkAgent could not keep a copy. Nothing was deleted.",
+            error,
+        )
+    })
+}
+
+/// What a copy is called while it is being written.
+const PART: &str = ".part";
+
+/// Copies that were cut off half way. They are of no use, and they take the room the next one needs.
+fn clear_unfinished(copies: &Path) {
+    for entry in std::fs::read_dir(copies).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let ours = path
+            .to_str()
+            .and_then(|path| path.strip_suffix(PART))
+            .is_some_and(|copy| made_at(Path::new(copy)).is_some());
+        if ours && is_file(&path) {
+            let _ = std::fs::remove_file(&path);
         }
     }
 }
@@ -578,7 +601,7 @@ mod tests {
             computer.changes(),
             vec![
                 "wsl --terminate podman-openbot".to_string(),
-                format!("wsl --export podman-openbot {}", copy.display()),
+                format!("wsl --export podman-openbot {}.part", copy.display()),
                 "podman system connection rm openbot".into(),
                 "podman system connection rm openbot-root".into(),
                 "wsl --unregister podman-openbot".into(),
@@ -588,6 +611,25 @@ mod tests {
             computer.distributions,
             ["Ubuntu", "podman-net-usermode", "podman-openbot2"]
         );
+        let _ = std::fs::remove_dir_all(copies);
+    }
+
+    /// The computer went off while the copy was being written: what is there is not a copy.
+    #[test]
+    fn a_copy_cut_off_half_way_is_not_shown_as_one_and_makes_way_for_the_next() {
+        let copies = folder("cut-off");
+        std::fs::create_dir_all(&copies).unwrap();
+        let half = copies.join("podman-openbot-7.tar.part");
+        std::fs::write(&half, b"half").unwrap();
+        let theirs = copies.join("notes.part");
+        std::fs::write(&theirs, b"theirs").unwrap();
+        assert_eq!(kept_in(&copies), None);
+        let copy = repair(&mut Computer::with_a_leftover(), &copies, false)
+            .unwrap()
+            .unwrap();
+        assert!(copy.exists() && theirs.exists());
+        assert!(!half.exists());
+        assert!(!copies.join("copy.tar.part").exists());
         let _ = std::fs::remove_dir_all(copies);
     }
 

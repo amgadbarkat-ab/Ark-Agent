@@ -88,7 +88,7 @@ from the server's snapshot, the policy with the approve rules from #5, the audit
 never sent back to the sandbox. Reset is refused (it would delete the person's profile). Files and
 commands are refused: phase 1 is the browser only.
 
-**Private network (finding 1).** The person's browser never opens a private address, whatever the
+**Private network (finding 1).** The person's browser is refused private addresses, whatever the
 deployment allows its sandboxes. Three layers: the server refuses the navigation; `agent-computer`
 refuses every request any tab in the ArkAgent profile makes to one (links, images, forms), by the name
 as written; and the browser is launched with a proxy script that sends private destinations

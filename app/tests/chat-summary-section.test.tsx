@@ -110,12 +110,12 @@ test("the summary it starts from can be read", async () => {
   ).toBeTruthy();
 });
 
-test("says plainly, in English and in Greek, that files are deleted and only their names kept", async () => {
+test("says plainly, in English and in Greek, that files stay and the chats that show them do not", async () => {
   serve();
   const english = render(inClient(<ChatSummarySection agentId="a1" />));
   expect(
     await english.findByText(
-      /Files sent in them are deleted too: only their names are kept/,
+      /Files sent in them stay on this installation, but the chats that show them are gone/,
     ),
   ).toBeTruthy();
   cleanup();
@@ -124,7 +124,7 @@ test("says plainly, in English and in Greek, that files are deleted and only the
     const greek = render(inClient(<ChatSummarySection agentId="a1" />));
     expect(
       await greek.findByText(
-        /Διαγράφονται και τα αρχεία που στάλθηκαν σε αυτές: κρατιούνται μόνο τα ονόματά τους/,
+        /Τα αρχεία που στάλθηκαν σε αυτές μένουν σε αυτή την εγκατάσταση, αλλά οι συνομιλίες που τα δείχνουν δεν υπάρχουν πια/,
       ),
     ).toBeTruthy();
   } finally {
