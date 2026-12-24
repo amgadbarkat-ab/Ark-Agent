@@ -1162,7 +1162,7 @@ export function App() {
         displayedFailure
           ? undefined
           : t(
-              "The stack is up. ArkAgent is in this window; the menu bar has it too, and stops it.",
+              "ArkAgent opens in this window. You can also open or stop it from the ArkAgent icon in the menu bar.",
             )
       }
     >

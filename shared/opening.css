@@ -808,7 +808,9 @@
   .op-page *,
   .op-page *::before,
   .op-page *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a person's wish for less motion comes before every rule above. */
     animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: a person's wish for less motion comes before every rule above. */
     transition: none !important;
   }
   /* A bar that stands still in the middle of its track: there, and not a number. */

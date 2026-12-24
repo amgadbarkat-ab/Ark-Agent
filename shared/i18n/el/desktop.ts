@@ -93,8 +93,8 @@ export const EL_DESKTOP: Record<string, string> = {
   "Change installation": "Αλλαγή εγκατάστασης",
   "ArkAgent needs attention": "Το ArkAgent χρειάζεται την προσοχή σας",
   "ArkAgent is running": "Το ArkAgent εκτελείται",
-  "The stack is up. ArkAgent is in this window; the menu bar has it too, and stops it.":
-    "Όλα λειτουργούν. Το ArkAgent είναι σε αυτό το παράθυρο· υπάρχει και στη γραμμή μενού, από όπου σταματά.",
+  "ArkAgent opens in this window. You can also open or stop it from the ArkAgent icon in the menu bar.":
+    "Το ArkAgent ανοίγει σε αυτό το παράθυρο. Μπορείτε επίσης να το ανοίξετε ή να το σταματήσετε από το εικονίδιο του ArkAgent στη γραμμή μενού.",
   "Show ArkAgent": "Εμφάνιση του ArkAgent",
   "Stop ArkAgent": "Διακοπή του ArkAgent",
   "Setup progress": "Πρόοδος ρύθμισης",
