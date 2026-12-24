@@ -67,7 +67,7 @@ Nothing here is used for advertising, sold, or used to train a model.
 
 There are **no analytics, advertising or tracking services** in the product. CopilotKit's telemetry
 and its hosted service, which the original code called, have been removed and replaced (docs/ark/05).
-Email: BlackArk's support mail (General@ and support@blackark.uk, Microsoft 365) sends case replies and new-case notices; blackark.uk sends trial codes, codes to reset a password (from v0.1.80) and low-balance emails from its own host. Both are listed in the privacy notice.
+Email: BlackArk's support mail (General@ and support@blackark.uk, Microsoft 365) sends case replies and new-case notices; blackark.uk sends trial codes, codes to reset a password (from v0.1.80) and low-balance emails from its own host, or, once the check-in has moved to Cloudflare and this is switched on (v0.1.80), through BlackArk's Microsoft 365, from a mailbox of its own that keeps no copy of them. BlackArk counts the emails that could not be sent, for a day, without the address. Both are listed in the privacy notice.
 
 ## Lawful basis (for the lawyer to confirm)
 

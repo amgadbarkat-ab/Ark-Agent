@@ -57,6 +57,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Privacy notice:** what BlackArk gets to send the email, and that it keeps neither the address nor the code.
 - **BlackArk side:** a new address, `checkin/password/`, on blackark.uk (one.com and the check-in Worker, with migration `0005_password.sql`). Until it is there, the page says codes cannot be sent right now, and nothing else changes. The emails sent in a day are limited by address, install and customer, and in all; the Control Board shows the count under Services.
 
+### Emails with a code: said when one cannot be sent (v0.1.80)
+
+- **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
+- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. The Control Board warns when emails were not sent in the last 24 hours, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
+
 ### A skill in the first message is used (v0.1.80)
 
 - **A skill you pick with `/` in the first message of a new conversation now reaches the digital employee.** Before, the message arrived with the name of the skill and without its instructions.

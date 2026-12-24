@@ -137,7 +137,13 @@ them by it, or by their fixed subjects, and keeps them from digital employees (`
 change a subject or first sentence there too).
 
 Email goes out with PHP's `mail()` on one.com, from `phone_low_email_from` (default
-`no-reply@blackark.uk`), as the low-balance email does.
+`no-reply@blackark.uk`), as the low-balance email does. The check-in Worker sends its own once it is set
+up to (`infra/checkin-worker/README.md`, "Emails").
+
+An email that `mail()` refuses is answered 502, "The email could not be sent", the same whoever it was
+for. It does not count against the day's limits, and an earlier trial code still works. The Control Board
+warns with the day's count (`mail_failures`: when, never whom). `mail()` says only that one.com took an
+email, not that it arrived.
 
 ## Deploy (Site Admin packages, COO uploads only after Amgad's yes on this exact build)
 
