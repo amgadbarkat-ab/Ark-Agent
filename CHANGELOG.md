@@ -8,6 +8,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### A new look for opening ArkAgent (v0.1.81)
+
+- **Welcome, signing in and getting ready have one new look,** in light and in dark, in English and in Greek. It follows your computer's setting. If your computer asks for less motion, nothing moves.
+- **One bar while ArkAgent gets ready, and your workspace opens by itself.** The list of internal steps is gone. If something fails you see what happened and what to do, and "What was done" shows the steps up to there.
+- **The bar no longer looks stuck during the download.** It keeps moving, shows how much has been downloaded and how long it has taken, and says that this part can take up to 15 minutes, or longer on a slow connection. The numbers can stand still while the software is being unpacked.
+- **See the password you type:** an eye button in the password fields shows it and hides it again. It is hidden to begin with.
+- **"Need help?"** when signing in and when something fails shows the support address, with a button to copy it. Nothing is sent by itself.
+- **Light, dark or your computer's own setting** can be chosen on the sign-in page too.
+- As before, ArkAgent waits for you to press Start if you stopped it, if a part of it stopped and does not come back, or if setting up was not finished.
+
 ## 0.1.80
 
 ### Please note before you update: routines use your own AI account (v0.1.80)

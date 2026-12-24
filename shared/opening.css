@@ -494,7 +494,7 @@
   gap: clamp(16px, 4vw, 56px);
   --op-light-x: 27%;
   --op-light-y: 48%;
-  padding: 58px clamp(22px, 5vw, 84px) 28px;
+  padding: 56px clamp(22px, 5vw, 84px) 16px;
 }
 
 .op-signin .op-side {
