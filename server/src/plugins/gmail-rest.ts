@@ -41,7 +41,12 @@ const SUMMARY_HEADERS = ["From", "To", "Subject", "Date"] as const;
 const codeMail = (message: Message) =>
   isCodeMail({
     subject: header(message, "Subject"),
-    header: header(message, CODE_MAIL_HEADER),
+    // Asked for in a listing, and there with every header in a full message.
+    header: header(message, CODE_MAIL_HEADER) ?? "",
+    preview: message.snippet,
+    text: partsOf(message.payload)
+      .map((part) => (part.body?.data ? decodeBody(part.body.data) : ""))
+      .join("\n"),
   });
 
 const TOOLS: readonly McpTool[] = Object.freeze([

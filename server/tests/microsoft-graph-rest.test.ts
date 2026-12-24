@@ -166,6 +166,72 @@ describe("Outlook mail", () => {
     expect(read.text).not.toContain("41526374");
   });
 
+  test("one is known by its header, which is asked for with the message, or by its text", async () => {
+    const mail = (id: string, more: object) => ({
+      id,
+      subject: `Mail ${id}`,
+      bodyPreview: `preview ${id}`,
+      from: { emailAddress: { address: "no-reply@blackark.uk" } },
+      ...more,
+    });
+    const headers = (value: string) => ({
+      internetMessageHeaders: [
+        { name: "Received", value: "from elsewhere" },
+        { name: "x-ark-mail", value },
+      ],
+    });
+    const marked = mail("marked", headers("code"));
+    const forwarded = mail("forwarded", {
+      internetMessageHeaders: [],
+      from: { emailAddress: { address: "anna@shop.example" } },
+      body: {
+        contentType: "text",
+        content:
+          "See below\nYour verification code to set a new ArkAgent password is: 41526374",
+      },
+    });
+    const seen = stubFetch({
+      value: [marked, mail("other", headers("notice")), mail("bare", {})],
+    });
+    const found = await callTool(connection, "outlook_search_mail", {
+      query: "blackark",
+    });
+    expect(seen[0]?.url.searchParams.get("$select")).toContain(
+      "internetMessageHeaders",
+    );
+    expect(found.text).toContain("Mail other");
+    expect(found.text).not.toContain("Mail marked");
+    // With no headers to go by, a preview from that sender is not shown.
+    expect(found.text).not.toContain("Mail bare");
+    for (const one of [marked, forwarded]) {
+      const asked = stubFetch(one);
+      const read = await callTool(connection, "outlook_read_mail", {
+        messageId: one.id,
+      });
+      expect(asked[0]?.url.searchParams.get("$select")).toContain(
+        "internetMessageHeaders",
+      );
+      expect(read.isError).toBe(true);
+      expect(read.text).not.toContain("41526374");
+    }
+  });
+
+  test("a search that refuses the headers is asked once more without them", async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: string | URL) => {
+      const select = new URL(String(input)).searchParams.get("$select") ?? "";
+      asked.push(select);
+      return select.includes("internetMessageHeaders")
+        ? Response.json({ error: { message: "no" } }, { status: 400 })
+        : Response.json({ value: [{ id: "1", subject: "Invoice 42" }] });
+    }) as typeof fetch;
+    const found = await callTool(connection, "outlook_search_mail", {
+      query: "invoice",
+    });
+    expect(found.text).toContain("Invoice 42");
+    expect(asked).toHaveLength(2);
+  });
+
   test("a search asks Graph for the person's messages, with their own token", async () => {
     const seen = stubFetch({
       value: [
