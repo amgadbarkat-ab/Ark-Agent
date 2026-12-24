@@ -205,6 +205,14 @@ export async function exportRoute(
     customerId: str(row.customer_id),
     sent: intOf(row.sent),
   }));
+  const mailFailures = async (kind: string) =>
+    intOf(
+      await db.value(
+        "SELECT COUNT(*) FROM mail_failures WHERE kind = ? AND at >= ?",
+        kind,
+        day,
+      ),
+    );
   const text = phpJson(
     {
       v: 1,
@@ -225,6 +233,10 @@ export async function exportRoute(
         ),
         limit: PASSWORD_MAILS_PER_DAY,
         customers: passwordMails,
+      },
+      mailFailures: {
+        notSent: await mailFailures("not_sent"),
+        unclear: await mailFailures("unclear"),
       },
       meterEventsWaiting: intOf(
         await db.value(

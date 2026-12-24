@@ -472,6 +472,16 @@ function ark_password_mails_table(PDO $db): void
     $db->prepare('DELETE FROM password_mails WHERE at < ?')->execute([time() - 86400]);
 }
 
+/** What the person who asked for an email reads when it was not sent: the same whoever it was for. */
+const ARK_MAIL_NOT_SENT = 'The email could not be sent. Try again in a few minutes, or contact BlackArk.';
+
+/** Emails that were not sent, for the Control Board's count: when, for a day. Never whom it was for. */
+function ark_mail_failures_table(PDO $db): void
+{
+    $db->exec('CREATE TABLE IF NOT EXISTS mail_failures (kind TEXT NOT NULL, at INTEGER NOT NULL)');
+    $db->prepare('DELETE FROM mail_failures WHERE at < ?')->execute([time() - 86400]);
+}
+
 /**
  * A per-hour limit on one kind of request, by install id and by address (v0.1.57; the independent
  * assessment's per-address finding): the install id is whatever the caller says, so a limit on it
@@ -1860,7 +1870,8 @@ function ark_phone_email_text(?string $country): array
 /**
  * The one email when the last hour starts (v0.1.47), only while `phone_low_email` is on in
  * config.php (Amgad approved the text on 17 Nov; switching it on comes with his yes on the deploy).
- * From no-reply@, Reply-To General@; once per block, again only after a top-up.
+ * From no-reply@, Reply-To General@; once per block, again only after a top-up, or after the next call
+ * when it was not sent.
  */
 function ark_phone_low_email(PDO $db, string $customerId, array $view): void
 {
@@ -1874,7 +1885,8 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
         return;
     }
     $mark = $db->prepare('UPDATE phone_accounts SET low_notified_at = ? WHERE customer_id = ? AND low_notified_at IS NULL');
-    $mark->execute([ark_now(), $customerId]);
+    $at = ark_now();
+    $mark->execute([$at, $customerId]);
     if ($mark->rowCount() === 0) {
         return;
     }
@@ -1883,7 +1895,9 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
         '{minutes}' => (string) $view['minutesLeftAtLeast'],
         '{link}' => $view['topUpUrl'],
     ]);
-    ark_send_mail((string) $row['email'], $text['subject'], $body, $text['language'], $customerId);
+    if (!ark_send_mail((string) $row['email'], $text['subject'], $body, $text['language'], $customerId)) {
+        $db->prepare('UPDATE phone_accounts SET low_notified_at = NULL WHERE customer_id = ? AND low_notified_at = ?')->execute([$customerId, $at]);
+    }
 }
 
 /**
@@ -1892,8 +1906,12 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
  * `$code`: it carries a code for the person alone, and says so in a header of its own, by which ArkAgent
  * keeps it from digital employees (shared/code-mail.ts; the subject and first sentence are listed there).
  * Sent with PHP's own mail() on one.com, or, in tests, written to `mail_outbox_dir` as <name>.eml.
+ *
+ * False when it was certainly not sent: mail() refused it. True says only that one.com took it. It is not
+ * tried again here. A failure is counted for the Control Board, except in mail/, where the Worker that
+ * asked counts it.
  */
-function ark_send_mail(string $to, string $subjectText, string $body, string $language, string $name, bool $code = false): void
+function ark_send_mail(string $to, string $subjectText, string $body, string $language, string $name, bool $code = false): bool
 {
     $from = (string) ark_config('phone_low_email_from', 'no-reply@blackark.uk');
     $replyTo = (string) ark_config('phone_low_email_reply_to', '');
@@ -1912,10 +1930,21 @@ function ark_send_mail(string $to, string $subjectText, string $body, string $la
     $outbox = (string) ark_config('mail_outbox_dir', '');
     if ($outbox !== '') {
         // Tests only: the message is written to a folder instead of being sent.
-        file_put_contents($outbox . '/' . $name . '.eml', "To: $to\r\nSubject: $subject\r\n$headers\r\n$encoded");
-        return;
+        $sent = @file_put_contents($outbox . '/' . $name . '.eml', "To: $to\r\nSubject: $subject\r\n$headers\r\n$encoded") !== false;
+    } else {
+        $sent = @mail($to, $subject, $encoded, $headers);
     }
-    @mail($to, $subject, $encoded, $headers);
+    if (!$sent && !defined('ARK_STAYS_HERE')) {
+        error_log('ark-mail: not sent.');
+        try {
+            $db = ark_db();
+            ark_mail_failures_table($db);
+            $db->prepare("INSERT INTO mail_failures (kind, at) VALUES ('not_sent', ?)")->execute([time()]);
+        } catch (Throwable $error) {
+            error_log('ark-mail: the count for the Control Board was not kept.');
+        }
+    }
+    return $sent;
 }
 
 /**
@@ -2292,7 +2321,8 @@ function ark_retention_sweep(PDO $db, bool $onlyIfDue = true): void
         ['support_requests', 'at < ?', $now - 86400], ['support_unverified', 'at < ?', $now - 86400],
         ['team_changes', 'at < ?', $now - 86400], ['login_failures', 'at < ?', $now - 900],
         ['export_nonces', 'at < ?', $now - 900], ['board_nonces', 'at < ?', $now - 900],
-        ['audit_copy_nonces', 'at < ?', $now - 900], ['password_mails', 'at < ?', $now - 86400], ['selfserve_pending', 'day_from < ?', $now - 86400],
+        ['audit_copy_nonces', 'at < ?', $now - 900], ['password_mails', 'at < ?', $now - 86400], ['mail_failures', 'at < ?', $now - 86400],
+        ['selfserve_pending', 'day_from < ?', $now - 86400],
         ['selfserve_trials', 'until < ?', $now - 730 * 86400],
         ['support_plans', "status = 'cancelled' AND updated_at < ?", $cutoff],
         ['private_servers', "status = 'cancelled' AND updated_at < ?", $cutoff],

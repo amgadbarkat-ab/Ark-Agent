@@ -30,6 +30,8 @@
  *             never its address key.
  *   passwordMails  the emails with a code for a new password sent in the last 24 hours: how many in all, the
  *             day's limit, and how many for each customer; never an address.
+ *   mailFailures   the emails that were not sent in the last 24 hours, and those with no clear answer (the
+ *             check-in Worker's only): two counts.
  * Never in it: an IP address (none is kept), a name, an email, a billing country, a licence key, a
  * Stripe id, or a ledger reference (a Twilio call id).
  */
@@ -198,6 +200,12 @@ $passwordMails = [];
 foreach ($db->query('SELECT customer_id, COUNT(*) AS sent FROM password_mails GROUP BY customer_id ORDER BY sent DESC, customer_id LIMIT 500') as $row) {
     $passwordMails[] = ['customerId' => (string) $row['customer_id'], 'sent' => (int) $row['sent']];
 }
+ark_mail_failures_table($db);
+$mailFailures = $db->prepare('SELECT COUNT(*) FROM mail_failures WHERE kind = ?');
+$failed = function (string $kind) use ($mailFailures): int {
+    $mailFailures->execute([$kind]);
+    return (int) $mailFailures->fetchColumn();
+};
 
 $answer = json_encode([
     'v' => 1,
@@ -214,6 +222,7 @@ $answer = json_encode([
         'limit' => ARK_PASSWORD_MAILS_PER_DAY,
         'customers' => $passwordMails,
     ],
+    'mailFailures' => ['notSent' => $failed('not_sent'), 'unclear' => $failed('unclear')],
     // Phone usage events waiting to reach Stripe's meters (v0.1.49): a count only.
     'meterEventsWaiting' => (int) $db->query('SELECT COUNT(*) FROM meter_events WHERE sent_at IS NULL')->fetchColumn(),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

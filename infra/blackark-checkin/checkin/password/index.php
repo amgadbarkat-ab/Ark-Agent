@@ -10,7 +10,7 @@
  *   200 {"ready":true}: this install may ask for an email. ArkAgent asks this first, whoever the code is
  *   for, so what a person sees never depends on whether their address is registered.
  * POST {"action":"send", customerId, installId, proof, email, code, language?}
- *   202 {"sent":true}.
+ *   202 {"sent":true}: handed over. 502: the email was certainly not sent, and does not count.
  *
  * So that it cannot be used to write to strangers: only an install with BlackArk's own signature for its
  * customer is served (an ended trial too: its owner must still get in); the words are BlackArk's, and
@@ -104,5 +104,10 @@ $message = "Ο κωδικός επαλήθευσης για νέο κωδικό 
     . "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n"
     . "If you did not ask for a new password, ignore this email. Your password stays as it is.";
 $subject = $text('language') === 'en' ? 'Your ArkAgent verification code' : 'Ο κωδικός επαλήθευσης ArkAgent';
-ark_send_mail($email, $subject, $message, 'el', 'password-' . $install, true);
+$row = (int) $db->lastInsertId();
+if (!ark_send_mail($email, $subject, $message, 'el', 'password-' . $install, true)) {
+    // An email that was not sent does not use up the day's.
+    $db->prepare('DELETE FROM password_mails WHERE rowid = ?')->execute([$row]);
+    password_answer(502, ['error' => ARK_MAIL_NOT_SENT]);
+}
 password_answer(202, ['sent' => true]);

@@ -160,15 +160,27 @@ if ($action === 'start') {
     if ($pending && (int) $pending['codes'] >= TRIAL_CODES_PER_DAY) {
         trial_answer(429, ['error' => 'Too many codes for this address today. Try again tomorrow.']);
     }
+    $at = time();
+    // An email that was not sent takes nothing from the person: the last code sent works again, and neither
+    // the day's codes nor the minute between two count it. Wrong codes typed stay counted.
+    $notSent = function (string $hash) use ($db, $pending, $install, $name, $companyName, $emailKey, $at): void {
+        $db->prepare('UPDATE selfserve_pending SET install_id = ?, name = ?, company = ?, code_hash = ?, sent_at = ?, codes = codes - 1
+            WHERE email_key = ? AND sent_at = ? AND code_hash = ?')
+            ->execute([$pending['install_id'] ?? $install, $pending['name'] ?? $name, $pending['company'] ?? $companyName, $pending['code_hash'] ?? '-',
+                (int) ($pending['sent_at'] ?? 0), $emailKey, $at, $hash]);
+        trial_answer(502, ['error' => ARK_MAIL_NOT_SENT]);
+    };
     if ($used() && !$mine()) {
         // The same answer as a sent code (L2); the email itself says the trial was already used.
         $db->prepare('INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
             ON CONFLICT(email_key) DO UPDATE SET sent_at = excluded.sent_at, codes = codes + 1')
-            ->execute([$emailKey, $install, $name, $companyName, '-', time(), TRIAL_CODE_TRIES, time()]);
+            ->execute([$emailKey, $install, $name, $companyName, '-', $at, TRIAL_CODE_TRIES, $at]);
         $text = "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n"
             . "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
-        ark_send_mail($email, $greek ? 'Δοκιμή ArkAgent' : 'Your ArkAgent trial', $text, $greek ? 'el' : 'en', 'trial-' . $install);
+        if (!ark_send_mail($email, $greek ? 'Δοκιμή ArkAgent' : 'Your ArkAgent trial', $text, $greek ? 'el' : 'en', 'trial-' . $install)) {
+            $notSent($pending['code_hash'] ?? '-');
+        }
         trial_answer(202, ['sent' => true]);
     }
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -177,12 +189,14 @@ if ($action === 'start') {
         VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
         ON CONFLICT(email_key) DO UPDATE SET install_id = excluded.install_id, name = excluded.name, company = excluded.company,
             code_hash = excluded.code_hash, sent_at = excluded.sent_at, codes = codes + 1')
-        ->execute([$emailKey, $install, $name, $companyName, $codeHash($code), time(), time()]);
+        ->execute([$emailKey, $install, $name, $companyName, $codeHash($code), $at, $at]);
     $text = "Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: $code\n\n"
         . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n"
         . "Your ArkAgent free trial code is: $code\n\n"
         . "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
-    ark_send_mail($email, $greek ? 'Ο κωδικός δοκιμής ArkAgent' : 'Your ArkAgent trial code', $text, $greek ? 'el' : 'en', 'trial-' . $install, true);
+    if (!ark_send_mail($email, $greek ? 'Ο κωδικός δοκιμής ArkAgent' : 'Your ArkAgent trial code', $text, $greek ? 'el' : 'en', 'trial-' . $install, true)) {
+        $notSent($codeHash($code));
+    }
     trial_answer(202, ['sent' => true]);
 }
 
