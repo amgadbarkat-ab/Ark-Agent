@@ -11,6 +11,7 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PasswordSignIn } from "@/components/auth/password-sign-in";
 import { MemberForm } from "@/components/settings/team-member-form";
+import { Route as NewPasswordRoute } from "@/routes/_authed/new-password";
 import { Route as TeamRoute } from "@/routes/_authed/settings/team";
 
 /**
@@ -131,6 +132,10 @@ test(
       screen.getByRole("button", { name: "Set a new first password" }),
     );
     await screen.findByText("A new first password for Nikos");
+    // Said before it is saved: what it does to them, and what it lets the administrator do.
+    screen.getByText(/signed out everywhere/);
+    screen.getByText(/you could sign in as them with it/);
+    expect(calls.some((one) => one.method === "PUT")).toBe(false);
     await user.type(
       screen.getByLabelText(/First password/),
       "second-first-password",
@@ -278,6 +283,35 @@ test(
     await screen.findByText(
       /Signing in did not work|That email and password do not match/,
     );
+  },
+  SLOW,
+);
+
+test(
+  "somebody whose administrator set a new first password is told so at the next sign-in, and somebody just added is not",
+  async () => {
+    const Page = NewPasswordRoute.options.component as () => React.ReactNode;
+    const me = (passwordSetAt: string | null) =>
+      serve(() =>
+        Response.json({
+          role: "subprofile",
+          status: "active",
+          mustChangePassword: true,
+          passwordSetAt,
+        }),
+      );
+    me("2026-12-24T10:00:00.000Z");
+    const screen = render(inClient(<Page />));
+    await screen.findByText(
+      /Your administrator set a new first password for you on .*2026/,
+    );
+    screen.getByText(/ask your administrator why/);
+    cleanup();
+
+    me(null);
+    const added = render(inClient(<Page />));
+    await added.findByText(/Your administrator gave you a first password/);
+    expect(added.queryByText(/set a new first password for you/)).toBeNull();
   },
   SLOW,
 );

@@ -47,12 +47,17 @@ export function FirstPasswordDialog({
           </DialogTitle>
           <DialogDescription>
             {t(
-              "For somebody who cannot get in. They are signed out everywhere now, sign in with this password once, and then choose their own. Their chats and digital employees stay.",
+              "For somebody who cannot get in. When you save it, they are signed out everywhere. At their next sign-in they read that you set it, and choose their own. Their chats and digital employees stay.",
             )}
           </DialogDescription>
         </DialogHeader>
         <form className="contents" onSubmit={save}>
           <DialogBody className="flex flex-col gap-3">
+            <p className="text-sm">
+              {t(
+                "You will know this password: until they choose their own, you could sign in as them with it.",
+              )}
+            </p>
             <Field>
               <FieldLabel htmlFor="new-first-password">
                 {t("First password (they choose their own at first sign-in)")}

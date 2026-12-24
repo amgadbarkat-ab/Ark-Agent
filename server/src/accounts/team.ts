@@ -233,6 +233,20 @@ export function createTeamService(dependencies: {
     });
   }
 
+  /** When a person's password was put in place of the one they were added with, or null. */
+  async function passwordSetAgainAt(userId: string): Promise<string | null> {
+    const [row] = await database
+      .select({ made: accounts.createdAt, set: accounts.updatedAt })
+      .from(accounts)
+      .where(
+        and(eq(accounts.userId, userId), eq(accounts.providerId, "credential")),
+      );
+    // Made in one go, the two are milliseconds apart.
+    return row && row.set.getTime() - row.made.getTime() > 1_000
+      ? row.set.toISOString()
+      : null;
+  }
+
   async function requireAdmin(actorId: string) {
     const row = await member(actorId);
     if (row?.kind !== "admin")
@@ -775,13 +789,19 @@ export function createTeamService(dependencies: {
       return (await member(userId))?.kind === "subprofile";
     },
 
-    /** The person's own standing, for the app: role, and whether they must choose a new password. */
+    /**
+     * The person's own standing, for the app: role, and whether they must choose a new password. When
+     * the administrator set that password after they were added, also when, so they are told.
+     */
     async me(userId: string) {
       const row = await member(userId);
       return {
         role: row?.kind ?? "admin",
         status: row?.status ?? "active",
         mustChangePassword: row?.mustChangePassword ?? false,
+        passwordSetAt: row?.mustChangePassword
+          ? await passwordSetAgainAt(userId)
+          : null,
       };
     },
 
