@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.81
+
 ### A new look for opening ArkAgent (v0.1.81)
 
 - **Welcome, signing in and getting ready have one new look,** in light and in dark, in English and in Greek. It follows your computer's setting. If your computer asks for less motion, nothing moves.
