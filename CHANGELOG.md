@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Emails with a code, and a new first password (v0.1.81)
+
+- **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
+- **A wrong trial code gets the same answer for every address.**
+- **A new first password for a staff member** (under Settings, then Team): the administrator knows this password, and could sign in as that person with it until they choose their own. The page now says so before it is saved, and the person reads at their next sign-in that the administrator set it, and when.
+- **ArkAgent's own mail tools know BlackArk's emails with a code by a mark in their header, their subject and their text,** a forwarded copy included. From a connected mail app's answer only that email is left out and the rest stays; when nothing else was found, the digital employee is told why the list is empty.
+- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. It sends at most 20 a minute, 300 an hour and 1,500 a day that way, trial codes at most half of each. Of the 500 emails with a password code in a day, the last 200 are kept for paying customers. The Control Board warns when emails were not sent in the last 24 hours, or that total was reached, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
+
 ## 0.1.80
 
 ### Please note before you update: routines use your own AI account (v0.1.80)
@@ -52,16 +60,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The code has 8 digits, works once, for 10 minutes, and ends after 5 wrong tries.** It is made and checked on your company's own computer. BlackArk only sends the email, and never gets your password.
 - **A new password signs that person out everywhere** and lifts the 15-minute lock after wrong passwords. The administrator's record of actions shows it.
 - **The page never says whether an email is registered.** It needs the internet, an activated ArkAgent, and a registered email whose mailbox you can open. Without one, staff ask their administrator, and the administrator writes to support@blackark.uk.
-- **The administrator can set a new first password for a staff member,** under Settings, then Team, for somebody who cannot open their registered mailbox. The person is signed out everywhere, signs in with it once and chooses their own. The administrator knows this password, and could sign in as that person with it until they choose their own: the page says so before it is saved, and the person reads at their next sign-in that the administrator set it, and when. Their chats and digital employees stay. It is never possible for an administrator's account, and the record of actions shows who did it.
-- **ArkAgent's own mail tools leave out BlackArk's emails with a code** (a new password, a trial): a digital employee using them does not get these emails in a list or a search, and cannot open one. This does not cover a mailbox that is open in a browser. They are known by a mark in their header, their subject and their text, a forwarded copy included. From a connected mail app's answer only that email is left out and the rest stays; when nothing else was found, the digital employee is told why the list is empty. BlackArk's other emails, such as answers to your support cases, are there as before. A mail server you added yourself under custom connections is read as it is.
+- **The administrator can set a new first password for a staff member,** under Settings, then Team, for somebody who cannot open their registered mailbox. The person is signed out everywhere, signs in with it once and chooses their own. Their chats and digital employees stay. It is never possible for an administrator's account, and the record of actions shows who did it.
+- **ArkAgent's own mail tools leave out BlackArk's emails with a code** (a new password, a trial): a digital employee using them does not get these emails in a list or a search, and cannot open one. This does not cover a mailbox that is open in a browser. BlackArk's other emails, such as answers to your support cases, are there as before. A mail server you added yourself under custom connections is read as it is.
 - **Privacy notice:** what BlackArk gets to send the email, and that it keeps neither the address nor the code.
-- **BlackArk side:** a new address, `checkin/password/`, on blackark.uk (one.com and the check-in Worker, with migration `0005_password.sql`). Until it is there, the page says codes cannot be sent right now, and nothing else changes. The emails sent in a day are limited by address, install and customer, and to 500 in all, of which the last 200 are kept for paying customers; the Control Board shows the count under Services.
-
-### Emails with a code: said when one cannot be sent (v0.1.80)
-
-- **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
-- **A wrong trial code gets the same answer for every address.**
-- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. It sends at most 20 a minute, 300 an hour and 1,500 a day that way, trial codes at most half of each. The Control Board warns when emails were not sent in the last 24 hours, or that total was reached, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
+- **BlackArk side:** a new address, `checkin/password/`, on blackark.uk (one.com and the check-in Worker, with migration `0005_password.sql`). Until it is there, the page says codes cannot be sent right now, and nothing else changes. The emails sent in a day are limited by address, install and customer, and in all; the Control Board shows the count under Services.
 
 ### A skill in the first message is used (v0.1.80)
 

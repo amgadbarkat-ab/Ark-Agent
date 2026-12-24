@@ -1533,7 +1533,7 @@ password_rows="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($
 [[ "$password_rows" == *demo-prepaid* ]] && ! grep -q '41526374\|@' <<<"$password_rows" \
   && { pass=$((pass+1)); echo "ok   and keeps neither the code nor the address"; } || { fail=$((fail+1)); echo "FAIL password_mails holds more than it should"; }
 
-# An email that cannot be sent (v0.1.80): said, the same for everybody, and nothing is used up. The outbox
+# An email that cannot be sent (v0.1.81): said, the same for everybody, and nothing is used up. The outbox
 # is a file here in place of a folder, so writing to it fails as a mail server that refuses does.
 failing_config() { php -r '$c = require $argv[1]; $c["mail_outbox_dir"] = $argv[2]; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/checkin/config.php" "$1"; }
 db_value() { php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($db->query($argv[2])->fetchAll(PDO::FETCH_NUM));' "$work/checkin/data/checkins.sqlite" "$1"; }

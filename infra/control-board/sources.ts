@@ -121,7 +121,7 @@ export type CheckinExport = {
     customers: { customerId: string; sent: number }[];
   };
   /**
-   * blackark.uk's own emails in the last 24 hours (v0.1.80) that were certainly not sent, those with no
+   * blackark.uk's own emails in the last 24 hours (v0.1.81) that were certainly not sent, those with no
    * clear answer, those refused for their address, and those not sent because the most it may send was
    * reached: counts, nothing about whom they were for. Absent from older exports.
    */
