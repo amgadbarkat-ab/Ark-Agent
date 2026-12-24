@@ -50,7 +50,7 @@ export function ConversationView({
   /** What the transcript is told about the turns in it and passes on to nobody else. */
   transcript?: Pick<
     ComponentProps<typeof ChatTranscript>,
-    "cutShort" | "drawnTools" | "steps" | "waiting"
+    "cutShort" | "drawnTools" | "steps"
   >;
   messages: readonly Message[];
   busy?: boolean;
@@ -475,7 +475,7 @@ export function ConversationView({
           {...(stopped ? { stopped } : {})}
         />
       </div>
-      <div className="max-w-3xl mx-auto w-full px-0 pb-4 shrink-0">
+      <div className="max-w-3xl mx-auto w-full px-3 pb-4 shrink-0">
         {notice}
         <Composer
           agents={agents}

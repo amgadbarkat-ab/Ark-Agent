@@ -54,8 +54,11 @@ const isWork = (name: string) =>
   name === "team_ask" ||
   name === "report_refusal";
 
-/** Calls that wait for a person at the employee's own screen. */
-const ASKS_AT_THE_SCREEN = new Set([
+/** Calls that wait for a person: a card to answer, or something to do at the employee's own screen. */
+const WAITS_FOR_A_PERSON = new Set([
+  "askApproval",
+  "askChoice",
+  "askForm",
   "computer_request_secret",
   "computer_request_help",
 ]);
@@ -174,18 +177,13 @@ function turnRow(
     stopped: count("stopped"),
     held: count("held"),
   };
-  const asking = steps.some(
-    (step, index) =>
-      states[index] === "running" &&
-      ASKS_AT_THE_SCREEN.has(step.toolCall.function.name),
-  );
   const allWorked = count("done") === steps.length;
   return {
     kind: "turn",
     id: `turn:${turn}`,
     turn,
     state: active
-      ? waiting || asking
+      ? waiting
         ? "waiting"
         : "working"
       : answered && allWorked
@@ -203,14 +201,11 @@ export function transcriptRows(
   items: readonly VisibleChatItem[],
   {
     active,
-    waiting,
     cutShort = false,
     drawnTools = NOTHING_DRAWN,
   }: {
     /** The last turn is still going on. */
     active: boolean;
-    /** A card in the last turn waits for the person. */
-    waiting: boolean;
     /** The last turn ended with a reason, or a person stopped it. */
     cutShort?: boolean;
     /** Names of the tools whose drawing belongs in the chat. */
@@ -240,7 +235,12 @@ export function transcriptRows(
       rows.push(
         turnRow(steps, first.id, {
           active: isLast && active,
-          waiting,
+          waiting: turn.some(
+            (item) =>
+              item.kind === "tool" &&
+              item.result === undefined &&
+              WAITS_FOR_A_PERSON.has(item.toolCall.function.name),
+          ),
           answered: answered && !(isLast && cutShort),
         }),
       );

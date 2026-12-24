@@ -103,8 +103,6 @@ type ChatTranscriptProps = {
   stopped?: string;
   /** A person stopped the last turn, so it is not called done whatever it had said by then. */
   cutShort?: boolean;
-  /** A card in the last turn waits for the person's answer. */
-  waiting?: boolean;
   /** Names of the tools whose drawing belongs in the chat. Everything else is a step. */
   drawnTools?: ReadonlySet<string>;
   /** Opens the steps of a turn in the Activity panel, and which turn is open there. */
@@ -1610,7 +1608,6 @@ export function ChatTranscript({
   speaker,
   stopped,
   cutShort = false,
-  waiting = false,
   drawnTools,
   steps,
 }: ChatTranscriptProps) {
@@ -1627,7 +1624,6 @@ export function ChatTranscript({
   const items = toVisibleChatItems(messages);
   const rows = transcriptRows(items, {
     active: busy,
-    waiting,
     cutShort: cutShort || stopped !== undefined,
     ...(drawnTools ? { drawnTools } : {}),
   });

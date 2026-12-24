@@ -363,3 +363,19 @@ body {
 :where(div:has(> iframe.websandbox__frame)) {
   min-height: 200px;
 }
+
+/*
+ * One frame for each thing inside a message. A message stands in a box of its own, so a table keeps
+ * the frame of its rows and code keeps the frame with its buttons; the second frame of each is left
+ * out, which also gives a table on a phone the width it took.
+ */
+[data-slot="bubble-content"] {
+  & [data-streamdown="table-wrapper"] {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  & [data-streamdown="code-block-body"] {
+    border: 0;
+  }
+}

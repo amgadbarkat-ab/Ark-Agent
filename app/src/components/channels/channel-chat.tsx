@@ -1059,7 +1059,6 @@ export function ChannelChat({
             transcript={{
               cutShort,
               drawnTools,
-              waiting: cardsWaiting > 0,
               ...(steps ? { steps } : {}),
             }}
             notice={

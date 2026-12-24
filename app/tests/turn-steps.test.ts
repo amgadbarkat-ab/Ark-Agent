@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { GALLERY as DECISIONS } from "../src/components/gallery/decisions";
+import { GALLERY as FORMS } from "../src/components/gallery/form";
 import type { VisibleChatItem } from "../src/components/channels/chat-messages";
 import {
   type StepState,
@@ -35,7 +37,7 @@ const said = (
 const rows = (
   items: VisibleChatItem[],
   options: Partial<Parameters<typeof transcriptRows>[1]> = {},
-) => transcriptRows(items, { active: false, waiting: false, ...options });
+) => transcriptRows(items, { active: false, ...options });
 const line = (...input: Parameters<typeof rows>) =>
   rows(...input).findLast((row) => row.kind === "turn");
 
@@ -120,9 +122,19 @@ test("an earlier turn that ended badly does not change with a later one", () => 
 
 test("while a card, a secret or help from the person is needed, the line says who is waited for", () => {
   const ask = said("ask", "user");
-  expect(line([ask, ran("one")], { active: true, waiting: true })?.state).toBe(
-    "waiting",
-  );
+  for (const { name } of [...DECISIONS, ...FORMS]) {
+    const drawnTools = new Set([name]);
+    const card = (result?: string) => [
+      ask,
+      ran("one"),
+      step("card", name, result),
+    ];
+    expect(line(card(), { active: true, drawnTools })?.state).toBe("waiting");
+    expect(line(card("{}"), { active: true, drawnTools })?.state).toBe(
+      "working",
+    );
+    expect(line(card(), { drawnTools })?.state).not.toBe("waiting");
+  }
   for (const name of ["computer_request_secret", "computer_request_help"]) {
     expect(line([ask, step("one", name)], { active: true })?.state).toBe(
       "waiting",
