@@ -5,6 +5,15 @@
  * too, so a refusal reads in Greek.
  */
 export const EL_TEAM: Record<string, string> = {
+  // The sign-in page in the opening look (v0.1.81).
+  "Welcome back": "Καλώς ήρθατε ξανά",
+  "Your first account": "Ο πρώτος σας λογαριασμός",
+  "Account access": "Πρόσβαση στον λογαριασμό",
+  "Forgot your password?": "Ξεχάσατε τον κωδικό σας;",
+  "Open your workspace and meet your digital team.":
+    "Ανοίξτε τον χώρο εργασίας σας και γνωρίστε την ψηφιακή σας ομάδα.",
+  "Show password": "Εμφάνιση κωδικού",
+  "Hide password": "Απόκρυψη κωδικού",
   // Signing in, and the administrator's account on a fresh ArkAgent.
   Email: "Email",
   "Make the administrator's account for this ArkAgent. The administrator adds the rest of the team later.":

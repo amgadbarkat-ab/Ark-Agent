@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { PasswordInput } from "@/components/auth/password-input";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -96,14 +97,13 @@ export function PasswordReset(props: {
             <FieldLabel htmlFor="reset-password">
               {t("Your new password (at least 10 characters)")}
             </FieldLabel>
-            <Input
+            <PasswordInput
               autoComplete="new-password"
               id="reset-password"
               maxLength={128}
               minLength={10}
               onChange={(event) => setPassword(event.target.value)}
               required
-              type="password"
               value={password}
             />
           </Field>
@@ -111,13 +111,12 @@ export function PasswordReset(props: {
             <FieldLabel htmlFor="reset-password-again">
               {t("The password again")}
             </FieldLabel>
-            <Input
+            <PasswordInput
               autoComplete="new-password"
               id="reset-password-again"
               maxLength={128}
               onChange={(event) => setAgain(event.target.value)}
               required
-              type="password"
               value={again}
             />
           </Field>
@@ -128,7 +127,7 @@ export function PasswordReset(props: {
           {error}
         </p>
       ) : null}
-      <Button disabled={busy} type="submit">
+      <Button className="op-button mt-1 w-full" disabled={busy} type="submit">
         {request === null ? t("Send the code") : t("Set the new password")}
       </Button>
       {request === null ? null : (
@@ -140,6 +139,7 @@ export function PasswordReset(props: {
             setRequest(null);
           }}
           type="button"
+          className="op-link self-center"
           variant="ghost"
         >
           {t("Send a new code")}
@@ -149,6 +149,7 @@ export function PasswordReset(props: {
         disabled={busy}
         onClick={props.onBack}
         type="button"
+        className="op-link self-center"
         variant="ghost"
       >
         {t("Back to sign in")}

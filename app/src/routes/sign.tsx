@@ -1,12 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import { PasswordSignIn } from "@/components/auth/password-sign-in";
+import { NeedHelp, OpeningHero } from "@/components/auth/opening";
+import {
+  PasswordSignIn,
+  type SignInMode,
+} from "@/components/auth/password-sign-in";
 import { ProviderLogo } from "@/components/auth/provider-logo";
-import { ParticleMark } from "@/components/brand/particle-mark";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segments } from "@/components/ui/segments";
 import { Separator } from "@/components/ui/separator";
 import {
   providerName,
@@ -24,12 +28,6 @@ import {
   authProvidersQueryOptions,
   currentUserQueryOptions,
 } from "../lib/auth/queries";
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-
-const ENTRANCE_SECONDS = 0.4;
-const ENTRANCE_STAGGER_SECONDS = 0.08;
-const ENTRANCE_OFFSET = "translateY(12px)";
 
 export const Route = createFileRoute("/sign")({
   // Set when the iOS app was opened with an answer from the system browser that did not work.
@@ -76,6 +74,8 @@ function SignScreen() {
     : allProviders;
   const showCompanySignIn = Boolean(options?.sso) && !inIosApp;
   const [email, setEmail] = useState("");
+  const { choice, choose } = useTheme();
+  const [mode, setMode] = useState<SignInMode>("sign-in");
 
   /**
    * Sign in through whichever identity provider covers this address.
@@ -135,52 +135,55 @@ function SignScreen() {
     }
   }
 
-  const prefersReducedMotion = useReducedMotion();
-  const hidden = {
-    opacity: 0,
-    ...(prefersReducedMotion ? {} : { transform: ENTRANCE_OFFSET }),
-  };
-  const shown = {
-    opacity: 1,
-    ...(prefersReducedMotion ? {} : { transform: "translateY(0px)" }),
-  };
-
   return (
-    // At least the window's height, so the longer "Reset password" form scrolls on a small one.
-    <div className="flex flex-col min-h-dvh w-full items-center justify-center pb-24">
-      <motion.div
-        animate="shown"
-        className="flex-1 flex w-full max-w-82 flex-col items-center justify-center p-4"
-        initial="hidden"
-        variants={{
-          hidden: {},
-          shown: { transition: { staggerChildren: ENTRANCE_STAGGER_SECONDS } },
-        }}
-      >
-        <motion.div
-          transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
-          variants={{ hidden, shown }}
-          className="w-full"
-        >
-          <ParticleMark className="h-40 w-full" />
-        </motion.div>
-        <motion.h1
-          className="text-2xl font-medium tracking-tight text-center mt-8"
-          transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
-          variants={{ hidden, shown }}
-        >
-          {tNow("Sign in to {product}", {
-            product: appConfig.brand.productName,
-          })}
-        </motion.h1>
-        <motion.div
-          className="mt-8 w-full"
-          transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
-          variants={{ hidden, shown }}
-        >
+    <main className="op-page op-signin">
+      <span className="op-ambient" />
+      <div className="op-theme">
+        <span className="sr-only" id="sign-appearance">
+          {t("Appearance")}
+        </span>
+        <Segments
+          labelledBy="sign-appearance"
+          onChange={choose}
+          options={[
+            { value: "system", label: t("System") },
+            { value: "light", label: t("Light") },
+            { value: "dark", label: t("Dark") },
+          ]}
+          value={choice}
+        />
+      </div>
+      <div className="op-side">
+        <OpeningHero />
+        <p className="op-slogan">{t("Trained for the role")}</p>
+      </div>
+      <div className="op-card op-form">
+        <header>
+          <p className="op-eyebrow">
+            {mode === "make"
+              ? t("Your first account")
+              : mode === "reset"
+                ? t("Account access")
+                : t("Welcome back")}
+          </p>
+          <h1 className="op-title">
+            {mode === "reset"
+              ? t("Forgot your password?")
+              : t("Sign in to {product}", {
+                  product: appConfig.brand.productName,
+                })}
+          </h1>
+          {/* The other two say what they are for in the form itself. */}
+          {mode === "sign-in" ? (
+            <p className="op-lede">
+              {t("Open your workspace and meet your digital team.")}
+            </p>
+          ) : null}
+        </header>
+        <div className="op-fields">
           {options?.password ? (
             <div className={providers.length > 0 ? "mb-6" : undefined}>
-              <PasswordSignIn />
+              <PasswordSignIn onMode={setMode} />
             </div>
           ) : null}
           {providers.length > 0 ? (
@@ -274,33 +277,24 @@ function SignScreen() {
               {t("Signing in did not finish. Please try again.")}
             </p>
           ) : null}
-        </motion.div>
+        </div>
         {/*
          * Where the terms and the privacy notice are, before anyone signs up. Acceptance is asked for
          * after sign-in (the terms screen), by an act of ticking; this is the notice that it will be.
          */}
-        <motion.p
-          className="mt-6 text-center text-muted-foreground text-xs"
-          transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
-          variants={{ hidden, shown }}
-        >
-          {txNow(
-            "By continuing you will be asked to agree to the {terms}. How we handle your data is in the {privacy}.",
-            {
-              terms: (
-                <a className="underline underline-offset-4" href="/terms">
-                  {t("terms of service")}
-                </a>
-              ),
-              privacy: (
-                <a className="underline underline-offset-4" href="/privacy">
-                  {t("privacy notice")}
-                </a>
-              ),
-            },
-          )}
-        </motion.p>
-      </motion.div>
-    </div>
+        <footer>
+          <p className="op-quiet">
+            {txNow(
+              "By continuing you will be asked to agree to the {terms}. How we handle your data is in the {privacy}.",
+              {
+                terms: <a href="/terms">{t("terms of service")}</a>,
+                privacy: <a href="/privacy">{t("privacy notice")}</a>,
+              },
+            )}
+          </p>
+          <NeedHelp />
+        </footer>
+      </div>
+    </main>
   );
 }

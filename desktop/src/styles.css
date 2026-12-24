@@ -448,6 +448,10 @@ details > summary:hover {
   margin-top: 1.25rem;
 }
 
+.blocker + button {
+  margin-top: 0.8rem;
+}
+
 /* The bar inside a card sits closer than on a page of its own. */
 .op-card .op-bar {
   width: 100%;

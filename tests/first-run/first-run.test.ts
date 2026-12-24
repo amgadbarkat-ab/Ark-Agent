@@ -601,7 +601,32 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
         await page.getByText("Make the administrator's account").count(),
       ).toBe(0);
       await page.getByLabel("Email").fill(ADMIN.email);
-      await page.getByLabel("Password").fill(ADMIN.password);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+      // What was typed can be looked at, and is hidden again on request.
+      const typed = page.getByLabel("Password", { exact: true });
+      expect(await typed.getAttribute("type")).toBe("password");
+      await page.getByRole("button", { name: "Show password" }).click();
+      expect(await typed.getAttribute("type")).toBe("text");
+      await page.getByRole("button", { name: "Hide password" }).click();
+      expect(await typed.getAttribute("type")).toBe("password");
+      // Light or dark is chosen here, before anybody is signed in, and what was typed stays.
+      await page.getByRole("radio", { name: "Dark" }).click();
+      await page.locator("html.dark").waitFor({ timeout: STEP_MS });
+      await page.getByRole("radio", { name: "Light" }).click();
+      await page.locator("html:not(.dark)").waitFor({ timeout: STEP_MS });
+      await page.getByRole("button", { name: "Need help?" }).click();
+      await page.getByText("support@blackark.uk").waitFor({ timeout: STEP_MS });
+      expect(await typed.inputValue()).toBe(ADMIN.password);
+      // The whole form is there in the smallest window the desktop app opens, nothing cut off sideways.
+      await page.setViewportSize({ width: 720, height: 560 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page
+        .getByRole("button", { name: "Sign in", exact: true })
+        .scrollIntoViewIfNeeded();
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
       // Restarted on the terms, still signed in: it opens there again, not an error.
@@ -893,7 +918,7 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await page.goto(own.appUrl);
       await arriveAt(page, "Sign in to");
       await page.getByLabel("Email").fill(ADMIN.email);
-      await page.getByLabel("Password").fill(ADMIN.password);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await acceptTerms(page);
       await finishOnboarding(page);

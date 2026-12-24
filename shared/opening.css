@@ -430,7 +430,7 @@
 }
 
 .op-link {
-  padding: 6px 4px;
+  padding: 6px 0;
   border: 0;
   border-radius: 6px;
   font: inherit;
@@ -484,6 +484,79 @@
 
 .op-card-head .op-lede {
   margin-top: 10px;
+}
+
+/* ---- Signing in: the character on the left, the form on the right. ---- */
+.op-signin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(16px, 4vw, 56px);
+  --op-light-x: 27%;
+  --op-light-y: 48%;
+  padding: 58px clamp(22px, 5vw, 84px) 28px;
+}
+
+.op-signin .op-side {
+  text-align: center;
+}
+
+.op-signin .op-hero {
+  max-width: 460px;
+}
+
+.op-signin .op-hero .op-icon {
+  width: 40%;
+  max-width: 180px;
+  animation-name: op-pulse;
+}
+
+.op-signin .op-card {
+  max-width: 430px;
+}
+
+.op-theme {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+}
+
+.op-form .op-lede {
+  margin-top: 8px;
+}
+
+.op-fields {
+  margin-top: 18px;
+}
+
+.op-form [data-slot="input"] {
+  height: 44px;
+  border-color: var(--op-field-edge);
+  border-radius: 12px;
+  font-size: 15px;
+  color: var(--op-fg);
+  background: var(--op-field);
+}
+
+.op-form .op-button {
+  height: auto;
+}
+
+.op-form .op-link {
+  height: auto;
+}
+
+.op-form footer {
+  margin-top: 16px;
+  border-top: 1px solid var(--op-edge);
+  padding-top: 12px;
+  text-align: center;
+}
+
+.op-form footer a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---- Preparing: one icon, one sentence, one bar. ---- */
@@ -694,6 +767,20 @@
   .op-welcome .op-hero {
     order: -1;
     max-width: 250px;
+  }
+  .op-signin {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 12px;
+    padding: 64px 16px 24px;
+    --op-light-x: 50%;
+    --op-light-y: 18%;
+  }
+  .op-signin .op-hero {
+    max-width: 170px;
+  }
+  .op-signin .op-hero .op-icon {
+    width: 48%;
   }
   .op-card {
     padding: 24px 20px 20px;
