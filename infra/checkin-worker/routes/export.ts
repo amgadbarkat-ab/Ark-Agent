@@ -6,7 +6,13 @@
 
 import { concat, hashEquals, hmacHex, utf8 } from "../crypto";
 import { answer, bodyRaw, type Ctx, JSON_HEADERS, NO_INDEX } from "../ctx";
-import { intOf, now, PASSWORD_MAILS_PER_DAY, phoneState } from "../lib";
+import {
+  intOf,
+  now,
+  PASSWORD_MAILS_KEPT_FOR_PAYING,
+  PASSWORD_MAILS_PER_DAY,
+  phoneState,
+} from "../lib";
 import { field, isoC, isoZ, jsonDecode, phpJson, type Row, str } from "../php";
 
 const HEADERS = { ...JSON_HEADERS, ...NO_INDEX };
@@ -232,6 +238,7 @@ export async function exportRoute(
           ),
         ),
         limit: PASSWORD_MAILS_PER_DAY,
+        keptForPaying: PASSWORD_MAILS_KEPT_FOR_PAYING,
         customers: passwordMails,
       },
       mailFailures: {

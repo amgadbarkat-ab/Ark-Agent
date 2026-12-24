@@ -164,9 +164,16 @@ describe("Overview", () => {
       .split("Emails with a code for a new password")
       .at(-1) as string;
     expect(page).toContain("Sent: 7 of at most 500.");
+    expect(page).not.toContain("kept for paying customers");
     expect(row(page, "demo-shop")).toContain("5");
     expect(page).toContain('<a href="/customers/demo-shop">');
     expect(row(page, "not-seen-yet")).toContain("2");
+
+    t.sources.passwordMails.keptForPaying = 200;
+    await t.refresh();
+    expect((await browser.get("/services")).text).toContain(
+      "The last 200 of a day are kept for paying customers.",
+    );
   });
 
   test("warns when blackark.uk's own emails were not sent today: counts only", async () => {

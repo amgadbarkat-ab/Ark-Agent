@@ -741,7 +741,7 @@ export function passwordMailsSection(
 ): Html {
   const mails = snap.value?.passwordMails;
   const body = mails
-    ? html`<p>${t(l, "Sent: {sent} of at most {limit}.", { sent: mails.sent, limit: mails.limit })}</p>
+    ? html`<p>${t(l, "Sent: {sent} of at most {limit}.", { sent: mails.sent, limit: mails.limit })}${mails.keptForPaying ? html` ${t(l, "The last {count} of a day are kept for paying customers.", { count: mails.keptForPaying })}` : ""}</p>
 <div class="wrap"><table><thead><tr><th>${t(l, "Customer")}</th><th>${t(l, "Sent")}</th></tr></thead><tbody>
 ${mails.customers.length === 0 ? html`<tr><td colspan="2" class="muted">${t(l, "None")}</td></tr>` : ""}
 ${mails.customers.map(

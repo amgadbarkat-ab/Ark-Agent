@@ -464,6 +464,8 @@ function ark_paid_now(PDO $db, $proof, string $customerId): bool
 
 /** The most emails with a password code blackark.uk sends in a day, to everybody together. */
 const ARK_PASSWORD_MAILS_PER_DAY = 500;
+/** The last of them, sent only for customers who pay: not for a trial, or a licence that ended. */
+const ARK_PASSWORD_MAILS_KEPT_FOR_PAYING = 200;
 
 /** The emails with a password code sent in the last day (password/), for their limits and the board. */
 function ark_password_mails_table(PDO $db): void

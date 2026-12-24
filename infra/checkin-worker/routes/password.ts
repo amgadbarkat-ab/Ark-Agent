@@ -8,6 +8,7 @@ import { hmacHex } from "../crypto";
 import { bodyText, type Ctx, JSON_HEADERS, json, NO_INDEX } from "../ctx";
 import {
   installProofOk,
+  PASSWORD_MAILS_KEPT_FOR_PAYING,
   PASSWORD_MAILS_PER_DAY,
   paidNow,
   requestAllowed,
@@ -77,9 +78,12 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
   const at = ctx.time();
   await ctx.db.run("DELETE FROM password_mails WHERE at < ?", at - 86400);
   const who = await hmacHex(ctx.limitKey(), `password|${trialEmailKey(email)}`);
-  const most = (await paidNow(ctx, body.proof, customer))
-    ? PER_CUSTOMER_PER_DAY
-    : PER_UNPAID_CUSTOMER_PER_DAY;
+  const [most, inAll] = (await paidNow(ctx, body.proof, customer))
+    ? [PER_CUSTOMER_PER_DAY, PASSWORD_MAILS_PER_DAY]
+    : [
+        PER_UNPAID_CUSTOMER_PER_DAY,
+        PASSWORD_MAILS_PER_DAY - PASSWORD_MAILS_KEPT_FOR_PAYING,
+      ];
   // Counted and written in one statement: two requests at once cannot both be the last allowed.
   const taken = await ctx.db.run(
     `INSERT INTO password_mails (customer_id, install_id, email_hash, at) SELECT ?, ?, ?, ?
@@ -87,7 +91,7 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
         AND (SELECT COUNT(*) FROM password_mails WHERE email_hash = ?) < ${PER_EMAIL_IN_ALL_PER_DAY}
         AND (SELECT COUNT(*) FROM password_mails WHERE install_id = ?) < ${PER_INSTALL_PER_DAY}
         AND (SELECT COUNT(*) FROM password_mails WHERE customer_id = ?) < ${most}
-        AND (SELECT COUNT(*) FROM password_mails) < ${PASSWORD_MAILS_PER_DAY}`,
+        AND (SELECT COUNT(*) FROM password_mails) < ${inAll}`,
     customer,
     install,
     who,

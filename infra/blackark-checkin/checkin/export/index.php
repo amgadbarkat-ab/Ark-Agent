@@ -29,7 +29,8 @@
  *   servers   each Ark Private Server order: customer id, tier, status, when ordered and paid to;
  *             never its address key.
  *   passwordMails  the emails with a code for a new password sent in the last 24 hours: how many in all, the
- *             day's limit, and how many for each customer; never an address.
+ *             day's limit and its part kept for customers who pay, and how many for each customer; never
+ *             an address.
  *   mailFailures   the emails that were not sent in the last 24 hours, and those with no clear answer (the
  *             check-in Worker's only): two counts.
  * Never in it: an IP address (none is kept), a name, an email, a billing country, a licence key, a
@@ -220,6 +221,7 @@ $answer = json_encode([
     'passwordMails' => [
         'sent' => (int) $db->query('SELECT COUNT(*) FROM password_mails')->fetchColumn(),
         'limit' => ARK_PASSWORD_MAILS_PER_DAY,
+        'keptForPaying' => ARK_PASSWORD_MAILS_KEPT_FOR_PAYING,
         'customers' => $passwordMails,
     ],
     'mailFailures' => ['notSent' => $failed('not_sent'), 'unclear' => $failed('unclear')],

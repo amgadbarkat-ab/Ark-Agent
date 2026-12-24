@@ -120,9 +120,10 @@ answers. `check` says whether this install may ask; `send` sends.
 - **It cannot be used to write to strangers:** an install must carry BlackArk's signature for its customer
   (an ended trial or licence too), the words are BlackArk's, and only 8 digits come from the caller.
 - **Limits a day:** 8 emails per address (without its +tag) and customer, 20 per address in all; 20 per
-  install; 40 per customer, or 10 on a trial or an ended licence; 500 in all. **An hour:** 30 requests
-  of each kind per install, and 60 per internet address.
-- **The Control Board shows the last 24 hours' count** (Services), in all and by customer.
+  install; 40 per customer, or 10 on a trial or an ended licence; 500 in all, the last 200 of them
+  only for customers who pay. **An hour:** 30 requests of each kind per install, and 60 per internet
+  address.
+- **The Control Board shows the last 24 hours' count** (Services), in all and by customer, with the limits.
 - **Kept here, for a day:** customer id, install id, a keyed hash of the address and the time
   (`password_mails`). Never the address or the code.
 

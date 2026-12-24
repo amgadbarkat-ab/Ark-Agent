@@ -100,6 +100,8 @@ export const EL: Record<string, string> = {
   "Emails with a code for a new password, last 24 hours":
     "Email με κωδικό για νέο κωδικό πρόσβασης, τελευταίες 24 ώρες",
   "Sent: {sent} of at most {limit}.": "Στάλθηκαν: {sent} από το πολύ {limit}.",
+  "The last {count} of a day are kept for paying customers.":
+    "Τα τελευταία {count} της ημέρας κρατούνται για πελάτες που πληρώνουν.",
   "Read-only. blackark.uk keeps the count for a day, and never the address or the code.":
     "Μόνο για ανάγνωση. Το blackark.uk κρατά τον αριθμό για μία ημέρα, και ποτέ τη διεύθυνση ή τον κωδικό.",
   "blackark.uk does not send this count yet.":

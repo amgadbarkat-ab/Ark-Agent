@@ -1521,6 +1521,11 @@ password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHER
 is "and blackark.uk sends at most 500 a day in all" "$(password_many 2 demo-prepaid "$prepaid" pN@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" "1 202 1 429"
 password_export="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
 is "the board is told how many were sent, in all and by customer, and the day's limit" "$(php -r '$m = json_decode($argv[1], true)["passwordMails"]; $mine = array_values(array_filter($m["customers"], fn ($c) => $c["customerId"] === "demo-prepaid")); echo $m["sent"], " of ", $m["limit"], ", ", count($m["customers"]), " customers, ", json_encode($mine);' "$password_export")" '500 of 500, 51 customers, [{"customerId":"demo-prepaid","sent":1}]'
+is "the board is told how many of them are kept for paying customers" "$(printf %s "$password_export" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["passwordMails"]["keptForPaying"] ?? "none";')" 200
+password_fresh
+password_db "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 299) INSERT INTO password_mails SELECT 'someone-' || (i % 50), 'x', 'h' || i, strftime('%s','now') FROM n"
+is "200 of the 500 are kept for paying customers: a trial, or a licence that ended, gets none of them" "$(password_many 2 demo-lab "$lab" pN@demo-lab.example 9b0c1d2e-0000-4000-8000-000000000001)" "1 202 1 429"
+is "and a paying customer still does" "$(password_for demo-prepaid "$prepaid" p1@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001)" 202
 password_fresh
 password_db "DELETE FROM licenses WHERE subscription_id = 'sub_pw'"; password_db "DELETE FROM licenses_issued WHERE customer_id = 'demo-prepaid'"
 password_for demo-prepaid "$prepaid" nikos@demo-shop.example 9b0c1d2e-0000-4000-8000-000000000001 >/dev/null
