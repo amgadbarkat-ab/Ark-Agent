@@ -384,6 +384,32 @@ describe("outgoing calls through the phone line (v0.1.72)", () => {
     expect(asked.filter((a) => a.action === "charge")).toEqual([]);
   });
 
+  test("a call about a medical result opens with a request to phone the business, and nothing on it says the result", async () => {
+    const result = "Η βιοψία της βγήκε αρνητική";
+    const outcome = await service.dial({
+      to: "+302107654321",
+      purpose: result,
+      agentId,
+      ownerUserId: userId,
+      approvalId: "apr_test4",
+    });
+    if (!outcome.ok) throw new Error(outcome.reason);
+    const before = speech.sockets.length;
+    const twilio = await answered(
+      created.at(-1) as URLSearchParams,
+      outcome.callId,
+    );
+    await until(() => speech.sockets.length > before);
+    const socket = speech.sockets.at(-1);
+    await until(() => (socket?.sent.length ?? 0) >= 2);
+    const everything = JSON.stringify(socket?.sent);
+    expect(everything).not.toContain(result);
+    expect(everything).not.toContain("βιοψία");
+    expect(JSON.stringify(socket?.sent[1])).toContain("να μας τηλεφωνήσετε");
+    twilio.close();
+    await outgoingStatus(outcome.callId, "completed", 10);
+  }, 15_000);
+
   test("a waiting approval rings its owner: the call reads out each line, and the keypad answers it", async () => {
     const said: string[] = [];
     const keys: string[] = [];
