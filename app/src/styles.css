@@ -47,6 +47,9 @@ html {
   --muted-foreground: #525c70;
   --accent: #ffead9;
   --accent-foreground: #9c3709;
+  /* What a person said in a chat. The employee's own messages are on --card. */
+  --said: #ffe0c9;
+  --said-foreground: #191f30;
   --destructive: #a32739;
   --success: #166447;
   --border: #d9cfc6;
@@ -86,6 +89,8 @@ html {
   --muted-foreground: #b9c6d9;
   --accent: #39281f;
   --accent-foreground: #ffab70;
+  --said: #41506b;
+  --said-foreground: #fafafd;
   --destructive: #ffa2ab;
   --success: #8ce0b0;
   --border: #485368;
@@ -205,6 +210,8 @@ body {
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-said: var(--said);
+  --color-said-foreground: var(--said-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);

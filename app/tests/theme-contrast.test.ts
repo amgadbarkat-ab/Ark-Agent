@@ -40,6 +40,10 @@ function contrast(a: string, b: string) {
 const TEXT: Array<[string, string]> = [
   ["foreground", "background"],
   ["card-foreground", "card"],
+  ["said-foreground", "said"],
+  ["foreground", "muted"],
+  ["destructive", "muted"],
+  ["success", "muted"],
   ["popover-foreground", "popover"],
   ["secondary-foreground", "secondary"],
   ["muted-foreground", "background"],
@@ -87,6 +91,15 @@ for (const [name, selector] of [
     });
   });
 }
+
+test("a person's own message is told from the employee's by its fill, in both themes", () => {
+  for (const selector of [":root", ".dark"]) {
+    const { said, card } = tokens(selector);
+    expect(contrast(said as string, card as string)).toBeGreaterThanOrEqual(
+      1.2,
+    );
+  }
+});
 
 test("the ember words can be read at both ends, in both themes", () => {
   const ends = [...styles.matchAll(/--ember-text:[^;]*;/g)].map((m) =>

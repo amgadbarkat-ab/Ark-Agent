@@ -1,55 +1,48 @@
 /**
- * What the Bot has been doing on its computer, beside the screen that shows what it is looking at.
+ * What the employee did, beside the conversation it did it in.
  *
- * The screen answered half the question. A Bot that spends two minutes in a terminal installing a
- * package showed a blank browser and one grey line per command in the transcript, so the honest
- * answer to "what is it doing" was "something, on a machine holding your logins". This is the other
- * half: every command, what it printed, and what it exited with, as it happens.
- *
- * This session only. The record is the audit trail, which is on the server and survives a reload;
- * this is a window, and it is allowed to be empty when a tab is opened on a conversation that
- * already happened.
+ * The chat holds the answers and one short line per turn; every step behind that line is here: the
+ * command and what it printed, the page, the file, the call to a connected service. It is read from
+ * the conversation's own messages, so it is complete after a reload, and showing it calls nothing.
  */
-import { IconFile, IconFolder, IconTerminal2 } from "@tabler/icons-react";
-import { useSyncExternalStore } from "react";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
-  activityFor,
-  type ComputerActivity,
-  subscribeToActivity,
-} from "@/lib/computers/activity";
+  IconFile,
+  IconFolder,
+  IconPlug,
+  IconTerminal2,
+  IconUsersGroup,
+  IconWorld,
+} from "@tabler/icons-react";
+import { memo, useMemo, useState } from "react";
+import { Streamdown } from "streamdown";
+import { toVisibleChatItems } from "@/components/channels/chat-messages";
+import {
+  type StepItem,
+  type StepState,
+  stepState,
+  stepsByTurn,
+} from "@/components/channels/turn-steps";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { tidyAnswer } from "@/lib/answer-text";
+import { useConversationLog } from "@/lib/channels/conversation-log";
 import { dateLocale, useT } from "@/lib/i18n";
+import { markdownComponents } from "@/lib/markdown";
+import { forDisplay } from "@/lib/plugins/tool-result";
 import { CommandOutput } from "./command-output";
+import { stepView } from "./step-view";
 
 const ICONS = {
   command: IconTerminal2,
-  read_file: IconFile,
-  write_file: IconFile,
-  list_files: IconFolder,
+  file: IconFile,
+  folder: IconFolder,
+  page: IconWorld,
+  colleague: IconUsersGroup,
+  tool: IconPlug,
 } as const;
 
-/**
- * What the line says became of it; the subject beside it says what it was done to. Only a step that
- * happened gets the word that says so: "Ran" beside a command that was blocked is not true.
- */
-function whatHappened(
-  entry: ComputerActivity,
-  t: ReturnType<typeof useT>,
-): string {
-  if (entry.refused === true) return t("Blocked");
-  if (entry.held === true) return t("Held for approval");
-  if (entry.failed === true) return t("Did not work");
-  switch (entry.kind) {
-    case "command":
-      return t("Ran");
-    case "read_file":
-      return t("Read");
-    case "write_file":
-      return t("Saved");
-    case "list_files":
-      return t("Listed");
-  }
-}
+/** How many of the newest steps show at first. The rest are one press away. */
+const FIRST = 50;
 
 function timeOf(at: number): string {
   return new Date(at).toLocaleTimeString(dateLocale(), {
@@ -59,87 +52,159 @@ function timeOf(at: number): string {
   });
 }
 
-function Entry({ entry }: { entry: ComputerActivity }) {
+/** What a service or a colleague answered. Behind a press, and drawn only then: it can be long. */
+function Answer({ text }: { text: string }) {
   const t = useT();
-  const Icon = ICONS[entry.kind];
-  const didNotHappen =
-    entry.refused === true || entry.held === true || entry.failed === true;
-  const failed =
-    (didNotHappen && entry.held !== true) ||
-    (typeof entry.exitCode === "number" && entry.exitCode !== 0);
-
+  const [open, setOpen] = useState(false);
   return (
-    <li className="border-border/60 border-b py-2 last:border-b-0">
-      <div className="flex items-baseline gap-2">
-        <Icon
-          aria-hidden
-          className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
-          }`}
-        />
-        <span
-          className={`shrink-0 text-xs ${didNotHappen && failed ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {whatHappened(entry, t)}
-        </span>
-        {/*
-          The command wraps rather than truncating. In the transcript one line per call is what keeps
-          it readable; here the whole point is to see exactly what ran, and a long command with its
-          middle cut out is the one thing this pane must not do.
-        */}
-        <code className="min-w-0 break-all font-mono text-xs">
-          {entry.subject}
-        </code>
-        <span className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums">
-          {timeOf(entry.at)}
-        </span>
-      </div>
-
-      {didNotHappen ? (
-        <p
-          className={`mt-1 pl-5 text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {entry.output ||
-            (entry.refused === true ? t("A boundary refused it.") : null)}
-        </p>
-      ) : (
-        <div className="mt-1 max-h-64 overflow-auto pl-5">
-          <CommandOutput
-            {...(entry.exitCode !== undefined
-              ? { exitCode: entry.exitCode }
-              : {})}
-            output={entry.output}
-            timedOut={entry.timedOut === true}
-            truncated={entry.truncated === true}
-          />
+    <details
+      className="mt-1 min-w-0"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        {t("What came back")}
+      </summary>
+      {open ? (
+        // Headings are cut down to the size of the text around them: they were written for a page.
+        <div className="mt-1 max-h-64 overflow-auto text-xs [&_:is(h1,h2,h3,h4)]:font-medium [&_:is(h1,h2,h3,h4)]:text-xs">
+          <Streamdown components={markdownComponents}>
+            {tidyAnswer(forDisplay(text))}
+          </Streamdown>
         </div>
-      )}
-    </li>
+      ) : null}
+    </details>
   );
 }
 
+const Entry = memo(
+  function Entry({
+    at,
+    state,
+    step,
+  }: {
+    at?: number;
+    state: StepState;
+    step: StepItem;
+  }) {
+    const t = useT();
+    const view = stepView(step, state, t);
+    const Icon = ICONS[view.icon];
+    const wrong =
+      state === "blocked" || state === "failed" || state === "stopped";
+
+    return (
+      <li className="border-border/60 border-b py-2 last:border-b-0">
+        <div className="flex items-baseline gap-2">
+          <Icon
+            aria-hidden
+            className={`size-3.5 shrink-0 translate-y-0.5 ${
+              wrong ? "text-destructive" : "text-muted-foreground"
+            }`}
+          />
+          {/*
+            The command wraps rather than truncating: the whole point here is to see exactly what
+            ran, and a long command with its middle cut out is the one thing this list must not do.
+          */}
+          <div className="min-w-0 flex-1 text-xs leading-relaxed">
+            <span
+              className={
+                wrong && !view.printed
+                  ? "font-medium text-destructive"
+                  : "text-muted-foreground"
+              }
+            >
+              {view.word}
+            </span>{" "}
+            {view.meant ? (
+              <span className="text-muted-foreground">{view.meant} </span>
+            ) : null}
+            {view.subject === undefined ? null : view.code ? (
+              <code className="break-all font-mono">{view.subject}</code>
+            ) : view.href ? (
+              <a
+                className="break-words underline underline-offset-2 hover:no-underline"
+                href={view.href}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {view.subject}
+              </a>
+            ) : (
+              <span className="break-words">{view.subject}</span>
+            )}
+          </div>
+          {at === undefined ? null : (
+            <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+              {timeOf(at)}
+            </span>
+          )}
+        </div>
+
+        <div className="pl-5.5">
+          {view.notes?.map((line) => (
+            <p className="mt-0.5 text-muted-foreground text-xs" key={line}>
+              {line}
+            </p>
+          ))}
+          {view.reason ? (
+            <p
+              className={`mt-1 break-words text-xs ${wrong ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {view.reason}
+            </p>
+          ) : null}
+          {view.printed ? (
+            <div className="mt-1 max-h-64 overflow-auto">
+              <CommandOutput {...view.printed} />
+            </div>
+          ) : null}
+          {view.answer ? <Answer text={view.answer} /> : null}
+        </div>
+      </li>
+    );
+  },
+  // The messages are new objects with every word that arrives; what is drawn from them is not.
+  (before, after) =>
+    before.at === after.at &&
+    before.state === after.state &&
+    before.step.id === after.step.id &&
+    before.step.result === after.step.result &&
+    before.step.toolCall.function.arguments ===
+      after.step.toolCall.function.arguments,
+);
+
 export function ActivityLog({
-  computerId,
   threadId,
+  turn,
 }: {
-  computerId: string;
   /** The conversation beside it: what the employee did in another one is not shown in this one. */
   threadId: string;
+  /** One turn, by its first step. The whole conversation when it is left out, or not to be found. */
+  turn?: string;
 }) {
   const t = useT();
-  const entries = useSyncExternalStore(
-    subscribeToActivity,
-    () => activityFor(computerId, threadId),
-    () => activityFor(computerId, threadId),
+  const log = useConversationLog(threadId);
+  const [all, setAll] = useState(false);
+  const turns = useMemo(
+    () =>
+      log ? stepsByTurn(toVisibleChatItems(log.messages), log.drawnTools) : [],
+    [log],
   );
+  const one =
+    turn === undefined
+      ? undefined
+      : turns.find((steps) => steps[0]?.id === turn);
+  const going = new Set(log?.active ? turns.at(-1) : []);
+  // One turn reads from its beginning; the whole conversation from what just happened.
+  const steps = one ?? turns.flat().reverse();
 
-  if (entries.length === 0) {
+  if (steps.length === 0) {
     return (
       <Empty className="h-[180px] border border-dashed">
         <EmptyHeader>
           <EmptyTitle className="text-muted-foreground">
             {t(
-              "Nothing yet. Commands the digital employee runs, and files it reads, appear here as they happen.",
+              "Nothing yet. What the digital employee does, and the files it reads, appear here as they happen.",
             )}
           </EmptyTitle>
         </EmptyHeader>
@@ -147,14 +212,31 @@ export function ActivityLog({
     );
   }
 
-  // Newest first: what somebody watching wants is what just happened, without scrolling for it.
-  const newestFirst = [...entries].reverse();
-
+  const shown = all || one ? steps : steps.slice(0, FIRST);
   return (
-    <ul className="min-w-0">
-      {newestFirst.map((entry) => (
-        <Entry entry={entry} key={entry.id} />
-      ))}
-    </ul>
+    <>
+      <ul className="min-w-0">
+        {shown.map((step) => (
+          <Entry
+            at={log?.answeredAt.get(step.id)}
+            key={step.id}
+            state={stepState(step, going.has(step))}
+            step={step}
+          />
+        ))}
+      </ul>
+      {shown.length < steps.length ? (
+        <Button
+          className="mt-2"
+          onClick={() => setAll(true)}
+          size="sm"
+          variant="outline"
+        >
+          {t("Show {count} earlier steps", {
+            count: steps.length - shown.length,
+          })}
+        </Button>
+      ) : null}
+    </>
   );
 }

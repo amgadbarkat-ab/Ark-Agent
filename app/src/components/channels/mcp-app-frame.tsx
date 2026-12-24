@@ -20,18 +20,25 @@ import {
 export function McpAppFrame({
   name,
   args,
+  html,
   result,
 }: {
   name: string;
   args: string;
+  /** From `useMcpAppInterface`: whoever draws the frame also has to know that there is one. */
+  html: string;
   result?: string;
 }) {
+  return <AppFrame args={args} html={html} name={name} result={result} />;
+}
+
+/** The interface a tool's server offers for it, when there is one and it may be shown. */
+export function useMcpAppInterface(name: string): string | undefined {
   const enabled = useQuery(mcpAppsEnabledQueryOptions());
   const html = useQuery(
     mcpAppInterfaceQueryOptions(name, enabled.data === true),
   );
-  if (!html.data) return null;
-  return <AppFrame args={args} html={html.data} name={name} result={result} />;
+  return html.data || undefined;
 }
 
 function parsedArgs(args: string): Record<string, unknown> {
@@ -103,7 +110,7 @@ function AppFrame({
 
   return (
     <iframe
-      className="my-1.5 w-full rounded-md border bg-background"
+      className="block w-full rounded-xl border bg-background"
       ref={frame}
       referrerPolicy="no-referrer"
       sandbox="allow-scripts"

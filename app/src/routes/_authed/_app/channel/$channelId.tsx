@@ -32,6 +32,8 @@ const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
   /** Opens the Bot's screen in the shared detail pane. */
   watch: z.boolean().optional(),
+  /** Opens the steps of one turn in the same pane, by the turn's first step. */
+  turn: z.string().optional(),
 });
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -73,17 +75,60 @@ function ComputerViewPanel({
 
         <div className="mt-10">
           <h3 className="mb-2 font-medium text-sm">{t("Activity")}</h3>
-          <ActivityLog computerId={agentId} threadId={threadId} />
+          <ActivityLog threadId={threadId} />
         </div>
       </div>
     </div>
   );
 }
 
+/**
+ * The steps of one turn, opened from its line in the chat: the Activity list, cut to that turn. It is
+ * read from the conversation; no screen is asked for and no tool is called.
+ */
+function TurnStepsPanel({
+  threadId,
+  turn,
+  onShowAll,
+}: {
+  threadId: string;
+  turn: string;
+  onShowAll: () => void;
+}) {
+  const t = useT();
+  const pane = useRef<HTMLElement>(null);
+  /*
+   * Opened from its line, so the reader follows it here. A page opened with the pane already in its
+   * address leaves the caret where it is.
+   */
+  useEffect(() => {
+    const line = document.activeElement?.getAttribute("data-turn");
+    if (line === turn) pane.current?.focus({ preventScroll: true });
+  }, [turn]);
+
+  return (
+    <section
+      aria-label={t("Activity in this answer")}
+      className="px-6 pb-6 outline-none"
+      ref={pane}
+      tabIndex={-1}
+    >
+      <p className="mb-2 text-muted-foreground text-xs">
+        {t("What was done for this answer, from the first step to the last.")}
+      </p>
+      <ActivityLog threadId={threadId} turn={turn} />
+      <Button className="mt-4" onClick={onShowAll} size="sm" variant="outline">
+        <IconDeviceDesktop className="size-4" />
+        {t("Screen and all activity")}
+      </Button>
+    </section>
+  );
+}
+
 function RouteComponent() {
   const t = useT();
   const { channelId } = Route.useParams();
-  const { settings, watch } = Route.useSearch();
+  const { settings, watch, turn } = Route.useSearch();
   const channel = useQuery(channelQueryOptions(channelId));
   const navigate = Route.useNavigate();
   const isSettingsOpen = settings === true;
@@ -148,32 +193,55 @@ function RouteComponent() {
       if (dismissedEpoch.current === activity.epoch) return;
       navigate({
         search: (previous) =>
-          previous.watch === true || previous.settings === true
+          previous.watch === true ||
+          previous.settings === true ||
+          previous.turn !== undefined
             ? previous
             : { ...previous, settings: undefined, watch: true },
       });
     });
   }, [agentId, navigate]);
 
-  // Settings and watch share one pane; opening either clears the other URL flag.
-  const show = (next: "settings" | "watch" | null) => {
+  // Settings, the screen and a turn's steps share one pane; opening one clears the others' flags.
+  const show = (next: "settings" | "watch" | { turn: string } | null) => {
     // Dismissal applies only to the current browser-activity run.
-    if (next !== "watch" && isWatching)
+    if (next !== "watch" && (isWatching || turn !== undefined))
       dismissedEpoch.current = runEpoch.current;
     return navigate({
       search: (previous) => ({
         ...previous,
         settings: next === "settings" ? true : undefined,
         watch: next === "watch" ? true : undefined,
+        turn: next !== null && typeof next === "object" ? next.turn : undefined,
       }),
     });
   };
 
+  const close = () => {
+    const opener = turn;
+    void show(null);
+    if (opener === undefined) return;
+    // Back to the line it was opened from, for whoever reads with a keyboard or a screen reader.
+    document
+      .querySelector<HTMLElement>(`[data-turn="${CSS.escape(opener)}"]`)
+      ?.focus({ preventScroll: true });
+  };
+
   return (
     <DetailPanel
-      onClose={() => show(null)}
-      open={(isSettingsOpen || isWatching) && agentId !== undefined}
+      onClose={close}
+      open={
+        (isSettingsOpen || isWatching || turn !== undefined) &&
+        agentId !== undefined
+      }
       detailWidth={isWatching ? SCREEN_PANEL_WIDTH : undefined}
+      {...(turn !== undefined && !isWatching && !isSettingsOpen
+        ? {
+            title: (
+              <span className="px-4 font-medium text-sm">{t("Activity")}</span>
+            ),
+          }
+        : {})}
       detail={
         agentId === undefined ? null : isWatching ? (
           // Manual watch remains active even when there is no current browser action.
@@ -181,6 +249,12 @@ function RouteComponent() {
             agentId={agentId}
             name={channel.data?.name}
             threadId={channel.data?.threadId ?? ""}
+          />
+        ) : turn !== undefined && !isSettingsOpen ? (
+          <TurnStepsPanel
+            onShowAll={() => show("watch")}
+            threadId={channel.data?.threadId ?? ""}
+            turn={turn}
           />
         ) : (
           <AgentProfile agentId={agentId} />
@@ -268,6 +342,14 @@ function RouteComponent() {
         channel={channel.data}
         isPending={channel.isPending}
         hasError={Boolean(channel.error)}
+        steps={{
+          open: turn,
+          onOpen: (chosen) =>
+            // While the employee waits at its screen, that is what the line has to open.
+            void show(
+              needsYou ? "watch" : chosen === turn ? null : { turn: chosen },
+            ),
+        }}
       />
     </DetailPanel>
   );
@@ -284,10 +366,13 @@ function ChannelBody({
   channel,
   isPending,
   hasError,
+  steps,
 }: {
   channel: AgentChannel | undefined;
   isPending: boolean;
   hasError: boolean;
+  /** Which turn's steps are in the pane, and how the chat opens them there. */
+  steps: { open: string | undefined; onOpen: (turn: string) => void };
 }) {
   const t = useT();
   // Nothing while the channel loads: a placeholder inside a local round-trip is a flicker.
@@ -315,6 +400,7 @@ function ChannelBody({
       channel={channel}
       key={channel.id}
       runtimeAgentId={runtimeAgentId}
+      steps={steps}
     />
   );
 }

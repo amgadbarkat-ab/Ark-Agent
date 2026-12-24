@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
+  type ComponentProps,
   type ReactNode,
   useCallback,
   useEffect,
@@ -42,9 +43,15 @@ export function ConversationView({
   onStop,
   voiceCall,
   speaker,
+  transcript,
 }: {
   /** Who answers, named above each reply. See `ChatTranscript`. */
   speaker?: { id: string; name: string };
+  /** What the transcript is told about the turns in it and passes on to nobody else. */
+  transcript?: Pick<
+    ComponentProps<typeof ChatTranscript>,
+    "cutShort" | "drawnTools" | "steps" | "waiting"
+  >;
   messages: readonly Message[];
   busy?: boolean;
   /** Shown above the composer. An error, or why this conversation is read-only. */
@@ -463,11 +470,12 @@ export function ConversationView({
           }}
           queued={queued}
           restoring={restoring}
+          {...transcript}
           {...(speaker ? { speaker } : {})}
           {...(stopped ? { stopped } : {})}
         />
       </div>
-      <div className="max-w-2xl mx-auto w-full px-0 pb-4 shrink-0">
+      <div className="max-w-3xl mx-auto w-full px-0 pb-4 shrink-0">
         {notice}
         <Composer
           agents={agents}

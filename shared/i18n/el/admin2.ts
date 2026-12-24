@@ -282,7 +282,6 @@ export const EL_ADMIN2: Record<string, string> = {
   "Private network address.": "Διεύθυνση ιδιωτικού δικτύου.",
   "Blocked: private network address.":
     "Αποκλείστηκε: διεύθυνση ιδιωτικού δικτύου.",
-  "Tried to open page": "Προσπάθησε να ανοίξει σελίδα",
   "A memory was kept": "Κρατήθηκε μια ανάμνηση",
   "A memory was changed": "Άλλαξε μια ανάμνηση",
   "A memory was deleted": "Διαγράφηκε μια ανάμνηση",

@@ -55,27 +55,22 @@ import { readColleagueAnswer } from "@/lib/copilot/markers";
 import { sentenceNow, tNow, useT } from "@/lib/i18n";
 import { markdownComponents } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
-import { readToolName } from "@/lib/plugins/tool-name";
-import { asText, forDisplay, REFUSAL_MARKER } from "@/lib/plugins/tool-result";
+import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { connectorCard } from "../../../../shared/connector-results";
-import { withoutOutsideNote } from "../../../../shared/outside-text";
-import {
-  BrowserActivity,
-  groupBrowserSteps,
-  type TranscriptItem,
-} from "./browser-activity";
 import {
   attachmentModality,
   type SentAttachment,
   toVisibleChatItems,
+  type VisibleChatItem,
 } from "./chat-messages";
 import type { QueuedMessage } from "./composer";
 import { ConnectorCard } from "./connector-card";
-import { McpAppFrame } from "./mcp-app-frame";
+import { McpAppFrame, useMcpAppInterface } from "./mcp-app-frame";
 import { ToolRenderBoundary } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { TurnLine } from "./turn-line";
+import { answerOf, type StepItem, transcriptRows } from "./turn-steps";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -106,7 +101,28 @@ type ChatTranscriptProps = {
    * be told, and only the thing that ended the turn knows which one happened.
    */
   stopped?: string;
+  /** A person stopped the last turn, so it is not called done whatever it had said by then. */
+  cutShort?: boolean;
+  /** A card in the last turn waits for the person's answer. */
+  waiting?: boolean;
+  /** Names of the tools whose drawing belongs in the chat. Everything else is a step. */
+  drawnTools?: ReadonlySet<string>;
+  /** Opens the steps of a turn in the Activity panel, and which turn is open there. */
+  steps?: { open: string | undefined; onOpen: (turn: string) => void };
 };
+
+/** What stands on the left of the column: everything that is not the person's own. */
+const LEFT = "w-full sm:max-w-[92%]";
+
+/**
+ * A row whose drawing brings its own box: the cards and charts. The column sets the distance between
+ * rows and their width, the same for all, so the margins and widths they have elsewhere are left out.
+ */
+const DRAWN = `${LEFT} empty:hidden [&_[data-slot=message-arriving]>*]:my-0 [&_[data-slot=message-arriving]>*]:max-w-none`;
+
+/** The box of an item that has none of its own. */
+const BOX =
+  "rounded-xl border border-border bg-card px-4 py-3 text-card-foreground text-sm";
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
@@ -185,12 +201,12 @@ function Thinking() {
   const t = useT();
   return (
     <p
-      className="tool-line-running text-muted-foreground text-sm"
+      className="flex min-h-8 items-center text-muted-foreground text-sm"
       // `status` rather than `alert`: this is progress, not something that interrupts what somebody
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      {t("Thinking")}
+      <span className="tool-line-running">{t("Thinking")}</span>
     </p>
   );
 }
@@ -211,7 +227,11 @@ function Thinking() {
 function Stopped({ reason }: { reason: string }) {
   return (
     <p
-      className="text-destructive text-sm"
+      className={cn(
+        LEFT,
+        BOX,
+        "wrap-anywhere border-destructive/40 text-destructive",
+      )}
       data-testid="transcript-stopped"
       role="alert"
     >
@@ -304,7 +324,8 @@ function describeParked(
  * mid-turn is that they can see their words landed, and a status line saying "1 message queued"
  * does not do that — they would still be wondering whether the sentence they typed is the sentence
  * that will run. So it is the same bubble, in the same column, with the same wrapping, and only two
- * things say it has not run yet: it is faded, and it says so underneath.
+ * things say it has not run yet: its edge is dashed and it has no fill, and it says so underneath.
+ * Not faded: words a person may want to read again before they go keep their full contrast.
  *
  * The footer carries the taking-back too, because that is where the reader's eye already is once
  * they have decided this was a mistake, and because a control on the bubble itself would have to
@@ -332,17 +353,15 @@ function Queued({
   return (
     <MessageRow align="end">
       <MessageContent>
-        {files.length > 0 ? (
-          <AttachmentTiles attachments={files} className="opacity-60" />
-        ) : null}
+        {files.length > 0 ? <AttachmentTiles attachments={files} /> : null}
         {/*
          * NO WORDS, NO BUBBLE. A screenshot pasted mid-turn with nothing typed is the ordinary way
          * this gets used, and it drew an empty muted bubble above the footer — which reads as a
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          <Bubble align="end" className="opacity-60" variant="muted">
-            <BubbleContent>
+          <Bubble align="end" variant="outline">
+            <BubbleContent className="border-input border-dashed px-4 py-3">
               {/* Shown exactly as typed, for the same reason a sent message is. */}
               <span className="whitespace-pre-wrap">{text}</span>
             </BubbleContent>
@@ -593,7 +612,12 @@ function Arriving({
 function RoutineFiring({ instruction }: { instruction: string }) {
   const t = useT();
   return (
-    <div className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm">
+    <div
+      className={cn(
+        BOX,
+        "flex min-w-0 items-baseline gap-2 text-muted-foreground",
+      )}
+    >
       <IconClock aria-hidden className="size-4 shrink-0 translate-y-0.5" />
       <span className="min-w-0">
         <span className="font-medium">{t("Routine ran.")}</span>{" "}
@@ -632,20 +656,18 @@ function PacedMarkdown({ text }: { text: string }) {
 function ColleagueAnswer({ name, answer }: { name: string; answer: string }) {
   const t = useT();
   return (
-    <div className="w-full">
-      <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
-        <IconUsersGroup aria-hidden className="size-4 shrink-0" />
-        <span className="font-medium">{name}</span>
-        <span>{t("answered")}</span>
-      </div>
-      <Bubble align="start" variant="ghost" className="w-full">
-        <BubbleContent className="w-full">
-          <Streamdown components={markdownComponents}>
-            {tidyAnswer(answer)}
-          </Streamdown>
-        </BubbleContent>
-      </Bubble>
-    </div>
+    <Bubble align="start" className="w-full" variant="card">
+      <BubbleContent className="w-full">
+        <div className="mb-1.5 flex items-center gap-2 text-muted-foreground text-xs">
+          <IconUsersGroup aria-hidden className="size-4 shrink-0" />
+          <span className="font-medium">{name}</span>
+          <span>{t("answered")}</span>
+        </div>
+        <Streamdown components={markdownComponents}>
+          {tidyAnswer(answer)}
+        </Streamdown>
+      </BubbleContent>
+    </Bubble>
   );
 }
 
@@ -716,12 +738,6 @@ const TranscriptMessage = memo(function TranscriptMessage({
     <MessageRow align={align}>
       <MessageContent>
         <Arriving delay={delay}>
-          {!isUser && speakerName ? (
-            <div className="mb-1 flex items-center gap-2 text-muted-foreground text-xs">
-              <ChannelAvatar participantIds={[speakerId]} size={18} />
-              <span className="font-medium">{speakerName}</span>
-            </div>
-          ) : null}
           {/*
             A digital employee's message takes the whole column, not the width of its words: block content
             inside it — a fenced code block, a table — should span the transcript rather than
@@ -729,10 +745,16 @@ const TranscriptMessage = memo(function TranscriptMessage({
           */}
           <Bubble
             align={align}
-            variant={isUser ? "muted" : "ghost"}
+            variant={isUser ? "said" : "card"}
             className={isUser ? undefined : "w-full"}
           >
             <BubbleContent className={isUser ? undefined : "w-full"}>
+              {!isUser && speakerName ? (
+                <div className="mb-1.5 flex items-center gap-2 text-muted-foreground text-xs">
+                  <ChannelAvatar participantIds={[speakerId]} size={18} />
+                  <span className="font-medium">{speakerName}</span>
+                </div>
+              ) : null}
               {isUser ? (
                 // A person's own message is shown exactly as they typed it. Rendering it as markdown
                 // would silently reformat what they said, and an asterisk in a sentence is not
@@ -748,7 +770,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                        * `align-middle` rather than a block: this sits mid-sentence, and a badge that
                        * breaks the line it is in reads as a separate message.
                        */}
-                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle font-mono text-foreground/80 text-xs">
+                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle font-mono text-xs">
                         <IconBox className="size-3 shrink-0" />/{invoked.chip}
                       </span>
                       {invoked.rest}
@@ -1100,7 +1122,7 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
 
   if (modality === "document") {
     return (
-      <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-muted/40 p-3">
+      <div className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border bg-card p-3">
         <IconFile className="size-6 text-muted-foreground" />
         <div className="min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
@@ -1121,7 +1143,7 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
             ? t("Attachment: {filename}", { filename: filename })
             : tNow("Attachment")
         }
-        className="size-32 rounded-xl object-cover"
+        className="size-32 rounded-xl border border-border object-cover"
         onError={() => setFailedToLoad(true)}
         src={url}
       />
@@ -1398,38 +1420,14 @@ const TranscriptToolCall = memo(function TranscriptToolCall({
         }),
   });
 
+  // Without a drawing there is nothing for the chat: the call is a step, and steps are in Activity.
+  if (!drawn) return null;
   return (
     <Arriving delay={delay}>
-      <ToolRenderBoundary name={name}>
-        {/*
-         * A TOOL WITH NO REGISTERED RENDERER STILL HAPPENED, and since tools moved to the server
-         * that is now the ordinary case rather than the exception: MCP tools execute in the runtime
-         * and register no renderer here at all. `renderToolCall` still draws the components the app
-         * registers, and everything else lands below.
-         *
-         * What was called, shimmering until its result arrives, and then the server's own words
-         * drawn the way a Bot's prose is drawn.
-         */}
-        {drawn ?? <ServerToolLine args={args} name={name} result={result} />}
-      </ToolRenderBoundary>
+      <ToolRenderBoundary name={name}>{drawn}</ToolRenderBoundary>
     </Arriving>
   );
 });
-
-/**
- * A tool the runtime executed, drawn for the person watching.
- *
- * Named from the reader's side: what was done, against which server, with the server's own words
- * behind a disclosure. The identifier the model was offered never reaches the screen.
- */
-/** The catalogue's own servers by name, so a tool line names the product, not its key. */
-const SERVER_NAMES: Record<string, string> = {
-  "google-gmail": "Gmail",
-  "google-drive": "Google Drive",
-  "microsoft-365": "Microsoft 365",
-  notion: "Notion",
-  routines: tNow("Routines"),
-};
 
 /** The card for an `mcp__<server>__<tool>` call's result, or null. */
 function cardFor(name: string, answer: string) {
@@ -1438,80 +1436,46 @@ function cardFor(name: string, answer: string) {
   return connectorCard(server, rest.join("__"), answer);
 }
 
-function ServerToolLine({
-  name,
-  args,
-  result,
-}: {
-  name: string;
-  args: string;
-  result?: string;
-}) {
-  const read = readToolName(name);
-  // In the person's language (#108): the built-in connectors' actions have Greek, and a server key
-  // reads as the product it is ("Gmail", not "google-gmail"). Anything else stays as it came.
-  const label = sentenceNow(read.label);
-  const detail =
-    read.detail === undefined
-      ? undefined
-      : (SERVER_NAMES[read.detail] ?? read.detail);
-  /*
-   * A refusal is not a result, and must not read like one.
-   *
-   * The server says which it is rather than the browser inferring it from the wording, because the
-   * wording is a policy message an administrator can rewrite and the first rephrasing would break
-   * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
-   */
-  const answer =
-    result === undefined ? undefined : withoutOutsideNote(asText(result));
-  const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
-  /*
-   * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
-   * label and then "Refused." again in the first two words of the body, which is the same fact three
-   * times over by the end of the sentence. Stripped here rather than on the server, because the
-   * server's copy is what the model is told and "Refused." in front of a reason is right for it.
-   */
-  const body = refused ? answer?.slice(REFUSAL_MARKER.length).trim() : answer;
-  /*
-   * Our own connectors' lists (mail, events, files) are drawn as a card a person can act on (9A).
-   * Anything that does not read as such a list, a refusal included, stays the server's own words.
-   */
-  const card = !refused && answer ? cardFor(name, answer) : null;
-  if (card) {
-    return (
-      <div>
-        <ToolLine {...(detail ? { detail } : {})} label={label} />
-        <ConnectorCard card={card} />
-      </div>
+/**
+ * What a call to a connected service leaves in the chat for the person: its results as a list they can
+ * act on (9A), or the service's own interface (9B). The call itself is a step, and is in Activity.
+ * Most calls leave nothing, and then there is no row at all.
+ */
+const TranscriptExtra = memo(
+  function TranscriptExtra({ delay, step }: { delay: number; step: StepItem }) {
+    const { name, arguments: args } = step.toolCall.function;
+    const answer = answerOf(step);
+    const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
+    const card = useMemo(
+      () => (!refused && answer ? cardFor(name, answer) : null),
+      [answer, name, refused],
     );
-  }
-  const line = (
-    <ToolLine
-      {...(detail ? { detail } : {})}
-      label={label}
-      refused={refused}
-      running={result === undefined}
-    >
-      {body ? (
-        <Streamdown components={markdownComponents}>
-          {tidyAnswer(forDisplay(body))}
-        </Streamdown>
-      ) : null}
-    </ToolLine>
-  );
-  // A third-party MCP server's own interface for this call, when MCP Apps are on (9B).
-  if (refused || !name.startsWith("mcp__")) return line;
-  return (
-    <div>
-      {line}
-      <McpAppFrame
-        args={args}
-        name={name}
-        {...(answer ? { result: answer } : {})}
-      />
-    </div>
-  );
-}
+    const html = useMcpAppInterface(name);
+    if (refused || (!card && !html)) return null;
+    return (
+      <Arriving delay={delay}>
+        <ToolRenderBoundary name={name}>
+          {card ? (
+            <ConnectorCard card={card} />
+          ) : html ? (
+            <McpAppFrame
+              args={args}
+              html={html}
+              name={name}
+              {...(answer ? { result: answer } : {})}
+            />
+          ) : null}
+        </ToolRenderBoundary>
+      </Arriving>
+    );
+  },
+  (before, after) =>
+    before.delay === after.delay &&
+    before.step.id === after.step.id &&
+    before.step.result === after.step.result &&
+    before.step.toolCall.function.arguments ===
+      after.step.toolCall.function.arguments,
+);
 
 /**
  * Whether a text item is the person actually sending something, as opposed to a routine firing that
@@ -1543,7 +1507,7 @@ export function isPersonSentMessage(
  * it and the caption beneath it can be told apart while still belonging to one turn. The id of the
  * message they were sent in is the part before the last colon.
  */
-function turnOf(item: TranscriptItem): string {
+function turnOf(item: VisibleChatItem): string {
   if (item.kind !== "attachments") {
     return item.id;
   }
@@ -1571,7 +1535,7 @@ function turnOf(item: TranscriptItem): string {
  * end to hold: the picture is the top of what the person sent, and anchoring on the caption
  * underneath it would scroll the picture off the top of the pane.
  */
-function anchorRowIds(items: readonly TranscriptItem[]): Set<string> {
+function anchorRowIds(items: readonly VisibleChatItem[]): Set<string> {
   const anchors = new Set<string>();
   const claimed = new Set<string>();
 
@@ -1591,7 +1555,7 @@ function anchorRowIds(items: readonly TranscriptItem[]): Set<string> {
 }
 
 /**
- * The only way to actually enforce exhaustiveness over `VisibleChatItem`: the
+ * The only way to actually enforce exhaustiveness over `TranscriptRow`: the
  * `item` parameter is typed `never`, so a branch that reaches here with a
  * member of the union still unhandled fails to compile, rather than a
  * trailing `: null` that accepts anything and renders nothing for it.
@@ -1645,6 +1609,10 @@ export function ChatTranscript({
   restoring = false,
   speaker,
   stopped,
+  cutShort = false,
+  waiting = false,
+  drawnTools,
+  steps,
 }: ChatTranscriptProps) {
   /*
    * NOT MEMOISED, AND THAT IS DELIBERATE. `useMemo` keyed on `messages` looks obviously right and
@@ -1656,15 +1624,21 @@ export function ChatTranscript({
    * cost was markdown parsing and chart SVGs, and those are skipped by the memoised children below,
    * which is where the 25x came from. This runs per render and is not worth guarding.
    */
-  const items = groupBrowserSteps(toVisibleChatItems(messages));
+  const items = toVisibleChatItems(messages);
+  const rows = transcriptRows(items, {
+    active: busy,
+    waiting,
+    cutShort: cutShort || stopped !== undefined,
+    ...(drawnTools ? { drawnTools } : {}),
+  });
 
   /*
-   * ONLY WHILE THERE IS NOTHING ELSE TO LOOK AT. Once a reply starts streaming, or a tool line
-   * appears, the transcript is already saying the Bot is working — a second indicator under a
+   * ONLY WHILE THERE IS NOTHING ELSE TO LOOK AT. Once a reply starts streaming, or the turn has its
+   * line, the transcript is already saying the Bot is working — a second indicator under a
    * half-written answer would claim it had stopped and started again.
    *
    * So: the turn is in flight AND the last thing in the conversation is still the person's own
-   * message. A tool call that is running shimmers on its own line and needs nothing from here.
+   * message. From the first step on, the turn's own line says "Working…" in the same place.
    */
   const lastItem = items.at(-1);
   const waitingOnFirstToken =
@@ -1696,16 +1670,22 @@ export function ChatTranscript({
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
-  // The newest reply that is not the person's own, and the row just above it. See `FollowNewReply`.
-  const newestReplyIndex = items.findLastIndex(
+  /*
+   * The newest reply that is not the person's own, and the row just above it. See `FollowNewReply`.
+   * A turn's line is not a reply, and what a service left may be an empty row, so neither counts.
+   */
+  const replies = rows.filter(
+    (row) => row.kind !== "turn" && row.kind !== "extra",
+  );
+  const newestReplyIndex = replies.findLastIndex(
     (item) =>
       item.kind !== "attachments" &&
       !(item.kind === "text" && isPersonSentMessage(item.role, item.text)),
   );
   const newestReply =
-    newestReplyIndex >= 0 ? items[newestReplyIndex] : undefined;
+    newestReplyIndex >= 0 ? replies[newestReplyIndex] : undefined;
   const rowAbove =
-    newestReplyIndex > 0 ? items[newestReplyIndex - 1] : undefined;
+    newestReplyIndex > 0 ? replies[newestReplyIndex - 1] : undefined;
   /*
    * A reply straight under something the person just sent is the scroller's own to place: it aligns
    * that turn to the top. Following it as well would scroll their question away.
@@ -1747,7 +1727,7 @@ export function ChatTranscript({
         <MessageScrollerViewport ref={viewportRef}>
           <MessageScrollerContent
             aria-busy={busy}
-            className="mx-auto w-full max-w-2xl px-4 py-6"
+            className="mx-auto w-full max-w-3xl gap-3 px-4 py-6"
             spacerClassName="order-2"
           >
             {/*
@@ -1818,68 +1798,100 @@ export function ChatTranscript({
               ))}
             </div>
             {items.length === 0 && restoring ? <RestoringTranscript /> : null}
-            {items.map((item, index) =>
-              item.kind === "browser" ? (
-                <MessageScrollerItem key={item.id} messageId={item.id}>
-                  <Arriving
-                    delay={delays.delayFor(item.id, index, items.length)}
-                  >
-                    <BrowserActivity
-                      group={item}
-                      active={busy && index === items.length - 1}
-                    />
-                  </Arriving>
-                </MessageScrollerItem>
-              ) : item.kind === "tool" ? (
-                <MessageScrollerItem key={item.id} messageId={item.id}>
-                  <TranscriptToolCall
-                    args={item.toolCall.function.arguments}
-                    delay={delays.delayFor(item.id, index, items.length)}
-                    name={item.toolCall.function.name}
-                    result={item.result}
-                    toolCallId={item.toolCall.id}
-                  />
-                </MessageScrollerItem>
-              ) : item.kind === "activity" ? (
-                <MessageScrollerItem key={item.id} messageId={item.id}>
-                  <TranscriptActivity
-                    delay={delays.delayFor(item.id, index, items.length)}
-                    message={item.message}
-                  />
-                </MessageScrollerItem>
-              ) : item.kind === "text" ? (
-                <MessageScrollerItem
-                  key={item.id}
-                  messageId={item.id}
-                  scrollAnchor={anchorRows.has(item.id)}
-                >
-                  <TranscriptMessage
-                    commandNames={commandNames}
-                    delay={delays.delayFor(item.id, index, items.length)}
-                    role={item.role}
-                    speakerId={speaker?.id}
-                    speakerName={speaker?.name}
-                    text={item.text}
-                  />
-                </MessageScrollerItem>
-              ) : item.kind === "attachments" ? (
-                <MessageScrollerItem
-                  key={item.id}
-                  messageId={item.id}
-                  scrollAnchor={anchorRows.has(item.id)}
-                >
-                  <TranscriptAttachments
-                    attachments={item.attachments}
-                    delay={delays.delayFor(item.id, index, items.length)}
-                  />
-                </MessageScrollerItem>
-              ) : (
-                // Every member of the union is handled above. `assertNever` types `item` as
-                // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at
-                // this call instead of silently falling into this branch and rendering nothing.
-                assertNever(item)
-              ),
-            )}
+            {rows.map((row, index) => {
+              const delay = delays.delayFor(row.id, index, rows.length);
+              switch (row.kind) {
+                case "turn": {
+                  const { kind: _, id, ...line } = row;
+                  return (
+                    <MessageScrollerItem key={id} messageId={id}>
+                      <TurnLine
+                        {...line}
+                        live={index === rows.length - 1}
+                        open={steps?.open === row.turn}
+                        {...(steps ? { onOpen: steps.onOpen } : {})}
+                      />
+                    </MessageScrollerItem>
+                  );
+                }
+                case "extra":
+                  return (
+                    <MessageScrollerItem
+                      className={DRAWN}
+                      key={row.id}
+                      messageId={row.id}
+                    >
+                      <TranscriptExtra delay={delay} step={row.step} />
+                    </MessageScrollerItem>
+                  );
+                case "tool":
+                  return (
+                    <MessageScrollerItem
+                      className={DRAWN}
+                      key={row.id}
+                      messageId={row.id}
+                    >
+                      <TranscriptToolCall
+                        args={row.toolCall.function.arguments}
+                        delay={delay}
+                        name={row.toolCall.function.name}
+                        result={row.result}
+                        toolCallId={row.toolCall.id}
+                      />
+                    </MessageScrollerItem>
+                  );
+                case "activity":
+                  return (
+                    <MessageScrollerItem
+                      className={DRAWN}
+                      key={row.id}
+                      messageId={row.id}
+                    >
+                      <TranscriptActivity delay={delay} message={row.message} />
+                    </MessageScrollerItem>
+                  );
+                case "text":
+                  return (
+                    <MessageScrollerItem
+                      className={
+                        isPersonSentMessage(row.role, row.text)
+                          ? undefined
+                          : LEFT
+                      }
+                      key={row.id}
+                      messageId={row.id}
+                      scrollAnchor={anchorRows.has(row.id)}
+                    >
+                      <TranscriptMessage
+                        commandNames={commandNames}
+                        delay={delay}
+                        role={row.role}
+                        speakerId={speaker?.id}
+                        speakerName={speaker?.name}
+                        text={row.text}
+                      />
+                    </MessageScrollerItem>
+                  );
+                case "attachments":
+                  return (
+                    <MessageScrollerItem
+                      key={row.id}
+                      messageId={row.id}
+                      scrollAnchor={anchorRows.has(row.id)}
+                    >
+                      <TranscriptAttachments
+                        attachments={row.attachments}
+                        delay={delay}
+                      />
+                    </MessageScrollerItem>
+                  );
+                default:
+                  // Every member of the union is handled above. `assertNever` types `row` as
+                  // `never` here, so a future addition to `TranscriptRow` fails to typecheck at
+                  // this call instead of silently falling into this branch and rendering nothing.
+                  return assertNever(row);
+              }
+            })}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

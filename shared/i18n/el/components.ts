@@ -249,8 +249,6 @@ export const EL_COMPONENTS: Record<string, string> = {
   "Close the assistant's screen": "Κλείσιμο της οθόνης του βοηθού",
   "What this turn had open": "Τι είχε ανοιχτό αυτή η απάντηση",
   "Hand back": "Επιστροφή ελέγχου",
-  "Nothing yet. Commands the digital employee runs, and files it reads, appear here as they happen.":
-    "Τίποτα ακόμη. Οι εντολές που εκτελεί ο ψηφιακός υπάλληλος και τα αρχεία που διαβάζει εμφανίζονται εδώ καθώς συμβαίνουν.",
   "You have taken over your browser.":
     "Έχετε πάρει τον έλεγχο του περιηγητή σας.",
   "Take over": "Ανάληψη ελέγχου",

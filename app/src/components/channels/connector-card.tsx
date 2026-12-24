@@ -14,6 +14,9 @@ import type { ConnectorCard as Card } from "../../../../shared/connector-results
 /** How many items show before "Show more": a page of results, not the whole mailbox. */
 const FIRST = 6;
 
+/** Each result is a box of its own in the chat, in dark too, where a plain list row has no edge. */
+const ROW = "rounded-xl bg-card dark:border-border";
+
 /**
  * A connector's results drawn as a list a person can act on (P2 idea 9A, desk #90).
  *
@@ -33,7 +36,7 @@ export function ConnectorCard({ card }: { card: Card }) {
   const rows =
     card.kind === "mail"
       ? card.items.slice(0, shown).map((mail) => (
-          <Item key={mail.id} size="sm" variant="outline">
+          <Item key={mail.id} size="sm" className={ROW} variant="outline">
             <ItemContent>
               <ItemTitle className="flex items-center gap-1.5">
                 {mail.unread ? (
@@ -80,7 +83,7 @@ export function ConnectorCard({ card }: { card: Card }) {
         ))
       : card.kind === "files"
         ? card.items.slice(0, shown).map((file) => (
-            <Item key={file.id} size="sm" variant="outline">
+            <Item key={file.id} size="sm" className={ROW} variant="outline">
               <ItemContent>
                 <ItemTitle className="truncate">{file.name}</ItemTitle>
                 <ItemDescription className="truncate text-xs">
@@ -117,6 +120,7 @@ export function ConnectorCard({ card }: { card: Card }) {
         : card.items.slice(0, shown).map((event, index) => (
             <Item
               key={`${event.title}-${event.when}-${index.toString()}`}
+              className={ROW}
               size="sm"
               variant="outline"
             >
@@ -144,7 +148,7 @@ export function ConnectorCard({ card }: { card: Card }) {
           ));
 
   return (
-    <div className="my-1.5 flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       {rows}
       {total > shown ? (
         <div>

@@ -1,9 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
-import {
-  activityFor,
-  clearActivity,
-  recordActivity,
-} from "../src/lib/computers/activity";
+import { describe, expect, test } from "bun:test";
 import { outputOf } from "../src/lib/copilot/computer-tools";
 
 /**
@@ -72,69 +67,5 @@ describe("reading what a call printed", () => {
     // The pane then says the call printed nothing, which is honest. Inventing a summary from an
     // unrecognised shape is how a view starts lying about what happened.
     expect(outputOf({ ok: true })).toBe("");
-  });
-});
-
-describe("the activity a pane shows", () => {
-  beforeEach(() => {
-    clearActivity("bot-1");
-    clearActivity("bot-2");
-  });
-
-  test("keeps what a Bot ran, in the order it ran it", () => {
-    recordActivity("bot-1", { kind: "command", subject: "ls", output: "a\nb" });
-    recordActivity("bot-1", {
-      kind: "command",
-      subject: "pwd",
-      output: "/workspace",
-    });
-
-    expect(activityFor("bot-1").map((entry) => entry.subject)).toEqual([
-      "ls",
-      "pwd",
-    ]);
-  });
-
-  test("keeps one Bot's work out of another's", () => {
-    recordActivity("bot-1", { kind: "command", subject: "ls", output: "" });
-
-    expect(activityFor("bot-2")).toEqual([]);
-  });
-
-  test("a computer nothing has happened on is empty rather than undefined", () => {
-    expect(activityFor("never-used")).toEqual([]);
-  });
-
-  test("wiping a computer forgets what ran on it", () => {
-    // Reset deletes the machine those commands ran on, so leaving them on screen would describe
-    // something that no longer exists.
-    recordActivity("bot-1", { kind: "command", subject: "ls", output: "" });
-    clearActivity("bot-1");
-
-    expect(activityFor("bot-1")).toEqual([]);
-  });
-
-  test("stops growing, because this is a pane and not an archive", () => {
-    for (let index = 0; index < 250; index += 1) {
-      recordActivity("bot-1", {
-        kind: "command",
-        subject: `command-${index}`,
-        output: "",
-      });
-    }
-
-    const kept = activityFor("bot-1");
-    expect(kept).toHaveLength(200);
-    // The oldest go first: what somebody watching wants is what just happened.
-    expect(kept[0]?.subject).toBe("command-50");
-    expect(kept.at(-1)?.subject).toBe("command-249");
-  });
-
-  test("every entry is distinguishable, so two identical commands both show", () => {
-    recordActivity("bot-1", { kind: "command", subject: "ls", output: "" });
-    recordActivity("bot-1", { kind: "command", subject: "ls", output: "" });
-
-    const [first, second] = activityFor("bot-1");
-    expect(first?.id).not.toBe(second?.id);
   });
 });
