@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useT } from "./i18n";
+import { Icon } from "./Opening";
 import { asProblem, Failure, type Problem } from "./Problem";
 
 /**
@@ -55,14 +56,17 @@ export function Ask({
   }
 
   return (
-    <div className="sheet">
-      <p className="steps-of">{t("Last step")}</p>
-      <h1>{t("Ask it something.")}</h1>
-      <p className="lede">
-        {t(
-          "Your digital employee is set up. This proves it can answer before you start using it.",
-        )}
-      </p>
+    <div className="op-card">
+      <header className="op-card-head">
+        <Icon />
+        <p className="op-eyebrow">{t("Last step")}</p>
+        <h1 className="op-title">{t("Ask it something.")}</h1>
+        <p className="op-lede">
+          {t(
+            "Your digital employee is set up. This proves it can answer before you start using it.",
+          )}
+        </p>
+      </header>
 
       <div className="field">
         <label htmlFor="question">{t("Your question")}</label>
@@ -102,7 +106,7 @@ export function Ask({
       <div className="row">
         {answer === null ? (
           <button type="button" onClick={ask} disabled={asking}>
-            {asking ? "Asking…" : "Ask"}
+            {asking ? t("Asking…") : t("Ask")}
           </button>
         ) : (
           <button type="button" onClick={onOpen}>

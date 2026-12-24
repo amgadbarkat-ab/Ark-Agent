@@ -88,9 +88,12 @@ async function renderApp(strictMode = false) {
   return view;
 }
 
+/** The first screen, told from the AI page by its heading: both have a button that says Continue. */
+const WELCOME = "Meet your ArkAgent.";
+
 /** The welcome screen's button: the AI page, where everything setup needs to know is asked, is next. */
 async function enterInstallation(view: Awaited<ReturnType<typeof renderApp>>) {
-  await userEvent.click(view.getByRole("button", { name: "Set up ArkAgent" }));
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
 }
 
 /**
@@ -144,81 +147,85 @@ async function emitProgress(payload: ProgressEvent) {
   });
 }
 
-test("installation shows its active stage immediately and advances elapsed time", async () => {
-  const { view, preparation } = await beginPendingInstallation();
-  const engine = within(
-    view.getByRole("listitem", { name: "Container engine" }),
-  );
-  expect(
-    engine.getByText("Checking the software ArkAgent needs."),
-  ).toBeTruthy();
-  expect(engine.getByText("In progress")).toBeTruthy();
-  expect(engine.queryByText("✓")).toBeNull();
-  await waitFor(() => expect(engine.getByText(/1s elapsed/)).toBeTruthy(), {
-    timeout: 1800,
-  });
-  await act(async () => preparation.resolve());
-  expect(engine.getByText("Complete")).toBeTruthy();
-  expect(engine.getByText("✓")).toBeTruthy();
-  expect(view.queryByText("In progress") === null).toBe(true);
-  expect(view.queryByText(/elapsed/)).toBeNull();
-});
+/** The one bar: its value where one is known, and null while it only moves. */
+function barValue(view: Awaited<ReturnType<typeof renderApp>>) {
+  return view.getByRole("progressbar").getAttribute("aria-valuenow");
+}
 
-test("running updates show real download bytes without completing a stage early", async () => {
+/** What was done, part by part: shown only once something failed, and only when it is opened. */
+function part(view: Awaited<ReturnType<typeof renderApp>>, name: string) {
+  return within(view.getByRole("listitem", { name }));
+}
+
+test("while it installs there is one moving bar, no list of parts and nothing to press", async () => {
   const { view, preparation } = await beginPendingInstallation();
+  expect(
+    view.getByRole("heading", { name: "Getting ArkAgent ready" }),
+  ).toBeTruthy();
+  expect(view.getByText("Trained for the role")).toBeTruthy();
+  expect(view.getByText(/It starts by itself when that is done/)).toBeTruthy();
+  // No number is claimed before one is known.
+  expect(barValue(view)).toBeNull();
   await emitProgress({
     step: "engine",
     ok: true,
     detail: "Docker is answering.",
   });
   await emitProgress({
-    step: "dependencies",
+    step: "ports",
     ok: true,
     running: true,
-    detail: "Downloading the local runtime.",
-    downloadBytes: 2_400_000,
+    detail: "Choosing free ports.",
   });
-  const dependencies = within(
-    view.getByRole("listitem", { name: "Dependencies" }),
-  );
-  expect(dependencies.getByText("In progress")).toBeTruthy();
-  expect(dependencies.getByText(/2.4 MB downloaded/)).toBeTruthy();
-  expect(dependencies.queryByText("✓")).toBeNull();
-  await emitProgress({
-    step: "dependencies",
-    ok: true,
-    running: true,
-    detail: "Downloading the local runtime.",
-    downloadBytes: 5_700_000,
+  expect(view.queryAllByRole("listitem")).toHaveLength(0);
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+  expect(view.queryByText("Docker is answering.")).toBeNull();
+  await act(async () => preparation.resolve());
+  expect(
+    view.getByText(
+      /is installed and is starting. One test question comes next/,
+    ),
+  ).toBeTruthy();
+});
+
+test("a long part says what has arrived, how long it has taken, and never a share it does not know", async () => {
+  const { view, preparation } = await beginPendingInstallation();
+  const images = (downloadBytes?: number) =>
+    emitProgress({
+      step: "images",
+      ok: true,
+      running: true,
+      detail: "Downloading and unpacking the software (3 of 8 parts done).",
+      downloadBytes,
+    });
+  await images(244_600_000);
+  expect(
+    view.getByText(
+      "Downloading and unpacking the software (3 of 8 parts done).",
+    ),
+  ).toBeTruthy();
+  expect(view.getByText(/244\.6 MB downloaded so far/)).toBeTruthy();
+  // It can stand still for minutes while it unpacks, and the page says so before it happens.
+  expect(view.getByText(/can take up to 15 minutes/)).toBeTruthy();
+  expect(barValue(view)).toBeNull();
+  await waitFor(() => expect(view.getByText(/1s elapsed/)).toBeTruthy(), {
+    timeout: 1800,
   });
-  expect(view.getAllByRole("listitem", { name: "Dependencies" })).toHaveLength(
-    1,
-  );
-  expect(dependencies.getByText(/5.7 MB downloaded/)).toBeTruthy();
-  expect(dependencies.queryByText(/2.4 MB downloaded/)).toBeNull();
-  expect(dependencies.queryByText("Complete")).toBeNull();
-  await emitProgress({
-    step: "dependencies",
-    ok: true,
-    running: false,
-    detail: "Local runtime installed.",
-  });
-  expect(dependencies.getByText("Complete")).toBeTruthy();
-  expect(dependencies.getByText("✓")).toBeTruthy();
-  expect(dependencies.queryByText("In progress")).toBeNull();
+  await images(301_200_000);
+  expect(view.getByText(/301\.2 MB downloaded so far/)).toBeTruthy();
+  expect(view.queryByText(/244\.6 MB/)).toBeNull();
+  await act(async () => preparation.resolve());
+  expect(view.queryByText(/elapsed/)).toBeNull();
+});
+
+test("a download of known size fills the bar and says how much of it is here", async () => {
+  const { view, preparation } = await beginPendingInstallation();
   await emitProgress({
     step: "images",
     ok: true,
     running: true,
-    detail: "Downloading local software (2/4).",
+    detail: "Downloading and unpacking the software (3 of 8 parts done).",
   });
-  expect(view.getByText("Downloading local software (2/4).")).toBeTruthy();
-  await act(async () => preparation.resolve());
-  expect(view.queryByText("In progress") === null).toBe(true);
-});
-
-test("a download of known size shows a bar and the amount, replacing the bare byte count", async () => {
-  const { view, preparation } = await beginPendingInstallation();
   await emitProgress({
     step: "model",
     ok: true,
@@ -227,28 +234,23 @@ test("a download of known size shows a bar and the amount, replacing the bare by
     downloadBytes: 1_300_000_000,
     downloadTotal: 5_200_000_000,
   });
-  const model = within(
-    view.getByRole("listitem", { name: "Model on this computer" }),
-  );
-  expect(model.getByText(/Downloading the model/)).toBeTruthy();
-  expect(model.getByText(/1\.3 GB of 5\.2 GB · 25%/)).toBeTruthy();
-  expect(
-    (model.getByLabelText("Download progress") as HTMLProgressElement).value,
-  ).toBe(25);
-  // The bar replaces "x downloaded", it does not repeat it.
-  expect(model.queryByText(/GB downloaded/)).toBeNull();
+  expect(view.getByText(/Downloading the model/)).toBeTruthy();
+  expect(view.getByText(/1\.3 GB of 5\.2 GB · 25%/)).toBeTruthy();
+  expect(view.getAllByRole("progressbar")).toHaveLength(1);
+  expect(barValue(view)).toBe("25");
+  // What goes on beside it is said as well, without a second bar.
+  expect(view.getByText(/3 of 8 parts done/)).toBeTruthy();
   await emitProgress({
     step: "model",
     ok: true,
     running: false,
     detail: "The model is running on this computer.",
   });
-  expect(model.queryByLabelText("Download progress")).toBeNull();
-  expect(model.getByText("Complete")).toBeTruthy();
+  expect(barValue(view)).toBeNull();
   await act(async () => preparation.resolve());
 });
 
-test("installation failure stops active indicators and retry begins fresh", async () => {
+test("a failed installation says what failed and what to press, and keeps the parts behind a line", async () => {
   const { view, preparation, retry } = await beginPendingInstallation();
   await emitProgress({
     step: "engine",
@@ -265,28 +267,76 @@ test("installation failure stops active indicators and retry begins fresh", asyn
   await act(async () =>
     preparation.reject({ said: "The download was interrupted." }),
   );
-  const dependencies = within(
-    view.getByRole("listitem", { name: "Dependencies" }),
+  expect(view.getByRole("alert").textContent).toContain(
+    "The download was interrupted.",
   );
-  expect(dependencies.getByText("Failed")).toBeTruthy();
-  expect(dependencies.getByText("✗")).toBeTruthy();
-  expect(dependencies.getByText("The download was interrupted.")).toBeTruthy();
-  expect(view.queryByText("In progress") === null).toBe(true);
-  expect(view.queryByText(/elapsed/)).toBeNull();
-  expect(
-    within(view.getByRole("listitem", { name: "Container engine" })).getByText(
-      "Complete",
-    ),
-  ).toBeTruthy();
+  expect(view.getByRole("button", { name: "Change the AI" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+  // Nothing moves on a page that reports a failure.
+  expect(view.queryByRole("progressbar")).toBeNull();
+  const done = view.getByText("What was done").closest("details");
+  expect(done?.open).toBe(false);
+  expect(part(view, "Dependencies").getByText("Failed")).toBeTruthy();
+  expect(part(view, "Dependencies").getByText("✗")).toBeTruthy();
+  expect(part(view, "Container engine").getByText("Complete")).toBeTruthy();
   const secondAttempt = await retry();
-  expect(view.queryByRole("listitem", { name: "Dependencies" })).toBeNull();
-  expect(view.queryByText("Failed")).toBeNull();
-  expect(view.getByText("In progress")).toBeTruthy();
+  expect(view.queryAllByRole("listitem")).toHaveLength(0);
+  expect(view.getByRole("progressbar")).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
   await act(async () => secondAttempt.resolve());
   // Installed: the screen says it is starting, by itself, with nothing left to press.
-  expect(view.getByRole("heading", { name: "Starting ArkAgent" })).toBeTruthy();
+  expect(view.getByText(/is installed and is starting/)).toBeTruthy();
   expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+test("a part that is not as it should be is said even when ArkAgent starts", async () => {
+  const { view, preparation } = await beginPendingInstallation();
+  await act(async () => preparation.resolve());
+  await emitProgress({
+    step: "database-check",
+    ok: false,
+    detail:
+      "The database's search order could not be checked to the end. Nothing was lost, and ArkAgent tries again at the next start.",
+  });
+  expect(view.getByRole("alert").textContent).toContain("Nothing was lost");
+  expect(view.getByRole("progressbar")).toBeTruthy();
+});
+
+test("closing while a part of set-up is being written says so, and asks for nothing", async () => {
+  const { view } = await beginPendingInstallation();
+  await emitProgress({
+    step: "quit",
+    ok: true,
+    running: true,
+    detail:
+      "Finishing one step of the set-up first, so that it is not left half done. ArkAgent closes by itself after it. Leave the computer on.",
+  });
+  expect(view.getByRole("heading", { name: "Closing ArkAgent" })).toBeTruthy();
+  expect(view.getByText(/Leave the computer on/)).toBeTruthy();
+  expect(barValue(view)).toBeNull();
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("a failure offers the support address to copy, and sends nothing", async () => {
+  const { view, preparation } = await beginPendingInstallation();
+  await act(async () =>
+    preparation.reject({ said: "The download was interrupted." }),
+  );
+  expect(view.queryByText("support@blackark.uk")).toBeNull();
+  const help = view.getByRole("button", { name: "Need help?" });
+  expect(help.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(help);
+  expect(help.getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByText("support@blackark.uk")).toBeTruthy();
+  expect(view.queryByRole("link")).toBeNull();
+  const asked = invokeCalls.length;
+  await userEvent.click(view.getByRole("button", { name: "Copy the address" }));
+  expect(await view.findByText("Copied.")).toBeTruthy();
+  expect(await navigator.clipboard.readText()).toBe("support@blackark.uk");
+  // The window neither opened a mail program nor told anybody anything.
+  expect(invokeCalls).toHaveLength(asked);
 });
 
 test.each([
@@ -316,15 +366,15 @@ test.each([
       running: true,
       detail: "Starting local services.",
     });
-    expect(view.getByText("In progress")).toBeTruthy();
+    expect(barValue(view)).toBeNull();
+    expect(view.queryByRole("button", { name: "Start ArkAgent" })).toBeNull();
     await act(async () => {
       if (succeeds) launch.resolve();
       else launch.reject({ said: "Local services could not start." });
     });
-    expect(view.queryByText("In progress") === null).toBe(true);
-    const services = within(view.getByRole("listitem", { name: "Containers" }));
-    expect(services.getByText(succeeds ? "Complete" : "Failed")).toBeTruthy();
-    expect(services.getByText(succeeds ? "✓" : "✗")).toBeTruthy();
+    expect(view.queryByRole("progressbar")).toBeNull();
+    if (succeeds) expect(view.queryAllByRole("listitem")).toHaveLength(0);
+    else expect(part(view, "Containers").getByText("Failed")).toBeTruthy();
     if (!succeeds)
       expect(
         view.getByRole("button", { name: "Start ArkAgent" }),
@@ -425,10 +475,9 @@ test("a model download can be left for another AI, and what was installed is kep
   expect(view.queryByRole("button", { name: LEAVE })).toBeNull();
   await act(async () => installing.resolve());
   // The download is still running, and says so without waiting for its next byte.
+  expect(barValue(view)).toBe("20");
   expect(
-    within(
-      view.getByRole("listitem", { name: "Model on this computer" }),
-    ).getByText("In progress"),
+    view.getByRole("heading", { name: "Downloading the AI model" }),
   ).toBeTruthy();
   await progress(2_100_000_000);
   await userEvent.click(view.getByRole("button", { name: LEAVE }));
@@ -525,10 +574,7 @@ test("a model that is being started, not downloaded, does not offer to stop a do
     detail: "Starting the model. Reading it from disk can take up to a minute.",
   });
   expect(view.queryByRole("button", { name: LEAVE })).toBeNull();
-  expect(view.getByRole("button", { name: "Change the AI" })).toHaveProperty(
-    "disabled",
-    true,
-  );
+  expect(view.queryByRole("button", { name: "Change the AI" })).toBeNull();
 });
 
 test("a download that could not be told to stop says so, and can be asked again", async () => {
@@ -572,7 +618,7 @@ test("the AI is chosen first, and installing and starting then run by themselves
   // Choosing began the install; nothing else is asked, and nothing is started before it is done.
   expect(view.getByText("Step 2 of 2")).toBeTruthy();
   expect(
-    view.getByRole("heading", { name: "Installing ArkAgent" }),
+    view.getByRole("heading", { name: "Getting ArkAgent ready" }),
   ).toBeTruthy();
   expect(installationCalls()).toEqual([
     {
@@ -580,10 +626,7 @@ test("the AI is chosen first, and installing and starting then run by themselves
       args: { root: "/tmp/ai-before-install", harness: { id: "langgraph" } },
     },
   ]);
-  expect(view.getByRole("button", { name: "Change the AI" })).toHaveProperty(
-    "disabled",
-    true,
-  );
+  expect(view.queryByRole("button", { name: "Change the AI" })).toBeNull();
   expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
     false,
   );
@@ -597,7 +640,6 @@ test("the AI is chosen first, and installing and starting then run by themselves
         },
       });
   });
-  expect(view.getByText("Local runtime installed.")).toBeTruthy();
   await act(async () => preparation.resolve());
   // Installed, so it starts, with the answers given on the first page.
   await view.findByRole("button", { name: "Ask" });
@@ -826,12 +868,15 @@ test.each([false, true])(
     };
     const view = await renderApp(strictMode);
     expect(
-      view.getByRole("heading", { name: "Starting ArkAgent" }),
+      view.getByRole("heading", { name: "Getting ArkAgent ready" }),
+    ).toBeTruthy();
+    expect(
+      view.getByText("Opening your workspace automatically…"),
     ).toBeTruthy();
     expect(
       view.queryByRole("heading", { name: "ArkAgent is stopped" }),
     ).toBeNull();
-    expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+    expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
     await act(async () => launch.resolve());
     await waitFor(() =>
       expect(invokeCalls).toContainEqual({
@@ -854,7 +899,7 @@ test.each([false, true])(
         ),
       ),
     ).toBe(false);
-    expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+    expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
     expect(view.queryByRole("button", { name: "Ask" })).toBeNull();
   },
 );
@@ -995,7 +1040,7 @@ test("completed local installation resumes at the AI choice when it has never la
   }));
   const view = await renderApp();
   expect(view.getByRole("heading", { name: "Connect your AI" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   expect(installationCalls()).toHaveLength(0);
   expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
     false,
@@ -1025,7 +1070,7 @@ test.each(["model"])(
       ),
     ).toBe(false);
     expect(installationCalls()).toHaveLength(0);
-    expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+    expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   },
 );
 
@@ -1053,7 +1098,7 @@ test("an unavailable saved model connection opens only its refresh screen and re
   ).toBeTruthy();
   expect(view.getByRole("alert").textContent).toContain("no longer available");
   expect(view.queryByText(/Step \d of 3/)).toBeNull();
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   await userEvent.type(
     view.getByLabelText("OpenAI API key"),
     "refreshed-provider-key",
@@ -1090,13 +1135,13 @@ test("reopening a retained root waits for its saved setup without flashing the w
     return previous(command, args);
   };
   const view = await renderApp();
-  expect(view.getByRole("heading", { name: "Opening ArkAgent" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(
+    view.getByRole("heading", { name: "Getting ArkAgent ready" }),
+  ).toBeTruthy();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   await act(async () => configuration.resolve(savedOpenAiConfiguration()));
   // A retained folder with no successful launch still needs the setup screens.
-  expect(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  ).toBeTruthy();
+  expect(await view.findByRole("button", { name: "Continue" })).toBeTruthy();
   expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
     false,
   );
@@ -1124,9 +1169,7 @@ test("an interrupted shutdown restores saved setup for explicit recovery", async
   const { root, notice } = useInterruptedShutdownSetup();
   const view = await renderApp();
   expect(view.getByRole("alert").textContent).toContain(notice);
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" }) !== null).toBe(
-    false,
-  );
+  expect(view.queryByRole("heading", { name: WELCOME }) !== null).toBe(false);
   expect(
     view.getByRole("heading", { name: "ArkAgent is stopped" }),
   ).toBeTruthy();
@@ -1731,7 +1774,7 @@ test("Windows detection failure blocks setup and displays its diagnostic", async
   expect(alert.textContent).toContain(problem.said);
   await userEvent.click(view.getByText("Technical details"));
   expect(alert.textContent).toContain(problem.detail);
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   expect(view.queryByRole("button", { name: "Start ArkAgent" })).toBeNull();
   expect(
     view.queryByText(/firmware settings|wsl --install|wsl --update/),
@@ -1757,7 +1800,7 @@ test("a failed Windows blocker instruction is visible instead of an empty blocke
   expect((await view.findByRole("alert")).textContent).toContain(
     "The blocker instruction could not be read.",
   );
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
 });
 
 test("a successfully detected missing WSL feature keeps its setup instruction", async () => {
@@ -1775,7 +1818,7 @@ test("a successfully detected missing WSL feature keeps its setup instruction", 
   const view = await renderApp();
   expect(await view.findByText(instruction)).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
 });
 
 test("disabled Virtual Machine Platform displays its feature-specific fix and blocks setup", async () => {
@@ -1802,7 +1845,7 @@ test("disabled Virtual Machine Platform displays its feature-specific fix and bl
     }),
   ).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
-  expect(view.queryByRole("button", { name: "Set up ArkAgent" })).toBeNull();
+  expect(view.queryByRole("heading", { name: WELCOME })).toBeNull();
   expect(view.queryByRole("button", { name: "Start ArkAgent" })).toBeNull();
   expect(
     invokeCalls.some((call) =>
@@ -1884,9 +1927,7 @@ async function enterCompatibleEndpoint(
 ) {
   const view = await renderApp();
 
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   await completeInstallation(view);
   await userEvent.click(
     await view.findByRole("radio", { name: /OpenAI-compatible/ }),
@@ -1956,9 +1997,7 @@ test.each([true, false])(
   async (keyed) => {
     useSavedCompatibleEndpointSetup(undefined, undefined, keyed);
     const view = await renderApp();
-    await userEvent.click(
-      view.getByRole("button", { name: "Set up ArkAgent" }),
-    );
+    await userEvent.click(view.getByRole("button", { name: "Continue" }));
     await completeInstallation(view);
     expect(view.getByLabelText("Base URL")).toHaveProperty(
       "value",
@@ -2000,9 +2039,7 @@ test.each([
   async (baseUrl, model) => {
     useSavedCompatibleEndpointSetup(baseUrl, model);
     const view = await renderApp();
-    await userEvent.click(
-      view.getByRole("button", { name: "Set up ArkAgent" }),
-    );
+    await userEvent.click(view.getByRole("button", { name: "Continue" }));
     await completeInstallation(view);
     expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
       "disabled",
@@ -2024,7 +2061,7 @@ test("an unsupported saved model kind does not become a startable endpoint", asy
     "unsupported-model",
   );
   const view = await renderApp();
-  await userEvent.click(view.getByRole("button", { name: "Set up ArkAgent" }));
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await completeInstallation(view);
   expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
     "disabled",
@@ -2099,9 +2136,7 @@ test("Change the model after an Ask failure stops the stack and reaches the prov
 
   const view = await renderApp();
 
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   await completeInstallation(view);
   await userEvent.click(await view.findByRole("radio", { name: /OpenAI/ }));
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
@@ -2147,9 +2182,7 @@ test("mount leaves setup visible when the shared port answers without selected r
 
   const view = await renderApp();
 
-  expect(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  ).toBeTruthy();
+  expect(await view.findByRole("button", { name: "Continue" })).toBeTruthy();
   expect(invokeCalls.some((call) => call.command === "show_openbot")).toBe(
     false,
   );
@@ -2183,7 +2216,7 @@ for (const staleProbe of [false, true]) {
         ).toBe(true),
       );
     }
-    expect(view.getByRole("button", { name: "Set up ArkAgent" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Continue" })).toBeTruthy();
     expect(view.getByRole("alert").textContent).toContain(failure.said);
     expect(view.queryByRole("button", { name: "Stop ArkAgent" })).toBeNull();
   });
@@ -2246,9 +2279,7 @@ test("saved credentials start ArkAgent without raw protected secrets on mount", 
 
   const view = await renderApp();
 
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   await completeInstallation(view);
   await userEvent.click(await view.findByRole("radio", { name: /OpenAI/ }));
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
@@ -2302,9 +2333,7 @@ test("root edits reload saved configuration for that root and ignore stale saved
     savedForRootA.resolve(savedOpenAiConfiguration());
   });
 
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   await userEvent.click(await view.findByRole("radio", { name: /OpenAI/ }));
   expect(view.getByText(/A saved OpenAI API key will be used/)).toBeTruthy();
   // The folder is changed on the same page, under Advanced, and the old folder's saved key stops being
@@ -2376,9 +2405,7 @@ test("same-process setup remount prefers the retained selected root", async () =
   };
 
   const view = await renderApp();
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   expect(view.getByLabelText("Installation folder")).toHaveProperty(
     "value",
     rootB,
@@ -2436,9 +2463,7 @@ test.each([
         savedModel ? savedOpenAiConfiguration() : emptyConfiguration(),
       ),
     );
-    await user.click(
-      await view.findByRole("button", { name: "Set up ArkAgent" }),
-    );
+    await user.click(await view.findByRole("button", { name: "Continue" }));
     await user.click(await view.findByRole("radio", { name: /OpenAI/ }));
     expect(
       Boolean(view.queryByText(/A saved OpenAI API key will be used/)),
@@ -2614,9 +2639,7 @@ function useBringYourOwnHarnessSetup() {
 async function enterBringYourOwnHarnessEndpoint(agentUrl: string) {
   const view = await renderApp();
 
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   // The framework is chosen on the AI page, behind Advanced, and not on a page of its own.
   await userEvent.click(
     await view.findByText(/Agent framework: ArkAgent chooses/),
@@ -2787,7 +2810,7 @@ test("saved compatible endpoint restores the optional container URL", async () =
   );
 
   const view = await renderApp();
-  await userEvent.click(view.getByRole("button", { name: "Set up ArkAgent" }));
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await completeInstallation(view);
 
   expect(
@@ -2853,7 +2876,7 @@ for (const provider of [
       };
       const view = await renderApp();
       await userEvent.click(
-        await view.findByRole("button", { name: "Set up ArkAgent" }),
+        await view.findByRole("button", { name: "Continue" }),
       );
       await completeInstallation(view);
       await userEvent.click(
@@ -2958,9 +2981,7 @@ test("no screen of setup asks for, or mentions, a CopilotKit account, a project 
   const seen: string[] = [];
   const look = () => seen.push(view.container.textContent ?? "");
   look();
-  await userEvent.click(
-    await view.findByRole("button", { name: "Set up ArkAgent" }),
-  );
+  await userEvent.click(await view.findByRole("button", { name: "Continue" }));
   look();
   await userEvent.click(
     await view.findByRole("radio", { name: /OpenAI-compatible/ }),
@@ -3055,7 +3076,7 @@ test("a computer that joined before goes straight back; when the company's is of
       name: "Set up ArkAgent on this computer instead",
     }),
   );
-  await view.findByRole("button", { name: "Set up ArkAgent" });
+  await view.findByRole("button", { name: "Continue" });
   expect(invokeCalls.some((call) => call.command === "leave_company")).toBe(
     true,
   );

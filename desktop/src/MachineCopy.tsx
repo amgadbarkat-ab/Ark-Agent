@@ -38,7 +38,7 @@ export function MachineCopy({
   }
 
   return (
-    <div className="sheet">
+    <div className="kept-copy">
       <p className="footnote" role="status">
         {t(
           "A copy of what the earlier set-up left is in {path}. Delete it when you are sure you do not need it.",

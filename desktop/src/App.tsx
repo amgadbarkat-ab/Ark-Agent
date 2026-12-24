@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ask } from "./Ask";
 import { DatabaseReset } from "./DatabaseReset";
-import { DownloadBar, formatBytes } from "./DownloadProgress";
+import { formatBytes } from "./DownloadProgress";
 import {
   DEFAULT_HARNESS,
   FrameworkChoice,
@@ -16,6 +16,8 @@ import { languageForApp, sentenceNow, tNow, useT } from "./i18n";
 import { JoinCompany } from "./JoinCompany";
 import { MachineCopy } from "./MachineCopy";
 import { MachineRepair } from "./MachineRepair";
+import { Card, NeedHelp } from "./Opening";
+import { Preparing, Progress, type Step } from "./Preparing";
 import { asProblem, Failure, type Problem } from "./Problem";
 import {
   type HeldConfiguration,
@@ -49,16 +51,6 @@ type Blocker =
   | "virtual-machine-platform-disabled"
   | "virtualization-disabled"
   | "not-administrator";
-
-type Progress = {
-  step: string;
-  ok: boolean;
-  detail: string;
-  running?: boolean;
-  downloadBytes?: number;
-  /** When the size of the download is known, so the panel can show a bar and a time left. */
-  downloadTotal?: number;
-};
 
 type AlreadyConfigured = {
   values: Record<string, string>;
@@ -133,7 +125,7 @@ export function App() {
   /** Model credentials a previous run already wrote, so the provider screen arrives filled in. */
   const [alreadyHeld, setAlreadyHeld] = useState<HeldConfiguration>({});
   const [step, setStep] = useState<SetupStep>("welcome");
-  const [steps, setSteps] = useState<Progress[]>([]);
+  const [steps, setSteps] = useState<Step[]>([]);
   const [busy, setBusy] = useState(false);
   /*
    * Set while the person is leaving a model download for another AI. A ref as well, because whoever is
@@ -346,7 +338,7 @@ export function App() {
       .finally(() => {
         if (active) setCheckingResume(false);
       });
-    const stop = listen<Progress>("setup:progress", (event) => {
+    const stop = listen<Step>("setup:progress", (event) => {
       // One row per step, updated in place. A step that reports twice is the same step saying
       // more, and a list that grows a line each time reads as a log rather than as progress.
       setSteps((current) => {
@@ -369,7 +361,7 @@ export function App() {
       // The engine is a few tens of megabytes; only the model is worth a bar.
       if (stage !== "model") return;
       const finished = downloaded >= total;
-      const row: Progress = {
+      const row: Step = {
         step: "model",
         ok: true,
         running: !finished,
@@ -729,46 +721,69 @@ export function App() {
     }
   }
 
+  /*
+   * Closing the window while a part of set-up is being written finishes that part first and says so
+   * (`quit` in the native side). Nothing else on any page can be done by then.
+   */
+  const closing = steps.find((entry) => entry.step === "quit" && entry.running);
+  if (closing) {
+    return (
+      <Preparing
+        title={t("Closing ArkAgent")}
+        note={sentenceNow(closing.detail)}
+        steps={[]}
+      />
+    );
+  }
+
   // Nothing else on this screen can be done until the machine allows it, so nothing else is shown.
   if (blockerFailure) {
     return (
-      <main>
-        <h1>{t("ArkAgent could not check Windows setup")}</h1>
+      <Card
+        eyebrow={t("Before you start")}
+        title={t("ArkAgent could not check Windows setup")}
+      >
         <Failure problem={blockerFailure} />
-      </main>
+      </Card>
     );
   }
 
   if (blocker) {
     return (
-      <main>
-        <h1>{t("ArkAgent needs one thing first")}</h1>
+      <Card
+        eyebrow={t("Before you start")}
+        title={t("ArkAgent needs one thing first")}
+      >
         <div className="blocker">
           <h2>{titleFor(blocker)}</h2>
           <p>{instruction}</p>
         </div>
-      </main>
-    );
-  }
-
-  if (resuming || checkingResume) {
-    return (
-      <main>
-        <h1>{resuming ? t("Starting ArkAgent") : t("Opening ArkAgent")}</h1>
-        <p role="status">
-          {resuming
-            ? t("Opening your saved setup…")
-            : t("Checking your saved setup…")}
-        </p>
-        <SetupProgress steps={steps} />
-      </main>
+        <NeedHelp />
+      </Card>
     );
   }
 
   /*
-   * Install local software before asking for anything. A completed installation is retained
-   * while somebody changes or retries their connection; changing its folder or Bot invalidates it.
-   *
+   * The normal case, whatever is going on: one page with one bar. It opens by itself at the end, so
+   * there is nothing to press and no list of parts. The parts are shown when one of them failed.
+   */
+  const gettingReady = t("Getting ArkAgent ready");
+  if (resuming || checkingResume) {
+    return (
+      <Preparing
+        title={gettingReady}
+        note={
+          resuming
+            ? t("Opening your workspace automatically…")
+            : t("Checking your saved setup…")
+        }
+        hint={t("No action required")}
+        steps={steps}
+      />
+    );
+  }
+
+  /*
    * Skipped entirely when a stack is already up: somebody returning to a running ArkAgent is not
    * setting one up, and asking them to pick a Bot again would be the wizard asking twice.
    */
@@ -801,13 +816,11 @@ export function App() {
 
   if (!running && step === "welcome") {
     return (
-      <main className="welcome-main">
-        <Welcome
-          onJoin={() => setJoining("ask")}
-          onStart={() => setStep("model")}
-        />
-        {displayedFailure && <Failure problem={displayedFailure} />}
-      </main>
+      <Welcome
+        failure={displayedFailure && <Failure problem={displayedFailure} />}
+        onJoin={() => setJoining("ask")}
+        onStart={() => setStep("model")}
+      />
     );
   }
 
@@ -816,80 +829,98 @@ export function App() {
    * know has been answered, so there is nothing to press here: a person watches it work, and the only
    * buttons are for when it did not.
    */
+  const starting = returningToInstallation
+    ? t("Opening your workspace automatically…")
+    : t("ArkAgent is installed and is starting. One test question comes next.");
+  // The one long wait a person can leave: the model is gigabytes, and nothing else is going on.
+  const leaveTheDownload = (leaving ||
+    (busy && onlyTheModelIsDownloading())) && (
+    <button
+      type="button"
+      className="quiet"
+      disabled={leaving}
+      onClick={() => void stopDownload()}
+    >
+      {leaving
+        ? t("Stopping the download…")
+        : t("Stop the download and choose another AI")}
+    </button>
+  );
+  const databaseReset = displayedFailure?.database_reset && (
+    <DatabaseReset
+      key={`${root}:${displayedFailure.database_reset}`}
+      busy={busy}
+      volume={displayedFailure.database_reset}
+      onReset={resetLeftoverDatabase}
+    />
+  );
+
   if (!running && step === "install") {
-    return (
-      <main>
-        <div className="sheet">
-          <p className="steps-of">{t("Step 2 of 2")}</p>
-          <h1>
-            {displayedFailure
-              ? t("ArkAgent is not ready yet")
-              : installationReady
-                ? t("Starting ArkAgent")
-                : t("Installing ArkAgent")}
-          </h1>
-          <p className="lede">
-            {displayedFailure
+    if (busy && !displayedFailure) {
+      const downloading = leaving || onlyTheModelIsDownloading();
+      return (
+        <Preparing
+          eyebrow={t("Step 2 of 2")}
+          title={downloading ? t("Downloading the AI model") : gettingReady}
+          note={
+            downloading
               ? t(
-                  "Nothing you chose is lost. Try again, or go back and change the AI.",
+                  "ArkAgent is installed. It starts by itself when the model is here.",
                 )
-              : model?.provider === "local"
-                ? t(
-                    "ArkAgent is installing what it needs and downloading the model beside it. It starts by itself when both are done.",
-                  )
-                : t(
-                    "ArkAgent is installing what it needs. It starts by itself when that is done.",
-                  )}
-          </p>
-          <SetupProgress steps={steps} />
-          {displayedFailure && <Failure problem={displayedFailure} />}
-          {displayedFailure?.database_reset && (
-            <DatabaseReset
-              key={`${root}:${displayedFailure.database_reset}`}
-              busy={busy}
-              volume={displayedFailure.database_reset}
-              onReset={resetLeftoverDatabase}
-            />
-          )}
-          {machineRepair}
+              : installationReady
+                ? starting
+                : model?.provider === "local"
+                  ? t(
+                      "ArkAgent is installing what it needs and downloading the model beside it. It starts by itself when both are done.",
+                    )
+                  : t(
+                      "ArkAgent is installing what it needs. It starts by itself when that is done.",
+                    )
+          }
+          steps={steps}
+        >
+          {leaveTheDownload && <div className="row">{leaveTheDownload}</div>}
           {copyKept}
-          <div className="row">
-            {/* The one long wait a person can leave: the model is gigabytes, and nothing else is going on. */}
-            {leaving || (busy && onlyTheModelIsDownloading()) ? (
-              <button
-                type="button"
-                className="quiet"
-                disabled={leaving}
-                onClick={() => void stopDownload()}
-              >
-                {leaving
-                  ? t("Stopping the download…")
-                  : t("Stop the download and choose another AI")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="quiet"
-                disabled={busy}
-                onClick={() => setStep("model")}
-              >
-                {t("Change the AI")}
-              </button>
-            )}
-            {/* Not while a first attempt is simply in progress, and still there, held, while a recovery
-                is: it is the button that carries on once the recovery is done. */}
-            {model && (!busy || displayedFailure) && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void retry(model)}
-              >
-                {t("Try again")}
-              </button>
-            )}
-          </div>
+        </Preparing>
+      );
+    }
+    return (
+      <Card
+        eyebrow={t("Step 2 of 2")}
+        title={t("ArkAgent is not ready yet")}
+        lede={t(
+          "Nothing you chose is lost. Try again, or go back and change the AI.",
+        )}
+      >
+        {busy && <Progress steps={steps} />}
+        {displayedFailure && <Failure problem={displayedFailure} />}
+        {databaseReset}
+        {machineRepair}
+        {copyKept}
+        <div className="row">
+          {/* Held while a recovery is running: it is the button that carries on once that is done. */}
+          {model && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void retry(model)}
+            >
+              {t("Try again")}
+            </button>
+          )}
+          {leaveTheDownload || (
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() => setStep("model")}
+            >
+              {t("Change the AI")}
+            </button>
+          )}
         </div>
-      </main>
+        <SetupSteps steps={steps} />
+      </Card>
     );
   }
 
@@ -900,7 +931,8 @@ export function App() {
    */
   if (step === "ask") {
     return (
-      <main>
+      <main className="op-page op-centre op-stack">
+        <span className="op-ambient" />
         <Ask
           suggestion={SUGGESTED_QUESTION}
           onAsk={(question) =>
@@ -914,174 +946,187 @@ export function App() {
           }}
           onBack={changeModelAfterAskFailure}
         />
-        {copyKept}
-        {displayedFailure && <Failure problem={displayedFailure} />}
+        {(copyKept || displayedFailure) && (
+          <div className="op-card">
+            {copyKept}
+            {displayedFailure && <Failure problem={displayedFailure} />}
+          </div>
+        )}
       </main>
     );
   }
 
+  /*
+   * Starting again after another AI was chosen. The page it was chosen on is kept, out of sight, so a
+   * start that fails returns to the answers as they were typed.
+   */
+  const launching = busy && !displayedFailure;
+  const startingPage = (
+    <Preparing
+      title={gettingReady}
+      note={starting}
+      hint={t("No action required")}
+      steps={steps}
+    >
+      {leaveTheDownload && <div className="row">{leaveTheDownload}</div>}
+    </Preparing>
+  );
+
   if (!running && step === "model") {
     return (
-      <main>
-        <ProviderPicker
-          held={alreadyHeld}
-          root={root}
-          chosen={model}
-          returning={returningToInstallation}
-          busy={busy}
-          canContinue={frameworkReady(harness)}
-          // The last answer ArkAgent needs: choosing installs and starts it, so there is nothing left to
-          // sign in to and no second page about the framework.
-          onChoose={(choice) => {
-            // A framework that can only run on an Anthropic key does not follow somebody to another AI.
-            const kept =
-              harness?.id === "byo-url"
-                ? { ...harness, agentUrl: harness.agentUrl?.trim() }
-                : harness;
-            const nextHarness =
-              needsAnthropicKey(harness?.id) &&
-              !(choice.provider === "anthropic" && choice.login === "api-key")
-                ? { id: DEFAULT_HARNESS }
-                : kept;
-            if (nextHarness !== harness) setHarness(nextHarness);
-            setModel(choice);
-            const ready =
-              preparation?.key === installationKeyFor(root, nextHarness) &&
-              preparation.status === "complete";
-            if (ready) void launch(choice, nextHarness);
-            else void installThenStart(choice, nextHarness);
-          }}
-          onBack={() => {
-            setSteps([]);
-            setStep(returningToInstallation ? "home" : "welcome");
-          }}
-          advanced={(selection) => (
-            <div className="advanced">
-              <FrameworkChoice
-                chosen={harness}
-                anthropicKey={
-                  selection.provider === "anthropic" &&
-                  selection.login === "api-key"
-                }
-                onChoose={(choice) => {
-                  if (
-                    choice.id !== harness?.id ||
-                    choice.agentUrl !== harness?.agentUrl
-                  ) {
-                    setPreparation(null);
-                    setSteps([]);
-                  }
-                  setHarness(choice);
-                }}
-              />
-              <details>
-                <summary>{t("Where ArkAgent is installed")}</summary>
-                <div className="field" style={{ marginTop: "0.6rem" }}>
-                  <label htmlFor="root">{t("Installation folder")}</label>
-                  <input
-                    id="root"
-                    disabled={busy}
-                    value={root}
-                    onChange={(event) => {
-                      configuredRunRef.current += 1;
-                      setRoot(event.target.value);
-                      setModel(null);
-                      setPreparation(null);
-                      setSteps([]);
-                      clearRootScopedSavedState();
-                    }}
-                    onBlur={(event) => loadConfiguredRoot(event.target.value)}
-                    spellCheck={false}
-                  />
-                </div>
-              </details>
+      <>
+        {launching && startingPage}
+        <main className="op-page op-centre op-stack" hidden={launching}>
+          <span className="op-ambient" />
+          {displayedFailure && (
+            <div className="op-card op-wide">
+              <Failure problem={displayedFailure} />
+              {databaseReset}
+              {machineRepair}
+              <SetupSteps steps={steps} />
             </div>
           )}
-        />
-        {unfinished > 0 && (
-          <div className="sheet" role="status">
-            <p className="footnote">
-              {t(
-                "{size} of a model download that did not finish is kept on this computer. Choose “On this computer” again and it continues from there, or delete it to free the space.",
-                { size: formatBytes(unfinished) },
-              )}
-            </p>
-            <button
-              type="button"
-              className="quiet"
-              disabled={busy}
-              onClick={() => void deleteUnfinished()}
-            >
-              {t("Delete the unfinished download")}
-            </button>
-          </div>
-        )}
-        <SetupProgress steps={steps} />
-        {displayedFailure?.database_reset && (
-          <DatabaseReset
-            key={`${root}:${displayedFailure.database_reset}`}
+          <ProviderPicker
+            held={alreadyHeld}
+            root={root}
+            chosen={model}
+            returning={returningToInstallation}
             busy={busy}
-            volume={displayedFailure.database_reset}
-            onReset={resetLeftoverDatabase}
+            canContinue={frameworkReady(harness)}
+            // The last answer ArkAgent needs: choosing installs and starts it, so there is nothing left to
+            // sign in to and no second page about the framework.
+            onChoose={(choice) => {
+              // A framework that can only run on an Anthropic key does not follow somebody to another AI.
+              const kept =
+                harness?.id === "byo-url"
+                  ? { ...harness, agentUrl: harness.agentUrl?.trim() }
+                  : harness;
+              const nextHarness =
+                needsAnthropicKey(harness?.id) &&
+                !(choice.provider === "anthropic" && choice.login === "api-key")
+                  ? { id: DEFAULT_HARNESS }
+                  : kept;
+              if (nextHarness !== harness) setHarness(nextHarness);
+              setModel(choice);
+              const ready =
+                preparation?.key === installationKeyFor(root, nextHarness) &&
+                preparation.status === "complete";
+              if (ready) void launch(choice, nextHarness);
+              else void installThenStart(choice, nextHarness);
+            }}
+            onBack={() => {
+              setSteps([]);
+              setStep(returningToInstallation ? "home" : "welcome");
+            }}
+            advanced={(selection) => (
+              <div className="advanced">
+                <FrameworkChoice
+                  chosen={harness}
+                  anthropicKey={
+                    selection.provider === "anthropic" &&
+                    selection.login === "api-key"
+                  }
+                  onChoose={(choice) => {
+                    if (
+                      choice.id !== harness?.id ||
+                      choice.agentUrl !== harness?.agentUrl
+                    ) {
+                      setPreparation(null);
+                      setSteps([]);
+                    }
+                    setHarness(choice);
+                  }}
+                />
+                <details>
+                  <summary>{t("Where ArkAgent is installed")}</summary>
+                  <div className="field" style={{ marginTop: "0.6rem" }}>
+                    <label htmlFor="root">{t("Installation folder")}</label>
+                    <input
+                      id="root"
+                      disabled={busy}
+                      value={root}
+                      onChange={(event) => {
+                        configuredRunRef.current += 1;
+                        setRoot(event.target.value);
+                        setModel(null);
+                        setPreparation(null);
+                        setSteps([]);
+                        clearRootScopedSavedState();
+                      }}
+                      onBlur={(event) => loadConfiguredRoot(event.target.value)}
+                      spellCheck={false}
+                    />
+                  </div>
+                </details>
+              </div>
+            )}
           />
-        )}
-        {machineRepair}
-        {copyKept}
-        {displayedFailure && <Failure problem={displayedFailure} />}
-      </main>
+          {unfinished > 0 && (
+            <div className="op-card op-wide" role="status">
+              <p className="op-quiet">
+                {t(
+                  "{size} of a model download that did not finish is kept on this computer. Choose “On this computer” again and it continues from there, or delete it to free the space.",
+                  { size: formatBytes(unfinished) },
+                )}
+              </p>
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy}
+                onClick={() => void deleteUnfinished()}
+              >
+                {t("Delete the unfinished download")}
+              </button>
+            </div>
+          )}
+          {copyKept && <div className="op-card op-wide">{copyKept}</div>}
+        </main>
+      </>
     );
   }
 
   if (!running) {
+    if (launching) return startingPage;
     return (
-      <main>
-        <h1>{t("ArkAgent is stopped")}</h1>
-        <p className="lede">
-          {t("Your installation and saved connections are ready to reopen.")}
-        </p>
-        <SetupProgress steps={steps} />
-        {displayedFailure?.database_reset && (
-          <DatabaseReset
-            key={`${root}:${displayedFailure.database_reset}`}
-            busy={busy}
-            volume={displayedFailure.database_reset}
-            onReset={resetLeftoverDatabase}
-          />
-        )}
+      <Card
+        title={t("ArkAgent is stopped")}
+        lede={t("Your installation and saved connections are ready to reopen.")}
+      >
+        {busy && <Progress steps={steps} />}
+        {displayedFailure && <Failure problem={displayedFailure} />}
+        {databaseReset}
         {machineRepair}
         {copyKept}
-        {displayedFailure && <Failure problem={displayedFailure} />}
-        <button
-          type="button"
-          disabled={
-            busy || (!installationReady && !updating) || !modelCanStart()
-          }
-          onClick={() => start()}
-        >
-          {busy
-            ? "Starting…"
-            : updating
-              ? t("Update and start")
-              : t("Start ArkAgent")}
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          disabled={busy}
-          onClick={() => setStep("model")}
-        >
-          {t("Change AI connection")}
-        </button>
-        {displayedFailure && (
+        <div className="row">
+          <button
+            type="button"
+            disabled={
+              busy || (!installationReady && !updating) || !modelCanStart()
+            }
+            onClick={() => start()}
+          >
+            {updating ? t("Update and start") : t("Start ArkAgent")}
+          </button>
           <button
             type="button"
             className="quiet"
             disabled={busy}
-            onClick={() => void repair()}
+            onClick={() => setStep("model")}
           >
-            {t("Repair installation")}
+            {t("Change AI connection")}
           </button>
-        )}
+          {displayedFailure && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() => void repair()}
+            >
+              {t("Repair installation")}
+            </button>
+          )}
+        </div>
+        <SetupSteps steps={steps} />
         <details>
           <summary>{t("Installation options")}</summary>
           <button
@@ -1099,68 +1144,60 @@ export function App() {
             {t("Change installation")}
           </button>
         </details>
-      </main>
+      </Card>
     );
   }
 
   return (
-    <main>
-      <div className="sheet connection-sheet">
-        {/* A failure outranks `running`. The supervisor gives up on a process and sends the window
-          back here, and a heading that still says everything is running while the box underneath
-          names the process that stopped is a screen arguing with itself. */}
-        <h1>
-          {displayedFailure
-            ? t("ArkAgent needs attention")
-            : t("ArkAgent is running")}
-        </h1>
-        {!displayedFailure && (
-          <p className="lede">
-            {t(
+    <Card
+      /* A failure outranks `running`. The supervisor gives up on a process and sends the window
+         back here, and a heading that still says everything is running while the box underneath
+         names the process that stopped is a screen arguing with itself. */
+      title={
+        displayedFailure
+          ? t("ArkAgent needs attention")
+          : t("ArkAgent is running")
+      }
+      lede={
+        displayedFailure
+          ? undefined
+          : t(
               "The stack is up. ArkAgent is in this window; the menu bar has it too, and stops it.",
-            )}
-          </p>
-        )}
+            )
+      }
+    >
+      {displayedFailure && <Failure problem={displayedFailure} />}
 
-        <SetupProgress steps={steps} />
-
-        {displayedFailure && <Failure problem={displayedFailure} />}
-
-        <div className="row">
-          <button
-            type="button"
-            /*
-             * The refusal is shown, not swallowed.
-             *
-             * `show_openbot` answers with "ArkAgent is not answering on port 3010 yet, so there
-             * is nothing to show" when the app host process is not up, and this button dropped
-             * it on the floor. Clicking it then did nothing at all, on a screen headed "ArkAgent
-             * is running", which is the worst of both: a true sentence was available and the
-             * window threw it away. The Ask screen's copy of this call always showed it.
-             */
-            onClick={() =>
-              invoke("show_openbot", { language: languageForApp() }).catch(
-                (error) => recoverFromStart(error),
-              )
-            }
-          >
-            {t("Show ArkAgent")}
-          </button>
-          <button
-            type="button"
-            className="quiet"
-            onClick={stop}
-            disabled={busy}
-          >
-            {t("Stop ArkAgent")}
-          </button>
-        </div>
+      <div className="row">
+        <button
+          type="button"
+          /*
+           * The refusal is shown, not swallowed.
+           *
+           * `show_openbot` answers with "ArkAgent is not answering on port 3010 yet, so there
+           * is nothing to show" when the app host process is not up, and this button dropped
+           * it on the floor. Clicking it then did nothing at all, on a screen headed "ArkAgent
+           * is running", which is the worst of both: a true sentence was available and the
+           * window threw it away. The Ask screen's copy of this call always showed it.
+           */
+          onClick={() =>
+            invoke("show_openbot", { language: languageForApp() }).catch(
+              (error) => recoverFromStart(error),
+            )
+          }
+        >
+          {t("Show ArkAgent")}
+        </button>
+        <button type="button" className="quiet" onClick={stop} disabled={busy}>
+          {t("Stop ArkAgent")}
+        </button>
       </div>
-    </main>
+      <SetupSteps steps={steps} />
+    </Card>
   );
 }
 
-function settleProgress(steps: Progress[], problem?: Problem): Progress[] {
+function settleProgress(steps: Step[], problem?: Problem): Step[] {
   return steps.map((step) =>
     step.running
       ? {
@@ -1173,82 +1210,42 @@ function settleProgress(steps: Progress[], problem?: Problem): Progress[] {
   );
 }
 
-function SetupProgress({ steps }: { steps: Progress[] }) {
+/**
+ * What was done and what was not, once something failed: behind a line to open, because the sentence
+ * and the button above it are what a person needs. In the normal case no page shows it.
+ */
+function SetupSteps({ steps }: { steps: Step[] }) {
   const t = useT();
-  if (steps.length === 0) return null;
+  if (!steps.some((step) => !step.ok)) return null;
   return (
-    <ol className="steps" aria-label={t("Setup progress")} aria-live="polite">
-      {steps.map((step) => (
-        <SetupProgressRow key={step.step} step={step} />
-      ))}
-    </ol>
-  );
-}
-
-function SetupProgressRow({ step }: { step: Progress }) {
-  const t = useT();
-  const [elapsed, setElapsed] = useState(0);
-  const running = step.running ?? false;
-  // The first byte count this download reported, to measure a speed from. Cleared when the step stops.
-  const [measured, setMeasured] = useState<{
-    at: number;
-    bytes: number;
-  } | null>(null);
-  const bytesNow = step.downloadBytes;
-  useEffect(() => {
-    if (!running) {
-      setMeasured(null);
-    } else if (bytesNow != null) {
-      setMeasured((first) => first ?? { at: Date.now(), bytes: bytesNow });
-    }
-  }, [running, bytesNow]);
-  useEffect(() => {
-    if (!running) return;
-    const started = Date.now();
-    setElapsed(0);
-    const timer = setInterval(
-      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [running]);
-  return (
-    <li className="step" aria-label={sentenceNow(label(step.step))}>
-      <span
-        className={`mark ${running ? "active" : step.ok ? "good" : "bad"}`}
-        aria-hidden="true"
-      >
-        {running ? <span className="step-spinner" /> : step.ok ? "✓" : "✗"}
-      </span>
-      <span className="step-label">{sentenceNow(label(step.step))}</span>
-      <span className="step-status">
-        {running ? t("In progress") : step.ok ? t("Complete") : t("Failed")}
-        {running && (
-          <span className="step-elapsed" aria-hidden="true" aria-live="off">
-            {" · "}
-            {elapsed < 60
-              ? t("{seconds}s elapsed", { seconds: elapsed })
-              : t("{minutes}m {seconds}s elapsed", {
-                  minutes: Math.floor(elapsed / 60),
-                  seconds: elapsed % 60,
-                })}
-          </span>
-        )}
-      </span>
-      <span className="detail">
-        {sentenceNow(step.detail)}
-        {step.downloadBytes != null &&
-          step.downloadTotal == null &&
-          ` ${formatBytes(step.downloadBytes)} downloaded.`}
-        {running && step.downloadBytes != null && step.downloadTotal ? (
-          <DownloadBar
-            downloaded={step.downloadBytes}
-            total={step.downloadTotal}
-            measured={measured}
-          />
-        ) : null}
-      </span>
-    </li>
+    <details>
+      <summary>{t("What was done")}</summary>
+      <ol className="steps" aria-label={t("Setup progress")}>
+        {steps.map((step) => (
+          <li
+            key={step.step}
+            className="step"
+            aria-label={sentenceNow(label(step.step))}
+          >
+            <span
+              className={`mark ${step.running ? "" : step.ok ? "good" : "bad"}`}
+              aria-hidden="true"
+            >
+              {step.running ? "…" : step.ok ? "✓" : "✗"}
+            </span>
+            <span className="step-label">{sentenceNow(label(step.step))}</span>
+            <span className="step-status">
+              {step.running
+                ? t("In progress")
+                : step.ok
+                  ? t("Complete")
+                  : t("Failed")}
+            </span>
+            <span className="detail">{sentenceNow(step.detail)}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

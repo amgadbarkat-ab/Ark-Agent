@@ -73,6 +73,7 @@ by these and is not kept.
 | Web app (installable app, browser tab, push) | `app/public/icons/icon-192.png`, `icon-512.png`, `icon.svg` | The character's head, cropped from `arkagent/icon-source.webp` in the owner's framing, in a circle. |
 |  | `apple-touch-icon.png`, `icon-maskable-512.png`, `icon-maskable.svg` | Flat squares: iOS rounds its own corners, and a launcher cuts a maskable icon's shape, so the maskable one keeps the head inside the 80% circle any mask leaves. |
 | In the app (top-left logo, every Bot's default picture) | `app/public/brand/arkagent-icon.jpg` | 256 square, rounded by the screen. |
+| The opening screens (Welcome, Sign-in, Preparing) | `app/public/brand/arkagent-hero.jpg`, `desktop/src/assets/arkagent-hero.jpg` | The same picture at 512. `node brand/render-icons.mjs --hero-only` writes both. |
 | Android app | `mobile/android/app/src/main/res/` adaptive icon (`mipmap-anydpi-v26`, `drawable-xxxhdpi/ic_launcher_foreground.png`, `values/ic_launcher_background.xml`) | The picture's own dark as the background and the head inside the 66 dp circle every launcher shows. No themed layer: a picture has no silhouette to tint. |
 |  | `mipmap-xxxhdpi/ic_launcher.png` | The 192 round icon, for phones too old for an adaptive icon. |
 | iOS app | `mobile/ios/brand/AppIcon-1024.png` | 1024 by 1024, flat, no transparency (the App Store refuses it). `mobile/scripts/ios-config.ts` checks it before every build. |

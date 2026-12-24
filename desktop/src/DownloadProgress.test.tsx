@@ -1,10 +1,8 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render } from "@testing-library/react";
-import { DownloadBar, formatBytes, timeLeftText } from "./DownloadProgress";
+import { downloadWords, formatBytes, timeLeftText } from "./DownloadProgress";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
 test("sizes are quoted in decimal units", () => {
@@ -34,26 +32,31 @@ test("time left is said the way a person would say it", () => {
   );
 });
 
-test("the bar shows how much of how much, the percent, and the time left once measured", () => {
-  const view = render(
-    <DownloadBar
-      downloaded={1_300_000_000}
-      total={5_200_000_000}
-      // First seen 20 s ago at 100 MB: 1.2 GB in 20 s is 60 MB/s, so 3.9 GB is 65 s from done.
-      measured={{ at: Date.now() - 20_000, bytes: 100_000_000 }}
-    />,
-  );
+test("the words say how much of how much, the percent, and the time left once measured", () => {
   expect(
-    (view.getByLabelText("Download progress") as HTMLProgressElement).value,
-  ).toBe(25);
-  expect(view.getByText(/1\.3 GB of 5\.2 GB · 25%/)).toBeTruthy();
-  expect(view.getByText(/about 2 min left/)).toBeTruthy();
+    downloadWords({
+      downloaded: 1_300_000_000,
+      total: 5_200_000_000,
+      // First seen 20 s ago at 100 MB: 1.2 GB in 20 s is 60 MB/s, so 3.9 GB is 65 s from done.
+      measured: { at: Date.now() - 20_000, bytes: 100_000_000 },
+    }),
+  ).toBe("1.3 GB of 5.2 GB · 25% · about 2 min left");
 });
 
-test("with nothing measured yet the bar still shows the amount and no time", () => {
-  const view = render(
-    <DownloadBar downloaded={0} total={5_200_000_000} measured={null} />,
-  );
-  expect(view.getByText(/0 B of 5\.2 GB · 0%/)).toBeTruthy();
-  expect(view.queryByText(/left/)).toBeNull();
+test("with nothing measured yet the words give the amount and no time", () => {
+  expect(
+    downloadWords({ downloaded: 0, total: 5_200_000_000, measured: null }),
+  ).toBe("0 B of 5.2 GB · 0%");
+});
+
+test("the time left is said in Greek too", () => {
+  localStorage.setItem("arkagent.setup.language", "el");
+  expect(
+    downloadWords({
+      downloaded: 1_300_000_000,
+      total: 5_200_000_000,
+      measured: { at: Date.now() - 20_000, bytes: 100_000_000 },
+    }),
+  ).toBe("1.3 GB από 5.2 GB · 25% · περίπου 2 λεπτά ακόμη");
+  localStorage.clear();
 });
