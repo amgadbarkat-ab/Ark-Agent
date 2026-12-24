@@ -114,29 +114,52 @@ function installHomeRoutingFetch(options: {
   );
 }
 
-test("/ fallback routing matches the server default when route selection is unavailable", async () => {
-  const ownPublic = agent({
-    id: "own-public",
-    mine: true,
-    name: "Own Public",
-    visibility: "public",
-  });
-  const sharedPublic = agent({
-    id: "shared-public",
-    mine: false,
-    name: "Shared Public",
-    visibility: "public",
-  });
+const EVERYDAY = agent({
+  id: "general-assistant",
+  mine: false,
+  name: "General Assistant",
+  visibility: "public",
+});
+const PICKED = agent({
+  id: "picked-harness",
+  mine: false,
+  name: "LangGraph",
+  visibility: "public",
+});
+const SHARED = agent({
+  id: "shared-public",
+  mine: false,
+  name: "Shared Public",
+  visibility: "public",
+});
+
+test("/ sends to the General Assistant when route selection is unavailable, never the one picked in setup", async () => {
   const starts: string[][] = [];
   installHomeRoutingFetch({
     routeResponse: Response.json({ error: "router down" }, { status: 503 }),
     starts,
   });
-  const view = renderHome(queryClientWithAgents([ownPublic, sharedPublic]));
+  const view = renderHome(queryClientWithAgents([PICKED, SHARED, EVERYDAY]));
 
   await submitHomeMessage(view, "hello");
 
-  await waitFor(() => expect(starts).toEqual([["own-public"]]));
+  await waitFor(() => expect(starts).toEqual([["general-assistant"]]));
+});
+
+test("/ asks the person to choose when nobody may be assumed, and sends nothing", async () => {
+  const starts: string[][] = [];
+  installHomeRoutingFetch({
+    routeResponse: Response.json({ error: "router down" }, { status: 503 }),
+    starts,
+  });
+  const view = renderHome(queryClientWithAgents([PICKED, SHARED]));
+
+  await submitHomeMessage(view, "hello");
+
+  expect((await view.findByRole("alert")).textContent).toContain(
+    "Type @ and choose a digital employee",
+  );
+  expect(starts).toEqual([]);
 });
 
 test("/ keeps a successful route decision ahead of the fallback", async () => {

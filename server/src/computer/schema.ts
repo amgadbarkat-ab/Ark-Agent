@@ -66,6 +66,12 @@ export function isActingTool(name: string): name is ComputerActingToolName {
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
 
 export type NavigateInput = { url: string };
+/**
+ * Said when the page went to a private address and the browser refused it: where, by host only, in
+ * the words the employee is given. On an action it means the action happened and led nowhere.
+ */
+export type Blocked = { blocked?: string };
+
 export type NavigateResult = {
   url: string;
   title: string;
@@ -102,7 +108,7 @@ export type ScreenshotResult = {
 };
 
 /** The current page as text, without opening anything. Same shape as a navigation, minus the trip. */
-export type ReadResult = Omit<NavigateResult, "elapsedMs">;
+export type ReadResult = Omit<NavigateResult, "elapsedMs"> & Blocked;
 
 /**
  * One thing on the page a Bot can act on.
@@ -126,7 +132,7 @@ export type SnapshotElement = {
   checked?: boolean;
 };
 
-export type SnapshotResult = {
+export type SnapshotResult = Blocked & {
   /**
    * Which snapshot these refs belong to. Must be sent back with every action.
    *
@@ -162,7 +168,7 @@ export type ScrollInput = { deltaY?: number };
  * one-time code lives. The caller already knows what it sent, so echoing it buys nothing and puts a
  * secret into two places that keep it. `characters` is enough to confirm the field was filled.
  */
-export type ActionResult = {
+export type ActionResult = Blocked & {
   action: "click" | "type" | "key" | "scroll";
   ref?: string;
   /**

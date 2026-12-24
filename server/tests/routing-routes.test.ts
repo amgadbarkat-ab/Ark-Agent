@@ -5,7 +5,11 @@ import type { AgentProfileStore } from "../src/agents/profile-store";
 import type { AgentProfile } from "../src/agents/profile-types";
 import type { AuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
-import type { IntentRouter, RoutingUndecided } from "../src/routing/classify";
+import {
+  createIntentRouter,
+  type IntentRouter,
+  type RoutingUndecided,
+} from "../src/routing/classify";
 import {
   createRoutingRoutes,
   defaultRoutingProfile,
@@ -91,6 +95,8 @@ function app(
     routed?: string;
     undecided?: RoutingUndecided;
     roster?: readonly object[];
+    /** The real router, where the test is about what it does when it cannot decide. */
+    router?: IntentRouter;
   } = {},
 ) {
   const written: Recorded[] = [];
@@ -110,27 +116,29 @@ function app(
     list: async () => options.roster ?? ROSTER,
   } as unknown as AgentProfileStore;
 
-  const router = {
-    route: async (
-      text: string,
-      _candidates: unknown,
-      defaultId: string,
-      actorId?: string,
-    ) => {
-      // Whose message it is, so the AI they chose is the one that reads it.
-      expect(actorId).toBe(ACTOR.id);
-      asked.push(text);
-      defaults.push(defaultId);
-      const chosen = options.routed ?? "knowledge";
-      return {
-        agentId: chosen,
-        name: ROSTER.find((a) => a.id === chosen)?.name ?? chosen,
-        reason: "matches what it is for",
-        fallback: options.undecided !== undefined,
-        undecided: options.undecided ?? null,
-      };
-    },
-  } as unknown as IntentRouter;
+  const router =
+    options.router ??
+    ({
+      route: async (
+        text: string,
+        _candidates: unknown,
+        defaultId: string,
+        actorId?: string,
+      ) => {
+        // Whose message it is, so the AI they chose is the one that reads it.
+        expect(actorId).toBe(ACTOR.id);
+        asked.push(text);
+        defaults.push(defaultId);
+        const chosen = options.routed ?? "knowledge";
+        return {
+          agentId: chosen,
+          name: ROSTER.find((a) => a.id === chosen)?.name ?? chosen,
+          reason: "matches what it is for",
+          fallback: options.undecided !== undefined,
+          undecided: options.undecided ?? null,
+        };
+      },
+    } as unknown as IntentRouter);
 
   const auditStore = {
     insert: async (event: Recorded) => {
@@ -221,50 +229,75 @@ describe("a person with a team", () => {
 });
 
 describe("choosing the default route target", () => {
-  test("prefers the package-picked harness over earlier public coworkers", () => {
-    expect(
-      defaultRoutingProfile([
-        profile({
-          id: "general-assistant",
-          name: "General Assistant",
-          roleDescription: "everyday work",
-          visibility: "public",
-        }),
-        profile({
-          id: "picked-harness",
-          name: "OpenBot",
-          roleDescription: "the package-selected harness",
-          visibility: "public",
-        }),
-      ])?.id,
-    ).toBe("picked-harness");
+  const everyday = profile({
+    id: "general-assistant",
+    name: "General Assistant",
+    roleDescription: "everyday work",
+    visibility: "public",
+  });
+  const picked = profile({
+    id: "picked-harness",
+    name: "OpenBot",
+    roleDescription: "the one picked in setup",
+    visibility: "public",
+  });
+  const shared = profile({
+    id: "shared-bot",
+    name: "Shared",
+    roleDescription: "public",
+    visibility: "public",
   });
 
-  test("keeps the existing public then first fallback when no package pick exists", () => {
-    expect(
-      defaultRoutingProfile([
-        profile({
-          id: "private-bot",
-          name: "Private",
-          roleDescription: "private",
-          visibility: "private",
-        }),
-        profile({
-          id: "shared-bot",
-          name: "Shared",
-          roleDescription: "public",
-          visibility: "public",
-        }),
-      ])?.id,
-    ).toBe("shared-bot");
+  test("is the General Assistant, never the one picked in setup", () => {
+    expect(defaultRoutingProfile([picked, everyday, shared])?.id).toBe(
+      "general-assistant",
+    );
   });
 
-  test("the route endpoint passes the package pick as the router default", async () => {
+  test("is the only digital employee there is, and nobody when there are several", () => {
+    expect(defaultRoutingProfile([picked])?.id).toBe("picked-harness");
+    expect(defaultRoutingProfile([picked, shared])).toBeUndefined();
+  });
+
+  test("the route endpoint passes the General Assistant as the router default", async () => {
     const { server, defaults } = app({ undecided: "unconfident" });
 
     await post(server, { text: "show me hacker news" });
 
-    expect(defaults).toEqual(["picked-harness"]);
+    expect(defaults).toEqual(["general-assistant"]);
+  });
+
+  test("a router that cannot be reached sends the message to the General Assistant", async () => {
+    const { server, written } = app({
+      router: createIntentRouter({
+        complete: async () => {
+          throw new Error("down");
+        },
+      }),
+    });
+    const response = await post(server, { text: "a return of an item" });
+    expect(await response.json()).toMatchObject({
+      agentId: "general-assistant",
+      fallback: true,
+      undecided: "unreachable",
+    });
+    expect(written[0]?.targetId).toBe("general-assistant");
+  });
+
+  test("with no General Assistant and no router, the person is asked to choose", async () => {
+    const { server, written } = app({
+      roster: ROSTER.filter((entry) => entry.id !== "general-assistant"),
+      router: createIntentRouter({
+        complete: async () => {
+          throw new Error("down");
+        },
+      }),
+    });
+    const response = await post(server, { text: "a return of an item" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toContain("Type @");
+    // It went to nobody, so no row says it went anywhere.
+    expect(written).toEqual([]);
   });
 });
 

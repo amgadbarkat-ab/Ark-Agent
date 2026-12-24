@@ -1403,3 +1403,135 @@ describe("acting on a ref the server cannot resolve", () => {
     expect(calls).toEqual(["scroll"]);
   });
 });
+
+/**
+ * A page sent to a private address by a link, a redirect or a form (M129). The click is allowed and
+ * happens; the browser then refuses where it leads. Those are two facts, and both are on the trail.
+ */
+describe("a navigation the browser refused because its address is private", () => {
+  const blocked = (first: boolean) => ({ host: "192.168.1.1", first });
+  const refusedRow = (rows: AuditEventInput[]) =>
+    rows.filter((row) => row.eventType === "computer.navigation_refused");
+
+  test("a click that led there says so, and has a refused row of its own, linked to it", async () => {
+    const { gateway, rows } = await gatewayWith(PERMISSIVE, {
+      routes: {
+        "/click": () =>
+          Response.json({
+            action: "click",
+            ref: "e9",
+            url: "chrome-error://chromewebdata/",
+            blocked: blocked(true),
+            elapsedMs: 1,
+          }),
+      },
+    });
+    await gateway.snapshot("bot-1");
+    const result = await gateway.click("bot-1", ACTOR, {
+      ref: "e9",
+      snapshotId: 7,
+    });
+
+    expect(result.blocked).toContain(
+      "blocked: private network address (192.168.1.1)",
+    );
+    expect(rows.map((row) => row.eventType)).toEqual([
+      "computer.action_allowed",
+      "computer.navigation_refused",
+    ]);
+    expect(rows[1]?.targetId).toBe("bot-1");
+    expect(rows[1]?.payload).toMatchObject({
+      action: "computer_click",
+      bot: "bot-1",
+      host: "192.168.1.1",
+      reason: "Private network address.",
+    });
+    expect(rows[1]?.payload?.attempt).toBeString();
+    expect(rows[1]?.payload?.attempt).toBe(rows[0]?.payload?.attempt);
+    // The host and nothing else of the address.
+    expect(rows[1]?.payload?.page).toBeUndefined();
+  });
+
+  test("an address that turns out private when it is opened is refused, not a failure", async () => {
+    const { gateway, rows } = await gatewayWith(PERMISSIVE, {
+      routes: {
+        "/navigate": () =>
+          Response.json(
+            {
+              error: "blocked: private network address (192.168.1.1).",
+              blocked: blocked(true),
+            },
+            { status: 403 },
+          ),
+      },
+    });
+    await expect(
+      gateway.navigate("bot-1", ACTOR, "https://shop.example/go?token=abc"),
+    ).rejects.toThrow("blocked: private network address (192.168.1.1)");
+    expect(rows.map((row) => row.eventType)).toEqual([
+      "computer.action_allowed",
+      "computer.navigation_refused",
+    ]);
+    expect(rows[1]?.payload).toMatchObject({
+      host: "192.168.1.1",
+      reason: "Private network address.",
+    });
+    expect(JSON.stringify(rows[1]?.payload)).not.toContain("token");
+  });
+
+  test("an address refused before it reaches the browser has the same kind of row", async () => {
+    const { gateway, rows } = await gatewayWith(PERMISSIVE);
+    await expect(
+      gateway.navigate("bot-1", ACTOR, "http://192.168.1.1/admin"),
+    ).rejects.toThrow("own network");
+    expect(refusedRow(rows)).toHaveLength(1);
+    expect(refusedRow(rows)[0]?.payload).toMatchObject({ host: "192.168.1.1" });
+    expect(JSON.stringify(refusedRow(rows)[0]?.payload)).not.toContain("admin");
+  });
+
+  test("a site that cannot be reached is still a failure", async () => {
+    const { gateway, rows } = await gatewayWith(PERMISSIVE, {
+      routes: {
+        "/navigate": () =>
+          Response.json(
+            { error: "net::ERR_CONNECTION_REFUSED" },
+            { status: 502 },
+          ),
+      },
+    });
+    await expect(
+      gateway.navigate("bot-1", ACTOR, "https://shop.example/"),
+    ).rejects.toThrow();
+    expect(rows.map((row) => row.eventType)).toEqual([
+      "computer.action_allowed",
+      "computer.action_failed",
+    ]);
+  });
+
+  test("a page that went there by itself is written down once, by the read that meets it", async () => {
+    let first = true;
+    const { gateway, rows } = await gatewayWith(PERMISSIVE, {
+      routes: {
+        "/read": () => {
+          const answer = { blocked: blocked(first) };
+          first = false;
+          return Response.json({
+            url: "",
+            title: "",
+            text: "blocked: private network address (192.168.1.1).",
+            truncated: false,
+            ...answer,
+          });
+        },
+      },
+    });
+    const read = await gateway.read("bot-1", ACTOR);
+    await gateway.read("bot-1", ACTOR);
+    expect(read.blocked).toContain("192.168.1.1");
+    expect(refusedRow(rows)).toHaveLength(1);
+    expect(refusedRow(rows)[0]?.payload).toMatchObject({
+      action: "computer_read",
+      host: "192.168.1.1",
+    });
+  });
+});

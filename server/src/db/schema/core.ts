@@ -576,6 +576,12 @@ export const attachments = pgTable(
      * step around. As text, a nonsense group is simply a group with nothing in it.
      */
     uploadGroup: text("upload_group"),
+    /**
+     * Whether a server on its own may clear this row when it was never sent. False only for rows that
+     * were there before such a server cleared anything: some of those were sent and not recorded as
+     * sent, and nothing tells them apart. The migration writes false on them; every later row is true.
+     */
+    clearable: boolean("clearable").notNull().default(true),
   },
   (table) => [
     // Postgres does not index foreign key columns on its own. Deleting a

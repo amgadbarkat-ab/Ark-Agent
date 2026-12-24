@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/carousel";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { defaultAgentProfile } from "@/lib/agents/default-agent";
+import { untaggedRecipient } from "@/lib/agents/default-agent";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { routeMessage } from "@/lib/channels/route";
 import { useStartChannel } from "@/lib/channels/start";
@@ -41,11 +41,8 @@ function RouteComponent() {
   });
   const [error, setError] = useState<string | null>(null);
 
-  /** Default recipient when the composer draft has no mention. */
-  const fallback = defaultAgentProfile(
-    agents,
-    agents?.find((agent) => agent.visibility === "public"),
-  );
+  /** Who an untagged draft goes to when routing cannot say, or nobody: then the person is asked. */
+  const fallback = untaggedRecipient(agents);
 
   return (
     <>
@@ -69,7 +66,7 @@ function RouteComponent() {
           <Composer
             agents={toAgentOptions(agents)}
             className="w-full max-w-2xl"
-            disabled={!fallback}
+            disabled={!agents?.length}
             onTextChange={(text) => {
               typed.current = text;
             }}
@@ -77,7 +74,7 @@ function RouteComponent() {
               // A channel is pinned to one coworker for the life of its thread, so the coworker is
               // chosen now, before it is created. An `@` is an explicit choice and is honoured as-is.
               // With no `@`, the message is routed to the coworker it is for; if that routing cannot
-              // run, it falls back to the same default the composer used to always use.
+              // run, it falls back to the lead or the General Assistant, and to nobody else.
               setError(null);
               try {
                 if (draft.agentId) {
@@ -92,7 +89,13 @@ function RouteComponent() {
                 } catch {
                   agentId = fallback?.id;
                 }
-                if (!agentId) return;
+                if (!agentId) {
+                  throw new Error(
+                    tNow(
+                      "It isn't clear who this message is for. Type @ and choose a digital employee, then send it again.",
+                    ),
+                  );
+                }
                 await start(agentId, draft);
               } catch (caught) {
                 setError(
@@ -105,11 +108,11 @@ function RouteComponent() {
             }}
             pending={pending}
           />
-          {fallback ? (
+          {agents?.length ? (
             // Said out loud: a message that silently reaches somebody you did not choose is the
             // kind of surprise that costs trust the first time it happens.
             <p className="mt-2 w-full max-w-2xl text-[12px] font-[480] text-muted-foreground text-center">
-              {fallback.primary && fallback.mine
+              {fallback?.primary && fallback.mine
                 ? tNow(
                     "Sent to {name}, who leads your team and passes work to the right colleague.",
                     { name: fallback.name },
@@ -128,10 +131,9 @@ function RouteComponent() {
               {error}
             </p>
           ) : failed && agents === undefined ? (
-            // The composer above is `disabled={!fallback}`, and a failed query does not by
-            // itself mean `fallback` is undefined: TanStack Query keeps its last good `data`
-            // across a failed background refetch, and `!fallback` alone is also true of a query
-            // that loaded successfully and genuinely returned zero agents — a case where nobody
+            // The composer above is disabled with no roster, and a failed query does not by itself
+            // mean there is none: TanStack Query keeps its last good `data` across a failed
+            // background refetch, and an empty roster is also the answer of a query that loaded successfully and genuinely returned zero agents — a case where nobody
             // failed to load anything. `agents === undefined` is the one condition that is only
             // true when the query has never once returned successfully, so this alert can only
             // ever claim a load failure while that is actually what happened.

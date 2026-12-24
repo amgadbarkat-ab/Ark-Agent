@@ -48,6 +48,7 @@ import {
   refusePrivateRequests,
 } from "./private-network";
 import { botIdsIn } from "./profile-listing";
+import { watchNavigations } from "./refused-navigation";
 
 // Re-exported so callers that already import it from here do not change, while the test imports it
 // from the playwright-free `./env` instead of pulling this module's browser driver in with it.
@@ -443,6 +444,7 @@ export function createProfiles(root: string, onClosed: BrowserClosed) {
           ...(proxy ? { proxy } : {}),
         });
         if (BLOCK_PRIVATE_NETWORK) {
+          watchNavigations(context, { script: !proxy });
           await refusePrivateRequests(context, "private-address-refused");
         }
         // Persistent contexts open with a page already; reuse it rather than leaving an extra blank tab.

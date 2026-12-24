@@ -35,10 +35,30 @@ export class ElementNotFoundError extends Error {
 
 /** The navigation target is not permitted. */
 export class NavigationRefusedError extends Error {
-  constructor(reason: string) {
+  /**
+   * The private host the browser refused, when it was the browser that found out: a redirect, or a
+   * name that leads there. Absent when the address itself was refused before it was sent.
+   */
+  readonly blocked?: BlockedHost;
+
+  constructor(reason: string, blocked?: BlockedHost) {
     super(reason);
     this.name = "NavigationRefusedError";
+    if (blocked) this.blocked = blocked;
   }
+}
+
+/** What a computer reports about a page it would not open. `first` until it has been told once. */
+export type BlockedHost = { host: string; first: boolean };
+
+export function blockedHostOf(answer: unknown): BlockedHost | null {
+  const blocked = (answer as { blocked?: unknown } | null)?.blocked as
+    | { host?: unknown; first?: unknown }
+    | null
+    | undefined;
+  return typeof blocked?.host === "string"
+    ? { host: blocked.host, first: blocked.first === true }
+    : null;
 }
 
 /** The computer refused access to a path outside its workspace. */
@@ -261,6 +281,8 @@ function throwMappedError(
     throw new StaleSnapshotError(detail);
   }
   if (status === 403) {
+    const blocked = blockedHostOf(body);
+    if (blocked) throw new NavigationRefusedError(detail, blocked);
     throw new WorkspaceRefusedError(detail);
   }
   if (status === 400) {

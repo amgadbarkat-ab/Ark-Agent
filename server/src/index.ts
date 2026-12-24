@@ -1308,7 +1308,12 @@ const toolsFor = async (
   })),
   // Only the lead of the team, and only for its own owner; empty for everybody else.
   ...(await teamTools({ deps: teamToolDependencies, botId, actorId })),
-  ...memoryTools({ store: memoryStore, botId, actorId }),
+  ...memoryTools({
+    store: memoryStore,
+    botId,
+    actorId,
+    auditStore: bootAuditStore,
+  }),
   ...(await phoneToolsFor(actorId, botId)),
   ...hostAccessTools({
     broker: hostAccessBroker,
@@ -2189,9 +2194,12 @@ const app = createApp(
       return { text, isError: text.startsWith(REFUSAL_MARKER) };
     }
     if (name.startsWith("memory_")) {
-      const tool = memoryTools({ store: memoryStore, botId, actorId }).find(
-        (candidate) => candidate.name === name,
-      );
+      const tool = memoryTools({
+        store: memoryStore,
+        botId,
+        actorId,
+        auditStore: bootAuditStore,
+      }).find((candidate) => candidate.name === name);
       if (!tool) {
         return {
           text: `${REFUSAL_MARKER} That tool is not available to this digital employee.`,

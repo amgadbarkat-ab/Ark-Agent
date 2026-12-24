@@ -666,6 +666,13 @@
       "when": 1798020194856,
       "tag": "0094_push_details_session",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798093985660,
+      "tag": "0095_attachments_clearable",
+      "breakpoints": true
     }
   ]
 }

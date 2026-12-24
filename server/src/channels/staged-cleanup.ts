@@ -7,6 +7,9 @@ import { type Repeating, repeatAfterEach } from "../work/loop";
  * so the server leaves it to that job there. Everywhere else there was nothing to run it, and unsent
  * files stayed for good.
  *
+ * Nobody chose this here, so it takes only what was certainly never sent (`keepIfInDoubt`): never a
+ * file from before the version that brought it, and never one whose conversation went on after it.
+ *
  * Two servers on one database may both do this: each statement skips what the other holds, and a file
  * that is already gone is simply not there to delete.
  */
@@ -15,7 +18,10 @@ const OLDER_THAN_HOURS = 24;
 const EVERY_MS = 15 * 60 * 1_000;
 
 export function startStagedCleanup(options: {
-  cull: (options: { olderThanHours: number }) => Promise<number>;
+  cull: (options: {
+    olderThanHours: number;
+    keepIfInDoubt: true;
+  }) => Promise<number>;
   environment?: Record<string, string | undefined>;
   schedule?: Parameters<typeof repeatAfterEach>[2];
 }): Repeating | null {
@@ -27,6 +33,7 @@ export function startStagedCleanup(options: {
       try {
         const deleted = await options.cull({
           olderThanHours: OLDER_THAN_HOURS,
+          keepIfInDoubt: true,
         });
         if (deleted > 0) {
           console.info(JSON.stringify({ type: "attachment-cull", deleted }));

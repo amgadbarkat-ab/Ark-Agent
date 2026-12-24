@@ -29,13 +29,13 @@ import { type AgentUsage, createAgentUsageRoutes } from "./agents/usage";
 import { createApprovalRoutes } from "./approvals/routes";
 import type { ApprovalStore } from "./approvals/store";
 import {
-  type AuditEventType,
   type AuditInitiator,
   AuditQueryError,
   type AuditReader,
   type AuditStore,
   auditQueryFromUrl,
   DEPLOYMENT_INITIATOR,
+  type PlainAuditEventType,
   recordAuditEvent,
 } from "./audit";
 import {
@@ -741,7 +741,7 @@ export function createApp(
     "/api/auth/account-info",
   ]);
 
-  const AUTH_ROUTE_EVENTS: Record<string, AuditEventType | undefined> = {
+  const AUTH_ROUTE_EVENTS: Record<string, PlainAuditEventType | undefined> = {
     "/api/auth/sso/register": "identity_provider.registered",
     "/api/auth/sso/delete-provider": "identity_provider.removed",
   };

@@ -11,7 +11,12 @@ import type {
   RoutingUndecided,
 } from "./classify";
 
-const PICKED_HARNESS_AGENT_ID = "picked-harness";
+/** The deployment's everyday digital employee, who takes what nobody else is clearly for. */
+const GENERAL_ASSISTANT_ID = "general-assistant";
+
+/** Said when a message names nobody and nobody may be assumed. */
+export const CHOOSE_WHO =
+  "It isn't clear who this message is for. Type @ and choose a digital employee, then send it again.";
 
 /**
  * The person's own primary digital employee, the lead of their team, or undefined.
@@ -28,15 +33,21 @@ export function leadOf(
     : undefined;
 }
 
+/**
+ * Who an untagged message goes to when the router cannot say: the person's lead, then the General
+ * Assistant, then the only one there is. Otherwise nobody, and the person is asked to choose.
+ *
+ * Never the one picked in setup, or whoever is first: each may hold other tools than the person
+ * expects of an everyday question, and a router that is down for a minute is no reason to use them.
+ */
 export function defaultRoutingProfile(
   roster: readonly AgentProfile[],
   actorId?: string,
 ): AgentProfile | undefined {
   return (
     leadOf(roster, actorId) ??
-    roster.find((agent) => agent.id === PICKED_HARNESS_AGENT_ID) ??
-    roster.find((agent) => agent.visibility === "public") ??
-    roster[0]
+    roster.find((agent) => agent.id === GENERAL_ASSISTANT_ID) ??
+    (roster.length === 1 ? roster[0] : undefined)
   );
 }
 
@@ -143,10 +154,7 @@ export function createRoutingRoutes(
 
     const actor = context.var.actor;
     const roster = await store.list(actor, false);
-    // The same default the composer shows: the person's own lead, then the package-picked harness,
-    // then the first public coworker.
-    const preferred = defaultRoutingProfile(roster, actor?.id);
-    if (!preferred) {
+    if (roster.length === 0) {
       return context.json({ error: "No digital employee is available." }, 409);
     }
 
@@ -249,9 +257,13 @@ export function createRoutingRoutes(
     const decision = await router.route(
       text,
       candidates,
-      preferred.id,
+      // The same default the home screen uses.
+      defaultRoutingProfile(roster, actor?.id)?.id ?? null,
       actor?.id,
     );
+    if (!decision) {
+      return context.json({ error: CHOOSE_WHO }, 409);
+    }
 
     await record(
       actorId(actor),

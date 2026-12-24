@@ -99,6 +99,7 @@ export const DATA_FUNCTIONS: DataFunction[] = [
             from audit_events
             where event_type in (
               'computer.action_refused',
+              'computer.navigation_refused',
               'component.refused',
               'component.function_refused',
               'bot.declined'

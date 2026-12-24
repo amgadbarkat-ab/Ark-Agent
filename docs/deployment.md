@@ -70,7 +70,8 @@ See [routines.md](routines.md).
 **The staged-attachment sweep.** A file dropped into the composer is stored before it is sent, and
 the ones that never were have to be reclaimed. Outside Kubernetes the server does it itself, every 15
 minutes, for unsent files older than 24 hours (`server/src/channels/staged-cleanup.ts`); nothing has to
-be set up. In a cluster the chart's job does it. The sweep is `bun scripts/cull-staged-attachments.ts`
+be set up. It keeps any file it is not sure about: one uploaded before this was added, and one whose
+conversation had a message or another change after it. In a cluster the chart's job does it. The sweep is `bun scripts/cull-staged-attachments.ts`
 from `/app/server`, one pass then exit, which the Helm chart runs hourly and which deletes unsent
 attachments older than 24 hours — the window is the script's one positional argument, so
 `bun scripts/cull-staged-attachments.ts 72` keeps them for three days, and a fraction is a fraction

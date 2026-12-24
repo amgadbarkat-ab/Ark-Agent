@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { BotAccessCheck } from "../agents/profile-policy";
-import type { AuditStore } from "../audit";
+import type { AuditStore, PlainAuditEventType } from "../audit";
 import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
@@ -49,7 +49,7 @@ export function createComponentRoutes(
 
   const audit = async (
     context: { var: AppVariables },
-    eventType: Parameters<typeof recordAuditEvent>[1]["eventType"],
+    eventType: PlainAuditEventType,
     targetId: string,
     payload: Record<string, unknown>,
   ) => {

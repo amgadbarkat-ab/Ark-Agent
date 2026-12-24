@@ -271,8 +271,11 @@ export const SELF_DESCRIPTION_GUIDANCE = [
  *
  * A General Assistant on a small model asked every tool it had for one price, called an unverified
  * step failed, offered to read out and interpret medical results if somebody uploaded them, and wrote
- * "callback" in Greek as a word that means a vine. None of that belongs to one role, so it is here,
- * and the phone employees, whose calls have their own rules, do not read it.
+ * "callback" in Greek as a word that means a vine. None of that belongs to one role, so it is here.
+ *
+ * An employee on a phone call does not read this: a call is given only the rules in the server's
+ * `phone-line/bridge.ts`, which say the same about medical results in a spoken form. A change to that
+ * paragraph here is made there too.
  *
  * Short on purpose: it is sent, and paid for, with every message.
  */

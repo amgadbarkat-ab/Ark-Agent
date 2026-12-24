@@ -10,6 +10,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import type { ConfigurationChange } from "../../shared/configuration-changes";
 import type { Database } from "./db/client";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
@@ -238,6 +239,9 @@ export const auditEventTypes = [
   // Permitted by policy, attempted, and did not succeed. Its own type because "allowed" reads as
   // "happened", and a trail that cannot tell those apart misleads exactly when it matters most.
   "computer.action_failed",
+  // Where an allowed action led, and the browser would not go: a private address. Beside the action's
+  // own row, with the same `attempt`, because the click happened and the page behind it did not.
+  "computer.navigation_refused",
   // Permitted, attempted, and stopped mid-action by a person pressing Stop. Kept apart from
   // `action_failed` because a stop is not an outage: a count of failures that folds in every Stop
   // reports a broken computer where somebody simply changed their mind.
@@ -466,6 +470,8 @@ export const auditEventTypes = [
   "memory.added",
   "memory.changed",
   "memory.deleted",
+  // One an employee asked to keep, or to let go, and was refused. The reason, never the text.
+  "memory.refused",
 
   /*
    * One Bot handing work to another.
@@ -605,15 +611,29 @@ export const auditInitiatorKinds = [
 
 export type AuditInitiatorKind = (typeof auditInitiatorKinds)[number];
 
+/** Every type but the one whose payload must name a setting; what a helper for the others takes. */
+export type PlainAuditEventType = Exclude<
+  AuditEventType,
+  "configuration.changed"
+>;
+
 export type AuditEventInput = {
-  eventType: AuditEventType;
   targetType: string;
   targetId?: string;
   actorUserId?: string;
   /** Omitted means a person did it. */
   initiator?: AuditInitiator;
-  payload: Record<string, unknown>;
-};
+} & (
+  | {
+      eventType: PlainAuditEventType;
+      payload: Record<string, unknown>;
+    }
+  | {
+      /** "Configuration changed" on its own tells a reader nothing: the row names the setting. */
+      eventType: "configuration.changed";
+      payload: { change: ConfigurationChange } & Record<string, unknown>;
+    }
+);
 
 export type AuditStore = {
   insert: (event: AuditEventInput) => Promise<void>;
@@ -698,8 +718,8 @@ export async function recordAuditEvent(
 ) {
   await store.insert({
     ...event,
-    payload: redactAuditPayload(event.payload) as Record<string, unknown>,
-  });
+    payload: redactAuditPayload(event.payload),
+  } as AuditEventInput);
 }
 
 function initiatorColumns(initiator: AuditInitiator | undefined) {

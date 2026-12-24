@@ -83,3 +83,28 @@ test("one Bot's reset leaves another Bot's history alone", async () => {
   expect(activityFor("knowledge")).toHaveLength(1);
   clearActivity("knowledge");
 });
+
+/** The panel of a new chat showed what the employee had done in the chat before it (M129). */
+test("a conversation shows what was done in it, and nothing from another one", () => {
+  recordActivity("general-assistant", {
+    kind: "read_file",
+    subject: "earlier.md",
+    output: "",
+    threadId: "thread-1",
+  });
+  expect(activityFor("general-assistant", "thread-2")).toEqual([]);
+
+  recordActivity("general-assistant", {
+    kind: "read_file",
+    subject: "now.md",
+    output: "",
+    threadId: "thread-2",
+  });
+  const now = activityFor("general-assistant", "thread-2");
+  expect(now.map((entry) => entry.subject)).toEqual(["now.md"]);
+  expect(
+    activityFor("general-assistant", "thread-1").map((entry) => entry.subject),
+  ).toEqual(["earlier.md"]);
+  // The same list while nothing changes, or the panel would draw itself without end.
+  expect(activityFor("general-assistant", "thread-2")).toBe(now);
+});

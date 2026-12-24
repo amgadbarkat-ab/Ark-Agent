@@ -17,7 +17,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
-import { defaultAgentProfile } from "@/lib/agents/default-agent";
+import { untaggedRecipient } from "@/lib/agents/default-agent";
 import {
   type AgentProfile,
   agentListQueryOptions,
@@ -70,7 +70,7 @@ function RouteComponent() {
   const chosen =
     listed ??
     (fetched?.id === agent ? fetched : undefined) ??
-    (agent ? undefined : defaultAgentProfile(profiles));
+    (agent ? undefined : untaggedRecipient(profiles));
   const needsUrlAgentDetail =
     Boolean(agent) && profiles !== undefined && !listed;
   const waitingForUrlAgent =

@@ -304,6 +304,13 @@ export function createMemoryStore(
 }
 
 /**
+ * What is not for the memory that outlives a conversation. In the tool's own description and in the
+ * guidance, because a model that picks a tool by its description may never weigh the paragraph.
+ */
+export const THIS_CONVERSATION_ONLY =
+  "When the person wants something remembered for this conversation only (this session, this chat, today or for now), do not use this tool: you already have the conversation, so say you will use it here and that it is not kept afterwards.";
+
+/**
  * The paragraph that puts an employee's memories in front of it, or null when it has none and no way
  * to keep any.
  *
@@ -322,5 +329,6 @@ export function memoryGuidance(memories: readonly Memory[]): string {
           .join("\n")}`
       : "You have no memories yet.",
     "Keep a memory only when the person asks you to remember something, or when it will clearly help you do their work next time (a preference, a name, a standing rule). Use memory_remember with one short sentence, and memory_forget with the id when it stops being true or they ask you to drop it. Never keep passwords, keys, card numbers or anything secret, and never keep what you are not sure is true.",
+    `About memory_remember: ${THIS_CONVERSATION_ONLY}`,
   ].join("\n\n");
 }

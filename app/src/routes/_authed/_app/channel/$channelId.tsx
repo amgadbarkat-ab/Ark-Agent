@@ -58,9 +58,11 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
  */
 function ComputerViewPanel({
   agentId,
+  threadId,
   name,
 }: {
   agentId: string;
+  threadId: string;
   name?: string;
 }) {
   const t = useT();
@@ -71,7 +73,7 @@ function ComputerViewPanel({
 
         <div className="mt-10">
           <h3 className="mb-2 font-medium text-sm">{t("Activity")}</h3>
-          <ActivityLog computerId={agentId} />
+          <ActivityLog computerId={agentId} threadId={threadId} />
         </div>
       </div>
     </div>
@@ -175,7 +177,11 @@ function RouteComponent() {
       detail={
         agentId === undefined ? null : isWatching ? (
           // Manual watch remains active even when there is no current browser action.
-          <ComputerViewPanel agentId={agentId} name={channel?.data?.name} />
+          <ComputerViewPanel
+            agentId={agentId}
+            name={channel.data?.name}
+            threadId={channel.data?.threadId ?? ""}
+          />
         ) : (
           <AgentProfile agentId={agentId} />
         )

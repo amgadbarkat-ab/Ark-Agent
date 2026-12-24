@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import {
-  type AuditEventType,
   type AuditStore,
+  type PlainAuditEventType,
   recordAuditEvent,
 } from "../audit";
 
@@ -13,7 +13,11 @@ import {
 export function teamAuditEvent(
   method: string,
   path: string,
-): { eventType: AuditEventType; targetType: string; targetId?: string } | null {
+): {
+  eventType: PlainAuditEventType;
+  targetType: string;
+  targetId?: string;
+} | null {
   const member = /^\/api\/team\/members\/([^/]+)(\/agents|\/password)?$/.exec(
     path,
   );

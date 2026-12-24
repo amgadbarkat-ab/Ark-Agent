@@ -17,7 +17,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **A data file is found by the name people use:** "stock", "Stock", "stock.csv", or the name of the file you uploaded. When there is no such file, the digital employee gets the list of the files there are.
 - **"Not found" is an answer.** Digital employees are told to make only the lookups the question needs, to stop when it is answered, and to say "I cannot tell from this data" when a cost, for example, is not there. "Not verified" is no longer to be reported as "failed".
 - **A tool that gives the same error three times in a row in one answer** tells the digital employee to stop and to say what it could not check.
-- **Medical results:** every digital employee is told not to read out, interpret or release them, and not to ask for them to be uploaded for that. It says that a qualified clinician of the practice does this and how to reach them, that identity and consent come first, and warns before personal health data is uploaded. Bookings, prices and preparation instructions go on as before. Employees on the phone keep their own rules.
+- **Medical results:** every digital employee is told not to read out, interpret or release them, and not to ask for them to be uploaded for that. It says that a qualified clinician of the practice does this and how to reach them, that identity and consent come first, and warns before personal health data is uploaded. Bookings, prices and preparation instructions go on as before.
+- **On the phone too:** an employee on a call does not read out, interpret or release medical results, or ask for them. It says that the practice's authorised staff do this after checking who is calling, and puts the caller through or takes a callback. When the business is closed it takes a callback, and on a call your business made it asks the person to call the practice.
 - **"Friday" alone is asked about:** which date, and which service.
 - **Greek:** "callback" is «επανάκληση», with a few more office words.
 - These are instructions to the AI you chose, about 270 to 300 tokens with every message. How well they are followed depends on that AI.
@@ -27,6 +28,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **An answer keeps its last words.** Some AI services send the last words of an answer together with the signal that it is finished. The standard digital employee engine left those words out, so the test question at the end of set-up could show "17 × 23 = 39" in place of 391. In a conversation the missing words came back as soon as the answer was complete. In work one digital employee did for another, they stayed missing.
 - **An answer that comes as one piece with that signal is shown.** Before, it could look as if there was no answer.
 - **Text sent together with a model's thinking is shown too.** The thinking itself is still not part of the answer.
+
+### Safer guards, and clearer records (v0.1.80)
+
+- **A message that names nobody goes to the lead of your team, or to General Assistant.** When ArkAgent could not work out who a message was for, it could go to the employee picked in set-up, which holds other tools. It no longer does. If there is no lead and no General Assistant, the app asks you to choose with `@`, and keeps your message in the box.
+- **The block on private network addresses is stricter,** in an employee's browser and in your own browser when an employee uses it. Some voice or video calls inside these browsers may not connect.
+- **When a page is blocked for this reason, it is said.** The employee is told "blocked: private network address" with the host, and tells you. The conversation shows the step as blocked. Before, it saw an empty error page and could not say why.
+- **The administrator's record has a row of its own for it:** Blocked, the host and the reason, next to the row of the click, which was allowed. A website that is only down still shows as Did not happen.
+- **"Configuration changed" says which setting:** for example Own browser: switched on, or Tool: what happens when it is used. A digital employee that uses a folder on this computer is named as that, with what became of it. A secret value is never shown.
+- **A memory that an employee was not allowed to keep is on the record,** with the reason and without its text. Kept, changed and deleted memories have clear names there too.
+- **The Activity list beside a conversation shows only what was done in that conversation.** A new chat used to show the steps of the one before it.
+- **"Remember this for this session only" stays in the conversation.** Employees are told not to use their lasting memory for it.
 
 ### Reset password (v0.1.80)
 
@@ -45,7 +57,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **The same when you write `@` and the message starts a conversation with another digital employee:** the skill is used as that employee holds it. If they do not have it, the message stays in the box and the app says so.
 - **Files on such a message go with it.** Before, they were left behind.
 - **Only a skill you pick counts:** from the `/` menu, or typed at the very start of your message. A skill's name inside text you paste does nothing. A routine still uses the skills its own instruction names.
-- **Files you add to a message and never send are deleted after a day on every install,** the desktop app included.
+- **Files you add to a message and never send are deleted after a day on every install,** the desktop app included. A file counts as sent as soon as its message is in the chat, whether or not the digital employee could answer. On the desktop app and single servers, files from before this update are never deleted this way, and neither is a file whose chat went on after you added it.
 - **A skill works with every digital employee, General Assistant and Knowledge included.** Employees that run inside the ArkAgent server itself got the name of the skill you picked and not its instructions, in any message. That was also every employee you hired on an install set up without a model key, and on a company server with no separate address for its employees. ArkAgent now adds the instructions itself, from the skills that employee holds.
 
 ### Setting up: leave the model download, and NVIDIA (v0.1.80)
@@ -101,6 +113,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Every image names its Bun exactly.** Three of the digital employees' images followed a moving version before.
 - **A download or an answer that breaks off half way now fails** instead of looking finished: for example, your copy of your own data when Ark Hub cannot be reached.
 - **Stricter checks on internal addresses,** wherever ArkAgent refuses addresses inside its own network.
+- **Two outside packages move to their repaired versions:** one that the connections to chat services use, and one that draws diagrams.
 
 ### Routines keep running after the weekly chat cleanup (v0.1.80)
 

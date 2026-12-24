@@ -16,9 +16,9 @@
  * that could not be parsed. A staged attachment that is a minute past the window and swept on the
  * next run instead has lost nothing.
  */
-import { and, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { createDatabase, type Database } from "../src/db/client";
-import { attachments } from "../src/db/schema";
+import { attachments, channels } from "../src/db/schema";
 
 /** How long a staged attachment is kept, absent a CLI argument saying otherwise. */
 const DEFAULT_OLDER_THAN_HOURS = 24;
@@ -102,7 +102,16 @@ const DEFAULT_BATCH_SIZE = 1_000;
  */
 export async function cullStagedAttachments(
   database: Database,
-  options: { olderThanHours: number; batchSize?: number },
+  options: {
+    olderThanHours: number;
+    batchSize?: number;
+    /**
+     * Keep every file that may have been sent without being recorded as sent: one from before this
+     * option existed, and one whose conversation had a message or any other change after the file was
+     * added. For a server that clears by itself, where nobody chose to have files cleared.
+     */
+    keepIfInDoubt?: boolean;
+  },
 ): Promise<number> {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
@@ -116,13 +125,35 @@ export async function cullStagedAttachments(
   }
   const cutoff = sql`now() - ${options.olderThanHours}::float8 * interval '1 hour'`;
 
+  /*
+   * `updated_at` is this server's own clock, moved by every message it hears of. `last_message_at` is
+   * the sender's, which can be behind and then moves nothing, so it is given an hour.
+   */
+  const certain = options.keepIfInDoubt
+    ? and(
+        eq(attachments.clearable, true),
+        sql`not exists (
+          select 1 from ${channels}
+          where ${channels.id} = ${attachments.channelId}
+            and (
+              ${channels.updatedAt} >= ${attachments.createdAt}
+              or ${channels.lastMessageAt} >= ${attachments.createdAt} - interval '1 hour'
+            )
+        )`,
+      )
+    : undefined;
+
   let deleted = 0;
   for (;;) {
     const doomed = database
       .select({ id: attachments.id })
       .from(attachments)
       .where(
-        and(isNull(attachments.attachedAt), lt(attachments.createdAt, cutoff)),
+        and(
+          isNull(attachments.attachedAt),
+          lt(attachments.createdAt, cutoff),
+          certain,
+        ),
       )
       // Oldest first, so a sweep that is cut off has reclaimed the rows nobody could still want.
       .orderBy(attachments.createdAt)

@@ -41,6 +41,7 @@ import {
   resolveAttachmentParts,
   type StoredAttachment,
 } from "./channels/attachment-parts";
+import { SendRecordingAgent } from "./channels/record-sends";
 import type { AgentFetch, StallGuard } from "./channels/stall-guard";
 import type { DeploymentConfig } from "./config";
 import { observeModelConnection } from "./desktop-connection-failure";
@@ -2230,7 +2231,16 @@ export function createRequestAgents(
       loadAttachmentForActor?.(actor.id),
       markAttachmentsSentForActor?.(actor.id),
     );
-    return gated(agents, runGateForActor?.(actor));
+    const waiting = gated(agents, runGateForActor?.(actor));
+    const markSent = markAttachmentsSentForActor?.(actor.id);
+    if (!markSent) return waiting;
+    // Outside the wait for a place, and around an employee that cannot run as well.
+    return Object.fromEntries(
+      Object.entries(waiting).map(([botId, agent]) => [
+        botId,
+        new SendRecordingAgent(agent, markSent),
+      ]),
+    );
   };
 }
 

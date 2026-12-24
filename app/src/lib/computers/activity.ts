@@ -22,6 +22,8 @@ export type ComputerActivity = {
   /** When it happened, for the timestamp beside it. */
   at: number;
   kind: "command" | "read_file" | "write_file" | "list_files";
+  /** The conversation it was done in. The computer is the employee's, and outlives them all. */
+  threadId?: string;
   /** The command, or the path. What the line says it acted on. */
   subject: string;
   /** What came back. Empty when a command printed nothing, which is worth showing as itself. */
@@ -65,8 +67,26 @@ export function recordActivity(
   for (const listener of listeners) listener();
 }
 
-export function activityFor(computerId: string): ComputerActivity[] {
-  return byComputer.get(computerId) ?? NONE;
+/** Each conversation's part of a list, kept with the list so it is the same array until it changes. */
+const byThread = new WeakMap<
+  ComputerActivity[],
+  Map<string, ComputerActivity[]>
+>();
+
+/** What was done on a computer, or, with a conversation named, only what was done in that one. */
+export function activityFor(
+  computerId: string,
+  threadId?: string,
+): ComputerActivity[] {
+  const all = byComputer.get(computerId) ?? NONE;
+  if (threadId === undefined || all === NONE) return all;
+  const parts = byThread.get(all) ?? new Map<string, ComputerActivity[]>();
+  byThread.set(all, parts);
+  const known = parts.get(threadId);
+  if (known) return known;
+  const mine = all.filter((entry) => entry.threadId === threadId);
+  parts.set(threadId, mine);
+  return mine;
 }
 
 /**

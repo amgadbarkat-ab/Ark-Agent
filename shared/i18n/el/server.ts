@@ -577,6 +577,12 @@ export const EL_SERVER: Record<string, string> = {
   "The Google model stream failed.": "Η ροή του μοντέλου Google απέτυχε.",
   "That looks like a password, key, card or account number, and those are never kept as memories.":
     "Αυτό μοιάζει με κωδικό, κλειδί, αριθμό κάρτας ή λογαριασμού, και αυτά δεν φυλάσσονται ποτέ ως αναμνήσεις.",
+  "Say what to remember, in one short sentence.":
+    "Πείτε τι να θυμάται, σε μία σύντομη πρόταση.",
+  "Give the id of the memory to forget.":
+    "Δώστε το αναγνωριστικό της ανάμνησης που θα ξεχαστεί.",
+  "You have no memory with that id.":
+    "Δεν υπάρχει ανάμνηση με αυτό το αναγνωριστικό.",
   "Only a digital employee's owner can give it memories.":
     "Μόνο ο κάτοχος ενός ψηφιακού υπαλλήλου μπορεί να του δώσει αναμνήσεις.",
   "Running in the cloud is switched off on this service, so this was not started.":

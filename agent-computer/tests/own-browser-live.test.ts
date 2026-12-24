@@ -161,12 +161,20 @@ describe.skipIf(!asked)(
       const link = (snapshot.body.elements as Element[]).find(
         (element) => element.name === "Router settings",
       );
-      await call("ana", "/click", {
+      const clicked = await call("ana", "/click", {
         ref: link?.ref,
         snapshotId: snapshot.body.snapshotId,
       });
       await Bun.sleep(500);
       expect(hits).not.toContain("/router-admin");
+      // And it is said, once as news: the click happened, and where it led was refused.
+      const host = `127.0.0.1:${sitePort}`;
+      expect(clicked.body.blocked).toEqual({ host, first: true });
+      const read = await call("ana", "/read");
+      expect(read.body.blocked).toEqual({ host, first: false });
+      expect(read.body.text).toContain(
+        `blocked: private network address (${host})`,
+      );
     }, 30_000);
 
     test("no files, no shell and no reset on the person's computer", async () => {
@@ -200,11 +208,11 @@ describe.skipIf(!asked)(
       const stopped = await call("ben", "/computers/stop", {});
       expect(stopped.body.wasRunning).toBe(true);
       expect(await running()).toEqual(["ana"]);
-      // The browser is still there, and so is the other employee's tab (on the error page its blocked
-      // router link left it on).
+      // The browser is still there, and so is the other employee's tab (where its blocked router link
+      // left it).
       const other = await call("ana", "/read");
       expect(other.status).toBe(200);
-      expect(String(other.body.url)).toStartWith("chrome-error://");
+      expect(other.body.blocked).toBeDefined();
     }, 30_000);
   },
 );
