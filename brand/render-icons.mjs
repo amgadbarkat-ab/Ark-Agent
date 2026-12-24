@@ -14,6 +14,8 @@
 //
 //   app/public/brand/arkagent-icon.jpg   the icon the app itself draws: the top-left logo and every Bot's
 //                                        default picture. Square; the screen rounds it.
+//   app/public/brand/arkagent-hero.jpg   the same picture at 512, for the opening screens, where it is drawn
+//   desktop/src/assets/arkagent-hero.jpg large (shared/opening.css). `--hero-only` writes just these two.
 //   app/public/icons/            the installable web app: icon.svg, icon-maskable.svg, icon-192.png,
 //                                icon-512.png, icon-maskable-512.png, apple-touch-icon.png
 //   mobile/ios/brand/            AppIcon-1024.png, flat with no transparency (the App Store refuses it)
@@ -359,9 +361,38 @@ async function writeScene(page) {
   }
 }
 
+/** The icon's picture, large: what the setup window and the sign-in page open with. */
+async function writeHero(page) {
+  const size = 512;
+  const hero = await cut(
+    page,
+    readFileSync(at("brand/arkagent/icon-source.webp")),
+    "image/webp",
+    [
+      {
+        sx: ICON_CROP.x,
+        sy: ICON_CROP.y,
+        sw: ICON_CROP.size,
+        sh: ICON_CROP.size,
+        dx: 0,
+        dy: 0,
+        dw: size,
+        dh: size,
+      },
+    ],
+    { w: size, h: size },
+  );
+  write(at("app/public/brand/arkagent-hero.jpg"), hero);
+  write(at("desktop/src/assets/arkagent-hero.jpg"), hero);
+}
+
 const browser = await loadChromium();
 try {
   const page = await browser.newPage();
+  if (process.argv.includes("--hero-only")) {
+    await writeHero(page);
+    process.exit(0);
+  }
   if (process.argv.includes("--scene-only")) {
     await writeScene(page);
     process.exit(0);
@@ -389,6 +420,7 @@ try {
     { w: 256, h: 256 },
   );
   write(at("app/public/brand/arkagent-icon.jpg"), face);
+  await writeHero(page);
   const href = `data:image/jpeg;base64,${face.toString("base64")}`;
 
   // The installable web app.

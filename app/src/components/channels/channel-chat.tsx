@@ -28,6 +28,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { approvalKeys } from "@/lib/approvals/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import {
+  forgetConversation,
+  publishConversation,
+} from "@/lib/channels/conversation-log";
+import {
   recordChannelActivityMutationOptions,
   setChannelBusy,
 } from "@/lib/channels/mutations";
@@ -40,6 +44,7 @@ import { useStartChannel } from "@/lib/channels/start";
 import { useActiveBot } from "@/lib/copilot/active-bot";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { useDrawnTools } from "@/lib/copilot/drawn-tools";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import { repairUnansweredToolCalls } from "@/lib/copilot/repair-history";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
@@ -271,9 +276,12 @@ function describeAttachments(attachments: readonly Attachment[]): string {
 export function ChannelChat({
   channel,
   runtimeAgentId,
+  steps,
 }: {
   channel: AgentChannel;
   runtimeAgentId: string;
+  /** Which turn's steps are in the panel beside the chat, and how its line opens them. */
+  steps?: { open: string | undefined; onOpen: (turn: string) => void };
 }) {
   const t = useT();
   // The core attaches the frontend tool registry; direct agent runs do not.
@@ -556,6 +564,8 @@ export function ChannelChat({
 
   // Run failures arrive as events and are reported only for turns started in this mount.
   const [runError, setRunError] = useState<string | null>(null);
+  /** A person pressed Stop on the last turn. Known here only, until the next one starts. */
+  const [cutShort, setCutShort] = useState(false);
   const awaitingReply = useRef(false);
   /**
    * WHY THIS TURN ENDED WITHOUT AN ANSWER, KEPT WHERE `deliver` CAN STILL SEE IT — because the one
@@ -711,6 +721,7 @@ export function ChannelChat({
     );
 
     setRunError(null);
+    setCutShort(false);
     turnFailure.current = null;
     assistantMessagesBeforeRun.current = new Set(
       target.messages
@@ -918,6 +929,7 @@ export function ChannelChat({
   });
   const stopTask = () => {
     awaitingReply.current = false;
+    setCutShort(true);
     stopEpoch.current++;
     copilotkit.stopAgent({ agent });
   };
@@ -954,6 +966,25 @@ export function ChannelChat({
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.
   }, []);
+
+  const drawnTools = useDrawnTools();
+  const messages = transcriptMessages(agent.messages, seed);
+  const working = agent.isRunning || turnsInFlight > 0;
+  /*
+   * On every render and not on `messages`: the agent keeps one array and changes it in place, so there
+   * is nothing to compare. Nobody here reads it back, so this cannot go round in a circle.
+   */
+  useEffect(() => {
+    publishConversation(channel.threadId, {
+      messages,
+      active: working,
+      drawnTools,
+    });
+  });
+  useEffect(
+    () => () => forgetConversation(channel.threadId),
+    [channel.threadId],
+  );
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -1024,10 +1055,12 @@ export function ChannelChat({
             commands={skillCommands}
             // Readiness is handled by `say`; deletion is the only disabled-chat state.
             disabled={!channel.active}
-            messages={withVoiceChats(
-              transcriptMessages(agent.messages, seed),
-              voiceArchive.entries,
-            )}
+            messages={withVoiceChats(messages, voiceArchive.entries)}
+            transcript={{
+              cutShort,
+              drawnTools,
+              ...(steps ? { steps } : {}),
+            }}
             notice={
               /*
                * Two things can be worth saying at once — a deleted coworker and a history with holes in

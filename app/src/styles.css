@@ -4,6 +4,8 @@
 /* Composer chips/dropdown. Reads the shadcn tokens declared below, so it themes itself. */
 @import "prompt-area/tailwind.css";
 @import "@fontsource-variable/inter";
+/* The sign-in page, in the look it shares with the setup window. */
+@import "../../shared/opening.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
@@ -47,6 +49,9 @@ html {
   --muted-foreground: #525c70;
   --accent: #ffead9;
   --accent-foreground: #9c3709;
+  /* What a person said in a chat. The employee's own messages are on --card. */
+  --said: #ffe0c9;
+  --said-foreground: #191f30;
   --destructive: #a32739;
   --success: #166447;
   --border: #d9cfc6;
@@ -86,6 +91,8 @@ html {
   --muted-foreground: #b9c6d9;
   --accent: #39281f;
   --accent-foreground: #ffab70;
+  --said: #41506b;
+  --said-foreground: #fafafd;
   --destructive: #ffa2ab;
   --success: #8ce0b0;
   --border: #485368;
@@ -205,6 +212,8 @@ body {
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-said: var(--said);
+  --color-said-foreground: var(--said-foreground);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
@@ -355,4 +364,20 @@ body {
  */
 :where(div:has(> iframe.websandbox__frame)) {
   min-height: 200px;
+}
+
+/*
+ * One frame for each thing inside a message. A message stands in a box of its own, so a table keeps
+ * the frame of its rows and code keeps the frame with its buttons; the second frame of each is left
+ * out, which also gives a table on a phone the width it took.
+ */
+[data-slot="bubble-content"] {
+  & [data-streamdown="table-wrapper"] {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  & [data-streamdown="code-block-body"] {
+    border: 0;
+  }
 }

@@ -1,6 +1,5 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
-import { ToolLine } from "@/components/channels/tool-line";
 import { PUT_TO } from "@/lib/copilot/markers";
 import { useT } from "@/lib/i18n";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
@@ -31,33 +30,54 @@ function reached(result: unknown): boolean {
 }
 
 export function EscalationTool() {
-  const t = useT();
   useRenderTool({
     name: "ask_person",
     parameters,
-    render: ({ parameters: given, result, status }) => {
-      const running = status !== "complete" && result === undefined;
-      return (
-        <ToolLine
-          label={t("Asked you")}
-          detail={given?.question}
-          running={running}
-          refused={!running && !reached(result)}
-        >
-          <div className="space-y-1 text-sm">
-            {given?.question ? <p>{given.question}</p> : null}
-            {/*
-             * Why it stopped, which is the half a person is owed. "I need a decision only you can
-             * make" and "I could not find the answer" look the same from the outside and are not.
-             */}
-            {given?.why ? (
-              <p className="text-muted-foreground">{given.why}</p>
-            ) : null}
-          </div>
-        </ToolLine>
-      );
-    },
+    render: ({ parameters: given, result, status }) => (
+      <AskedCard
+        asked={given}
+        // Nobody was asked, and the employee has stopped: worth telling apart from a question.
+        reachedNobody={
+          (status === "complete" || result !== undefined) && !reached(result)
+        }
+      />
+    ),
   });
 
   return null;
+}
+
+/**
+ * The question, in a box of its own and in full: it is for a person to answer, so nothing of it waits
+ * behind a press.
+ */
+export function AskedCard({
+  asked,
+  reachedNobody,
+}: {
+  asked: { question?: string; why?: string } | undefined;
+  reachedNobody: boolean;
+}) {
+  const t = useT();
+  return (
+    <div
+      className={`wrap-anywhere space-y-1 rounded-xl border bg-card px-4 py-3 text-card-foreground text-sm ${
+        reachedNobody ? "border-destructive/40" : "border-border"
+      }`}
+    >
+      <p
+        className={`font-medium text-xs ${
+          reachedNobody ? "text-destructive" : "text-muted-foreground"
+        }`}
+      >
+        {reachedNobody ? t("This question reached nobody") : t("Asked you")}
+      </p>
+      {asked?.question ? <p>{asked.question}</p> : null}
+      {/*
+       * Why it stopped, which is the half a person is owed. "I need a decision only you can
+       * make" and "I could not find the answer" look the same from the outside and are not.
+       */}
+      {asked?.why ? <p className="text-muted-foreground">{asked.why}</p> : null}
+    </div>
+  );
 }

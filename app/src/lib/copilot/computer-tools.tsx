@@ -4,7 +4,6 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { CommandOutput } from "@/components/computer/command-output";
 import { ComputerView } from "@/components/computer/computer-view";
 import { tryClient } from "@/lib/client";
-import { noteBrowsed, recordActivity } from "@/lib/computers/activity";
 import { type ControlState, readControl } from "@/lib/computers/control";
 import { tNow, useT } from "@/lib/i18n";
 import { useActiveBotHolder } from "./active-bot";
@@ -326,14 +325,6 @@ export function ComputerTools() {
         signal,
         agent?.threadId,
       );
-      /*
-       * This Bot has a page of its own now, so the pane may default to the screen.
-       *
-       * Until it does, the screen shows whatever the shared computer had open last, which may be
-       * another Bot's page from an hour ago. Captioning that as this Bot's screen is confidently
-       * wrong, and worse than showing nothing.
-       */
-      if (result.ok) noteBrowsed(computerId);
       return result.ok
         ? {
             ok: true,
@@ -632,6 +623,8 @@ export function ComputerTools() {
             : outcome === "cancelled"
               ? "The request was cancelled."
               : `Nobody entered ${input.label}. Do not ask for it another way.`,
+        // Nobody answered, so the conversation does not show this step as done.
+        ...(outcome === "answered" ? {} : { stopped: true }),
       };
     },
     // Rendered by ComputerView as a masked prompt.
@@ -723,6 +716,7 @@ export function ComputerTools() {
             : outcome === "cancelled"
               ? "The request was cancelled."
               : "Nobody took control. Say what you still need rather than trying to do it yourself.",
+        ...(outcome === "answered" ? {} : { stopped: true }),
       };
     },
     // Rendered by ComputerView as the take-the-wheel prompt.
@@ -741,21 +735,11 @@ export function ComputerTools() {
         .optional()
         .describe("Optional folder to list. Omit for the whole workspace."),
     }),
-    handler: async (input: { path?: string }, { agent }: ToolContext = {}) => {
-      const computerId = bot.current;
-      const result = await callComputer(computerId, "/files/list", {
+    handler: async (input: { path?: string }) =>
+      callComputer(bot.current, "/files/list", {
         method: "POST",
         body: input ?? {},
-      });
-      recordActivity(computerId, {
-        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
-        kind: "list_files",
-        subject: input?.path ?? "the workspace",
-        output: outputOf(result),
-        ...(result.refused === true ? { refused: true } : {}),
-      });
-      return result;
-    },
+      }),
     render: ({ result, status }) => {
       const outcome = outcomeOf(result);
       const entries = Array.isArray(outcome.entries) ? outcome.entries : [];
@@ -788,21 +772,11 @@ export function ComputerTools() {
         .string()
         .describe("Path relative to your workspace, such as notes.md"),
     }),
-    handler: async (input: { path: string }, { agent }: ToolContext = {}) => {
-      const computerId = bot.current;
-      const result = await callComputer(computerId, "/files/read", {
+    handler: async (input: { path: string }) =>
+      callComputer(bot.current, "/files/read", {
         method: "POST",
         body: input,
-      });
-      recordActivity(computerId, {
-        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
-        kind: "read_file",
-        subject: input.path,
-        output: outputOf(result),
-        ...(result.refused === true ? { refused: true } : {}),
-      });
-      return result;
-    },
+      }),
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
       return (
@@ -844,32 +818,13 @@ export function ComputerTools() {
       input: { command: string },
       { signal, agent }: ToolContext = {},
     ) => {
-      const computerId = bot.current;
-      const result = await callComputer(
-        computerId,
+      return callComputer(
+        bot.current,
         "/exec",
         { method: "POST", body: input },
         signal,
         agent?.threadId,
       );
-      /*
-       * Recorded here rather than in `render`, which runs again on every re-render and would append
-       * the same command each time. This is the only place that runs once per call and has both the
-       * command and what it printed.
-       */
-      recordActivity(computerId, {
-        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
-        kind: "command",
-        subject: input.command,
-        output: outputOf(result),
-        ...(typeof result.exitCode === "number"
-          ? { exitCode: result.exitCode }
-          : {}),
-        ...(result.refused === true ? { refused: true } : {}),
-        ...(result.truncated === true ? { truncated: true } : {}),
-        ...(result.timedOut === true ? { timedOut: true } : {}),
-      });
-      return result;
     },
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);
@@ -936,32 +891,13 @@ export function ComputerTools() {
       },
       { agent }: ToolContext = {},
     ) => {
-      const computerId = bot.current;
-      const result = await callComputer(
-        computerId,
+      return callComputer(
+        bot.current,
         "/files/write",
         { method: "POST", body: input },
         undefined,
         agent?.threadId,
       );
-      /*
-       * The path and the size, never the contents. A Bot may well be saving something it was told in
-       * confidence, and the write route declines to echo it back for exactly that reason; putting it
-       * in a pane would undo that.
-       */
-      recordActivity(computerId, {
-        ...(agent?.threadId ? { threadId: agent.threadId } : {}),
-        kind: "write_file",
-        subject: input.path,
-        output:
-          result.refused === true
-            ? outputOf(result)
-            : typeof result.bytes === "number"
-              ? `${result.bytes} bytes${input.append === true ? ", appended" : ""}`
-              : "",
-        ...(result.refused === true ? { refused: true } : {}),
-      });
-      return result;
     },
     render: ({ args, result, status }) => {
       const outcome = outcomeOf(result);

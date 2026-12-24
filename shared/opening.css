@@ -1,0 +1,824 @@
+/*
+ * THE SCREENS A CUSTOMER MEETS BEFORE THE APP: Welcome, Sign-in, Preparing, and every question or
+ * failure on the way. One look for the setup window (desktop/) and the sign-in page (app/), so opening
+ * ArkAgent is one thing and not two programs. Every class here starts with `op-` and is used by those
+ * screens only.
+ *
+ * Movement is transform and opacity only, drawn by the browser: no canvas, no WebGL, no script. A
+ * person who asks the computer for less motion gets the same screens, standing still.
+ *
+ * app/tests/opening-look.test.ts holds the colours to WCAG AA in both themes.
+ */
+
+/* ---- Colours. `:root` is light and `.dark` is dark, as in the app. ---- */
+:root {
+  --op-bg: #fff9f4;
+  --op-panel: #ffffff;
+  --op-glass: rgba(255, 255, 255, 0.92);
+  --op-field: #ffffff;
+  --op-field-edge: #897b73;
+  --op-edge: rgba(90, 65, 56, 0.19);
+  --op-fg: #191f30;
+  --op-muted: #525c70;
+  --op-soft: #665767;
+  --op-ember: #e1571a;
+  --op-spark: #e1571a;
+  --op-button: #a73b08;
+  --op-button-text: #ffffff;
+  --op-slogan: #a33e12;
+  --op-focus: #a73b08;
+  --op-bad: #a32739;
+  --op-good: #166447;
+  --op-track: #f8ece2;
+  --op-wash: rgba(225, 87, 26, 0.09);
+  --op-halo: rgba(225, 87, 26, 0.18);
+  --op-line: rgba(189, 67, 9, 0.31);
+  --op-shadow: 0 28px 70px -34px rgba(90, 45, 20, 0.45);
+}
+
+.dark {
+  --op-bg: #0c1220;
+  --op-panel: #182336;
+  --op-glass: rgba(24, 35, 54, 0.9);
+  --op-field: #101a2b;
+  --op-field-edge: #6b7a92;
+  --op-edge: rgba(185, 198, 217, 0.2);
+  --op-fg: #fafafd;
+  --op-muted: #b9c6d9;
+  --op-soft: #8393aa;
+  --op-ember: #e1571a;
+  --op-spark: #ffc18f;
+  --op-button: #ff8a3d;
+  --op-button-text: #141622;
+  --op-slogan: #ffab70;
+  --op-focus: #ffab70;
+  --op-bad: #ff9a90;
+  --op-good: #6fd3a8;
+  --op-track: #29354a;
+  --op-wash: rgba(225, 87, 26, 0.17);
+  --op-halo: rgba(255, 138, 61, 0.19);
+  --op-line: rgba(255, 171, 112, 0.38);
+  --op-shadow: 0 28px 70px -30px rgba(0, 0, 0, 0.8);
+}
+
+/* The setup window has no theme of its own to set: it follows the computer. Same values as `.dark`. */
+@media (prefers-color-scheme: dark) {
+  html[data-op-theme="system"] {
+    --op-bg: #0c1220;
+    --op-panel: #182336;
+    --op-glass: rgba(24, 35, 54, 0.9);
+    --op-field: #101a2b;
+    --op-field-edge: #6b7a92;
+    --op-edge: rgba(185, 198, 217, 0.2);
+    --op-fg: #fafafd;
+    --op-muted: #b9c6d9;
+    --op-soft: #8393aa;
+    --op-ember: #e1571a;
+    --op-spark: #ffc18f;
+    --op-button: #ff8a3d;
+    --op-button-text: #141622;
+    --op-slogan: #ffab70;
+    --op-focus: #ffab70;
+    --op-bad: #ff9a90;
+    --op-good: #6fd3a8;
+    --op-track: #29354a;
+    --op-wash: rgba(225, 87, 26, 0.17);
+    --op-halo: rgba(255, 138, 61, 0.19);
+    --op-line: rgba(255, 171, 112, 0.38);
+    --op-shadow: 0 28px 70px -30px rgba(0, 0, 0, 0.8);
+  }
+}
+
+/* ---- The page: at least the window's height, and it scrolls when it is taller. ---- */
+.op-page {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  color: var(--op-fg);
+  background: var(--op-bg);
+}
+
+@supports (min-height: 100dvh) {
+  .op-page {
+    min-height: 100dvh;
+  }
+}
+
+.op-page *,
+.op-page *::before,
+.op-page *::after {
+  box-sizing: border-box;
+}
+
+/* A warm wash and a faint grid behind everything. Still, and never announced. */
+.op-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    62% 58% at var(--op-light-x, 50%) var(--op-light-y, 34%),
+    var(--op-wash),
+    transparent 72%
+  );
+}
+
+.op-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.38;
+  background-image:
+    linear-gradient(var(--op-edge) 1px, transparent 1px),
+    linear-gradient(90deg, var(--op-edge) 1px, transparent 1px);
+  background-size: 61px 61px;
+  -webkit-mask-image: radial-gradient(
+    46% 62% at var(--op-light-x, 50%) var(--op-light-y, 34%),
+    #000,
+    transparent
+  );
+  mask-image: radial-gradient(
+    46% 62% at var(--op-light-x, 50%) var(--op-light-y, 34%),
+    #000,
+    transparent
+  );
+}
+
+/* ---- The character: its icon in a frame with a line of light that travels around the edge. ---- */
+.op-icon {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 3px;
+  overflow: hidden;
+  border-radius: 26%;
+  background: var(--op-line);
+  box-shadow:
+    0 0 0 1px var(--op-line),
+    0 24px 60px -22px var(--op-halo),
+    var(--op-shadow);
+}
+
+/* The light: a wide cone behind the picture, turned as one piece. */
+.op-icon::before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 52%,
+    var(--op-ember) 66%,
+    var(--op-spark) 76%,
+    var(--op-ember) 84%,
+    transparent 96%
+  );
+  animation: op-turn 5.5s linear infinite;
+}
+
+.op-icon img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 24%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.op-hero {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 1;
+  margin: auto;
+}
+
+.op-hero .op-icon {
+  width: 47%;
+  max-width: 235px;
+  animation: op-float 4.8s ease-in-out infinite alternate;
+}
+
+.op-halo {
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--op-halo), transparent 68%);
+  animation: op-breathe 4.6s ease-in-out infinite alternate;
+}
+
+.op-orbits {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-17deg);
+}
+
+.op-orbit {
+  position: absolute;
+  inset: 5%;
+  border: 1px solid var(--op-line);
+  border-radius: 50%;
+  animation: op-turn 22s linear infinite;
+}
+
+.op-orbit::before,
+.op-orbit::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--op-spark);
+}
+
+.op-orbit::before {
+  top: 14.6%;
+  left: 14.6%;
+  transform: translate(-50%, -50%);
+}
+
+.op-orbit::after {
+  right: 14.6%;
+  bottom: 14.6%;
+  width: 5px;
+  height: 5px;
+  transform: translate(50%, 50%);
+}
+
+.op-orbit:nth-child(2) {
+  inset: 15%;
+  border-style: dashed;
+  animation-duration: 31s;
+  animation-direction: reverse;
+}
+
+.op-orbit:nth-child(3) {
+  inset: -4%;
+  opacity: 0.55;
+  animation-duration: 46s;
+}
+
+/* ---- Welcome: the words on the left, the character on the right. ---- */
+.op-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(16px, 4vw, 64px);
+  --op-light-x: 74%;
+  --op-light-y: 48%;
+  padding: 56px clamp(28px, 6vw, 96px) 40px;
+}
+
+.op-welcome .op-copy {
+  max-width: 560px;
+}
+
+.op-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--op-slogan);
+}
+
+.op-eyebrow::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 1px;
+  background: currentColor;
+}
+
+.op-title {
+  margin: 0;
+  font-size: clamp(27px, 2.6vw, 32px);
+  font-weight: 660;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  color: var(--op-fg);
+  text-wrap: balance;
+}
+
+.op-welcome .op-title {
+  margin-bottom: 18px;
+  font-size: clamp(40px, 5.6vw, 70px);
+  line-height: 1.02;
+  letter-spacing: -0.055em;
+}
+
+.op-title em {
+  font-style: normal;
+  color: var(--op-slogan);
+}
+
+.op-lede {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--op-muted);
+  text-wrap: pretty;
+}
+
+.op-welcome .op-lede {
+  max-width: 29em;
+  font-size: 16.5px;
+}
+
+.op-slogan {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.035em;
+  color: var(--op-slogan);
+}
+
+.op-welcome .op-slogan {
+  margin-top: 14px;
+}
+
+.op-quiet {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--op-soft);
+}
+
+/* ---- Buttons ---- */
+.op-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.op-welcome .op-actions {
+  margin: 26px 0 14px;
+}
+
+.op-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 10px 20px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  color: var(--op-button-text);
+  background: var(--op-button);
+  box-shadow: 0 14px 30px -18px var(--op-button);
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    opacity 0.18s ease;
+}
+
+.op-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.op-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.op-button:disabled {
+  opacity: 0.55;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* A slow glint on the one button that goes on. */
+.op-button.op-glint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.32;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    #ffffff 50%,
+    transparent 62%
+  );
+  animation: op-glint 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.op-button.op-secondary {
+  color: var(--op-fg);
+  background: transparent;
+  border-color: var(--op-field-edge);
+  box-shadow: none;
+}
+
+.op-link {
+  padding: 6px 0;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--op-slogan);
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.op-link:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.op-page :is(button, a, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--op-focus);
+  outline-offset: 2px;
+}
+
+/* ---- The card: sign-in, a question, a failure. ---- */
+.op-card {
+  position: relative;
+  width: 100%;
+  max-width: 510px;
+  margin: auto;
+  padding: 28px 30px 24px;
+  border: 1px solid var(--op-edge);
+  border-radius: 24px;
+  background: var(--op-glass);
+  box-shadow: var(--op-shadow);
+}
+
+.op-card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.op-card-head .op-icon {
+  width: 66px;
+  margin-bottom: 16px;
+}
+
+.op-card-head .op-eyebrow {
+  margin-bottom: 8px;
+}
+
+.op-card-head .op-lede {
+  margin-top: 10px;
+}
+
+/* ---- Signing in: the character on the left, the form on the right. ---- */
+.op-signin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(16px, 4vw, 56px);
+  --op-light-x: 27%;
+  --op-light-y: 48%;
+  padding: 56px clamp(22px, 5vw, 84px) 16px;
+}
+
+.op-signin .op-side {
+  text-align: center;
+}
+
+.op-signin .op-hero {
+  max-width: 460px;
+}
+
+.op-signin .op-hero .op-icon {
+  width: 40%;
+  max-width: 180px;
+  animation-name: op-pulse;
+}
+
+.op-signin .op-card {
+  max-width: 430px;
+}
+
+.op-theme {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 2;
+}
+
+.op-form .op-lede {
+  margin-top: 8px;
+}
+
+.op-fields {
+  margin-top: 18px;
+}
+
+.op-form [data-slot="input"] {
+  height: 44px;
+  border-color: var(--op-field-edge);
+  border-radius: 12px;
+  font-size: 15px;
+  color: var(--op-fg);
+  background: var(--op-field);
+}
+
+.op-form .op-button {
+  height: auto;
+}
+
+.op-form .op-link {
+  height: auto;
+}
+
+.op-form footer {
+  margin-top: 16px;
+  border-top: 1px solid var(--op-edge);
+  padding-top: 12px;
+  text-align: center;
+}
+
+.op-form footer a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---- Preparing: one icon, one sentence, one bar. ---- */
+.op-preparing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 540px;
+  margin: auto;
+  text-align: center;
+}
+
+.op-sonar {
+  position: relative;
+  width: 98px;
+  margin: 0 0 40px;
+}
+
+.op-sonar > .op-icon {
+  animation: op-pulse 2.8s ease-in-out infinite alternate;
+}
+
+.op-sonar > i {
+  position: absolute;
+  inset: -17%;
+  border: 1px solid var(--op-line);
+  border-radius: 50%;
+  animation: op-sonar 3.2s ease-out infinite;
+}
+
+.op-sonar > i + i {
+  animation-delay: 1.6s;
+}
+
+.op-preparing .op-title {
+  font-size: clamp(30px, 3.6vw, 42px);
+  letter-spacing: -0.045em;
+}
+
+.op-preparing .op-slogan {
+  margin-top: 12px;
+}
+
+.op-bar {
+  position: relative;
+  width: min(320px, 100%);
+  height: 7px;
+  margin: 28px auto 24px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--op-track);
+  box-shadow: inset 0 0 0 1px var(--op-edge);
+  forced-color-adjust: none;
+}
+
+/* Something is happening and nobody can say how much is left: it moves and names no number. */
+.op-bar-move {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    var(--op-button),
+    var(--op-ember),
+    var(--op-button)
+  );
+  animation: op-sweep 2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* The size is known: it is as long as what has arrived. */
+.op-bar-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--op-button), var(--op-ember));
+  transform-origin: left;
+  transition: transform 0.4s ease;
+}
+
+.op-status {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--op-muted);
+}
+
+.op-amount {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--op-muted);
+}
+
+.op-preparing .op-quiet {
+  margin-top: 6px;
+}
+
+/* ---- Need help? ---- */
+.op-help {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--op-muted);
+}
+
+.op-help p {
+  margin: 4px 0 6px;
+}
+
+.op-help strong {
+  color: var(--op-fg);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Arriving: each part a moment after the one before it. ---- */
+.op-rise > * {
+  animation: op-rise 0.83s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.op-rise > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.op-rise > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.op-rise > :nth-child(n + 4) {
+  animation-delay: 0.24s;
+}
+
+@keyframes op-rise {
+  from {
+    opacity: 0;
+    transform: translateY(17px);
+  }
+}
+
+@keyframes op-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes op-float {
+  from {
+    transform: translateY(7px);
+  }
+  to {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes op-pulse {
+  to {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes op-breathe {
+  from {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes op-sonar {
+  from {
+    opacity: 0.9;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes op-sweep {
+  from {
+    transform: translateX(-105%);
+  }
+  to {
+    transform: translateX(265%);
+  }
+}
+
+@keyframes op-glint {
+  0%,
+  55% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (max-width: 720px) {
+  .op-welcome {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 64px 22px 32px;
+    --op-light-x: 50%;
+    --op-light-y: 24%;
+  }
+  .op-welcome .op-hero {
+    order: -1;
+    max-width: 250px;
+  }
+  .op-signin {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 12px;
+    padding: 64px 16px 24px;
+    --op-light-x: 50%;
+    --op-light-y: 18%;
+  }
+  .op-signin .op-hero {
+    max-width: 170px;
+  }
+  .op-signin .op-hero .op-icon {
+    width: 48%;
+  }
+  .op-card {
+    padding: 24px 20px 20px;
+    border-radius: 20px;
+  }
+}
+
+/* The setup window opens 640 high: a card gives up air there before it makes a person scroll. */
+@media (max-height: 700px) {
+  .op-card {
+    padding: 20px 26px 18px;
+  }
+  .op-card-head .op-icon {
+    width: 46px;
+    margin-bottom: 10px;
+  }
+  .op-card-head .op-lede {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-page,
+  .op-page *,
+  .op-page *::before,
+  .op-page *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a person's wish for less motion comes before every rule above. */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: a person's wish for less motion comes before every rule above. */
+    transition: none !important;
+  }
+  /* A bar that stands still in the middle of its track: there, and not a number. */
+  .op-bar-move {
+    transform: translateX(80%);
+  }
+  .op-sonar > i + i,
+  .op-glint::after {
+    display: none;
+  }
+}

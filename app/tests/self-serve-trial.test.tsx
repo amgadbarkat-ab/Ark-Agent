@@ -39,7 +39,7 @@ test("not shown where blackark.uk cannot start one", () => {
   const screen = render(
     wrap(<SelfServeTrial activation={{ ...none, selfServeTrial: false }} />),
   );
-  expect(screen.queryByText("Start a free 7-day trial")).toBeNull();
+  expect(screen.queryByLabelText("Company")).toBeNull();
 });
 
 test("name, company and email, then the emailed code, and the trial starts", async () => {

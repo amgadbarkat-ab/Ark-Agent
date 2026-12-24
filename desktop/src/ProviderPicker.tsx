@@ -385,16 +385,18 @@ export function ProviderPicker({
   }
 
   return (
-    <div className="sheet">
-      {!returning && <p className="steps-of">{t("Step 1 of 2")}</p>}
-      <h1>
-        {returning ? t("Refresh your AI connection") : t("Connect your AI")}
-      </h1>
-      <p className="lede">
-        {t(
-          "Everything about the AI is on this page: where it comes from (a free model on this computer, ArkAgent's server, or your own key), and, under Advanced, which agent framework runs it.",
-        )}
-      </p>
+    <div className="op-card op-wide">
+      <header className="op-card-head">
+        {!returning && <p className="op-eyebrow">{t("Step 1 of 2")}</p>}
+        <h1 className="op-title">
+          {returning ? t("Refresh your AI connection") : t("Connect your AI")}
+        </h1>
+        <p className="op-lede">
+          {t(
+            "Everything about the AI is on this page: where it comes from (a free model on this computer, ArkAgent's server, or your own key), and, under Advanced, which agent framework runs it.",
+          )}
+        </p>
+      </header>
 
       <fieldset className="picker providers">
         <legend className="sr-only">{t("Model provider")}</legend>

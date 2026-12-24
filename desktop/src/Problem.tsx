@@ -1,5 +1,6 @@
 import { ExternalLink } from "./ExternalLink";
 import { sentenceNow, useT } from "./i18n";
+import { NeedHelp } from "./Opening";
 
 /**
  * A failure, in both registers, wherever one happens.
@@ -34,15 +35,19 @@ function SetupHelp() {
    * A support page of Ark's own, once there is one.
    *
    * A build chooses it (`VITE_OPENBOT_SUPPORT_URL`) and never prefills it with error data. Without
-   * one there is no link at all: this used to point at CopilotKit's issue tracker, which is not
+   * one there is no link, only the address to write to: this used to point at CopilotKit's issue tracker, which is not
    * where an Ark customer's problem belongs and not somewhere to send their output.
    */
   const url = import.meta.env.VITE_OPENBOT_SUPPORT_URL?.trim();
-  if (!url) return null;
   return (
-    <ExternalLink className="setup-help" href={url}>
-      {t("Get setup help")}
-    </ExternalLink>
+    <>
+      <NeedHelp />
+      {url && (
+        <ExternalLink className="setup-help" href={url}>
+          {t("Get setup help")}
+        </ExternalLink>
+      )}
+    </>
   );
 }
 

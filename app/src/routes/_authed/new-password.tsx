@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { PasswordInput } from "@/components/auth/password-input";
 import { ArkAgentPortrait } from "@/components/brand/arkagent-portrait";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { dateLocale, sentenceNow, useT } from "@/lib/i18n";
 import { changePasswordMutationOptions } from "@/lib/team/mutations";
@@ -86,12 +86,11 @@ function NewPassword() {
           <FieldLabel htmlFor="password-current">
             {t("The password you were given")}
           </FieldLabel>
-          <Input
+          <PasswordInput
             autoComplete="current-password"
             id="password-current"
             onChange={(event) => setCurrent(event.target.value)}
             required
-            type="password"
             value={current}
           />
         </Field>
@@ -99,13 +98,12 @@ function NewPassword() {
           <FieldLabel htmlFor="password-next">
             {t("Your new password (at least 10 characters)")}
           </FieldLabel>
-          <Input
+          <PasswordInput
             autoComplete="new-password"
             id="password-next"
             minLength={10}
             onChange={(event) => setNext(event.target.value)}
             required
-            type="password"
             value={next}
           />
         </Field>
@@ -113,13 +111,12 @@ function NewPassword() {
           <FieldLabel htmlFor="password-again">
             {t("The password again")}
           </FieldLabel>
-          <Input
+          <PasswordInput
             autoComplete="new-password"
             id="password-again"
             minLength={10}
             onChange={(event) => setAgain(event.target.value)}
             required
-            type="password"
             value={again}
           />
         </Field>

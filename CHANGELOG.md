@@ -8,6 +8,34 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### A new look for opening ArkAgent (v0.1.81)
+
+- **Welcome, signing in and getting ready have one new look,** in light and in dark, in English and in Greek. It follows your computer's setting. If your computer asks for less motion, nothing moves.
+- **One bar while ArkAgent gets ready, and your workspace opens by itself.** The list of internal steps is gone. If something fails you see what happened and what to do, and "What was done" shows the steps up to there.
+- **The bar no longer looks stuck during the download.** It keeps moving, shows how much has been downloaded and how long it has taken, and says that this part can take up to 15 minutes, or longer on a slow connection. The numbers can stand still while the software is being unpacked.
+- **See the password you type:** an eye button in the password fields shows it and hides it again. It is hidden to begin with.
+- **"Need help?"** when signing in and when something fails shows the support address, with a button to copy it. Nothing is sent by itself.
+- **Light, dark or your computer's own setting** can be chosen on the sign-in page too.
+- As before, ArkAgent waits for you to press Start if you stopped it, if a part of it stopped and does not come back, or if setting up was not finished.
+
+### A clean chat, with every item in its own box (v0.1.81)
+
+- **The chat shows the conversation, not the work behind it.** Commands, visited pages, files and other steps no longer stand between the messages. Under each answer there is one short line: "Working…", and then for example "Done · 4 steps". Select it and the Activity panel shows the steps of that answer, in order.
+- **Something that went wrong stays in sight.** If a step was blocked, failed or did not finish, the line says so, for example "3 steps · 1 step was blocked", and never "Done". While a card waits for you, it says "Waiting for you".
+- **Nothing is lost.** The Activity panel now reads the steps from the conversation itself, so they are all there after a reload, also for older conversations. Opening it runs nothing. Resetting an employee's computer no longer empties the list.
+- **Every item has its own rounded box:** your messages on the right in a colour of their own, the employee's on the left, and each approval, question, error, chart and file. The chat is a little wider, so tables and code have more room, also on a phone.
+- **A question to you is shown in full** in the chat, with the reason for it, and a long card title goes on to a second line instead of being cut off.
+
+### The Activity list says what became of each step (v0.1.81)
+
+- **A step that was blocked no longer says "Ran".** Beside a conversation, the Activity list showed the word "Ran" next to a command that a rule had blocked. It now says Blocked, Held for approval or Did not work, and only a step that happened says Ran, Read, Saved or Listed. These words are in Greek too.
+
+### Two clear tabs on the Activate page (v0.1.81)
+
+- **"Start a free 7-day trial" and "I have a licence or trial key" are now two tabs.** They used to stand one above the other, and it looked as if both had to be filled in. The trial is open first. Where a free trial cannot be started on this computer, for example after one has ended, only the key form shows, without tabs.
+- **Nothing is lost when you change tab:** what you typed, a message, and the step that waits for the code from the email stay in their own tab.
+- **In a low window the whole page can be scrolled.** Before, its top could be out of reach.
+
 ### Emails with a code, and a new first password (v0.1.81)
 
 - **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.

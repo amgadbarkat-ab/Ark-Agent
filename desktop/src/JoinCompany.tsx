@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { languageForApp, useT } from "./i18n";
+import { Card } from "./Opening";
+import { Preparing, Progress } from "./Preparing";
 import { asProblem, Failure, type Problem } from "./Problem";
 
 /**
@@ -26,6 +28,8 @@ export function JoinCompany({
   const [code, setCode] = useState(saved ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  /** The first attempt with the kept code has ended, so the page with the code on it is shown. */
+  const [answered, setAnswered] = useState(false);
   const tried = useRef(false);
 
   const join = useCallback(
@@ -41,6 +45,7 @@ export function JoinCompany({
       } catch (error) {
         setProblem(asProblem(error));
       } finally {
+        setAnswered(true);
         setBusy(false);
       }
     },
@@ -54,53 +59,63 @@ export function JoinCompany({
     }
   }, [saved, root, join]);
 
+  // Joined before: it goes straight back, and there is nothing to read or press unless it cannot.
+  if (busy && saved && code === saved && !answered)
+    return (
+      <Preparing
+        title={t("Getting ArkAgent ready")}
+        note={t("Connecting to your company's ArkAgent…")}
+        hint={t("No action required")}
+        steps={[]}
+      />
+    );
+
   return (
-    <main>
-      <div className="sheet">
-        <h1>{t("Join my company's ArkAgent")}</h1>
-        <p className="lede">
-          {t(
-            "Your administrator finds the join code in ArkAgent, under Settings, then Team, once the office network is switched on. Everything stays on their computer: you sign in with your own sub-profile.",
-          )}
-        </p>
-        <label className="field">
-          <span>{t("Join code")}</span>
-          <textarea
-            autoComplete="off"
-            disabled={busy}
-            onChange={(event) => setCode(event.target.value)}
-            rows={3}
-            spellCheck={false}
-            value={code}
-          />
-        </label>
-        {busy ? (
-          <p className="footnote">
-            {t("Connecting to your company's ArkAgent…")}
-          </p>
-        ) : null}
-        {problem ? <Failure problem={problem} /> : null}
-        <div className="row">
-          <button
-            disabled={busy || code.trim().length === 0}
-            onClick={() => void join(code)}
-            type="button"
-          >
-            {problem && saved ? t("Try again") : t("Join")}
-          </button>
-          <button
-            className="quiet"
-            disabled={busy}
-            onClick={() => {
-              void invoke("leave_company").catch(() => undefined);
-              onBack();
-            }}
-            type="button"
-          >
-            {t("Set up ArkAgent on this computer instead")}
-          </button>
-        </div>
+    <Card
+      eyebrow={t("Your workspace")}
+      title={t("Join my company's ArkAgent")}
+      lede={t(
+        "Your administrator finds the join code in ArkAgent, under Settings, then Team, once the office network is switched on. Everything stays on their computer: you sign in with your own sub-profile.",
+      )}
+    >
+      <label className="field join-code">
+        <span>{t("Join code")}</span>
+        <textarea
+          autoComplete="off"
+          disabled={busy}
+          onChange={(event) => setCode(event.target.value)}
+          rows={3}
+          spellCheck={false}
+          value={code}
+        />
+      </label>
+      {busy ? (
+        <Progress
+          note={t("Connecting to your company's ArkAgent…")}
+          steps={[]}
+        />
+      ) : null}
+      {problem ? <Failure problem={problem} /> : null}
+      <div className="row">
+        <button
+          disabled={busy || code.trim().length === 0}
+          onClick={() => void join(code)}
+          type="button"
+        >
+          {problem && saved ? t("Try again") : t("Join")}
+        </button>
+        <button
+          className="quiet"
+          disabled={busy}
+          onClick={() => {
+            void invoke("leave_company").catch(() => undefined);
+            onBack();
+          }}
+          type="button"
+        >
+          {t("Set up ArkAgent on this computer instead")}
+        </button>
       </div>
-    </main>
+    </Card>
   );
 }

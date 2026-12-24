@@ -5,8 +5,10 @@ import { newId } from "../new-id";
  * Insert explanatory tool results for unanswered tool calls before sending history to providers.
  */
 
-const UNANSWERED =
-  "This call produced no result: the surface was interrupted before it could answer. Do not assume it succeeded.";
+/** How a filled-in result starts, by which the transcript knows a call that never answered. */
+export const UNANSWERED_CALL = "This call produced no result";
+
+const UNANSWERED = `${UNANSWERED_CALL}: the surface was interrupted before it could answer. Do not assume it succeeded.`;
 
 /** A tool result message, which AG-UI models as its own role. */
 type ToolResult = { role: "tool"; toolCallId: string };

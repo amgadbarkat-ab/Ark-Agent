@@ -23,7 +23,7 @@ test("EN / ΕΛ: each named in its own language, and the choice is kept for the 
   expect(
     view.getByRole("button", { name: "Ελληνικά" }).getAttribute("aria-pressed"),
   ).toBe("true");
-  expect(tNow("Set up ArkAgent")).toBe("Ρύθμιση του ArkAgent");
+  expect(tNow("Start ArkAgent")).toBe("Εκκίνηση του ArkAgent");
   expect(document.documentElement.lang).toBe("el");
 });
 

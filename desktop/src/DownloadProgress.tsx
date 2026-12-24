@@ -1,4 +1,5 @@
-import { useT } from "./i18n";
+import { sentenceNow, tNow } from "./i18n";
+
 /** 5,154,941,280 as "5.2 GB": the unit a download is quoted in everywhere in the window. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
@@ -33,8 +34,8 @@ export function timeLeftText(
     : `about ${hours} h ${rest} min left`;
 }
 
-/** The bar and the words under a step that is fetching something of known size. */
-export function DownloadBar({
+/** What a download of known size says under its bar: how much of it is here, and how long is left. */
+export function downloadWords({
   downloaded,
   total,
   measured,
@@ -43,28 +44,15 @@ export function DownloadBar({
   total: number;
   /** The first byte count seen and when, so a rate can be measured from the start of this download. */
   measured: { at: number; bytes: number } | null;
-}) {
-  const t = useT();
+}): string {
   const percent = Math.min(100, Math.floor((100 * downloaded) / total));
   const seconds = measured ? (Date.now() - measured.at) / 1000 : 0;
   const rate =
     measured && seconds > 0 ? (downloaded - measured.bytes) / seconds : 0;
   const left = timeLeftText(total - downloaded, rate, seconds);
-  return (
-    <span className="download-line">
-      <progress
-        className="download-progress"
-        max={100}
-        value={percent}
-        aria-label={t("Download progress")}
-      />
-      <span className="download-words">
-        {t("{downloaded} of {total}", {
-          downloaded: formatBytes(downloaded),
-          total: formatBytes(total),
-        })}{" "}
-        · {percent}%{left ? ` · ${left}` : ""}
-      </span>
-    </span>
-  );
+  const amount = tNow("{downloaded} of {total}", {
+    downloaded: formatBytes(downloaded),
+    total: formatBytes(total),
+  });
+  return `${amount} · ${percent}%${left ? ` · ${sentenceNow(left)}` : ""}`;
 }

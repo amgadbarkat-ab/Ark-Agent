@@ -19,6 +19,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { ThemeProvider } from "@/components/theme-provider";
 import {
   type CompleteDeps,
   completeNativeSignIn,
@@ -375,7 +376,9 @@ describe("the sign-in screen", () => {
     });
     return render(
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router as never} />
+        <ThemeProvider>
+          <RouterProvider router={router as never} />
+        </ThemeProvider>
       </QueryClientProvider>,
     );
   }
@@ -454,7 +457,10 @@ describe("the sign-in screen", () => {
     });
     const screen = renderSign();
     await screen.findByText(/not available in the app/, {}, SLOW);
-    expect(screen.queryByRole("button") === null).toBe(true);
+    // No way to begin signing in: the only button is the one with the support address.
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Need help?"]);
   });
 });
 

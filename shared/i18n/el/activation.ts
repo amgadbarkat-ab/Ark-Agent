@@ -9,6 +9,9 @@ export const EL_ACTIVATION: Record<string, string> = {
   Activation: "Ενεργοποίηση",
   "To use ArkAgent, enter your trial activation code or the licence key you received after paying.":
     "Για να χρησιμοποιήσετε το ArkAgent, εισαγάγετε τον κωδικό ενεργοποίησης δοκιμής ή το κλειδί άδειας που λάβατε μετά την πληρωμή.",
+  "To use ArkAgent, start a free trial or enter the key you have.":
+    "Για να χρησιμοποιήσετε το ArkAgent, ξεκινήστε μια δωρεάν δοκιμή ή εισαγάγετε το κλειδί που έχετε.",
+  "I have a licence or trial key": "Έχω κλειδί άδειας ή δοκιμής",
   "Trial activation code or licence key":
     "Κωδικός ενεργοποίησης δοκιμής ή κλειδί άδειας",
   "BlackArk gives you a trial activation code for a trial. After you pay, your licence key arrives by email; renewals come in by themselves.":

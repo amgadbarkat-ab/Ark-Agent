@@ -3,13 +3,43 @@
  * and every Problem a person can be shown. Placeholders stand where the engine fills in a value.
  */
 export const EL_DESKTOP: Record<string, string> = {
-  "BlackArk · ArkAgent": "BlackArk · ArkAgent",
-  "digital employees": "ψηφιακοί υπάλληλοι",
-  "Give a digital employee a role and it knows what that job needs. It plans the work, takes the actions and carries them through, while you keep the final say.":
-    "Δώστε σε έναν ψηφιακό υπάλληλο έναν ρόλο και ξέρει τι χρειάζεται αυτή η δουλειά. Σχεδιάζει την εργασία, κάνει τις ενέργειες και τις ολοκληρώνει, ενώ εσείς έχετε τον τελευταίο λόγο.",
-  "Some of the roles": "Μερικοί από τους ρόλους",
-  "and more": "και άλλοι",
-  "Set up ArkAgent": "Ρύθμιση του ArkAgent",
+  // The opening screens: Welcome, Preparing, and the cards on the way (v0.1.81).
+  "Your digital workforce": "Η ψηφιακή σας ομάδα εργασίας",
+  "Meet your {product}.": "Γνωρίστε το {product} σας.",
+  "A digital team, built around the way you work. One place to start something remarkable.":
+    "Μια ψηφιακή ομάδα, φτιαγμένη γύρω από τον τρόπο που δουλεύετε. Ένα μέρος για να ξεκινήσετε κάτι ξεχωριστό.",
+  "Trained for the role": "Εκπαιδευμένο για τον ρόλο",
+  "You choose your AI first. Then ArkAgent installs what it needs and starts by itself.":
+    "Πρώτα επιλέγετε το AI σας. Μετά το ArkAgent εγκαθιστά ό,τι χρειάζεται και ξεκινά μόνο του.",
+  "Getting ArkAgent ready": "Ετοιμάζουμε το ArkAgent",
+  "Opening your workspace automatically…":
+    "Ο χώρος εργασίας σας ανοίγει μόνος του…",
+  "No action required": "Δεν χρειάζεται να κάνετε κάτι",
+  "ArkAgent is installed and is starting. One test question comes next.":
+    "Το ArkAgent εγκαταστάθηκε και ξεκινά. Ακολουθεί μία δοκιμαστική ερώτηση.",
+  "ArkAgent is installed. It starts by itself when the model is here.":
+    "Το ArkAgent εγκαταστάθηκε. Ξεκινά μόνο του μόλις κατέβει το μοντέλο.",
+  "Downloading the AI model": "Λήψη του μοντέλου AI",
+  "{amount} downloaded so far": "Έχουν ληφθεί {amount}",
+  "This part can take up to 15 minutes, or longer on a slow connection. The numbers can stand still while the software is being unpacked.":
+    "Αυτό το μέρος μπορεί να διαρκέσει έως 15 λεπτά, ή περισσότερο με αργή σύνδεση. Οι αριθμοί μπορεί να μένουν ίδιοι όσο αποσυμπιέζεται το λογισμικό.",
+  "less than a minute left": "λιγότερο από ένα λεπτό ακόμη",
+  "about {minutes} min left": "περίπου {minutes} λεπτά ακόμη",
+  "about {hours} h left": "περίπου {hours} ώρες ακόμη",
+  "about {hours} h {minutes} min left":
+    "περίπου {hours} ώρες και {minutes} λεπτά ακόμη",
+  "What was done": "Τι έγινε",
+  "Before you start": "Πριν ξεκινήσετε",
+  "Your workspace": "Ο χώρος εργασίας σας",
+  Ask: "Ρωτήστε",
+  "Asking…": "Γίνεται η ερώτηση…",
+  "Need help?": "Χρειάζεστε βοήθεια;",
+  "Write to us at:": "Γράψτε μας στο:",
+  "Say what this window shows. Nothing is sent by itself. Never send a password.":
+    "Πείτε μας τι δείχνει αυτό το παράθυρο. Τίποτα δεν στέλνεται μόνο του. Μη στέλνετε ποτέ κωδικό πρόσβασης.",
+  "Copy the address": "Αντιγραφή της διεύθυνσης",
+  "Select the address and copy it.":
+    "Επιλέξτε τη διεύθυνση και αντιγράψτε την.",
   // A staff computer joins the company's ArkAgent (24 Nov 2026, option A).
   "Join my company's ArkAgent": "Σύνδεση στο ArkAgent της εταιρείας μου",
   "Your administrator finds the join code in ArkAgent, under Settings, then Team, once the office network is switched on. Everything stays on their computer: you sign in with your own sub-profile.":
@@ -37,21 +67,12 @@ export const EL_DESKTOP: Record<string, string> = {
     "Το ArkAgent δεν μπόρεσε να συνδεθεί με την εταιρεία σας.",
   "ArkAgent could not forget the join code.":
     "Το ArkAgent δεν μπόρεσε να ξεχάσει τον κωδικό σύνδεσης.",
-  "Takes a few minutes. ArkAgent installs what it needs first, then asks how you want to connect an AI model.":
-    "Χρειάζεται λίγα λεπτά. Το ArkAgent εγκαθιστά πρώτα ό,τι χρειάζεται και μετά ρωτά πώς θέλετε να συνδέσετε ένα μοντέλο AI.",
-  "Runs a written routine": "Εκτελεί μια γραπτή διαδικασία",
-  "A person keeps judgment": "Ένας άνθρωπος κρατά την κρίση",
-  "Hands off outside the procedure": "Παραδίδει ό,τι βγαίνει εκτός διαδικασίας",
   "ArkAgent could not check Windows setup":
     "Το ArkAgent δεν μπόρεσε να ελέγξει τη ρύθμιση των Windows",
   "ArkAgent needs one thing first": "Το ArkAgent χρειάζεται πρώτα ένα πράγμα",
-  "Starting ArkAgent": "Εκκίνηση του ArkAgent",
-  "Opening ArkAgent": "Άνοιγμα του ArkAgent",
-  "Opening your saved setup…": "Άνοιγμα της αποθηκευμένης ρύθμισης…",
   "Checking your saved setup…": "Έλεγχος της αποθηκευμένης ρύθμισης…",
   "Step 2 of 2": "Βήμα 2 από 2",
   "ArkAgent is not ready yet": "Το ArkAgent δεν είναι ακόμη έτοιμο",
-  "Installing ArkAgent": "Εγκατάσταση του ArkAgent",
   "Nothing you chose is lost. Try again, or go back and change the AI.":
     "Δεν χάθηκε τίποτα από όσα επιλέξατε. Δοκιμάστε ξανά ή επιστρέψτε και αλλάξτε το AI.",
   "ArkAgent is installing what it needs and downloading the model beside it. It starts by itself when both are done.":
@@ -72,8 +93,8 @@ export const EL_DESKTOP: Record<string, string> = {
   "Change installation": "Αλλαγή εγκατάστασης",
   "ArkAgent needs attention": "Το ArkAgent χρειάζεται την προσοχή σας",
   "ArkAgent is running": "Το ArkAgent εκτελείται",
-  "The stack is up. ArkAgent is in this window; the menu bar has it too, and stops it.":
-    "Όλα λειτουργούν. Το ArkAgent είναι σε αυτό το παράθυρο· υπάρχει και στη γραμμή μενού, από όπου σταματά.",
+  "ArkAgent opens in this window. You can also open or stop it from the ArkAgent icon in the menu bar.":
+    "Το ArkAgent ανοίγει σε αυτό το παράθυρο. Μπορείτε επίσης να το ανοίξετε ή να το σταματήσετε από το εικονίδιο του ArkAgent στη γραμμή μενού.",
   "Show ArkAgent": "Εμφάνιση του ArkAgent",
   "Stop ArkAgent": "Διακοπή του ArkAgent",
   "Setup progress": "Πρόοδος ρύθμισης",
@@ -247,8 +268,6 @@ export const EL_DESKTOP: Record<string, string> = {
   "Download progress": "Πρόοδος λήψης",
   "{downloaded} of {total}": "{downloaded} από {total}",
   "Front desk": "Υποδοχή",
-  "Your own AI {employees}, on this computer.":
-    "Τα δικά σας AI {employees}, σε αυτόν τον υπολογιστή.",
   "What is 17 times 23?": "Πόσο κάνει 17 επί 23;",
   "The model is on this computer.": "Το μοντέλο είναι σε αυτόν τον υπολογιστή.",
   "Downloading the model. This happens once.":
@@ -431,8 +450,8 @@ export const EL_DESKTOP: Record<string, string> = {
   "Preparing the local runtime.":
     "Προετοιμασία του τοπικού περιβάλλοντος εκτέλεσης.",
   "Installing the app's packages.": "Εγκατάσταση των πακέτων της εφαρμογής.",
-  "Downloading local software ({value1} of {value2} done).":
-    "Λήψη τοπικού λογισμικού ({value1} από {value2} έτοιμα).",
+  "Downloading and unpacking the software ({value1} of {value2} parts done).":
+    "Λήψη και αποσυμπίεση του λογισμικού (έτοιμα {value1} από {value2} μέρη).",
   "Stop ArkAgent before changing its local installation.":
     "Σταματήστε το ArkAgent πριν αλλάξετε την τοπική του εγκατάσταση.",
   "Local software is already installed.":

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { PasswordInput } from "@/components/auth/password-input";
 import { PasswordReset } from "@/components/auth/password-reset";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -14,12 +15,20 @@ import { teamKeys } from "@/lib/team/queries";
 import { activationQueryOptions } from "@/lib/trial/queries";
 import { queryClient } from "@/query-client";
 
+/** What the form is for: an account that is there, the very first one, or a password that is lost. */
+export type SignInMode = "sign-in" | "make" | "reset";
+
 /**
  * Signing in as yourself, on every computer (Amgad, 24 Nov 2026): the company's administrator and each
  * staff sub-profile have their own email and password. On a fresh ArkAgent, the first person makes
  * the administrator's account here.
  */
-export function PasswordSignIn() {
+export function PasswordSignIn({
+  onMode,
+}: {
+  /** Told which of the three forms is showing, for the heading of the page around it. */
+  onMode?: (mode: SignInMode) => void;
+}) {
   const t = useT();
   const navigate = useNavigate();
   const setup = useQuery({
@@ -42,6 +51,8 @@ export function PasswordSignIn() {
   const [reset, setReset] = useState(false);
 
   const making = setup.data === true;
+  const mode = making ? "make" : resetting ? "reset" : "sign-in";
+  useEffect(() => onMode?.(mode), [mode, onMode]);
 
   async function signIn() {
     const result = await authClient.signIn
@@ -179,13 +190,12 @@ export function PasswordSignIn() {
       </Field>
       <Field>
         <FieldLabel htmlFor="team-password">{t("Password")}</FieldLabel>
-        <Input
+        <PasswordInput
           autoComplete={making ? "new-password" : "current-password"}
           id="team-password"
           minLength={making ? 10 : undefined}
           onChange={(event) => setPassword(event.target.value)}
           required
-          type="password"
           value={password}
         />
       </Field>
@@ -194,13 +204,12 @@ export function PasswordSignIn() {
           <FieldLabel htmlFor="team-password-again">
             {t("The password again")}
           </FieldLabel>
-          <Input
+          <PasswordInput
             autoComplete="new-password"
             id="team-password-again"
             minLength={10}
             onChange={(event) => setAgain(event.target.value)}
             required
-            type="password"
             value={again}
           />
         </Field>
@@ -215,11 +224,16 @@ export function PasswordSignIn() {
           {error}
         </p>
       ) : null}
-      <Button disabled={busy} type="submit">
+      <Button
+        className="op-button op-glint mt-1 w-full"
+        disabled={busy}
+        type="submit"
+      >
         {making ? t("Make the account and sign in") : t("Sign in")}
       </Button>
       {making ? null : (
         <Button
+          className="op-link self-center"
           disabled={busy}
           onClick={() => {
             setReset(false);

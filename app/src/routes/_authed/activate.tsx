@@ -2,15 +2,12 @@ import { IconLifebuoy } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import {
-  ActivationForm,
-  useActivationLine,
-} from "@/components/activation/activation-form";
+import { useActivationLine } from "@/components/activation/activation-form";
+import { ActivationTabs } from "@/components/activation/activation-tabs";
 import {
   BuyLicence,
   PaymentReceived,
 } from "@/components/activation/buy-licence";
-import { SelfServeTrial } from "@/components/activation/self-serve-trial";
 import { ArkAgentPortrait } from "@/components/brand/arkagent-portrait";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -71,7 +68,7 @@ function Activate() {
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col items-center justify-center p-6">
+    <div className="flex min-h-dvh w-full flex-col items-center justify-center p-6">
       <div className="flex w-full max-w-md flex-col items-center gap-6 text-center">
         <ArkAgentPortrait size={56} />
         <h1 className="font-medium text-2xl tracking-tight">
@@ -79,20 +76,17 @@ function Activate() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {activation.data ? line(activation.data) : null}{" "}
-          {t(
-            "To use ArkAgent, enter your trial activation code or the licence key you received after paying.",
-          )}
+          {activation.data?.selfServeTrial
+            ? t(
+                "To use ArkAgent, start a free trial or enter the key you have.",
+              )
+            : t(
+                "To use ArkAgent, enter your trial activation code or the licence key you received after paying.",
+              )}
         </p>
         {activation.data ? <BuyLicence activation={activation.data} /> : null}
-        {activation.data ? (
-          <SelfServeTrial
-            activation={activation.data}
-            onActivated={() => {
-              void navigate({ to: "/" });
-            }}
-          />
-        ) : null}
-        <ActivationForm
+        <ActivationTabs
+          activation={activation.data ?? undefined}
           onActivated={() => {
             void navigate({ to: "/" });
           }}

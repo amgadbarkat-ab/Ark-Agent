@@ -317,9 +317,12 @@ pub struct ImagesProgress {
 
 impl ImagesProgress {
     /// The sentence the window shows. Its Greek is in `shared/i18n/el/desktop.ts`.
+    ///
+    /// Both halves of the work are named, because an engine reports the bytes it downloads and says
+    /// nothing while it unpacks them, which can be most of the time.
     pub fn detail(&self) -> String {
         format!(
-            "Downloading local software ({} of {} done).",
+            "Downloading and unpacking the software ({} of {} parts done).",
             self.done, self.total
         )
     }
@@ -433,7 +436,7 @@ mod tests {
         assert!(reports.iter().all(|p| p.bytes.is_none()));
         assert_eq!(
             reports[1].detail(),
-            "Downloading local software (1 of 3 done)."
+            "Downloading and unpacking the software (1 of 3 parts done)."
         );
     }
 

@@ -45,7 +45,10 @@ test("problem_ui_has_no_credential_restore_action", () => {
   expect(view.getByRole("alert").textContent).toContain(
     "Synthetic credential failure.",
   );
-  expect(view.queryByRole("button")).toBeNull();
+  // The one button is the support address, to be copied.
+  expect(view.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Need help?",
+  ]);
   expect(invokeCalls).toEqual([]);
 });
 
