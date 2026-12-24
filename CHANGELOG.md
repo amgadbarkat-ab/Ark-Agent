@@ -74,6 +74,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **ArkAgent's own mail tools know BlackArk's emails with a code by a mark in their header, their subject and their text,** a forwarded copy included. From a connected mail app's answer only that email is left out and the rest stays; when nothing else was found, the digital employee is told why the list is empty.
 - **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. It sends at most 20 a minute, 300 an hour and 1,500 a day that way, trial codes at most half of each. Of the 500 emails with a password code in a day, the last 200 are kept for paying customers. The Control Board warns when emails were not sent in the last 24 hours, or that total was reached, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
 
+### Files on a message (v0.1.81)
+
+- **Files that ArkAgent keeps do not use up your limit of unsent files.** The limit is 32 files waiting to be sent. Files that were never sent and that ArkAgent has decided to keep counted too, so somebody who often adds files without sending them could one day add none at all.
+- **Stop works from the first moment.** If you press Stop while the file on your message is still being recorded, the digital employee does not start. The message and its file stay in the conversation.
+
 ## 0.1.80
 
 ### Please note before you update: routines use your own AI account (v0.1.80)

@@ -30,6 +30,7 @@ import {
 } from "../db/schema";
 import { sniffMimeType } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { CLEARED_AFTER_HOURS } from "./staged-cleanup";
 
 function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(0)}MB`;
@@ -465,7 +466,7 @@ type UploadAttempt = {
   sizeBytes: number | null;
   waiting: number;
   /**
-   * Every unsent row this person holds, in every channel and every group — the number
+   * Every row this person has waiting to be sent, in every channel and every group — the number
    * {@link MAX_STAGED_ATTACHMENTS_PER_UPLOADER} is compared against.
    *
    * Separate from `waiting` and not derivable from it: `waiting` is one bucket of one composer
@@ -541,13 +542,18 @@ const LEGACY_UPLOAD_GROUP = "legacy";
  * exists. A partial index on `(uploaded_by) where attached_at is null` would be tighter still; it
  * is not worth a migration until a deployment is seen where it is.
  *
+ * ONLY FILES STILL WAITING FOR THEIR MESSAGE. A server that clears unsent files by itself
+ * (staged-cleanup.ts) keeps the ones that may have been sent after all: those from before it did so,
+ * and those still here when `CLEARED_AFTER_HOURS` have passed. They are kept for good and nobody can
+ * send or remove them, so counting them would one day refuse this person every file. What a person
+ * can add in any one day stays bounded by this number.
+ *
  * WHAT IT CAN COST AN HONEST PERSON, stated because a backstop that cannot be reached honestly is
  * not the same as one that cannot be reached awkwardly. Staged rows in a channel that was
  * soft-deleted, or that this person was removed from, cannot be withdrawn (`DELETE
- * /api/attachments/:id` joins live channels and membership), so they hold their place until the
- * sweeper takes them — which is as long as this deployment's operator has configured, and for ever
- * if they have turned the sweep off. Thirty-two of those would refuse the next upload anywhere for
- * that whole time. That is the same shape of fault the per-channel cap used to have at EIGHT, which
+ * /api/attachments/:id` joins live channels and membership), so they hold their place for
+ * `CLEARED_AFTER_HOURS`. Thirty-two of those would refuse the next upload anywhere for that whole
+ * time. That is the same shape of fault the per-channel cap used to have at EIGHT, which
  * is precisely why this sits four times higher, and why the refusal names the deployment rather than
  * a deadline it cannot promise.
  */
@@ -976,6 +982,8 @@ export function createChannelAttachmentRoutes(
           from attachments
           where attachments.uploaded_by = ${actor.id}::text
             and attachments.attached_at is null
+            and attachments.clearable
+            and attachments.created_at > now() - ${CLEARED_AFTER_HOURS}::float8 * interval '1 hour'
         ),
         written as (
           insert into attachments (channel_id, uploaded_by, upload_group, name, mime_type, size_bytes, bytes)
