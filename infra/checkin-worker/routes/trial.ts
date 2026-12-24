@@ -15,7 +15,7 @@ import {
   NO_INDEX,
 } from "../ctx";
 import { requestAllowed, selfservePublic, signSelfserveTrial } from "../lib";
-import { sendMail } from "../mail";
+import { NOT_SENT, sendMail } from "../mail";
 import {
   INSTALL_ID,
   isArray,
@@ -292,63 +292,78 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
         error: "Too many codes for this address today. Try again tomorrow.",
       });
     }
-    if ((await used()) && !(await mine())) {
+    /**
+     * An email that was not sent takes nothing from the person: the last code sent works again, and
+     * neither the day's codes nor the minute between two count it. Wrong codes typed stay counted.
+     */
+    const notSent = async (hash: string) => {
       await db.run(
+        `UPDATE selfserve_pending SET install_id = ?, name = ?, company = ?, code_hash = ?, sent_at = ?, codes = codes - 1
+          WHERE email_key = ? AND sent_at = ? AND code_hash = ?`,
+        str(pending?.install_id ?? install),
+        str(pending?.name ?? name),
+        str(pending?.company ?? companyName),
+        str(pending?.code_hash ?? "-"),
+        Number(pending?.sent_at ?? 0),
+        emailKey,
+        at,
+        hash,
+      );
+      return reply(502, { error: NOT_SENT });
+    };
+    /** The code asked for now. A new one keeps the day's wrong tries. */
+    const keep = (hash: string) =>
+      db.run(
         `INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-         ON CONFLICT(email_key) DO UPDATE SET sent_at = excluded.sent_at, codes = codes + 1`,
+         VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
+         ON CONFLICT(email_key) DO UPDATE SET install_id = excluded.install_id, name = excluded.name, company = excluded.company,
+           code_hash = excluded.code_hash, sent_at = excluded.sent_at, codes = codes + 1`,
         emailKey,
         install,
         name,
         companyName,
-        "-",
+        hash,
         at,
-        CODE_TRIES,
         at,
       );
+    if ((await used()) && !(await mine())) {
+      // Kept as a code would be, one that nobody has and no 6 digits match: what is typed next is
+      // answered as for anybody else.
+      const hash = await codeHash(hex(randomBytes(16)));
+      await keep(hash);
       const text =
         "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n" +
         "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
-      await sendMail(
+      const told = await sendMail(
         ctx,
         email,
         greek ? "Δοκιμή ArkAgent" : "Your ArkAgent trial",
         text,
         greek ? "el" : "en",
         `trial-${install}`,
+        { trial: true },
       );
-      return reply(202, { sent: true });
+      return told ? reply(202, { sent: true }) : notSent(hash);
     }
     const draw = crypto.getRandomValues(new Uint32Array(1))[0] as number;
     const code = String(draw % 1000000).padStart(6, "0");
-    await db.run(
-      `INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
-       ON CONFLICT(email_key) DO UPDATE SET install_id = excluded.install_id, name = excluded.name, company = excluded.company,
-         code_hash = excluded.code_hash, sent_at = excluded.sent_at, codes = codes + 1`,
-      emailKey,
-      install,
-      name,
-      companyName,
-      await codeHash(code),
-      at,
-      at,
-    );
+    const hash = await codeHash(code);
+    await keep(hash);
     const text =
       `Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: ${code}\n\n` +
       "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n" +
       `Your ArkAgent free trial code is: ${code}\n\n` +
       "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
-    await sendMail(
+    const sent = await sendMail(
       ctx,
       email,
       greek ? "Ο κωδικός δοκιμής ArkAgent" : "Your ArkAgent trial code",
       text,
       greek ? "el" : "en",
       `trial-${install}`,
-      true,
+      { code: true, trial: true },
     );
-    return reply(202, { sent: true });
+    return sent ? reply(202, { sent: true }) : notSent(hash);
   }
 
   if (action === "confirm") {
@@ -393,8 +408,9 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
         code: "wrong",
       });
     }
+    // The right code is no wrong try.
     await db.run(
-      "UPDATE selfserve_pending SET code_hash = '-' WHERE email_key = ?",
+      "UPDATE selfserve_pending SET code_hash = '-', tries = tries - 1 WHERE email_key = ?",
       emailKey,
     );
     const again = await mine();

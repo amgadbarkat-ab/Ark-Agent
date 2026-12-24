@@ -9,6 +9,8 @@ export type TeamMe = {
   role: "admin" | "subprofile";
   status: "pending_payment" | "active" | "suspended" | "removed";
   mustChangePassword: boolean;
+  /** When the administrator set a new first password for them. Null for the one they were added with. */
+  passwordSetAt?: string | null;
 };
 
 export type TeamMember = {

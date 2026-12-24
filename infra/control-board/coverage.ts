@@ -128,7 +128,16 @@ export const TABLES: Record<string, Covered> = {
   password_mails: {
     page: "services",
     manage: [],
-    note: "The emails with a code for a new password sent in the last 24 hours, in all and by customer. Read-only: the limits are blackark.uk's own.",
+    note: "The emails with a code for a new password sent in the last 24 hours, in all and by customer, with the day's limit and the part of it kept for paying customers. Read-only: the limits are blackark.uk's own.",
+  },
+  mail_failures: {
+    page: "services",
+    manage: [],
+    note: "blackark.uk's own emails that were not sent, had no clear answer, were refused for their address, or were over the most it may send, in the last 24 hours: a warning here and on the overview. Counts only, never whom they were for. Read-only: the settings are the check-in service's own.",
+  },
+  mail_sends: {
+    internal:
+      "When each email was handed to Microsoft in the last day, for the most blackark.uk may send. When that is reached, the board warns (mail_failures).",
   },
   support_requests: { page: "cases", manage: ["cases.write"] },
   support_unverified: { page: "cases", manage: ["cases.write"] },

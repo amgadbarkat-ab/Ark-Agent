@@ -27,6 +27,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -35,6 +36,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Hono, type MiddlewareHandler } from "hono";
+import { EL_ACTIVATION } from "../../shared/i18n/el/activation";
 import {
   encodeBase64Url,
   PROFILE_FORMAT,
@@ -465,6 +467,36 @@ describe.skipIf(!havePhp)(
         state: "paid",
         source: "license",
       });
+    });
+
+    test("a code that could not be sent: the person is told, and the next try sends one", async () => {
+      const install = desktop(new Date().toISOString());
+      const ask = () =>
+        install.startTrial({
+          name: "Eva",
+          company: "Failing Mail",
+          email: "eva@failing-mail.example",
+          language: "en",
+        });
+      const outbox = join(work, "outbox");
+      renameSync(outbox, `${outbox}-away`);
+      try {
+        const refused = await ask();
+        expect(refused.ok).toBe(false);
+        const { error } = (await refused.json()) as { error: string };
+        expect(error).toBe(
+          "The email could not be sent. Try again in a few minutes, or contact BlackArk.",
+        );
+        expect(EL_ACTIVATION[error]).toContain("δεν μπόρεσε να σταλεί");
+      } finally {
+        renameSync(`${outbox}-away`, outbox);
+      }
+      expect((await ask()).status).toBe(202);
+      const confirmed = await install.confirmTrial({
+        email: "eva@failing-mail.example",
+        code: mailedCode(),
+      });
+      expect(confirmed.status).toBe(200);
     });
 
     test("one free trial per email: a second computer with the same address gets no code", async () => {

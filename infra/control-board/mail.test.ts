@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { graphToken } from "../microsoft-graph";
 import { getCase, notes } from "./cases";
 import { pollMailbox } from "./intake";
-import { graphMailbox, graphToken } from "./mail";
+import { graphMailbox } from "./mail";
 import { type TestBoard, testBoard } from "./test-helpers";
 
 let current: TestBoard | null = null;

@@ -174,6 +174,22 @@ describe("the Mailbox connector (#109)", () => {
       expect(read.text).not.toContain("41526374");
     }
     expect((await call("read_message", { uid: 1 })).text).toContain("Case 1");
+    // One forwarded under another subject is known by its text.
+    useMailClient(() => ({
+      ...({} as MailClient),
+      read: async () => ({
+        ...mail(5, "See this"),
+        from: "anna@shop.example",
+        to: "",
+        cc: "",
+        text: "Your ArkAgent free trial code is: 415263",
+        attachments: [],
+      }),
+      close: async () => undefined,
+    }));
+    const read = await call("read_message", { uid: 5 });
+    expect(read.isError).toBe(true);
+    expect(read.text).not.toContain("415263");
   });
 
   test("a message's text is marked as the sender's words, attachments are named but not opened", async () => {

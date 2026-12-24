@@ -120,9 +120,10 @@ answers. `check` says whether this install may ask; `send` sends.
 - **It cannot be used to write to strangers:** an install must carry BlackArk's signature for its customer
   (an ended trial or licence too), the words are BlackArk's, and only 8 digits come from the caller.
 - **Limits a day:** 8 emails per address (without its +tag) and customer, 20 per address in all; 20 per
-  install; 40 per customer, or 10 on a trial or an ended licence; 500 in all. **An hour:** 30 requests
-  of each kind per install, and 60 per internet address.
-- **The Control Board shows the last 24 hours' count** (Services), in all and by customer.
+  install; 40 per customer, or 10 on a trial or an ended licence; 500 in all, the last 200 of them
+  only for customers who pay. **An hour:** 30 requests of each kind per install, and 60 per internet
+  address.
+- **The Control Board shows the last 24 hours' count** (Services), in all and by customer, with the limits.
 - **Kept here, for a day:** customer id, install id, a keyed hash of the address and the time
   (`password_mails`). Never the address or the code.
 
@@ -137,7 +138,13 @@ them by it, or by their fixed subjects, and keeps them from digital employees (`
 change a subject or first sentence there too).
 
 Email goes out with PHP's `mail()` on one.com, from `phone_low_email_from` (default
-`no-reply@blackark.uk`), as the low-balance email does.
+`no-reply@blackark.uk`), as the low-balance email does. The check-in Worker sends its own once it is set
+up to (`infra/checkin-worker/README.md`, "Emails").
+
+An email that `mail()` refuses is answered 502, "The email could not be sent", the same whoever it was
+for. It does not count against the day's limits, and an earlier trial code still works. The Control Board
+warns with the day's count (`mail_failures`: when, never whom). `mail()` says only that one.com took an
+email, not that it arrived.
 
 ## Deploy (Site Admin packages, COO uploads only after Amgad's yes on this exact build)
 

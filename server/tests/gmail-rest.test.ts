@@ -559,6 +559,35 @@ describe("BlackArk's emails with a code", () => {
       expect(text).toContain("Case m0");
     });
 
+  test("one forwarded under another subject is known by its text", async () => {
+    const words =
+      "Your verification code to set a new ArkAgent password is: 41526374";
+    const forwarded = {
+      id: "fwd",
+      snippet: words,
+      payload: {
+        mimeType: "multipart/alternative",
+        headers: [
+          { name: "From", value: "anna@shop.example" },
+          { name: "Subject", value: "See this" },
+        ],
+        parts: [{ mimeType: "text/plain", body: { data: b64(words) } }],
+      },
+    };
+    stubGmail((url) => ({
+      body: url.pathname.endsWith("/messages")
+        ? { messages: [{ id: "fwd" }] }
+        : forwarded,
+    }));
+    for (const [tool, args] of [
+      ["search_messages", { query: "code" }],
+      ["read_message", { messageId: "fwd" }],
+    ] as const)
+      expect((await callTool(connection, tool, args)).text).not.toContain(
+        "41526374",
+      );
+  });
+
   test("read_message does not open one, and opens BlackArk's other mail", async () => {
     stubGmail((url) => ({
       body: url.pathname.endsWith("/code") ? CODE : order("m1"),

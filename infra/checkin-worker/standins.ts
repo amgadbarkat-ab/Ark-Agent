@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Mailer } from "./mail";
+import { type Mailer, NotSent } from "./mail";
 import type { D1Database, D1PreparedStatement, D1Result } from "./workers";
 
 type Value = string | number | bigint | boolean | null | Uint8Array;
@@ -88,11 +88,16 @@ export function outboxMailer(dir: () => string): Mailer {
     async send(mail) {
       const folder = dir();
       if (folder === "") return;
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(
-        join(folder, `${mail.name}.eml`),
-        `To: ${mail.to}\r\nSubject: ${mail.subject}\r\n${mail.headers}\r\n${mail.body}`,
-      );
+      try {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(
+          join(folder, `${mail.name}.eml`),
+          `To: ${mail.to}\r\nSubject: ${mail.subject}\r\n${mail.headers}\r\n${mail.body}`,
+        );
+      } catch {
+        // A folder that cannot be written to stands for a mail server that refuses.
+        throw new NotSent("the outbox cannot be written to.");
+      }
     },
   };
 }

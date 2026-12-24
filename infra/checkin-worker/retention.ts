@@ -117,6 +117,8 @@ export async function retentionSweep(
     ["DELETE FROM support_requests WHERE at < ?", now - 86400],
     ["DELETE FROM support_unverified WHERE at < ?", now - 86400],
     ["DELETE FROM password_mails WHERE at < ?", now - 86400],
+    ["DELETE FROM mail_failures WHERE at < ?", now - 86400],
+    ["DELETE FROM mail_sends WHERE at < ?", now - 86400],
     ["DELETE FROM team_changes WHERE at < ?", now - 86400],
     ["DELETE FROM login_failures WHERE at < ?", now - 900],
     ["DELETE FROM export_nonces WHERE at < ?", now - 900],
