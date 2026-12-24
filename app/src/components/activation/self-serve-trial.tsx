@@ -4,7 +4,7 @@
  * email; blackark.uk emails a 6-digit code; typing it starts 7 days of Ark Team on this computer.
  * Shown only where blackark.uk can sign such trials and nothing is activated yet.
  */
-import { IconMail, IconSparkles } from "@tabler/icons-react";
+import { IconMail } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,7 @@ export function SelfServeTrial({
   const ready = name.trim() && company.trim() && email.includes("@");
   return (
     <form
-      className="flex w-full flex-col gap-3 rounded-lg border p-4 text-left"
+      className="flex w-full flex-col gap-3 text-left"
       onSubmit={(event) => {
         event.preventDefault();
         if (!ready) return;
@@ -129,10 +129,6 @@ export function SelfServeTrial({
         );
       }}
     >
-      <div className="flex items-center gap-2 font-medium text-sm">
-        <IconSparkles className="size-4" />
-        {t("Start a free 7-day trial")}
-      </div>
       <p className="text-muted-foreground text-xs">
         {t(
           "Ark Team with 5 digital employees per person, free for 7 days. No card needed. We email you a code to check the address.",

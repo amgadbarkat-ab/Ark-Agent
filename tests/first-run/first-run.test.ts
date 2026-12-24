@@ -21,6 +21,9 @@
  *
  * 5. A FORGOTTEN PASSWORD (v0.1.80): locked out after wrong passwords, the administrator resets it with
  *    the code from the email, and signs in. BlackArk's mail service is a stand-in on this computer.
+ * 6. A FREE TRIAL (v0.1.81): Activate has two tabs. The trial is the first one: name, company and
+ *    email, the emailed code, and the trial opens the app. BlackArk's trial service is a stand-in.
+ *    The other tests take the second tab, the key.
  *
  * Every screen change is checked for the error page ("Something went wrong", "Too many redirects"),
  * and each step must arrive within a time limit, so a loop or a dead button fails here instead of on
@@ -136,6 +139,26 @@ function trialFile() {
       profile,
       signature: signText(privateKey, profile),
     }),
+    publicKey: publicKeyToBase64(publicKey),
+  };
+}
+
+/** A trial code as blackark.uk signs one for a trial started by email, with a key made for this run. */
+function emailedTrial() {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const payload = encodeBase64Url(
+    JSON.stringify({
+      v: 1,
+      action: "trial",
+      customer: "first-run-free-trial",
+      nonce: randomBytes(12).toString("base64url"),
+      issuedAt: new Date().toISOString(),
+      plan: "team",
+      until: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    }),
+  );
+  return {
+    code: `${CODE_PREFIX}${payload}.${signText(privateKey, payload)}`,
     publicKey: publicKeyToBase64(publicKey),
   };
 }
@@ -341,8 +364,22 @@ async function finishOnboarding(page: Page) {
   throw new Error("Onboarding never offered Get started.");
 }
 
-async function activate(page: Page, licence: string) {
+const TRIAL_TAB = "Start a free 7-day trial";
+const KEY_TAB = "I have a licence or trial key";
+
+/** Activate with a key: the second tab, with the trial's form out of the way. */
+async function openKeyTab(page: Page) {
   await arriveAt(page, "Activate ArkAgent", "/activate");
+  await page.getByRole("tab", { name: TRIAL_TAB, selected: true }).waitFor();
+  expect(
+    await page.getByLabel("Trial activation code or licence key").isVisible(),
+  ).toBe(false);
+  await page.getByRole("tab", { name: KEY_TAB }).click();
+  await page.getByLabel("Company").waitFor({ state: "hidden" });
+}
+
+async function activate(page: Page, licence: string) {
+  await openKeyTab(page);
   await page.getByLabel("Trial activation code or licence key").fill(licence);
   await page.getByRole("button", { name: "Activate", exact: true }).click();
   // "Done. Your paid licence is active." shows for a moment, then the app moves on by itself.
@@ -724,6 +761,106 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
     }
   }, 180_000);
 
+  test("a free trial by email: the first tab on Activate, the emailed code, home", async () => {
+    // blackark.uk's trial/, as this computer: it "emails" a code and signs the trial for it.
+    const trial = emailedTrial();
+    const asked: Record<string, unknown>[] = [];
+    const EMAILED = "482913";
+    const blackark = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as Record<string, unknown>;
+        asked.push(body);
+        if (body.action === "start")
+          return Response.json({ sent: true }, { status: 202 });
+        return body.code === EMAILED
+          ? Response.json({ code: trial.code })
+          : Response.json(
+              {
+                error: "That code is not right. Check the email and try again.",
+              },
+              { status: 400 },
+            );
+      },
+    });
+    const install = await startInstall({
+      env: {
+        ARK_TRIAL_URL: `http://127.0.0.1:${blackark.port}/checkin/trial/`,
+        FIRST_RUN_SELF_SERVE_KEY: trial.publicKey,
+      },
+    });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(`${install.appUrl}/#ark-setup=${install.setupToken}`);
+      await arriveAt(page, "Make the administrator's account");
+      await page.getByLabel("Your name").fill(ADMIN.name);
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+      await page.getByLabel("The password again").fill(ADMIN.password);
+      await page
+        .getByRole("button", { name: "Make the account and sign in" })
+        .click();
+      await acceptTerms(page);
+      await finishOnboarding(page);
+
+      await arriveAt(page, "Activate ArkAgent", "/activate");
+      await page.getByLabel("Your name").fill(ADMIN.name);
+      await page.getByLabel("Company").fill("First Run Winery");
+      // A look at the other tab and back: what was typed is still there.
+      await page.getByRole("tab", { name: KEY_TAB }).click();
+      await page.getByLabel("Trial activation code or licence key").waitFor();
+      await page.getByRole("tab", { name: TRIAL_TAB }).click();
+      expect(await page.getByLabel("Company").inputValue()).toBe(
+        "First Run Winery",
+      );
+      await page.getByLabel("Email").fill(ADMIN.email);
+      await page.getByRole("button", { name: "Email me a code" }).click();
+      const field = page.getByLabel(
+        `The 6-digit code we sent to ${ADMIN.email}`,
+      );
+      await field.fill("000000");
+      await page.getByRole("button", { name: "Start my trial" }).click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "That code is not right" })
+        .waitFor({ timeout: STEP_MS });
+      expect(new URL(page.url()).pathname).toBe("/activate");
+      await field.fill(EMAILED);
+      await page.getByRole("button", { name: "Start my trial" }).click();
+      await arriveHome(page);
+
+      expect(asked[0]).toMatchObject({
+        action: "start",
+        company: "First Run Winery",
+        email: ADMIN.email,
+      });
+      const activation = await page.evaluate(async () =>
+        (await fetch("/api/activation")).json(),
+      );
+      expect(activation).toMatchObject({
+        activation: {
+          allowed: true,
+          state: "trial",
+          customerId: "first-run-free-trial",
+        },
+      });
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nAt ${page.url()}\nServer log:\n${(
+          await Bun.file(install.serverLog)
+            .text()
+            .catch(() => "")
+        ).slice(-3000)}`,
+      );
+    } finally {
+      await context.close();
+      await install.stop();
+      await blackark.stop(true);
+    }
+  }, 180_000);
+
   /*
    * Amgad, 8 Dec 2026, closed for good: an install trusts only the keys built into the release. A
    * customer who puts their own key in `.env` (ARK_LICENSE_PUBLIC_KEY, ARK_TRIAL_PUBLIC_KEY,
@@ -760,7 +897,7 @@ describe.skipIf(!ENABLED)("a new customer's first minutes", () => {
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await acceptTerms(page);
       await finishOnboarding(page);
-      await arriveAt(page, "Activate ArkAgent", "/activate");
+      await openKeyTab(page);
       // The key the settings name, not this install's own: `install.licence` is signed with it.
       await page
         .getByLabel("Trial activation code or licence key")
