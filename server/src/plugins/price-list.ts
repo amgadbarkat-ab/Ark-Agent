@@ -40,6 +40,27 @@ export type PriceListView = {
   header: string;
 };
 
+/**
+ * The text of a CSV, whichever way Excel saved it. A Greek Windows writes windows-1253 for "CSV" and
+ * UTF-16 for "Unicode text"; everything else writes UTF-8. A file that is UTF-8 but for a damaged
+ * letter stays UTF-8: read as windows-1253, nearly every Greek letter would come out as two wrong ones.
+ */
+function textOf(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes);
+  }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes);
+  }
+  const text = new TextDecoder("utf-8").decode(bytes);
+  const damaged = text.split("\uFFFD").length - 1;
+  if (damaged === 0) return text;
+  const beyondAscii = text.match(/[^\p{ASCII}\uFFFD]/gu)?.length ?? 0;
+  return damaged > beyondAscii
+    ? new TextDecoder("windows-1253").decode(bytes)
+    : text;
+}
+
 /** The rows of a CSV or XLSX, as lines of text, the header first. */
 export function priceRowsFrom(
   fileName: string,
@@ -70,10 +91,7 @@ export function priceRowsFrom(
     const first = text.split(/\n\n(?=Sheet ")/)[0] ?? "";
     lines = first.split("\n").slice(1);
   } else if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
-    const text = new TextDecoder("utf-8", { fatal: false })
-      .decode(bytes)
-      .replace(/^﻿/, "");
-    lines = text.split(/\r?\n/);
+    lines = textOf(bytes).split(/\r?\n/);
   } else {
     throw new PriceListRefusedError("Upload a .csv or .xlsx file.");
   }

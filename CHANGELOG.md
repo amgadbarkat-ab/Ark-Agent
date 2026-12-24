@@ -36,6 +36,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Nothing is lost when you change tab:** what you typed, a message, and the step that waits for the code from the email stay in their own tab.
 - **In a low window the whole page can be scrolled.** Before, its top could be out of reach.
 
+### Greek price lists and data files from Excel (v0.1.81)
+
+- **A price list or business data file that Excel saved as CSV on a Greek Windows now reads as Greek.** Before, its Greek letters could arrive as question marks, and employees could not find the products by name. If yours looks wrong today, upload the same file again.
+
 ### Emails with a code, and a new first password (v0.1.81)
 
 - **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
