@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.80
+
 ### Please note before you update: routines use your own AI account (v0.1.80)
 
 - **Routines of ArkAgent's built-in digital employees now use your own AI account too,** as their chats do, so their cost is charged there. Until now they used the AI that comes with ArkAgent. If your AI cannot answer, the routine fails and says why.
