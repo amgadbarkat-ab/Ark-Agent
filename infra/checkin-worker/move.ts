@@ -29,6 +29,7 @@ export const LEFT = new Set([
   "login_failures",
   "mail_failures",
   "mail_nonces",
+  "mail_sends",
   "maintenance",
   "password_mails",
   "priority_requests",

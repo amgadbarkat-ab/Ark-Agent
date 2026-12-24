@@ -170,26 +170,29 @@ if ($action === 'start') {
                 (int) ($pending['sent_at'] ?? 0), $emailKey, $at, $hash]);
         trial_answer(502, ['error' => ARK_MAIL_NOT_SENT]);
     };
-    if ($used() && !$mine()) {
-        // The same answer as a sent code (L2); the email itself says the trial was already used.
+    // The code asked for now. A new one keeps the day's wrong tries (L1): asking again does not buy more guesses.
+    $keep = function (string $hash) use ($db, $emailKey, $install, $name, $companyName, $at): void {
         $db->prepare('INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-            ON CONFLICT(email_key) DO UPDATE SET sent_at = excluded.sent_at, codes = codes + 1')
-            ->execute([$emailKey, $install, $name, $companyName, '-', $at, TRIAL_CODE_TRIES, $at]);
+            VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
+            ON CONFLICT(email_key) DO UPDATE SET install_id = excluded.install_id, name = excluded.name, company = excluded.company,
+                code_hash = excluded.code_hash, sent_at = excluded.sent_at, codes = codes + 1')
+            ->execute([$emailKey, $install, $name, $companyName, $hash, $at, $at]);
+    };
+    if ($used() && !$mine()) {
+        // The same answer as a sent code (L2); the email itself says the trial was already used. Kept as a
+        // code would be, one that nobody has and no 6 digits match: what is typed next is answered as
+        // for anybody else.
+        $hash = $codeHash(bin2hex(random_bytes(16)));
+        $keep($hash);
         $text = "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n"
             . "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
         if (!ark_send_mail($email, $greek ? 'Δοκιμή ArkAgent' : 'Your ArkAgent trial', $text, $greek ? 'el' : 'en', 'trial-' . $install)) {
-            $notSent($pending['code_hash'] ?? '-');
+            $notSent($hash);
         }
         trial_answer(202, ['sent' => true]);
     }
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-    // A new code keeps the day's wrong tries (L1): asking again does not buy more guesses.
-    $db->prepare('INSERT INTO selfserve_pending (email_key, install_id, name, company, code_hash, sent_at, tries, codes, day_from)
-        VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)
-        ON CONFLICT(email_key) DO UPDATE SET install_id = excluded.install_id, name = excluded.name, company = excluded.company,
-            code_hash = excluded.code_hash, sent_at = excluded.sent_at, codes = codes + 1')
-        ->execute([$emailKey, $install, $name, $companyName, $codeHash($code), $at, $at]);
+    $keep($codeHash($code));
     $text = "Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: $code\n\n"
         . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n"
         . "Your ArkAgent free trial code is: $code\n\n"

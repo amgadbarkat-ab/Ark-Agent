@@ -188,6 +188,21 @@ describe("Overview", () => {
       const page = (await browser.get(path)).text;
       expect(page).toContain("Emails not sent today: 3 ");
       expect(page).toContain("Emails with no clear answer today: 1 ");
+      expect(page).not.toContain("refused for their address");
+      expect(page).not.toContain("the most emails it may send");
+    }
+    // An address that was refused is no sign that the settings are wrong; the total reached is told.
+    t.sources.mailFailures = { notSent: 0, unclear: 0, address: 2, limit: 4 };
+    await t.refresh();
+    for (const path of ["/", "/services"]) {
+      const page = (await browser.get(path)).text;
+      expect(page).not.toContain("Check the settings and the secret");
+      expect(page).toContain(
+        '<p class="muted">Emails refused for their address today: 2 ',
+      );
+      expect(page).toContain(
+        "blackark.uk reached the most emails it may send today: 4 were not sent",
+      );
     }
   });
 

@@ -319,6 +319,10 @@ export const EL: Record<string, string> = {
     "Αυτόματες ανανεώσεις χρόνου τηλεφώνου που σταμάτησαν στη μέση: {count}. Δείτε τα τιμολόγια του πελάτη στο Stripe πριν προσθέσετε υπόλοιπο με το χέρι.",
   "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.":
     "Email που δεν στάλθηκαν σήμερα: {count} (κωδικοί δοκιμής, κωδικοί πρόσβασης ή χαμηλό υπόλοιπο τηλεφώνου, τελευταίες 24 ώρες). Ελέγξτε τις ρυθμίσεις και το μυστικό με το οποίο το blackark.uk στέλνει τα email του.",
+  "blackark.uk reached the most emails it may send today: {count} were not sent (20 a minute, 300 an hour and 1,500 a day, trial codes at most half; last 24 hours). See who asks for so many.":
+    "Το blackark.uk έφτασε το ανώτατο όριο email που μπορεί να στείλει σήμερα: {count} δεν στάλθηκαν (20 το λεπτό, 300 την ώρα και 1.500 την ημέρα, οι κωδικοί δοκιμής το πολύ τα μισά· τελευταίες 24 ώρες). Δείτε ποιος ζητά τόσα πολλά.",
+  "Emails refused for their address today: {count} (last 24 hours). The address was most likely written wrong; the settings are not the cause.":
+    "Email που απορρίφθηκαν για τη διεύθυνσή τους σήμερα: {count} (τελευταίες 24 ώρες). Η διεύθυνση γράφτηκε πιθανότατα λάθος· δεν φταίνε οι ρυθμίσεις.",
   "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.":
     "Email χωρίς σαφή απάντηση σήμερα: {count} (τελευταίες 24 ώρες). Ίσως έφτασαν, γι' αυτό δεν στέλνονται ξανά.",
   "Last updated": "Τελευταία ενημέρωση",

@@ -173,7 +173,9 @@ export function mailWarning(
 ): Html {
   const notSent = failures?.notSent ?? 0;
   const unclear = failures?.unclear ?? 0;
-  return html`${notSent > 0 ? html`<p class="error" role="alert">${t(lang, "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.", { count: String(notSent) })}</p>` : ""}${unclear > 0 ? html`<p class="error" role="alert">${t(lang, "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.", { count: String(unclear) })}</p>` : ""}`;
+  const address = failures?.address ?? 0;
+  const limit = failures?.limit ?? 0;
+  return html`${notSent > 0 ? html`<p class="error" role="alert">${t(lang, "Emails not sent today: {count} (trial codes, password codes or low phone balance, last 24 hours). Check the settings and the secret blackark.uk sends its emails with.", { count: String(notSent) })}</p>` : ""}${limit > 0 ? html`<p class="error" role="alert">${t(lang, "blackark.uk reached the most emails it may send today: {count} were not sent (20 a minute, 300 an hour and 1,500 a day, trial codes at most half; last 24 hours). See who asks for so many.", { count: String(limit) })}</p>` : ""}${unclear > 0 ? html`<p class="error" role="alert">${t(lang, "Emails with no clear answer today: {count} (last 24 hours). They may have arrived, so they are not sent again.", { count: String(unclear) })}</p>` : ""}${address > 0 ? html`<p class="muted">${t(lang, "Emails refused for their address today: {count} (last 24 hours). The address was most likely written wrong; the settings are not the cause.", { count: String(address) })}</p>` : ""}`;
 }
 
 // ---- Sign-in and setup -------------------------------------------------------------------------

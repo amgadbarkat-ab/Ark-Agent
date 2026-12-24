@@ -60,7 +60,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### Emails with a code: said when one cannot be sent (v0.1.80)
 
 - **When the email with a free trial code could not be sent, the page now says so:** "The email could not be sent. Try again in a few minutes, or contact BlackArk." Before, it always said that the code was sent. A try like this does not use up one of the day's codes, and a code that arrived earlier still works.
-- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. The Control Board warns when emails were not sent in the last 24 hours, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
+- **A wrong trial code gets the same answer for every address.**
+- **BlackArk side:** the check-in Worker can send blackark.uk's emails itself, from no-reply@blackark.uk, once its three `MAIL_` settings are there; until then one.com sends them as before. An email is never sent twice when the answer is unclear. It sends at most 20 a minute, 300 an hour and 1,500 a day that way, trial codes at most half of each. The Control Board warns when emails were not sent in the last 24 hours, or that total was reached, with a count and no address. It needs migration `0006_mail_failures.sql` before the Worker is deployed, and the changed files of `checkin/` on one.com.
 
 ### A skill in the first message is used (v0.1.80)
 

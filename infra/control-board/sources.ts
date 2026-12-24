@@ -121,10 +121,16 @@ export type CheckinExport = {
     customers: { customerId: string; sent: number }[];
   };
   /**
-   * blackark.uk's own emails in the last 24 hours (v0.1.80) that were certainly not sent, and those with
-   * no clear answer: two counts, nothing about whom they were for. Absent from older exports.
+   * blackark.uk's own emails in the last 24 hours (v0.1.80) that were certainly not sent, those with no
+   * clear answer, those refused for their address, and those not sent because the most it may send was
+   * reached: counts, nothing about whom they were for. Absent from older exports.
    */
-  mailFailures?: { notSent: number; unclear: number };
+  mailFailures?: {
+    notSent: number;
+    unclear: number;
+    address?: number;
+    limit?: number;
+  };
   /** Payment work begun over an hour ago and not finished (the check-in Worker only). */
   unfinished?: { stripeEvents: number; topups: number };
 };

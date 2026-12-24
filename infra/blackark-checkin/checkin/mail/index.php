@@ -25,7 +25,8 @@ header('X-Robots-Tag: noindex, nofollow');
 function mail_answer(int $status, string $message): void
 {
     http_response_code($status);
-    echo json_encode($status === 200 ? ['sent' => true] : ['error' => $message]);
+    // A refusal here comes before anything is sent; 409 is an email this took before.
+    echo json_encode($status === 200 ? ['sent' => true] : ['error' => $message] + ($status === 409 ? [] : ['sent' => false]));
     exit;
 }
 

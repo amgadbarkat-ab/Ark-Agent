@@ -244,6 +244,8 @@ export async function exportRoute(
       mailFailures: {
         notSent: await mailFailures("not_sent"),
         unclear: await mailFailures("unclear"),
+        address: await mailFailures("address"),
+        limit: await mailFailures("limit"),
       },
       meterEventsWaiting: intOf(
         await db.value(

@@ -133,7 +133,11 @@ export const TABLES: Record<string, Covered> = {
   mail_failures: {
     page: "services",
     manage: [],
-    note: "blackark.uk's own emails that were not sent, or had no clear answer, in the last 24 hours: a warning here and on the overview. Counts only, never whom they were for. Read-only: the settings are the check-in service's own.",
+    note: "blackark.uk's own emails that were not sent, had no clear answer, were refused for their address, or were over the most it may send, in the last 24 hours: a warning here and on the overview. Counts only, never whom they were for. Read-only: the settings are the check-in service's own.",
+  },
+  mail_sends: {
+    internal:
+      "When each email was handed to Microsoft in the last day, for the most blackark.uk may send. When that is reached, the board warns (mail_failures).",
   },
   support_requests: { page: "cases", manage: ["cases.write"] },
   support_unverified: { page: "cases", manage: ["cases.write"] },

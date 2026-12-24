@@ -43,8 +43,13 @@ operations notes, not here.
 - **Never twice.** An email with no clear answer (a timeout, a 5xx) counts as sent. One that was
   certainly not sent is answered 502, the same whoever it was for, and does not count against the day's
   limits; the hourly ones still count the request.
-- **The Control Board warns** when emails were not sent, or had no clear answer, in the last 24 hours
-  (`mail_failures`: which of the two and when; never the address, and nothing of the email in the log).
+- **At most 20 a minute, 300 an hour and 1,500 a day** through Microsoft, for every kind of email together,
+  and free trials at most half of each. Each email takes its place in `mail_sends` before it is handed over,
+  and a try that failed keeps it. Over that, the answer is the same 502. Migration 0006 makes both tables:
+  without it, nothing is sent.
+- **The Control Board warns** when emails were not sent, had no clear answer, or were over that total in the
+  last 24 hours. Those refused for their address (HTTP 400) are counted apart, without a warning
+  (`mail_failures`: which kind and when; never the address, and nothing of the email in the log).
 
 ## Limits worth knowing
 

@@ -1555,7 +1555,7 @@ is "a password code that cannot be sent: the same answer" "$(answer_to "$(passwo
 is "and it does not count against the day's limits" "$(db_value "SELECT COUNT(*) FROM password_mails")" '[[0]]'
 is "the failures are counted, with nothing about whom they were for" "$(db_value "SELECT kind, COUNT(*) FROM mail_failures GROUP BY kind") $(db_value "SELECT name FROM pragma_table_info('mail_failures')")" '[["not_sent",4]] [["kind"],["at"]]'
 password_export="$(t="$(date +%s)"; n="$(php -r 'echo bin2hex(random_bytes(12));')"; b='{"want":"export"}'; s="$(php -r 'echo hash_hmac("sha256", $argv[1] . "." . $argv[2] . "." . $argv[3], "export-secret-for-tests-0123456789abcdef");' "$t" "$n" "$b")"; curl -s -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-Signature: $s" --data "$b" "http://127.0.0.1:$port/checkin/export/")"
-is "and the board is told how many" "$(php -r 'echo json_encode(json_decode($argv[1], true)["mailFailures"] ?? null);' "$password_export")" '{"notSent":4,"unclear":0}'
+is "and the board is told how many" "$(php -r 'echo json_encode(json_decode($argv[1], true)["mailFailures"] ?? null);' "$password_export")" '{"notSent":4,"unclear":0,"address":0,"limit":0}'
 password_db "UPDATE phone_accounts SET low_notified_at = NULL, balance_mils = 5000, email = 'owner@shop.example' WHERE customer_id = 'demo-phone'"
 relay_call "$(call 901 '[{"kind":"incoming","seconds":60}]')" >/dev/null
 is "a low-balance email that was not sent is still to send" "$(db_value "SELECT low_notified_at FROM phone_accounts WHERE customer_id = 'demo-phone'")" '[[null]]'

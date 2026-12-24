@@ -86,11 +86,28 @@ function setUp(
       language: "en",
     });
   const sends = () => asked.filter((one) => one.url.endsWith("/sendMail"));
+  /** Emails sent before, so many seconds ago. */
+  const sentBefore = (count: number, secondsAgo: number, kind = "other") => {
+    const add = db.prepare("INSERT INTO mail_sends (kind, at) VALUES (?, ?)");
+    for (let turn = 0; turn < count; turn++)
+      add.run(kind, clock.now - secondsAgo);
+  };
   const failures = () =>
     db
       .query("SELECT kind, COUNT(*) AS n FROM mail_failures GROUP BY kind")
       .all() as { kind: string; n: number }[];
-  return { db, clock, asked, log, state, post, start, sends, failures };
+  return {
+    db,
+    clock,
+    asked,
+    log,
+    state,
+    post,
+    start,
+    sends,
+    sentBefore,
+    failures,
+  };
 }
 type SetUp = ReturnType<typeof setUp>;
 
@@ -402,6 +419,115 @@ describe("an email that was certainly not sent", () => {
   });
 });
 
+describe("the most emails through Microsoft", () => {
+  const cases: Array<[string, (t: SetUp) => void]> = [
+    ["20 a minute", (t) => t.sentBefore(20, 59)],
+    ["300 an hour", (t) => t.sentBefore(300, 3599)],
+    ["1,500 a day", (t) => t.sentBefore(1500, 86399)],
+  ];
+  for (const [name, fill] of cases)
+    test(`${name}: over it nothing is sent, and everybody reads the same`, async () => {
+      const t = setUp();
+      fill(t);
+      expect(await t.start()).toEqual({ status: 502, body: NOT_SENT });
+      expect(await password(t, "send")).toEqual({
+        status: 502,
+        body: NOT_SENT,
+      });
+      // Said before anybody's address is known, too.
+      expect(await password(t, "check")).toEqual({
+        status: 502,
+        body: NOT_SENT,
+      });
+      expect(t.asked).toEqual([]);
+      expect(t.failures()).toEqual([{ kind: "limit", n: 3 }]);
+      expect(t.db.query("SELECT * FROM password_mails").all()).toEqual([]);
+      expect(t.log[0]).toContain("the most emails");
+      t.clock.now += 1;
+      expect((await password(t, "check")).status).toBe(200);
+      expect((await password(t, "send")).status).toBe(202);
+    });
+
+  test("requests at the same moment cannot pass it together", async () => {
+    const t = setUp();
+    t.sentBefore(18, 10);
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        password(t, "send", `person${i}@shop.example`),
+      ),
+    );
+    expect(answers.filter((one) => one.status === 202)).toHaveLength(2);
+    expect(t.sends()).toHaveLength(2);
+  });
+
+  test("trial codes get half of it, so the other emails always have room", async () => {
+    for (const [count, ago] of [
+      [10, 30],
+      [150, 3000],
+      [750, 80_000],
+    ] as const) {
+      const t = setUp();
+      t.sentBefore(count, ago, "trial");
+      expect((await t.start()).status).toBe(502);
+      expect((await password(t, "send")).status).toBe(202);
+      expect(t.failures()).toEqual([{ kind: "limit", n: 1 }]);
+    }
+    // The other emails do not use up the trials' half.
+    const t = setUp();
+    t.sentBefore(200, 3000);
+    expect((await t.start()).status).toBe(202);
+    expect(
+      t.db.query("SELECT kind FROM mail_sends WHERE kind = 'trial'").all(),
+    ).toHaveLength(1);
+  });
+
+  test("a try that failed counts, and is not refunded", async () => {
+    const t = setUp(SETTINGS, (url) =>
+      url.startsWith(GRAPH) ? new Response("{}", { status: 403 }) : undefined,
+    );
+    t.sentBefore(18, 10);
+    for (let turn = 0; turn < 3; turn++) await password(t, "send");
+    expect(t.sends()).toHaveLength(2);
+    expect(t.failures()).toEqual([
+      { kind: "limit", n: 1 },
+      { kind: "not_sent", n: 2 },
+    ]);
+  });
+
+  test("when the count cannot be kept, nothing is sent", async () => {
+    const t = setUp();
+    t.db.exec("DROP TABLE mail_sends");
+    expect(await password(t, "send")).toEqual({ status: 502, body: NOT_SENT });
+    expect(t.sends()).toEqual([]);
+  });
+
+  test("emails that one.com sends are not counted here", async () => {
+    const t = setUp(ONE_COM);
+    t.sentBefore(20, 1);
+    expect((await t.start()).status).toBe(202);
+  });
+});
+
+test("an address Microsoft refuses is counted apart from settings that are wrong", async () => {
+  const t = setUp(SETTINGS, (url) =>
+    url.startsWith(GRAPH)
+      ? Response.json(
+          {
+            error: {
+              code: "ErrorInvalidRecipients",
+              message: "maria@shop.example is not valid",
+            },
+          },
+          { status: 400 },
+        )
+      : undefined,
+  );
+  expect(await t.start()).toEqual({ status: 502, body: NOT_SENT });
+  expect(t.failures()).toEqual([{ kind: "address", n: 1 }]);
+  expect(t.log.join()).toContain("HTTP 400");
+  expect(t.log.join()).not.toContain("maria");
+});
+
 describe("no clear answer", () => {
   const unclear: Array<[string, () => Response | Error]> = [
     ["the connection is lost", () => new TypeError("connection reset")],
@@ -440,6 +566,13 @@ describe("through blackark.uk's mail/", () => {
         502,
         "not_sent",
       ],
+      // one.com without its secret has taken nothing; another 503 may come from anywhere.
+      [
+        Response.json({ error: "Not configured." }, { status: 503 }),
+        502,
+        "not_sent",
+      ],
+      [new Response("Busy", { status: 503 }), 202, "unclear"],
       // Taken once already: that one may have been sent.
       [
         Response.json({ error: "Already taken." }, { status: 409 }),
@@ -452,6 +585,8 @@ describe("through blackark.uk's mail/", () => {
       expect((await t.start()).status).toBe(status);
       expect(t.asked).toHaveLength(1);
       expect(t.failures()).toEqual(kind ? [{ kind, n: 1 }] : []);
+      if (given instanceof Response && kind)
+        expect(t.log.join()).toContain(`answered ${given.status}`);
     }
     const unset = setUp({});
     expect((await unset.start()).status).toBe(502);

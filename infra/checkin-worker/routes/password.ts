@@ -120,7 +120,7 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
     message,
     "el",
     `password-${install}`,
-    true,
+    { code: true },
   );
   if (!sent) {
     // An email that was not sent does not use up the day's.

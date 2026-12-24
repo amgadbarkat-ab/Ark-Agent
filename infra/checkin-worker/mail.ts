@@ -8,6 +8,9 @@
  * NO EMAIL IS EVER TRIED AGAIN HERE. A mailer says one of three things: sent (it returns), certainly not
  * sent (`NotSent`), or no clear answer (any other error), which counts as sent, since the email may
  * have gone. The person who asked is told of the second; the Control Board counts both.
+ *
+ * ONE TOTAL FOR EVERYTHING MICROSOFT IS ASKED TO SEND (`mail_sends`): each email takes its place in the
+ * database before it is handed over, and a try that failed keeps it.
  */
 import {
   GRAPH,
@@ -38,6 +41,8 @@ export type Mail = {
   language: string;
   /** It carries a code for the person alone: a header of its own says so (shared/code-mail.ts). */
   code: boolean;
+  /** It is about a free trial, which may take half of the total only. */
+  trial: boolean;
   /** The PHP's outbox file name, without .eml (tests only). */
   name: string;
 };
@@ -47,11 +52,27 @@ export interface Mailer {
   send(mail: Mail): Promise<void>;
   /** Throws when no email can be sent now, whoever it is for. Without it, nothing is known. */
   ready?(): Promise<void>;
+  /** Every email counts towards the total (`takePlace`). */
+  limited?: boolean;
 }
+
+/** Why an email was not sent: what the Control Board counts apart. */
+type NotSentKind = "not_sent" | "address" | "limit";
 
 /** The email was certainly not sent. Its message is our own words: never an address or a code. */
 export class NotSent extends Error {
   override name = "NotSent";
+  constructor(
+    message: string,
+    readonly kind: NotSentKind = "not_sent",
+  ) {
+    super(message);
+  }
+}
+
+/** No clear answer, in our own words. */
+class Unclear extends Error {
+  override name = "Unclear";
 }
 
 /** What the person who asked for the email reads: the same whoever it was for. */
@@ -114,20 +135,22 @@ export function emailHtml(
  */
 async function noteFailure(
   ctx: Ctx,
-  kind: "not_sent" | "unclear",
+  kind: NotSentKind | "unclear",
   error: unknown,
 ): Promise<void> {
   // Only our own words, or an error's name: what another service or library wrote may hold anything.
   const why =
-    error instanceof NotSent || error instanceof GraphError
+    error instanceof NotSent ||
+    error instanceof Unclear ||
+    error instanceof GraphError
       ? error.message
       : error instanceof Error
         ? error.name
         : "unknown";
   ctx.log(
-    kind === "not_sent"
-      ? `ark-mail: not sent: ${why}`
-      : `ark-mail: no clear answer, counted as sent: ${why}`,
+    kind === "unclear"
+      ? `ark-mail: no clear answer, counted as sent: ${why}`
+      : `ark-mail: not sent: ${why}`,
   );
   try {
     await ctx.db.run(
@@ -140,13 +163,84 @@ async function noteFailure(
   }
 }
 
+/**
+ * The most emails through Microsoft: in how many seconds, how many in all, and how many of them about free
+ * trials, so that password codes and low-balance emails always have room. Exchange itself takes 30 a
+ * minute from one mailbox.
+ */
+const LIMITS = [
+  { seconds: 60, all: 20, trials: 10 },
+  { seconds: 3600, all: 300, trials: 150 },
+  { seconds: 86400, all: 1500, trials: 750 },
+];
+
+/** True while every limit has room, as SQL over `mail_sends`, with its values. */
+function room(at: number, trial: boolean): { sql: string; values: number[] } {
+  const parts = LIMITS.flatMap(({ seconds, all, trials }) => [
+    { where: "at > ?", from: at - seconds, most: all },
+    ...(trial
+      ? [
+          {
+            where: "kind = 'trial' AND at > ?",
+            from: at - seconds,
+            most: trials,
+          },
+        ]
+      : []),
+  ]);
+  return {
+    sql: parts
+      .map(
+        ({ where }) => `(SELECT COUNT(*) FROM mail_sends WHERE ${where}) < ?`,
+      )
+      .join(" AND "),
+    values: parts.flatMap(({ from, most }) => [from, most]),
+  };
+}
+
+const FULL = () =>
+  new NotSent("the most emails for now were reached (mail_sends).", "limit");
+const UNCOUNTED = () =>
+  new NotSent("the emails sent could not be counted (mail_sends).");
+
+/** Takes one email's place, before it is handed over. A try that fails keeps it. */
+async function takePlace(ctx: Ctx, trial: boolean): Promise<void> {
+  const at = ctx.time();
+  const free = room(at, trial);
+  // Counted and written in one statement: two requests at once cannot both be the last allowed.
+  const taken = await ctx.db
+    .run(
+      `INSERT INTO mail_sends (kind, at) SELECT ?, ? WHERE ${free.sql}`,
+      trial ? "trial" : "other",
+      at,
+      ...free.values,
+    )
+    .catch(() => {
+      throw UNCOUNTED();
+    });
+  if (taken.changes === 0) throw FULL();
+}
+
 /** Whether an email could be sent now, as far as that can be known without sending one. */
 export async function mailReady(ctx: Ctx): Promise<boolean> {
   try {
+    if (ctx.mailer.limited) {
+      const free = room(ctx.time(), false);
+      const open = await ctx.db
+        .value(`SELECT ${free.sql}`, ...free.values)
+        .catch(() => {
+          throw UNCOUNTED();
+        });
+      if (!open) throw FULL();
+    }
     await ctx.mailer.ready?.();
     return true;
   } catch (error) {
-    await noteFailure(ctx, "not_sent", error);
+    await noteFailure(
+      ctx,
+      error instanceof NotSent ? error.kind : "not_sent",
+      error,
+    );
     return false;
   }
 }
@@ -162,7 +256,7 @@ export async function sendMail(
   body: string,
   language: string,
   name: string,
-  code = false,
+  { code = false, trial = false }: { code?: boolean; trial?: boolean } = {},
 ): Promise<boolean> {
   const from = ctx.text("phone_low_email_from", "no-reply@blackark.uk");
   const replyTo = ctx.text("phone_low_email_reply_to", "");
@@ -181,6 +275,7 @@ export async function sendMail(
     chunk76(toBase64(utf8(html))) +
     `--${boundary}--\r\n`;
   try {
+    if (ctx.mailer.limited) await takePlace(ctx, trial);
     await ctx.mailer.send({
       to,
       subject,
@@ -193,12 +288,13 @@ export async function sendMail(
       language,
       name,
       code,
+      trial,
     });
     return true;
   } catch (error) {
-    const not = error instanceof NotSent;
-    await noteFailure(ctx, not ? "not_sent" : "unclear", error);
-    return !not;
+    const kind = error instanceof NotSent ? error.kind : "unclear";
+    await noteFailure(ctx, kind, error);
+    return kind === "unclear";
   }
 }
 
@@ -247,14 +343,17 @@ export function blackarkMailer(options: {
       const said = `blackark.uk answered ${response.status}.`;
       const answer = (await response.json().catch(() => null)) as {
         sent?: unknown;
+        error?: unknown;
       } | null;
-      // mail/ says so itself when an email was not sent; 409 is one it took before.
+      // mail/ says so itself when an email was not sent (an older one, without its secret, only that it
+      // is not configured); 409 is one it took before.
       if (
         answer?.sent === false ||
+        (response.status === 503 && answer?.error === "Not configured.") ||
         (refused(response.status) && response.status !== 409)
       )
         throw new NotSent(said);
-      throw new Error(said);
+      throw new Unclear(said);
     },
   };
 }
@@ -324,6 +423,7 @@ export function graphMailer(options: {
     }
   }
   return {
+    limited: true,
     async ready() {
       await token();
     },
@@ -362,7 +462,9 @@ export function graphMailer(options: {
       // A sign-in that is no longer taken is not kept for the next email.
       if (response.status === 401) signIn.current = null;
       const said = `sendMail answered HTTP ${response.status}`;
-      throw refused(response.status) ? new NotSent(said) : new GraphError(said);
+      if (!refused(response.status)) throw new GraphError(said);
+      // 400 is about this one email, its address above all; every other refusal is about us.
+      throw new NotSent(said, response.status === 400 ? "address" : "not_sent");
     },
   };
 }
