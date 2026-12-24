@@ -119,8 +119,10 @@ no way back in. A shared company account's other members are never removed by on
    `podman-openbot-<number>.tar` in the folder **`ArkAgent-copies`**, beside the `ArkAgent` folder on the
    person's own computer. It is not protected, may hold chats and sign-ins from before the repair, and
    never reaches us. Neither erasing an account nor removing ArkAgent deletes it. The set-up window
-   deletes it (**Delete this copy**), or the person deletes the folder. Whoever answers an erasure
-   request from a desktop customer tells them so.
+   deletes it (**Delete this copy**), or the person deletes the folder. A copy that was cut off half-way
+   (`podman-openbot-<number>.tar.part`) may hold the same, and the window does not show it: only
+   deleting the folder is sure to remove both. Whoever answers an erasure request from a desktop
+   customer tells them so.
 
 The erasure result lists anything that could not be done automatically (for example an integration
 vendor that did not answer) so staff can chase it. That list goes into the audit entry.
