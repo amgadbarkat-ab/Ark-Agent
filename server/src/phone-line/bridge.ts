@@ -148,6 +148,7 @@ export function phoneRules(input: {
     "Never call yourself an AI, a bot or a chatbot. If the caller asks whether they are talking to a person, say you are the business's digital employee, and offer to put them through to a person.",
     "You dial nobody during a call: an outgoing call is made only after a person approves it in the app. Promise nothing your instructions do not allow.",
     "When the caller asks for a person, or you are not sure, or it is outside what you may answer: say you are putting them through and use hand_over.",
+    `Prices, opening hours, terms and policies: say only what your instructions state. Never add a condition, exception or offer of your own. If they do not state it, say you do not know and ${input.afterHours ? "offer a callback" : "put them through"}.`,
     "When a person should call them back, use take_callback.",
     resultsRule(
       input.afterHours
