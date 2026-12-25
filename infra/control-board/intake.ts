@@ -13,6 +13,7 @@
  */
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { HIDDEN } from "./assistant-words";
 import { appendAudit } from "./audit";
 import { CUSTOMER_ID, type Extension } from "./board";
 import type { Calendar } from "./business-hours";
@@ -20,6 +21,7 @@ import {
   addNote,
   findBySource,
   getCase,
+  type Held,
   openCase,
   reachOf,
   setReach,
@@ -259,6 +261,70 @@ export function receivedNotice(input: {
   };
 }
 
+const DIAGNOSTICS =
+  "Diagnostics the customer chose to send (scrubbed on their computer):";
+const NOT_RECEIVED =
+  "The 'we received your case' email to the customer could not be sent.";
+const NOT_ANNOUNCED = "The new-case email to BlackArk could not be sent.";
+
+/** What an intake note holds, without the lines the board puts above the customer's own words. */
+export type IntakeNote =
+  | {
+      kind: "message";
+      text: string;
+      appVersion: string | null;
+      /** False: the board could not match the sender to a customer. */
+      confirmed: boolean;
+    }
+  | {
+      kind: "diagnostics";
+      appVersion: string;
+      system: string;
+      logLines: number;
+    };
+
+/**
+ * Reads back a note that this file wrote (`intake:app`, `intake:mail`): the customer's words without
+ * their address, their install and the message's id. Null for the board's own remarks. What does not
+ * look as expected is given as a message, so that no word of a customer is ever lost.
+ */
+export function readIntakeNote(
+  author: string,
+  body: string,
+): IntakeNote | null {
+  if (body === NOT_RECEIVED || body === NOT_ANNOUNCED) return null;
+  if (body.startsWith(`${DIAGNOSTICS}\n`)) {
+    const [, appVersion, system, logs] = body.split("\n");
+    return {
+      kind: "diagnostics",
+      appVersion: (appVersion ?? "").replace("App version: ", ""),
+      system: (system ?? "").replace("System: ", ""),
+      logLines: Number(logs?.match(/\((\d+)\):$/)?.[1] ?? 0),
+    };
+  }
+  if (author === "intake:mail") {
+    const confirmed = !body.startsWith("UNCONFIRMED SENDER: ");
+    const mail = confirmed ? body : body.slice(body.indexOf("\n\n") + 2);
+    const end = mail.startsWith("From: ") ? mail.indexOf("\n\n") : -1;
+    return {
+      kind: "message",
+      text: end < 0 ? mail : mail.slice(end + 2),
+      appVersion: null,
+      confirmed,
+    };
+  }
+  const head =
+    /^(UNVERIFIED: [^\n]*\nContact email given: [^\n]*\n)?From install [^\n]{0,8} \(v([^\n]{1,32})\):\n/.exec(
+      body,
+    );
+  return {
+    kind: "message",
+    text: body.slice(head?.[0].length ?? 0),
+    appVersion: head?.[2] ?? null,
+    confirmed: !body.startsWith("UNVERIFIED: "),
+  };
+}
+
 /** `POST /intake/app`: a signed request forwarded by blackark.uk opens one in-app case. */
 /**
  * The email that tells BlackArk a case came in from the app (Amgad's test, 15 Dec 2026: a case opened
@@ -369,7 +435,7 @@ export function appIntake(
           made.number,
           "intake:app",
           [
-            "Diagnostics the customer chose to send (scrubbed on their computer):",
+            DIAGNOSTICS,
             `App version: ${d.appVersion}`,
             `System: ${d.os}`,
             `Recent warnings and errors (${d.logs.length}):`,
@@ -406,13 +472,7 @@ export function appIntake(
             caseNumber: made.number,
           });
         } catch {
-          await addNote(
-            db,
-            made.number,
-            "intake:app",
-            "The 'we received your case' email to the customer could not be sent.",
-            now(),
-          );
+          await addNote(db, made.number, "intake:app", NOT_RECEIVED, now());
         }
       }
       if (options.mailer && options.notify) {
@@ -428,13 +488,7 @@ export function appIntake(
           });
         } catch {
           // The case is open whatever happens to the email; the board lists it either way.
-          await addNote(
-            db,
-            made.number,
-            "intake:app",
-            "The new-case email to BlackArk could not be sent.",
-            now(),
-          );
+          await addNote(db, made.number, "intake:app", NOT_ANNOUNCED, now());
         }
       }
       return json(201, { case: made.number });
@@ -448,12 +502,17 @@ export type MailMessage = {
   /** The Message-ID header, without the angle brackets. */
   id: string;
   inReplyTo?: string;
-  from: string;
+  /** The sender's address, from the mail system's own field; null when that holds none. */
+  from: string | null;
+  /** The name shown with it, for staff to read. */
+  fromName?: string;
   /** The To and Cc addresses, lower-case. */
   to: string[];
   cc: string[];
   subject: string;
   text: string;
+  /** What the mail system found of the address it shows (mail.ts); absent: nothing clear. */
+  check?: "passed" | "failed";
 };
 
 /**
@@ -491,10 +550,24 @@ export function sentToSupport(
   );
 }
 
-/** The address in "Name <address>" or a bare address; null when it is not one. */
-export function senderAddress(from: string): string | null {
-  const address = (from.match(/<([^<>]+)>\s*$/)?.[1] ?? from).trim();
+/** An address, whole, or null when it is not a well-formed one. */
+export function mailAddress(text: unknown): string | null {
+  const address = typeof text === "string" ? text.trim() : "";
   return address.length <= 254 && EMAIL.test(address) ? address : null;
+}
+
+/** The sender as staff read it. The name is shortened and holds no brackets; the address is whole. */
+function shownSender(address: string | null, name = ""): string {
+  const words = [
+    ...name
+      .replace(HIDDEN, " ")
+      .replace(/[\s<>]+/g, " ")
+      .trim(),
+  ]
+    .slice(0, 100)
+    .join("");
+  if (!address) return `${words} (no usable address)`.trim();
+  return words && words !== address ? `${words} <${address}>` : address;
 }
 
 const CASE_TAG = /\[(?:Case|Υπόθεση) #(\d{1,9})\]/i;
@@ -532,12 +605,18 @@ export async function knownAddresses(
 /** What staff see first on a note or case whose sender the board could not match. */
 export const UNCONFIRMED_SENDER =
   "UNCONFIRMED SENDER: this address is not one the board knows for this customer. Check who it is before replying with any customer details.";
+/** The same, when the mail system's own check of the sender failed, whatever address it shows. */
+export const FAILED_SENDER =
+  "UNCONFIRMED SENDER: the mail system's check says that this message does not come from the address it shows. Check who it is before replying with any customer details.";
 const CUSTOMER_TAG = /\[customer:([A-Za-z0-9][A-Za-z0-9_-]{1,79})\]/;
 
 /**
  * Reads the mailbox once: a reply (In-Reply-To a message we know, or "[Case #N]" in the subject)
  * becomes a note on that case; anything else opens a case, channel email. The customer id comes
  * from "[customer:<id>]" in the subject when present, otherwise "unmatched" for a person to set.
+ * With each message is kept whether it comes from the case's own address (the one that opened it, or
+ * that the board knows for its customer) and clearly passed the mail system's check, or why not: the
+ * support assistant is given only those that did. Staff see every one.
  * Each message is taken once (its Message-ID), read or not, then marked read. A message not sent to
  * the support address is left alone, as it was, even if the mailbox handed it over.
  */
@@ -555,8 +634,9 @@ export async function pollMailbox(
       await mailbox.markSeen(message.id);
       continue;
     }
+    const from = mailAddress(message.from);
     const body =
-      `From: ${message.from}\nMessage-ID: ${message.id}\nSubject: ${message.subject}\n\n${message.text}`.slice(
+      `From: ${shownSender(from, message.fromName)}\nMessage-ID: ${message.id}\nSubject: ${message.subject}\n\n${message.text}`.slice(
         0,
         8000,
       );
@@ -566,7 +646,19 @@ export async function pollMailbox(
       : null;
     const existing =
       repliedTo ?? (tagged ? await getCase(db, Number(tagged[1])) : null);
-    const sender = senderAddress(message.from)?.toLowerCase() ?? null;
+    const failed = message.check === "failed";
+    const sender = failed ? null : (from?.toLowerCase() ?? null);
+    // For the assistant only a clear pass counts. Staff are warned of a clear failure only, so genuine
+    // mail from a domain that is not well set up looks as it did.
+    const held = (own: boolean): Held | null =>
+      failed
+        ? "check-failed"
+        : !own
+          ? "other-address"
+          : message.check === "passed"
+            ? null
+            : "check-unclear";
+    const warning = failed ? FAILED_SENDER : UNCONFIRMED_SENDER;
     if (existing) {
       // A reply to the board's own mail is threaded by Message-ID; a subject tag anybody can write.
       const reach = await reachOf(db, existing.number);
@@ -577,8 +669,9 @@ export async function pollMailbox(
         db,
         existing.number,
         "intake:mail",
-        confirmed ? body : `${UNCONFIRMED_SENDER}\n\n${body}`.slice(0, 8000),
+        confirmed ? body : `${warning}\n\n${body}`.slice(0, 8000),
         now,
+        { held: held(confirmed) },
       );
       await appendAudit(
         db,
@@ -613,12 +706,13 @@ export async function pollMailbox(
           plan: "trial",
           subject: message.subject.slice(0, 200) || "(no subject)",
           note:
-            named !== null && !trusted
-              ? `${UNCONFIRMED_SENDER} It names customer ${named}.\n\n${body}`.slice(
+            (named !== null && !trusted) || failed
+              ? `${warning}${named === null ? "" : ` It names customer ${named}.`}\n\n${body}`.slice(
                   0,
                   8000,
                 )
               : body,
+          mail: { held: held(sender !== null) },
           sourceRef: ref,
         },
         "intake:mail",
@@ -632,12 +726,11 @@ export async function pollMailbox(
           action: "case.create",
           target: `case:${made.number}`,
           outcome: "ok",
-          detail: `customer ${customerId}`,
+          detail: `customer ${customerId}${failed ? ", sender not confirmed" : ""}`,
         },
         now,
       );
-      const address = senderAddress(message.from);
-      if (address) await setReach(db, made.number, { email: address });
+      if (from) await setReach(db, made.number, { email: from });
       touched.push(made.number);
     }
     await mailbox.markSeen(message.id);

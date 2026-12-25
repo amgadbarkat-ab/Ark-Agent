@@ -130,6 +130,8 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Δεν ήταν δυνατή η αλλαγή για τις εξερχόμενες κλήσεις.",
   "Not answered": "Δεν απάντησε",
   "Outgoing call": "Εξερχόμενη κλήση",
+  "This looks like a medical result, so it is not said on the call and the employee only asks them to phone you.":
+    "Αυτό μοιάζει με ιατρικό αποτέλεσμα, γι' αυτό δεν λέγεται στην κλήση και ο υπάλληλος ζητά μόνο να σας τηλεφωνήσουν.",
   // Refusals an employee passes on as they are (#53)
   'Outgoing calls are not allowed here. An administrator allows them with "Allow outgoing calls" under Settings, then Connect your Data, then Phone line.':
     "Οι εξερχόμενες κλήσεις δεν επιτρέπονται εδώ. Τις επιτρέπει ένας διαχειριστής με το «Να επιτρέπονται εξερχόμενες κλήσεις» στις Ρυθμίσεις, μετά Σύνδεση δεδομένων, μετά Τηλεφωνική γραμμή.",

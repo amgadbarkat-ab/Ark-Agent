@@ -16,7 +16,7 @@
   "dependencies": {
     "@ag-ui/core": "0.0.59",
     "@base-ui/react": "^1.6.0",
-    "@better-auth/sso": "^1.7.14",
+    "@better-auth/sso": "^1.7.30",
     "@capacitor/app": "^8.1.2",
     "@capacitor/browser": "^8.0.5",
     "@capacitor/core": "^8.5.3",
@@ -29,7 +29,7 @@
     "@tanstack/react-hotkeys": "^0.10.0",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-router": "^1.170.27",
-    "better-auth": "^1.7.14",
+    "better-auth": "^1.7.30",
     "boring-avatars": "^2.0.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

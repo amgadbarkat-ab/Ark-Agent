@@ -13,7 +13,7 @@ import { type Repeating, repeatAfterEach } from "../work/loop";
  * Two servers on one database may both do this: each statement skips what the other holds, and a file
  * that is already gone is simply not there to delete.
  */
-const OLDER_THAN_HOURS = 24;
+export const CLEARED_AFTER_HOURS = 24;
 /** Four times an hour, because a desktop app may not be open for a whole one. */
 const EVERY_MS = 15 * 60 * 1_000;
 
@@ -32,7 +32,7 @@ export function startStagedCleanup(options: {
     async () => {
       try {
         const deleted = await options.cull({
-          olderThanHours: OLDER_THAN_HOURS,
+          olderThanHours: CLEARED_AFTER_HOURS,
           keepIfInDoubt: true,
         });
         if (deleted > 0) {

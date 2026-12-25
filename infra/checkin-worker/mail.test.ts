@@ -528,6 +528,43 @@ test("an address Microsoft refuses is counted apart from settings that are wrong
   expect(t.log.join()).not.toContain("maria");
 });
 
+test("a wrong trial code is answered the same whether or not a trial was used", async () => {
+  const t = setUp();
+  await t.start();
+  expect((await confirm(t, codeIn(t.sends()[0]))).status).toBe(200);
+  const tries = async (email: string, install: string) => {
+    expect((await t.start(email, install)).status).toBe(202);
+    const answers = [];
+    for (let turn = 0; turn < 6; turn++)
+      answers.push(
+        await t.post("/checkin/trial/", {
+          action: "confirm",
+          email,
+          installId: install,
+          code: "000000",
+        }),
+      );
+    return answers;
+  };
+  const fresh = await tries(
+    "new@new.example",
+    "9a0b1c2d-0000-4000-8000-0000000000e1",
+  );
+  expect(fresh.map((one) => one.body.code)).toEqual([
+    ...Array(5).fill("wrong"),
+    "expired",
+  ]);
+  t.clock.now += 61;
+  // The same address, somebody else of that company, and an address that asks on the same computer.
+  expect(
+    await tries("maria@shop.example", "9a0b1c2d-0000-4000-8000-0000000000e2"),
+  ).toEqual(fresh);
+  expect(
+    await tries("nikos@shop.example", "9a0b1c2d-0000-4000-8000-0000000000e3"),
+  ).toEqual(fresh);
+  expect(await tries("x@elsewhere.example", INSTALL)).toEqual(fresh);
+});
+
 describe("no clear answer", () => {
   const unclear: Array<[string, () => Response | Error]> = [
     ["the connection is lost", () => new TypeError("connection reset")],

@@ -146,6 +146,22 @@ test("reset: the old passkey and sessions stop working, a new link sets the acco
   expect(done.text).toContain("Setup is done");
 });
 
+test("reset: the keys that person made end, and do not come back with the account", async () => {
+  const t = await testBoard();
+  current = t;
+  await t.addAccount("boss", "owner");
+  const browser = t.browser();
+  await browser.signIn("boss", t.code("boss"));
+  const csrf = Browser.csrfFrom((await browser.get("/")).text);
+  for (const kind of ["numbers", "cases"])
+    await browser.post("/keys", { csrf, action: "make", kind, name: "helper" });
+  await execute(t, cli(["reset", "boss"]).sql);
+  for (const table of ["read_keys", "case_keys"])
+    expect(await t.sql.all(`SELECT ended_at FROM ${table}`)).toEqual([
+      { ended_at: expect.any(Number) },
+    ]);
+});
+
 test("unlock: clears that account's failures only", async () => {
   const t = await testBoard();
   current = t;

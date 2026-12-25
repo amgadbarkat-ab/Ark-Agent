@@ -29,19 +29,21 @@ import {
 } from "./business-hours";
 import { type Html, html } from "./html";
 import { type Lang, t, when } from "./i18n";
+import { assistantMayAnswer } from "./keys";
 import { hasActive247, latest247, type SupportOrder } from "./orders";
 import * as pages from "./pages";
 import {
   MAX_REPLY,
   type Reply,
   type ReplyMailer,
+  readReply,
   repliesOf,
   replyRoute,
   replyToCase,
 } from "./replies";
 import { can } from "./roles";
 import type { CheckinExport } from "./sources";
-import type { Sql } from "./sql";
+import { type Sql, untilTable } from "./sql";
 import { customerRows, type TimelineEvent } from "./summary";
 
 export const CHANNELS = ["in-app", "email"] as const;
@@ -100,6 +102,14 @@ export type Note = {
   body: string;
 };
 
+/** Why a mail on a case is not given to the support assistant (intake.ts). */
+export type Held = "other-address" | "check-failed" | "check-unclear";
+export type Mail = { held: Held | null };
+
+/** The cases (`c`) the support assistant may see. A new kind of case is none until it is named here. */
+export const SUPPORT_CASE =
+  "(c.source_ref IS NULL OR c.source_ref LIKE 'app:%' OR c.source_ref LIKE 'mail:%')";
+
 export type NewCase = {
   customerId: string;
   channel: Channel;
@@ -110,6 +120,8 @@ export type NewCase = {
   owner?: string | null;
   githubIssue?: number | null;
   note?: string;
+  /** The note is mail. */
+  mail?: Mail;
   /** Where an automatic case came from (`app:<nonce>`, `mail:<message id>`), so it is opened once. */
   sourceRef?: string;
 };
@@ -160,7 +172,8 @@ export async function openCase(
     input.sourceRef ?? null,
   );
   const made = result.lastRowId;
-  if (input.note?.trim()) await addNote(sql, made, by, input.note, now);
+  if (input.note?.trim())
+    await addNote(sql, made, by, input.note, now, input.mail);
   return (await getCase(sql, made)) as Case;
 }
 
@@ -203,8 +216,15 @@ export async function addNote(
   author: string,
   body: string,
   now: number,
+  mail?: Mail,
 ) {
   const at = new Date(now).toISOString();
+  const kept =
+    mail &&
+    (await untilTable(
+      sql.all("SELECT 1 FROM case_mail_checks LIMIT 1").then(() => true),
+      false,
+    ));
   await sql.batch([
     [
       "INSERT INTO case_notes (case_number, at, author, body) VALUES (?, ?, ?, ?)",
@@ -213,8 +233,107 @@ export async function addNote(
       author,
       body.slice(0, 8000),
     ],
+    ...(kept
+      ? [
+          [
+            "INSERT INTO case_mail_checks (note_id, held) SELECT MAX(id), ? FROM case_notes WHERE case_number = ?",
+            mail.held,
+            number,
+          ] as [string, string | null, number],
+        ]
+      : []),
     ["UPDATE cases SET updated_at = ? WHERE number = ?", at, number],
   ]);
+}
+
+/** The customer asked for a person (assistant-cases.ts): the case waits for BlackArk again. */
+export async function needsPerson(
+  sql: Sql,
+  number: number,
+  now: number,
+): Promise<void> {
+  const at = new Date(now).toISOString();
+  await sql.batch([
+    [
+      "INSERT OR IGNORE INTO case_needs_person (case_number, at) VALUES (?, ?)",
+      number,
+      at,
+    ],
+    [
+      "UPDATE cases SET status = 'open', updated_at = ? WHERE number = ? AND status IN ('waiting', 'solved')",
+      at,
+      number,
+    ],
+  ]);
+}
+
+/** The open cases whose customer asked for a person and has had no answer from one since. */
+async function needingPerson(sql: Sql): Promise<Set<number>> {
+  const rows = await untilTable(
+    sql.all<{ number: number }>(
+      `SELECT c.number FROM case_needs_person p JOIN cases c ON c.number = p.case_number
+        WHERE c.status IN ('new', 'open', 'waiting') AND NOT EXISTS (SELECT 1 FROM case_replies r
+          WHERE r.case_number = c.number AND r.author NOT LIKE '${ASSISTANT_AUTHOR}%' AND r.at >= p.at)`,
+    ),
+    [],
+  );
+  return new Set(rows.map((row) => row.number));
+}
+
+type HeldNote = {
+  id: number;
+  case_number: number;
+  held: Held | null;
+  waits: number;
+};
+
+/**
+ * The mail that the assistant is not given, on one case or on every open one, and whether it still waits
+ * for a person: nobody at BlackArk has written a reply or a note after it. Nothing while the assistant is
+ * switched off: every case waits for a person then.
+ */
+async function heldMail(sql: Sql, number?: number): Promise<HeldNote[]> {
+  if (!(await assistantMayAnswer(sql))) return [];
+  return untilTable(
+    sql.all<HeldNote>(
+      `SELECT n.id, n.case_number, m.held, c.status IN ('new', 'open', 'waiting') AND NOT EXISTS (
+              SELECT 1 FROM case_notes later WHERE later.case_number = n.case_number AND later.id > n.id
+                 AND later.author NOT LIKE 'intake:%' AND later.author NOT LIKE '${ASSISTANT_AUTHOR}%') AS waits
+         FROM cases c JOIN case_notes n ON n.case_number = c.number LEFT JOIN case_mail_checks m ON m.note_id = n.id
+        WHERE n.author = 'intake:mail' AND (m.note_id IS NULL OR m.held IS NOT NULL) AND ${SUPPORT_CASE}
+          AND ${number === undefined ? "c.status IN ('new', 'open', 'waiting')" : "c.number = ?"}`,
+      ...(number === undefined ? [] : [number]),
+    ),
+    [],
+  );
+}
+
+const HELD_WORDS: Record<Held | "before", string> = {
+  "other-address": "from another address",
+  "check-failed": "failed the sender check",
+  "check-unclear": "not clearly from this address",
+  before: "arrived before the sender check",
+};
+
+const heldTag = (l: Lang, note: HeldNote) =>
+  html` <span class="tag warn">${t(l, "Not given to the assistant")}: ${t(l, HELD_WORDS[note.held ?? "before"])}</span>`;
+
+const mailTag = (l: Lang) =>
+  html` <span class="tag warn">${t(l, "Mail waits for a person")}</span>`;
+
+const personTag = (l: Lang) =>
+  html` <span class="tag bad">${t(l, "The customer asks for a person")}</span>`;
+
+/**
+ * How the support assistant's notes and replies are signed (assistant-cases.ts), with its key's name
+ * after it. Nobody on the staff can sign so: a user name holds no colon.
+ */
+export const ASSISTANT_AUTHOR = "assistant:";
+
+function authorName(l: Lang, author: string): Html {
+  return author.startsWith(ASSISTANT_AUTHOR)
+    ? html`<strong>${t(l, "BlackArk's AI assistant")}</strong> (${author.slice(ASSISTANT_AUTHOR.length)})`
+    : html`<strong>${author}</strong>`;
 }
 
 /** How a case's customer can be answered: the install it came from (the app) and an email address. */
@@ -363,6 +482,8 @@ function listPage(
   repo: string,
   canWrite: boolean,
   priority247: Set<string> = new Set(),
+  wantPerson: Set<number> = new Set(),
+  mailWaits: Set<number> = new Set(),
 ) {
   const l = frame.lang;
   return pages.layout(
@@ -380,7 +501,7 @@ function listPage(
         ? html`<tr><td colspan="10">${t(l, "No cases.")}</td></tr>`
         : rows.map(
             (row) =>
-              html`<tr><td><a href="/cases/${row.number}">#${row.number}</a></td><td><a href="/customers/${encodeURIComponent(row.customer_id)}">${row.customer_id}</a>${priority247.has(row.customer_id) ? html` <span class="tag bad">24/7</span>` : ""}</td><td>${row.subject}</td><td>${t(l, CHANNEL_NAMES[row.channel])}</td><td>${row.language}</td><td>${t(l, row.priority)}</td><td>${t(l, row.status)}</td><td>${row.owner ?? "–"}</td><td>${dueCell(l, row, now)}</td><td>${githubLink(repo, row.github_issue)}</td></tr>`,
+              html`<tr><td><a href="/cases/${row.number}">#${row.number}</a></td><td><a href="/customers/${encodeURIComponent(row.customer_id)}">${row.customer_id}</a>${priority247.has(row.customer_id) ? html` <span class="tag bad">24/7</span>` : ""}</td><td>${row.subject}${wantPerson.has(row.number) ? personTag(l) : ""}${mailWaits.has(row.number) ? mailTag(l) : ""}</td><td>${t(l, CHANNEL_NAMES[row.channel])}</td><td>${row.language}</td><td>${t(l, row.priority)}</td><td>${t(l, row.status)}</td><td>${row.owner ?? "–"}</td><td>${dueCell(l, row, now)}</td><td>${githubLink(repo, row.github_issue)}</td></tr>`,
           )
     }</tbody></table></div>`,
   );
@@ -426,10 +547,17 @@ function casePage(
     route: Route;
     support247?: SupportOrder | null;
     chat?: { part: Html; last: number } | null;
+    wantsPerson?: boolean;
+    held?: HeldNote[];
   },
   error?: string,
 ) {
   const l = frame.lang;
+  const held = answers.held ?? [];
+  const heldNote = (id: number) => {
+    const note = held.find((one) => one.id === id);
+    return note ? heldTag(l, note) : "";
+  };
   const csrf = frame.csrf ?? "";
   return pages.layout(
     frame,
@@ -442,7 +570,7 @@ function casePage(
 <dt>${t(l, "Plan")}</dt><dd>${t(l, shownPlan(row))}</dd>
 ${support247Fact(l, answers.support247 ?? null)}
 <dt>${t(l, "Priority")}</dt><dd>${t(l, row.priority)}</dd>
-<dt>${t(l, "Status")}</dt><dd>${t(l, row.status)}</dd>
+<dt>${t(l, "Status")}</dt><dd>${t(l, row.status)}${answers.wantsPerson ? personTag(l) : ""}${held.some((note) => note.waits) ? mailTag(l) : ""}</dd>
 <dt>${t(l, "Assigned to")}</dt><dd>${row.owner ?? t(l, "Nobody yet")}</dd>
 <dt>${t(l, "Due by")}</dt><dd>${dueCell(l, row, now)}</dd>
 <dt>${t(l, "GitHub issue")}</dt><dd>${githubLink(repo, row.github_issue)}</dd>
@@ -470,7 +598,7 @@ ${repliesSection(l, csrf, row, answers, canWrite)}
         ? html`<li>${t(l, "No notes yet.")}</li>`
         : caseNotes.map(
             (note) =>
-              html`<li><time datetime="${note.at}">${when(l, note.at)}</time> <strong>${note.author}</strong><br>${note.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}</li>`,
+              html`<li><time datetime="${note.at}">${when(l, note.at)}</time> ${authorName(l, note.author)}${heldNote(note.id)}<br>${note.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}</li>`,
           )
     }</ol>
 ${
@@ -533,7 +661,7 @@ function repliesSection(
       ? html`<li>${t(l, "No replies yet.")}</li>`
       : replies.map(
           (reply) =>
-            html`<li><time datetime="${reply.at}">${when(l, reply.at)}</time> <strong>${reply.author}</strong> · ${t(l, DELIVERY[reply.email])}${reply.emailed_to ? html` (${reply.emailed_to})` : ""}${reply.email === "none" || !route.app ? "" : html` · ${t(l, "and in the app")}`}<br>${reply.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}${reply.english ? html`<br><span class="muted">${t(l, "English copy")}:</span><br>${reply.english.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}` : ""}</li>`,
+            html`<li><time datetime="${reply.at}">${when(l, reply.at)}</time> ${authorName(l, reply.author)} · ${t(l, DELIVERY[reply.email])}${reply.emailed_to ? html` (${reply.emailed_to})` : ""}${reply.email === "none" || !route.app ? "" : html` · ${t(l, "and in the app")}`}<br>${reply.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}${reply.english ? html`<br><span class="muted">${t(l, "English copy")}:</span><br>${reply.english.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}` : ""}</li>`,
         )
   }</ol>
 ${
@@ -609,6 +737,8 @@ export function casesExtension(
     replies: await repliesOf(sql, row.number),
     route: await replyRoute(sql, row, mailer),
     support247: await latest247(sql, row.customer_id),
+    wantsPerson: (await needingPerson(sql)).has(row.number),
+    held: await heldMail(sql, row.number),
   });
   const calendar = options.calendar ?? {};
   return {
@@ -654,6 +784,12 @@ export function casesExtension(
                   "SELECT DISTINCT customer_id FROM support_orders WHERE status = 'active'",
                 )
               ).map((one) => one.customer_id),
+            ),
+            await needingPerson(sql),
+            new Set(
+              (await heldMail(sql))
+                .filter((note) => note.waits)
+                .map((note) => note.case_number),
             ),
           ),
         );
@@ -789,14 +925,12 @@ export function casesExtension(
         (Number.isSafeInteger(after) &&
           (await options.chat.answered(row.number, after, context.now)));
       if (action === "reply") {
-        const body = (form.get("body") ?? "").trim();
-        const english = (form.get("english") ?? "").trim();
-        if (
-          !body ||
-          body.length > MAX_REPLY ||
-          english.length > MAX_REPLY ||
-          (row.language === "el" && !english)
-        )
+        const words = readReply(
+          row.language,
+          form.get("body") ?? "",
+          form.get("english") ?? "",
+        );
+        if (!words)
           return again(
             t(
               lang,
@@ -811,7 +945,7 @@ export function casesExtension(
           mailer,
           row,
           session.account.username,
-          { body, english: english || null },
+          words,
           context.now,
         );
         if (!outcome) {

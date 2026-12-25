@@ -251,7 +251,8 @@ describe("replies to the customer, from the board", () => {
       standInMailbox([
         {
           id: "m1@x",
-          from: "A Customer <customer@example.com>",
+          from: "customer@example.com",
+          fromName: "A Customer",
           to: ["support@blackark.uk"],
           cc: [],
           subject: "Invoice question",

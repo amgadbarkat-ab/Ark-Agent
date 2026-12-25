@@ -69,6 +69,42 @@ export const SCHEMA: string[] = [
     used_hour INTEGER NOT NULL,
     used INTEGER NOT NULL
   )`,
+  // Keys for support cases (keys.ts, assistant-cases.ts): a table of their own, so neither kind is ever
+  // found where the other is looked for. The SHA-256 only, and this hour's readings and writings.
+  `CREATE TABLE IF NOT EXISTS case_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    last_used_at INTEGER,
+    read_hour INTEGER NOT NULL DEFAULT 0,
+    reads INTEGER NOT NULL DEFAULT 0,
+    write_hour INTEGER NOT NULL DEFAULT 0,
+    writes INTEGER NOT NULL DEFAULT 0
+  )`,
+  // Cases whose customer asked the support assistant for a person: from then on a person answers.
+  `CREATE TABLE IF NOT EXISTS case_needs_person (
+    case_number INTEGER PRIMARY KEY REFERENCES cases (number),
+    at TEXT NOT NULL
+  )`,
+  // What opens one support case to the assistant for an hour (assistant-cases.ts): the SHA-256 only. One
+  // for each case, so a new one ends the one before; and it ends when the case is closed.
+  `CREATE TABLE IF NOT EXISTS case_access (
+    case_number INTEGER PRIMARY KEY REFERENCES cases (number),
+    token_hash TEXT NOT NULL UNIQUE,
+    key_id INTEGER NOT NULL REFERENCES case_keys (id),
+    expires_at INTEGER NOT NULL
+  )`,
+  // The board's own settings, each as an owner last set it. A setting with no row is off.
+  `CREATE TABLE IF NOT EXISTS board_settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    changed_by TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS setup_links (
     token_hash TEXT PRIMARY KEY,
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -133,6 +169,8 @@ export const SCHEMA: string[] = [
     source_ref TEXT UNIQUE
   )`,
   "CREATE INDEX IF NOT EXISTS cases_customer ON cases (customer_id, number)",
+  `CREATE TRIGGER IF NOT EXISTS case_access_closed AFTER UPDATE OF status ON cases WHEN NEW.status = 'closed'
+    BEGIN DELETE FROM case_access WHERE case_number = NEW.number; END`,
   `CREATE TABLE IF NOT EXISTS case_notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_number INTEGER NOT NULL REFERENCES cases (number),
@@ -140,6 +178,7 @@ export const SCHEMA: string[] = [
     author TEXT NOT NULL,
     body TEXT NOT NULL
   )`,
+  "CREATE INDEX IF NOT EXISTS case_notes_case ON case_notes (case_number, id)",
   `CREATE TRIGGER IF NOT EXISTS case_notes_no_update BEFORE UPDATE ON case_notes
     BEGIN SELECT RAISE(ABORT, 'Notes are kept as written.'); END`,
   `CREATE TRIGGER IF NOT EXISTS case_notes_no_delete BEFORE DELETE ON case_notes
@@ -152,6 +191,12 @@ export const SCHEMA: string[] = [
   `CREATE TABLE IF NOT EXISTS intake_nonces (
     nonce TEXT PRIMARY KEY,
     at INTEGER NOT NULL
+  )`,
+  // Of each mail on a case (intake.ts), as it was when it arrived: whether the support assistant may have
+  // it (`held` is null), or why it waits for a person. Mail with no row arrived before this was kept.
+  `CREATE TABLE IF NOT EXISTS case_mail_checks (
+    note_id INTEGER PRIMARY KEY REFERENCES case_notes (id),
+    held TEXT CHECK (held IN ('other-address', 'check-failed', 'check-unclear'))
   )`,
   // How a case's customer can be answered (replies.ts): the install it came from, for the app, and
   // an email address, for mail. New tables, so a running board needs no table rebuilt.
@@ -181,6 +226,20 @@ export const SCHEMA: string[] = [
     at INTEGER NOT NULL,
     PRIMARY KEY (case_number, digest)
   )`,
+  // What the support assistant wrote (assistant-cases.ts), by the id it gave each reply and note: the
+  // primary key makes each id one, for ever. No words: their digest, and the answer it was given.
+  `CREATE TABLE IF NOT EXISTS assistant_writes (
+    id TEXT PRIMARY KEY,
+    key_id INTEGER NOT NULL REFERENCES case_keys (id),
+    case_number INTEGER NOT NULL REFERENCES cases (number),
+    kind TEXT NOT NULL CHECK (kind IN ('reply', 'note')),
+    digest TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    status INTEGER,
+    answer TEXT
+  )`,
+  "CREATE INDEX IF NOT EXISTS assistant_writes_case ON assistant_writes (case_number, kind, at)",
+  "CREATE INDEX IF NOT EXISTS assistant_writes_at ON assistant_writes (kind, at)",
   // 24/7 Priority Support orders (orders.ts), one per Stripe subscription, each with its board case.
   `CREATE TABLE IF NOT EXISTS support_orders (
     subscription_id TEXT PRIMARY KEY,

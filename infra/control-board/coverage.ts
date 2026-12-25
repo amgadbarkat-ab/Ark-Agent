@@ -395,3 +395,37 @@ export const SIGNER_ENDPOINTS: Record<string, Covered> = {
     note: "Whether the signer can sign, and its public key; the Services page shows the record it answers with.",
   },
 };
+
+/**
+ * This board's own addresses for other machines, and where what they do is seen and managed.
+ * `assistant-routes.test.ts` reads them from the board's source and fails on one with no entry.
+ */
+export const BOARD_ENDPOINTS: Record<string, Covered> = {
+  "/intake/app": { page: "cases", manage: ["cases.write"] },
+  "/intake/replies": {
+    internal: "Gives an install BlackArk's replies to its own cases.",
+  },
+  "/intake/order": {
+    page: "customer",
+    manage: ["stripe.cancel", "stripe.resume"],
+    note: "Orders as blackark.uk tells of them: on the customer's page, each with its case.",
+  },
+  "/intake/team": { page: "customer", manage: ["blackark.team.unbind"] },
+  "/intake/chat": { page: "livechat", manage: ["cases.write"] },
+  "/intake/training": { page: "training", manage: ["training.write"] },
+  "/operator/chats": {
+    page: "livechat",
+    manage: ["cases.write"],
+    note: "The support bot reads and answers a live chat it was told of; staff take the chat over on the page.",
+  },
+  "/operator/status": {
+    page: "keys",
+    manage: [],
+    note: "The board's numbers for a read-only key: an owner makes and ends the key on the page.",
+  },
+  "/operator/cases": {
+    page: "keys",
+    manage: ["cases.write"],
+    note: "Customer Support's assistant reads and answers support cases, one at a time (v0.1.82). An owner makes and ends the key and switches it on and off on the Keys page, an administrator only off; what it wrote is marked as the assistant's on the case, and so is a customer who asks for a person.",
+  },
+};
