@@ -31,6 +31,7 @@ import {
 import {
   type MailMessage,
   type MailSource,
+  mailAddress,
   SUPPORT_ADDRESS,
   sentToSupport,
 } from "./intake";
@@ -89,6 +90,131 @@ function recipients(message: ListedMessage): { to: string[]; cc: string[] } {
   };
 }
 
+const MAX_RESULT = 4000;
+const named = (header: Header, name: string) =>
+  header.name?.toLowerCase() === name;
+const RESULTS = "authentication-results";
+
+/** The words that a result gives a method, such as "fail" for "spf=fail". */
+const wordsOf = (text: string, method: string) =>
+  [...text.matchAll(new RegExp(`(?:^|[\\s;])${method}=([a-z]+)`, "g"))].map(
+    (found) => found[1] as string,
+  );
+
+/**
+ * Whether the mail system found that a message does not come from the address it shows: the overall
+ * result (compauth) says so in any Authentication-Results header; or, where one gives none, DMARC does,
+ * or SPF without a good signature.
+ */
+function failed(headers: Header[]): boolean {
+  return headers
+    .filter((header) => named(header, RESULTS))
+    .some((header) => {
+      const text = (header.value ?? "").slice(0, MAX_RESULT).toLowerCase();
+      const overall = wordsOf(text, "compauth");
+      const dmarc = wordsOf(text, "dmarc");
+      if (overall.includes("fail")) return true;
+      if (overall.some((one) => one.endsWith("pass"))) return false;
+      if (dmarc.includes("fail")) return true;
+      return (
+        !dmarc.includes("pass") &&
+        !wordsOf(text, "dkim").includes("pass") &&
+        wordsOf(text, "spf").some((one) => one === "fail" || one === "softfail")
+      );
+    });
+}
+
+/** Without the remarks in brackets, on one line. */
+const withoutRemarks = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\([^()]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** A move between Exchange Online's own servers, and the server that takes a message from outside. */
+const MOVED =
+  /^from [a-z0-9.-]+\.outlook\.com by [a-z0-9.-]+\.(?:outlook|office365)\.com with /;
+const TAKEN_IN =
+  /^from \S+ by [a-z0-9-]+\.mail\.protection\.outlook\.com with /;
+
+/**
+ * The result that Exchange Online itself wrote when it took the message in, or null. It names no
+ * server, so it is known by its place: the first of all, above the line of the server that took the
+ * message in, with only moves between Exchange's own servers before it. All that came with the message
+ * is below that line. One that is too long to be read whole is none.
+ */
+function ownResult(headers: Header[]): string | null {
+  const at = headers.findIndex((header) => named(header, RESULTS));
+  const value = headers[at]?.value ?? "";
+  if (at < 0 || value.length > MAX_RESULT) return null;
+  const way = (from: number, to?: number) =>
+    headers
+      .slice(from, to)
+      .filter((header) => named(header, "received"))
+      .map((header) =>
+        withoutRemarks((header.value ?? "").slice(0, MAX_RESULT)),
+      );
+  const above = way(0, at);
+  const ours =
+    above.every((line) => MOVED.test(line) && !TAKEN_IN.test(line)) &&
+    TAKEN_IN.test(way(at)[0] ?? "");
+  return ours ? withoutRemarks(value) : null;
+}
+
+/**
+ * Microsoft's reasons for an overall pass that rest on the address's own site: SPF or a signature of
+ * that site (100, 101, 102), the same with no DMARC record (109), or an organisation at Microsoft whose
+ * site it is (115). Not: names of servers (103, 104, 116), a change on the way (108), errors (111, 112),
+ * another's word (130) or how earlier mail went (701 to 704).
+ * learn.microsoft.com/defender-office-365/message-headers-eop-mdo
+ */
+const OWN_REASONS = ["100", "101", "102", "109", "115"];
+
+/**
+ * Whether Exchange clearly found that a message comes from the address it shows: its own result, of the
+ * form it writes and nothing else, says that the overall check passed, for this address's site, by DMARC
+ * or for one of the reasons above. Where anything is missing, unknown or there twice, it is no pass.
+ */
+function clearlyPassed(headers: Header[], address: string | null): boolean {
+  const parts = ownResult(headers)
+    ?.split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) =>
+      /^(spf|dkim|dmarc|compauth)=([a-z]+)((?: [a-z.]+=[^\s;"()=]*)*)$/.exec(
+        part,
+      ),
+    );
+  if (!address || !parts?.length || parts.includes(null)) return false;
+  const of = (method: string) => parts.filter((part) => part?.[1] === method);
+  const [overall, dmarc] = [of("compauth"), of("dmarc")];
+  if (overall.length !== 1 || dmarc.length !== 1) return false;
+  const given = (part: (typeof parts)[number] | undefined, name: string) =>
+    (part?.[3] ?? "")
+      .split(" ")
+      .filter((one) => one.startsWith(`${name}=`))
+      .map((one) => one.slice(name.length + 1))
+      .join();
+  return (
+    overall[0]?.[2] === "pass" &&
+    given(dmarc[0], "header.from") ===
+      address.slice(address.lastIndexOf("@") + 1).toLowerCase() &&
+    (dmarc[0]?.[2] === "pass" ||
+      (dmarc[0]?.[2] !== "fail" &&
+        OWN_REASONS.includes(given(overall[0], "reason"))))
+  );
+}
+
+/** "failed" for staff to be warned of, "passed" for a clear pass, and nothing for all between. */
+function senderCheck(
+  headers: Header[],
+  address: string | null,
+): "passed" | "failed" | undefined {
+  if (failed(headers)) return "failed";
+  return clearlyPassed(headers, address) ? "passed" : undefined;
+}
+
 function bare(id: string | undefined): string | undefined {
   const text = id?.trim().replace(/^<|>$/g, "");
   return text ? text.slice(0, 300) : undefined;
@@ -100,13 +226,15 @@ function addresses(list: Address[] | undefined): string[] {
     .filter(Boolean);
 }
 
-function sender(from: Address | undefined): string {
-  const address = from?.emailAddress?.address?.trim() ?? "";
-  const name = from?.emailAddress?.name?.trim() ?? "";
-  return (name && name !== address ? `${name} <${address}>` : address).slice(
-    0,
-    300,
-  );
+/** The sender's address and name, each from its own field. */
+function sender(
+  from: Address | undefined,
+): Pick<MailMessage, "from" | "fromName"> {
+  const name = from?.emailAddress?.name?.trim();
+  return {
+    from: mailAddress(from?.emailAddress?.address),
+    ...(name ? { fromName: name } : {}),
+  };
 }
 
 /** Reads General@ through Graph. `fetcher` is a stand-in in the tests. */
@@ -214,14 +342,20 @@ export function graphMailbox(
             (header) => header.name?.toLowerCase() === "in-reply-to",
           )?.value,
         );
+        const shown = sender(full.from);
+        const check = senderCheck(
+          full.internetMessageHeaders ?? [],
+          shown.from,
+        );
         out.push({
           id,
           ...(inReplyTo ? { inReplyTo } : {}),
-          from: sender(full.from),
+          ...shown,
           to,
           cc,
           subject: (full.subject ?? "").slice(0, 300),
           text: (full.body?.content ?? "").slice(0, 20_000),
+          ...(check ? { check } : {}),
         });
       }
       return out;

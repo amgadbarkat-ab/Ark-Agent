@@ -108,6 +108,9 @@ export function runCli(
         `UPDATE accounts SET status = 'pending', totp_secret = NULL, totp_last_step = -1 WHERE username = ${lit(name)} AND status != 'disabled';`,
         `DELETE FROM passkeys WHERE account_id = ${id};`,
         `DELETE FROM sessions WHERE account_id = ${id};`,
+        // As a reset on the board does: the keys this person made end, and do not come back.
+        `UPDATE read_keys SET ended_at = ${lit(now)} WHERE created_by = ${lit(name)} AND ended_at IS NULL;`,
+        `UPDATE case_keys SET ended_at = ${lit(now)} WHERE created_by = ${lit(name)} AND ended_at IS NULL;`,
         ...link.sql,
         "",
       ].join("\n"),

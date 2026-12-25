@@ -76,7 +76,8 @@ function nav(frame: Frame): Html {
     ["/issues", "Issues and fixes", true],
     ["/audit", "Audit log", can(account.role, "audit.read")],
     ["/accounts", "Accounts", can(account.role, "accounts.manage")],
-    ["/keys", "Read-only keys", account.role === "owner"],
+    // An administrator finds the support assistant's switch-off there, and no key.
+    ["/keys", "Keys", account.role === "owner" || account.role === "admin"],
   ];
   return html`<nav>${links
     .filter(([, , shown]) => shown)

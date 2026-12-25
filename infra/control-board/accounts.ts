@@ -17,7 +17,7 @@
  *   the TOTP key (and, with passkeys, registers a passkey).
  */
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import type { Sql } from "./sql";
+import { type Sql, untilTable } from "./sql";
 import { ROLES, type Role } from "./store";
 import { newTotpSecret, verifyTotp } from "./totp";
 import type { StoredPasskey } from "./webauthn";
@@ -150,17 +150,23 @@ export async function resetAccount(
     ],
     ["DELETE FROM passkeys WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
-    endKeysOf(account, now),
+    ...(await endKeysOf(sql, account, now)),
   ]);
   return newSetupLink(sql, account.id, now);
 }
 
-/** The read-only keys this person made (keys.ts) end with their account. */
-const endKeysOf = (account: Account, now: number): [string, number, string] => [
-  "UPDATE read_keys SET ended_at = ? WHERE created_by = ? AND ended_at IS NULL",
-  now,
-  account.username,
-];
+/** The keys this person made (keys.ts), of both kinds, end with their account. */
+async function endKeysOf(sql: Sql, account: Account, now: number) {
+  const cases = await untilTable(
+    sql.all("SELECT 1 FROM case_keys LIMIT 1").then(() => ["case_keys"]),
+    [],
+  );
+  return ["read_keys", ...cases].map((table): [string, number, string] => [
+    `UPDATE ${table} SET ended_at = ? WHERE created_by = ? AND ended_at IS NULL`,
+    now,
+    account.username,
+  ]);
+}
 
 export async function disableAccount(
   sql: Sql,
@@ -171,7 +177,7 @@ export async function disableAccount(
     ["UPDATE accounts SET status = 'disabled' WHERE id = ?", account.id],
     ["DELETE FROM setup_links WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
-    endKeysOf(account, now),
+    ...(await endKeysOf(sql, account, now)),
   ]);
 }
 

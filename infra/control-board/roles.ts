@@ -12,7 +12,8 @@
  * | Audit log | yes | yes | no | no |
  * | Accounts: add, disable, reset support and read-only | yes | yes | no | no |
  * | Accounts: add, disable, reset owner and admin | yes | no | no | no |
- * | Read-only keys: make, end | yes | no | no | no |
+ * | Keys, read-only and for support cases: make, end | yes | no | no | no |
+ * | The support assistant (reads and answers cases): switch on / switch off | yes | off only | no | no |
  * | Manage customers: licences, phone, numbers, servers, team, Stripe (4 Dec 2026) | yes | yes | no | no |
  */
 import type { Role } from "./store";

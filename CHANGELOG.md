@@ -8,6 +8,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### BlackArk's Control Board: ready for an AI assistant on support cases, switched off (v0.1.82)
+
+- **Nothing changes for your support cases with this version: people at BlackArk read and answer them.** The Control Board can now let BlackArk's own Customer Support assistant, an AI, work on a case. That is switched off, and it is not in use.
+- **If BlackArk switches it on,** every answer of the assistant says so in its first line, in Greek or in English, and you can ask for a person, who then takes the case over.
+- **BlackArk side, on the Control Board:** a key of its own kind for the program around the assistant, which lists cases without their text and opens one at a time for an hour; a switch that an owner puts on and an owner or administrator puts off, at once; limits by the hour, by case and by day; and a row in the audit log for everything read and written. Support mail shows the sender's address and name apart, and a message that failed the mail system's own check of the sender is marked as unconfirmed for staff. Run the schema step before the deploy; it only adds.
+
 ## 0.1.81
 
 ### A new look for opening ArkAgent (v0.1.81)
