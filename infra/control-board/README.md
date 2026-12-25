@@ -362,7 +362,8 @@ paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one 
 - **The automatic reply** to a chat's first message is fixed text (`AUTOMATIC` in `livechat.ts`): what it is,
   three pages of blackark.uk, and the offer of a person. No AI, no email and no case. The list says "Has not
   asked for a person". Nobody is told of such a chat, and it is deleted after a quiet week.
-- **The customer asks for a person** with the button in the app, or by writing anything more. The chat is then
+- **The customer asks for a person** with the button in the app, or by answering yes (`saysYes`: Greek or
+  English). Anything else gets a short automatic note that nobody has read it, and how to ask. After a yes the chat is
   a support case: urgent, and due within an hour from there. The email to General@ goes out at once. Its
   case takes the owner, the notes and the end of the chat.
 - **The Live chat page:** who waits, longest first. Owner, admin and support open a chat and answer in the

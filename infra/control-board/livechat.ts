@@ -7,10 +7,10 @@
  *   from the app, or a look at the chat. A chat belongs to one install, one customer id and one
  *   person of it; nobody else's chat ever comes back. The app's message id makes a repeat change
  *   nothing.
- * - The automatic reply says what it is and that nobody has read the message. Whatever the customer
- *   writes next is a yes to a person ("Talk to a person" in the app writes one for them), so a question
- *   is never left with it.
- * - That makes the chat a support case at once: urgent, due within the hour, and BlackArk is emailed.
+ * - The automatic reply says what it is and that nobody has read the message. Only a yes brings a person
+ *   ("Talk to a person" in the app writes one for the customer). Anything else gets a short note that
+ *   says so again, so nobody waits for an answer that is not coming.
+ * - A yes makes the chat a support case at once: urgent, due within the hour, and BlackArk is emailed.
  *   The email is tried again until it goes out, and a reminder follows before the hour is up. A new
  *   chat starts only while the board can send that email.
  * - Staff answer on the chat's page or on its case; both are the same reply, kept with the case and
@@ -127,9 +127,48 @@ Would you like to talk to a person at BlackArk? Select "Talk to a person", or an
 Θέλετε να μιλήσετε με άνθρωπο της BlackArk; Επιλέξτε «Μιλήστε με άνθρωπο» ή απαντήστε ναι. Τότε σας απαντά εδώ άνθρωπος μέσα σε 1 ώρα.`,
 } as const;
 
-/** The customer wrote more than the first message, so a person has the chat or is about to. */
-const ASKED =
-  "(SELECT COUNT(*) FROM chat_messages WHERE chat_id = chats.id) > 1";
+/** What follows any later message that is not a yes. */
+const REMINDER = {
+  en: 'This is an automatic reply. Nobody has read your messages yet. To talk to a person at BlackArk, select "Talk to a person" or answer yes.',
+  el: "Αυτή είναι μια αυτόματη απάντηση. Κανείς δεν έχει διαβάσει ακόμη τα μηνύματά σας. Για να μιλήσετε με άνθρωπο της BlackArk, επιλέξτε «Μιλήστε με άνθρωπο» ή απαντήστε ναι.",
+} as const;
+
+/** Whether a message is a yes to a person: it starts with yes, or asks for one. */
+export function saysYes(text: string): boolean {
+  const plain = text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll("’", "'")
+    .trim();
+  if (/^(yes|yeah|yep|ναι|nai)(?!\p{L})/u.test(plain)) return true;
+  if (/^(a )?(person|human|ανθρωπος?)[.!]*$/u.test(plain)) return true;
+  if (/(?<!\p{L})(no|not|don'?t|δεν|οχι|μην?)(?!\p{L})/u.test(plain))
+    return false;
+  return /\b(talk|speak) (to|with) (a |an )?(real )?(person|human|someone|somebody)\b|μιλησ\p{L}* (με|σε) (εναν? )?ανθρωπο/u.test(
+    plain,
+  );
+}
+
+/** The author of the message that asked for a person; the others are "customer". */
+const ASKS = "asks";
+/** The customer said yes, so a person has the chat or is about to. */
+const ASKED = `EXISTS (SELECT 1 FROM chat_messages WHERE chat_id = chats.id AND author = '${ASKS}')`;
+
+/** The customer's messages with the automatic words after each one that no person was to read. */
+function withAutomatic(
+  chat: Chat,
+  messages: Message[],
+): Array<Message & { automatic: boolean }> {
+  const yes = messages.findIndex((one) => one.author === ASKS);
+  const alone = yes >= 0 ? yes : chat.case_number ? 0 : messages.length;
+  return messages.flatMap((one, index) => {
+    const own = { ...one, automatic: false };
+    if (index >= alone) return [own];
+    const words = index === 0 ? AUTOMATIC : REMINDER;
+    return [own, { ...one, body: words[chat.language], automatic: true }];
+  });
+}
 
 const getChat = (sql: Sql, id: number) =>
   sql.first<Chat>("SELECT * FROM chats WHERE id = ?", id);
@@ -274,12 +313,15 @@ async function takeMessage(
   await sql.batch([
     [
       `INSERT OR IGNORE INTO chat_messages (chat_id, client_id, at, sender, author, body)
-       SELECT id, ?, ?, 'customer', 'customer', ? FROM chats WHERE id = ? AND status = 'open'
+       SELECT id, ?, ?, 'customer',
+              CASE WHEN ? AND EXISTS (SELECT 1 FROM chat_messages WHERE chat_id = chats.id) THEN '${ASKS}' ELSE 'customer' END,
+              ? FROM chats WHERE id = ? AND status = 'open'
           AND (SELECT COUNT(*) FROM chat_messages WHERE chat_id = ? AND sender = 'customer' AND at > ?) < ?
           AND (SELECT COUNT(*) FROM chat_messages m JOIN chats c ON c.id = m.chat_id
                 WHERE c.customer_id = ? AND m.sender = 'customer' AND m.at > ?) < ?`,
       asked.message.id,
       at,
+      saysYes(asked.message.text) ? 1 : 0,
       asked.message.text,
       id,
       id,
@@ -357,20 +399,12 @@ async function forApp(
     (chat.status === "closed" ||
       (chat.case_number !== null &&
         (await getCase(sql, chat.case_number))?.status === "closed"));
-  const messages = shown.map((one) => ({
-    id: `m${one.id}`,
+  const messages = (chat ? withAutomatic(chat, shown) : []).map((one) => ({
+    id: `${one.automatic ? "a" : "m"}${one.id}`,
     at: one.at,
-    from: one.sender as "customer" | "blackark",
+    from: one.automatic ? "blackark" : "customer",
     text: one.body,
   }));
-  // Right after the first message.
-  if (chat)
-    messages.splice(1, 0, {
-      id: `a${chat.id}`,
-      at: chat.created_at,
-      from: "blackark",
-      text: AUTOMATIC[chat.language],
-    });
   // Once it is a case, BlackArk's replies to the case are read here too.
   if (chat?.case_number)
     for (const reply of await repliesOf(sql, chat.case_number))
@@ -470,8 +504,9 @@ async function toCase(sql: Sql, chat: Chat, now: number): Promise<boolean> {
   const at = new Date(now).toISOString();
   const sourceRef = `chat:${chat.id}`;
   const asked = await sql.first<{ at: string }>(
-    "SELECT at FROM chat_messages WHERE chat_id = ? ORDER BY id LIMIT 1 OFFSET 1",
+    "SELECT at FROM chat_messages WHERE chat_id = ? AND author = ? ORDER BY id LIMIT 1",
     chat.id,
+    ASKS,
   );
   if (!asked) return false;
   const its = "SELECT number FROM cases WHERE source_ref = ?";
@@ -712,19 +747,13 @@ async function conversation(sql: Sql, chat: Chat): Promise<Line[]> {
   const replies = chat.case_number
     ? await repliesOf(sql, chat.case_number)
     : [];
-  const lines: Line[] = (await messagesOf(sql, chat.id)).map((one) => ({
-    at: one.at,
-    who: null,
-    body: one.body,
-  }));
-  lines.splice(1, 0, {
-    at: chat.created_at,
-    who: "",
-    body: AUTOMATIC[chat.language],
-    automatic: true,
-  });
   return [
-    ...lines,
+    ...withAutomatic(chat, await messagesOf(sql, chat.id)).map((one) => ({
+      at: one.at,
+      who: one.automatic ? "" : null,
+      body: one.body,
+      automatic: one.automatic,
+    })),
     ...replies.map((one) => ({ at: one.at, who: one.author, body: one.body })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }

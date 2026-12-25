@@ -9,6 +9,7 @@ import {
   liveChat,
   messagesOf,
   remindWaiting,
+  saysYes,
   sendAlerts,
   sweepChats,
 } from "./livechat";
@@ -250,8 +251,9 @@ describe("a customer writes from the app", () => {
     const { t, say, mails } = await setup();
     await Promise.all([say("one"), say("two")]);
     expect(await t.sql.all("SELECT id FROM chats")).toHaveLength(1);
+    await Promise.all([say("yes"), say("yes")]);
     expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
-    expect(await messagesOf(t.sql, 1)).toHaveLength(2);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(4);
     expect(mails).toHaveLength(1);
   });
 });
@@ -316,11 +318,66 @@ describe("the automatic reply", () => {
     ]);
   });
 
-  test("whatever the customer writes next goes to a person: a question is never left with the automatic reply", async () => {
-    const { say, mails } = await setup();
-    await say("Hello");
-    expect((await say("My phone line is down")).body.chat?.case).toBe(1);
+  test("only a yes brings a person: anything else gets a short reminder that nobody has read it", async () => {
+    const { t, app, say, mails } = await setup();
+    await say("yes");
+    const more = await say("My phone line is down");
+    expect(more.body.chat?.case).toBeNull();
+    expect(more.body.messages.map((m) => m.from)).toEqual([
+      "customer",
+      "blackark",
+      "customer",
+      "blackark",
+    ]);
+    const note = more.body.messages[3]?.text ?? "";
+    expect(note).toContain("automatic reply");
+    expect(note).toContain("Nobody has read");
+    expect(note).toContain("answer yes");
+    expect(mails).toEqual([]);
+    expect(await giveCases(t.sql, t.clock.now)).toBe(0);
+    expect((await say("Yes, please")).body.chat?.case).toBe(1);
     expect(mails).toHaveLength(1);
+    // With a person, no more automatic words.
+    await say("Are you there?");
+    const seen = (await app({})).body.messages;
+    expect(seen.filter((m) => m.from === "blackark")).toHaveLength(2);
+    expect(seen.map((m) => m.text).slice(-2)).toEqual([
+      "Yes, please",
+      "Are you there?",
+    ]);
+  });
+
+  test("a yes in Greek and English, and the words of the app's button; not a no, a thank you or a question", () => {
+    for (const yes of [
+      "yes",
+      "YES!",
+      "Yes, my line is down",
+      "yeah",
+      "ναι",
+      "Ναί",
+      "ΝΑΙ παρακαλώ",
+      "nai",
+      "I would like to talk to a person.",
+      "Can I speak with a human?",
+      "Θα ήθελα να μιλήσω με άνθρωπο.",
+      "Άνθρωπο",
+      "human",
+    ])
+      expect(saysYes(yes), yes).toBe(true);
+    for (const other of [
+      "no",
+      "όχι",
+      "No, thank you",
+      "I don't want to talk to a person",
+      "Δεν θέλω να μιλήσω με άνθρωπο",
+      "Thanks, I found it",
+      "What does it cost?",
+      "My phone line is down",
+      "A person called me twice",
+      "yesterday it worked",
+      "Ναιρόμπι",
+    ])
+      expect(saysYes(other), other).toBe(false);
   });
 
   test("a chat that stayed with the automatic reply goes after a quiet week", async () => {
@@ -741,7 +798,7 @@ describe("BlackArk always hears of it", () => {
   });
 
   test("the case is one step: stopped half-way nothing of it is there, and the next try or the next round does all of it", async () => {
-    const { t, app, say, write, mails, desk } = await setup();
+    const { t, app, say, mails, desk } = await setup();
     await say("Hello");
     const broken = async (work: () => Promise<unknown>) => {
       const batch = t.sql.batch;
@@ -753,7 +810,7 @@ describe("BlackArk always hears of it", () => {
       t.sql.batch = batch;
     };
     // The app hears an error, and sends the same message again.
-    const message = { id: randomUUID(), text: "Help" };
+    const message = { id: randomUUID(), text: "Yes" };
     await broken(() => app({ message }));
     expect(await messagesOf(t.sql, 1)).toHaveLength(2);
     expect(await t.sql.all("SELECT number FROM cases")).toEqual([]);
@@ -761,7 +818,8 @@ describe("BlackArk always hears of it", () => {
     expect((await reachOf(t.sql, 1))?.install_id).toBe(INSTALL);
     expect(mails).toHaveLength(1);
     // Or it never does: the board's own round finds it.
-    await broken(() => write("Hello", { person: BILL }));
+    await say("Hello", { person: BILL });
+    await broken(() => say("Yes", { person: BILL }));
     expect(await giveCases(t.sql, t.clock.now)).toBe(1);
     await sendAlerts(t.sql, desk, t.clock.now);
     expect(mails).toHaveLength(2);

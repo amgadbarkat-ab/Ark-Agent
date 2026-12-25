@@ -153,7 +153,7 @@ function LiveChatDialog({
       },
     );
   };
-  // An ordinary message: BlackArk gives whatever follows the automatic reply to a person.
+  // An ordinary message, whose words BlackArk takes as a yes (`saysYes` in livechat.ts).
   const askPerson = () => {
     if (send.isPending) return;
     send.mutate(
