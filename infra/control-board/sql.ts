@@ -41,6 +41,23 @@ export function d1Sql(db: D1Database): Sql {
   };
 }
 
+/**
+ * What a query gives, or `otherwise` while its table is not there yet: the board was deployed before the
+ * schema step (README), and only what needs the new table waits for it.
+ */
+export async function untilTable<T>(
+  query: Promise<T>,
+  otherwise: T,
+): Promise<T> {
+  try {
+    return await query;
+  } catch (error) {
+    if (error instanceof Error && /no such table/i.test(error.message))
+      return otherwise;
+    throw error;
+  }
+}
+
 /** Whether an error is a UNIQUE or PRIMARY KEY clash (both SQLite and D1 say so in the message). */
 export function isConstraintError(error: unknown): boolean {
   return (

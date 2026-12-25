@@ -2,7 +2,8 @@
  * Replies to the customer (Gap 3, Amgad 23 Nov 2026, #149): staff answer a case from the board.
  *
  * - The customer's language first, then an English copy below it (GCC English, as staff write it).
- *   Staff write both: no text of a customer's case is sent to any model to translate.
+ *   Staff write both: the board sends no text to a model to translate. Customer Support's assistant, an
+ *   AI, writes both texts of its own replies, from the cases it reads (assistant-cases.ts).
  * - By email, when the case has an address: the sender of an email case, or the address a person
  *   gave before their install was activated. It goes from General@ through Microsoft Graph (From
  *   General@, Reply-To support@blackark.uk), in BlackArk's HTML look with a plain-text part, and
@@ -15,7 +16,7 @@
  */
 import { createHash } from "node:crypto";
 import { CUSTOMER_ID, type Extension } from "./board";
-import { addNote, type Case, changeCase, reachOf } from "./cases";
+import { addNote, type Case, reachOf } from "./cases";
 import { json, readSigned } from "./intake";
 import type { Sql } from "./sql";
 
@@ -54,6 +55,22 @@ export interface ReplyMailer {
 }
 
 export const MAX_REPLY = 8000;
+
+/** The words of a reply as they are kept, or null: empty, too long, or Greek without its English copy. */
+export function readReply(
+  language: "el" | "en",
+  text: string,
+  copy: string,
+): { body: string; english: string | null } | null {
+  const body = text.trim();
+  const english = copy.trim();
+  return !body ||
+    body.length > MAX_REPLY ||
+    english.length > MAX_REPLY ||
+    (language === "el" && !english)
+    ? null
+    : { body, english: english || null };
+}
 
 /** "[Case #12] The line does not answer": the tag intake reads to thread the answer back. */
 export function replySubject(row: Pick<Case, "number" | "subject">): string {
@@ -165,6 +182,10 @@ export type ReplyOutcome = {
   reply: Reply | null;
   /** For the audit log: how it went, never the words. */
   detail: string;
+  /** Whether the customer's app shows it. */
+  app: boolean;
+  /** `still` said no: nothing was sent or kept. */
+  stopped?: true;
 };
 
 /** How long the same reply from the same person counts as a repeat of the one just sent. */
@@ -181,6 +202,8 @@ export async function replyToCase(
   by: string,
   words: { body: string; english: string | null },
   now: number,
+  /** Asked last, before the reply goes out: whether whoever writes it still may. */
+  still?: () => Promise<boolean>,
 ): Promise<ReplyOutcome | null> {
   const route = await replyRoute(sql, row, mailer);
   const english = row.language === "el" ? words.english : null;
@@ -200,7 +223,18 @@ export async function replyToCase(
     return {
       reply: null,
       detail: "the same reply again within 2 minutes: not sent again",
+      app: route.app,
     };
+  const release = () =>
+    sql.run(
+      "DELETE FROM case_reply_claims WHERE case_number = ? AND digest = ?",
+      row.number,
+      digest,
+    );
+  if (still && !(await still())) {
+    await release();
+    return { reply: null, detail: "", app: route.app, stopped: true };
+  }
   let email: Reply["email"] = "none";
   let failure = "";
   if (route.email && mailer) {
@@ -219,11 +253,7 @@ export async function replyToCase(
     } catch (error) {
       email = "failed";
       // So the person can try again at once.
-      await sql.run(
-        "DELETE FROM case_reply_claims WHERE case_number = ? AND digest = ?",
-        row.number,
-        digest,
-      );
+      await release();
       // GraphError carries only the HTTP status; nothing else is kept.
       failure =
         error instanceof Error && error.name === "GraphError"
@@ -257,14 +287,18 @@ export async function replyToCase(
     `Reply to the customer (${how}):\n\n${words.body}${english ? `\n\n--- English copy ---\n${english}` : ""}`,
     now,
   );
-  if (row.status === "new" || row.status === "open")
-    await changeCase(sql, row, { status: "waiting" }, now);
+  // Only the status, and as the case is now: it may have been changed while the email went out.
+  await sql.run(
+    "UPDATE cases SET status = 'waiting' WHERE number = ? AND status IN ('new', 'open')",
+    row.number,
+  );
   const reply = (await sql.first<Reply>(
     "SELECT * FROM case_replies WHERE id = ?",
     made.lastRowId,
   )) as Reply;
   return {
     reply,
+    app: route.app,
     detail: [
       email === "sent" ? "emailed" : "",
       email === "failed" ? `email failed (${failure})` : "",

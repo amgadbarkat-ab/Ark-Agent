@@ -7,6 +7,7 @@
  * `wrangler secret put NAME` (a hidden prompt), never in the repository or a chat.
  */
 import { cloudflareAccess } from "./access";
+import { assistantCases } from "./assistant-cases";
 import { createBoard, type Extension, type FirstFactor } from "./board";
 import { holidaysFrom } from "./business-hours";
 import { casesExtension } from "./cases";
@@ -281,6 +282,9 @@ export default {
         notify: env.MAIL_USER ?? null,
         later: context ? (work) => context.waitUntil(work) : undefined,
       }),
+      // Customer Support's assistant (24 Dec 2026): support cases only, with a key an owner made on the
+      // Keys page, while the switch there is on.
+      assistantCases(sql, { mailer: replyMailer(env) }),
       // "Train your agents" (Amgad, 19 Dec 2026): packages need INTAKE_SECRET and the bucket.
       trainingExtension(sql, {
         secret:

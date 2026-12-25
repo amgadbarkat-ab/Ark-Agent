@@ -58,7 +58,7 @@ import { CSS } from "./board-css";
 import { BRAND_ASSETS } from "./brand-assets";
 import { type Html, html } from "./html";
 import { type Lang, t } from "./i18n";
-import { readOnlyKeys } from "./keys";
+import { boardKeys } from "./keys";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
 import { readSnapshot, type Snapshot } from "./snapshots";
@@ -155,7 +155,7 @@ export type Extension = {
   handlePublic?(request: Request, url: URL): Promise<Response | null>;
 };
 
-const SESSION_COOKIE = "__Host-ark_board";
+export const SESSION_COOKIE = "__Host-ark_board";
 const PRE_COOKIE = "__Host-ark_board_pre";
 const LANG_COOKIE = "ark_board_lang";
 export const CUSTOMER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/;
@@ -246,10 +246,10 @@ export function createBoard(options: BoardOptions) {
   const sql = options.sql;
   const now = options.now ?? Date.now;
   const log = options.log ?? ((line: string) => console.log(line));
-  // The read-only keys are the board's own; the rest is what this deployment has.
+  // The keys are the board's own; the rest is what this deployment has.
   const extensions = [
     ...(options.extensions ?? []),
-    readOnlyKeys(sql, now, () => services()),
+    boardKeys(sql, now, () => services()),
   ];
   const origin = new URL(options.publicOrigin);
   const rpId = origin.hostname;

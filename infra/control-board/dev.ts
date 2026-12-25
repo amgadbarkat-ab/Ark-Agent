@@ -10,6 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPendingAccount } from "./accounts";
+import { assistantCases } from "./assistant-cases";
 import { createBoard } from "./board";
 import { casesExtension, openCase } from "./cases";
 import { refreshSources } from "./cron";
@@ -49,7 +50,7 @@ const board = createBoard({
   sql,
   publicOrigin: origin,
   firstFactor: "passkey",
-  extensions: [casesExtension(sql)],
+  extensions: [casesExtension(sql), assistantCases(sql)],
 });
 Bun.serve({
   port,
