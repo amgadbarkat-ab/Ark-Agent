@@ -371,6 +371,8 @@ paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. **Only peo
   and the Live chat page says so when it is stuck. While the customer still waits, a reminder goes out 15
   minutes before their hour is up and every hour after, whoever took the chat. All reminders that are due
   together are one email.
+- **More addresses for these emails:** `$W secret put CHAT_NOTIFY`, with commas between them. Each gets an
+  email of its own. The email counts as sent once one address has it; the log says when one failed.
 - **No new chat starts unless that email can go out** (`REPLY_EMAIL`, `MAIL_USER` and the Graph app), nor
   while `chat_open` is false on blackark.uk. Reading, and writing in a chat that is open, go on.
 - **When a customer's 24/7 plan has ended,** they can still write in the chat they have. Set the case to
@@ -676,6 +678,7 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
   It needs the secret `SIGNER_BOARD_TOKEN` too; with either unset, the Services page says the signer is not connected
   (the count of installs still on the old licence key comes from the check-ins and shows either way).
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
+- `CHAT_NOTIFY` (a secret, because this repository is public): who else hears of a live chat ("Live chat").
 - `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
 ### 4. The secrets (Worker secrets, at wrangler's hidden prompt)

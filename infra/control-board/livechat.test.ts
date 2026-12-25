@@ -14,7 +14,7 @@ import {
 } from "./livechat";
 import { repliesOf } from "./replies";
 import { Browser, ORIGIN, type TestBoard, testBoard } from "./test-helpers";
-import { chatRounds, type Env } from "./worker";
+import { chatDesk, chatRounds, type Env } from "./worker";
 
 const SECRET = "intake-secret-for-tests-0123456789abcdef";
 const INSTALL = "aaaa1111-0000-4000-8000-000000000001";
@@ -679,6 +679,54 @@ describe("BlackArk always hears of it", () => {
     await sendAlerts(t.sql, desk, t.clock.now);
     expect(mails).toHaveLength(2);
     expect((await app({ person: BILL })).body.chat?.case).toBe(2);
+  });
+
+  test("it goes to every address, and one that fails does not hold up or repeat the others", async () => {
+    const { t, write, mails, desk, post } = await setup();
+    const both = { ...desk, also: ["owner@example.com"] };
+    post.down = true;
+    await write("Help");
+    expect(await sendAlerts(t.sql, both, t.clock.now)).toBe(0);
+    post.down = false;
+    expect(await sendAlerts(t.sql, both, t.clock.now)).toBe(1);
+    expect(mails.map((one) => one.to)).toEqual([
+      "desk@example.com",
+      "owner@example.com",
+    ]);
+    expect(JSON.stringify(mails)).not.toContain("Help");
+    // One address does not work: the other gets its email once, and the log says so.
+    await write("Me too", { person: BILL });
+    const send = desk.mailer.send;
+    const lines: string[] = [];
+    const one = {
+      ...both,
+      mailer: {
+        send: async (mail: Parameters<typeof send>[0]) => {
+          if (mail.to === "desk@example.com") throw new Error("no");
+          await send(mail);
+        },
+      },
+    };
+    mails.length = 0;
+    await t.sql.run("UPDATE chat_alerts SET sent_at = NULL WHERE chat_id = 2");
+    expect(
+      await sendAlerts(t.sql, one, t.clock.now, null, (l) => lines.push(l)),
+    ).toBe(1);
+    expect(await sendAlerts(t.sql, one, t.clock.now)).toBe(0);
+    expect(mails.map((mail) => mail.to)).toEqual(["owner@example.com"]);
+    expect(lines).toHaveLength(1);
+    expect(lines.join()).not.toContain("@");
+  });
+
+  test("the addresses come from the board's settings", () => {
+    const of = (CHAT_NOTIFY?: string) =>
+      chatDesk({ MAIL_USER: "desk@example.com", CHAT_NOTIFY } as Env).also;
+    expect(of()).toEqual([]);
+    expect(of(" owner@example.com , second@example.com,")).toEqual([
+      "owner@example.com",
+      "second@example.com",
+    ]);
+    expect(of("DESK@example.com")).toEqual([]);
   });
 
   test("an email that fails is sent again until it goes out, or a person has answered", async () => {

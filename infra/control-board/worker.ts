@@ -76,6 +76,8 @@ export type Env = {
   SUPPORT_ADDRESS?: string;
   /** The mailbox read through Microsoft Graph: General@blackark.uk. */
   MAIL_USER?: string;
+  /** More addresses that hear of a live chat, with commas between them. */
+  CHAT_NOTIFY?: string;
   /**
    * "on" once the Graph app also has Mail.Send (README, "Replies to customers"): staff replies then
    * go by email too. Anything else: replies reach only the app.
@@ -211,6 +213,19 @@ export function replyMailer(env: Env): ReplyMailer | null {
   );
 }
 
+/** Who hears of a live chat: General@, and the addresses in CHAT_NOTIFY (Amgad, 25 Dec 2026). */
+export function chatDesk(env: Env): Desk {
+  const main = env.MAIL_USER ?? null;
+  return {
+    mailer: replyMailer(env),
+    notify: main,
+    also: (env.CHAT_NOTIFY ?? "")
+      .split(",")
+      .map((one) => one.trim())
+      .filter((one) => one && one.toLowerCase() !== main?.toLowerCase()),
+  };
+}
+
 /**
  * Every five minutes, for the live chat: a chat still without its case gets one, then the reminders
  * and the emails still owed. Each goes on whatever happened to the one before.
@@ -221,10 +236,7 @@ export async function chatRounds(
   now: number,
   log: (line: string) => void,
 ): Promise<void> {
-  const desk: Desk = {
-    mailer: replyMailer(env),
-    notify: env.MAIL_USER ?? null,
-  };
+  const desk = chatDesk(env);
   for (const [name, work] of [
     ["cases", () => giveCases(sql, now, log)],
     ["reminders", () => remindWaiting(sql, now)],
@@ -257,8 +269,7 @@ export default {
       liveChat(sql, {
         secret:
           (env.INTAKE_SECRET ?? "").length >= 32 ? env.INTAKE_SECRET : null,
-        mailer: replyMailer(env),
-        notify: env.MAIL_USER ?? null,
+        ...chatDesk(env),
         later: context ? (work) => context.waitUntil(work) : undefined,
       }),
       // Customer Support's assistant (24 Dec 2026): support cases only, with a key an owner made on the

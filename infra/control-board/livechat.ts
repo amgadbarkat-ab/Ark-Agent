@@ -404,6 +404,8 @@ export type Desk = {
   mailer?: ReplyMailer | null;
   /** Where it goes: General@blackark.uk. */
   notify?: string | null;
+  /** More addresses for the live chat, each with an email of its own. */
+  also?: string[];
 };
 
 /** The customer sees it in the app, so it says only what it is. */
@@ -530,22 +532,25 @@ export async function sendAlerts(
     ),
     "Read and answer on the Control Board. The reply is shown in the customer's chat.",
   ].join("\n\n");
-  try {
-    await desk.mailer.send({
-      to: desk.notify,
-      subject,
-      text,
-      html: replyHtml(text, "en", subject),
-      language: "en",
-      caseNumber: first.number,
-    });
-  } catch (error) {
-    // Still owed: tried again within five minutes, and shown on the Live chat page.
-    log(
-      `control-board: the email about case ${cases} did not go out: ${(error as Error)?.name}`,
-    );
-    return 0;
-  }
+  let sent = 0;
+  for (const to of [desk.notify, ...(desk.also ?? [])])
+    try {
+      await desk.mailer.send({
+        to,
+        subject,
+        text,
+        html: replyHtml(text, "en", subject),
+        language: "en",
+        caseNumber: first.number,
+      });
+      sent += 1;
+    } catch (error) {
+      log(
+        `control-board: the email about case ${cases} did not go out: ${(error as Error)?.name}`,
+      );
+    }
+  // Nobody has it: still owed, tried again within five minutes, and shown on the Live chat page.
+  if (sent === 0) return 0;
   const at = new Date(now).toISOString();
   await sql.batch(
     owed.map((one) => [
