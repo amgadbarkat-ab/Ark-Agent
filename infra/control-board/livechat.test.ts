@@ -98,8 +98,17 @@ async function setup(
     );
     return { status: response.status, body: await response.json() };
   };
-  const write = (text: string, more: Record<string, unknown> = {}) =>
+  /** One message, and nothing else. */
+  const say = (text: string, more: Record<string, unknown> = {}) =>
     app({ message: { id: randomUUID(), text }, ...more });
+  /** A message to a person: in a new chat, the customer then asks for one. */
+  const write = async (text: string, more: Record<string, unknown> = {}) => {
+    const sent = await say(text, more);
+    const chat = sent.body.chat;
+    return sent.status === 200 && chat?.status === "open" && chat.case === null
+      ? say("yes", more)
+      : sent;
+  };
   const act = async (id: number, fields: Record<string, string>) => {
     const page = await browser.get(`/livechat/${id}`);
     return browser.post(`/livechat/${id}`, {
@@ -126,6 +135,7 @@ async function setup(
     t,
     browser,
     app,
+    say,
     write,
     act,
     answer,
@@ -138,17 +148,18 @@ async function setup(
 
 describe("a customer writes from the app", () => {
   test("the message is on the board, and the answer is in the app", async () => {
-    const { app, write, browser, answer } = await setup();
-    const first = await write("The line <b>does not</b> answer");
+    const { app, say, write, browser, answer } = await setup();
+    const first = await write("Hello");
     expect(first.status).toBe(200);
     expect(first.body.chat).toEqual({ id: 1, status: "open", case: 1 });
+    await say("The line <b>does not</b> answer");
     const list = await browser.get("/livechat");
     expect(list.text).toContain("Waiting for a person");
     expect(list.text).toContain("&lt;b&gt;does not&lt;/b&gt;");
     expect(list.text).not.toContain("<b>does not</b>");
     expect((await answer(1, "Which <i>number</i>?")).status).toBe(303);
     const seen = await app({});
-    expect(seen.body.messages.map((m) => [m.from, m.text])).toEqual([
+    expect(seen.body.messages.slice(-2).map((m) => [m.from, m.text])).toEqual([
       ["customer", "The line <b>does not</b> answer"],
       ["blackark", "Which <i>number</i>?"],
     ]);
@@ -165,14 +176,18 @@ describe("a customer writes from the app", () => {
     const message = { id: randomUUID(), text: "Hello" };
     await app({ message });
     const again = await app({ message });
-    expect(again.body.messages.length).toBe(1);
+    expect(again.body.messages.length).toBe(2);
     expect((await messagesOf(t.sql, 1)).length).toBe(1);
+    const yes = { id: randomUUID(), text: "yes" };
+    await app({ message: yes });
+    await app({ message: yes });
+    expect((await messagesOf(t.sql, 1)).length).toBe(2);
     expect(mails.length).toBe(1);
   });
 
   test("a chat is one person's: not a colleague's, another install's or another customer's", async () => {
-    const { app, write } = await setup();
-    await write("Mine");
+    const { app, say, write } = await setup();
+    await say("Mine");
     for (const other of [
       { person: BILL },
       { installId: "bbbb2222-0000-4000-8000-000000000002" },
@@ -183,7 +198,7 @@ describe("a customer writes from the app", () => {
       expect(seen.body.messages).toEqual([]);
     }
     expect((await write("Theirs", { person: BILL })).body.chat?.id).toBe(2);
-    expect((await app({})).body.messages.length).toBe(1);
+    expect((await app({})).body.messages.length).toBe(2);
   });
 
   test("only blackark.uk's signature opens it, and only a proper message is taken", async () => {
@@ -217,10 +232,9 @@ describe("a customer writes from the app", () => {
   });
 
   test("limits: messages in ten minutes, and new chats a day", async () => {
-    const { t, write } = await setup();
-    for (let i = 0; i < 20; i++)
-      expect((await write(`n${i}`)).status).toBe(200);
-    expect((await write("one more")).status).toBe(429);
+    const { t, say, write } = await setup();
+    for (let i = 0; i < 20; i++) expect((await say(`n${i}`)).status).toBe(200);
+    expect((await say("one more")).status).toBe(429);
     t.clock.now += 11 * 60_000;
     expect((await write("later")).status).toBe(200);
     for (const person of ["b", "c", "d", "e"])
@@ -233,8 +247,8 @@ describe("a customer writes from the app", () => {
   });
 
   test("two first messages at once open one chat, one case and one email", async () => {
-    const { t, write, mails } = await setup();
-    await Promise.all([write("one"), write("two")]);
+    const { t, say, mails } = await setup();
+    await Promise.all([say("one"), say("two")]);
     expect(await t.sql.all("SELECT id FROM chats")).toHaveLength(1);
     expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
     expect(await messagesOf(t.sql, 1)).toHaveLength(2);
@@ -242,8 +256,88 @@ describe("a customer writes from the app", () => {
   });
 });
 
+describe("the automatic reply", () => {
+  test("the first message gets a fixed reply that says what it is and offers a person; nobody is emailed and no case is made", async () => {
+    const { t, app, say, mails, browser } = await setup();
+    const sent = await say("What does it <b>cost</b>?");
+    expect(sent.body.chat).toEqual({ id: 1, status: "open", case: null });
+    expect(sent.body.canWrite).toBe(true);
+    expect(sent.body.messages.map((m) => m.from)).toEqual([
+      "customer",
+      "blackark",
+    ]);
+    const reply = sent.body.messages[1]?.text ?? "";
+    expect(reply).toContain("automatic reply");
+    expect(reply).toContain("nobody has read your message yet");
+    expect(reply).toContain("Talk to a person");
+    expect(reply).toContain("https://blackark.uk/");
+    expect(reply).not.toMatch(/\bAI\b|assistant|\bbot\b/i);
+    const greek = await say("Γεια", { person: BILL, language: "el" });
+    expect(greek.body.messages[1]?.text).toContain("αυτόματη απάντηση");
+    expect(greek.body.messages[1]?.text).toContain("https://blackark.uk/el/");
+    // It is the same however often it is read, and it is not a message of the chat.
+    expect((await app({})).body.messages).toEqual(sent.body.messages);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(1);
+    expect(mails).toEqual([]);
+    expect(await t.sql.all("SELECT number FROM cases")).toEqual([]);
+    expect(await giveCases(t.sql, t.clock.now)).toBe(0);
+    expect((await browser.get("/livechat")).text).toContain(
+      "Has not asked for a person",
+    );
+    const page = (await browser.get("/livechat/1")).text;
+    expect(page).toContain("BlackArk (automatic reply)");
+    expect(page).toContain("has not asked for a person yet");
+    expect(page).not.toContain("<textarea");
+  });
+
+  test("the customer asks for a person: then the case, its hour and the email start, and the automatic reply comes once", async () => {
+    const { t, app, say, mails, answer } = await setup();
+    const message = { id: randomUUID(), text: "It stopped" };
+    await app({ message });
+    t.clock.now += 20 * 60_000;
+    // The first message sent again is not a yes.
+    expect((await app({ message })).body.chat?.case).toBeNull();
+    const asked = await say("yes");
+    expect(asked.body.chat?.case).toBe(1);
+    expect(mails).toHaveLength(1);
+    expect((await getCase(t.sql, 1))?.sla_due_at).toBe(
+      new Date(t.clock.now + 60 * 60_000).toISOString(),
+    );
+    t.clock.now += 60_000;
+    await answer(1, "Hello, this is Maria");
+    t.clock.now += 60_000;
+    await say("Thanks");
+    expect((await app({})).body.messages.map((m) => m.from)).toEqual([
+      "customer",
+      "blackark",
+      "customer",
+      "blackark",
+      "customer",
+    ]);
+  });
+
+  test("whatever the customer writes next goes to a person: a question is never left with the automatic reply", async () => {
+    const { say, mails } = await setup();
+    await say("Hello");
+    expect((await say("My phone line is down")).body.chat?.case).toBe(1);
+    expect(mails).toHaveLength(1);
+  });
+
+  test("a chat that stayed with the automatic reply goes after a quiet week", async () => {
+    const { t, app, say } = await setup();
+    await say("What does it cost?");
+    t.clock.now += 6 * DAY;
+    await sweepChats(t.sql, t.clock.now);
+    expect((await app({})).body.chat?.status).toBe("open");
+    t.clock.now += 2 * DAY;
+    await sweepChats(t.sql, t.clock.now);
+    expect((await app({})).body.chat).toBeNull();
+    expect(await t.sql.all("SELECT id FROM chat_messages")).toEqual([]);
+  });
+});
+
 describe("people answer", () => {
-  test("the first message is an urgent case at once, due within the hour, and BlackArk is emailed without the words", async () => {
+  test("a customer who asked for a person is an urgent case at once, due within the hour, and BlackArk is emailed without the words", async () => {
     const { t, write, mails } = await setup();
     const asked = t.clock.now;
     await write("Private words");
@@ -346,7 +440,8 @@ describe("people answer", () => {
       body: "Έγινε",
       english: "Done",
     });
-    expect((await app({})).body.messages.map((m) => m.text)).toEqual([
+    const seen = (await app({})).body.messages.map((m) => m.text);
+    expect([seen[0], ...seen.slice(3)]).toEqual([
       "Σταμάτησε",
       "Ποια γραμμή;",
       "Έγινε",
@@ -398,7 +493,7 @@ describe("a chat and its case", () => {
       (await notes(t.sql, 1)).filter((one) => one.body.includes("wrote again")),
     ).toHaveLength(1);
     expect(await giveCases(t.sql, t.clock.now)).toBe(0);
-    expect((await app({})).body.messages.map((m) => m.from)).toEqual([
+    expect((await app({})).body.messages.slice(2).map((m) => m.from)).toEqual([
       "customer",
       "blackark",
       "customer",
@@ -498,15 +593,6 @@ describe("a chat and its case", () => {
     expect((await write("It works", off)).status).toBe(200);
     expect((await write("Hello", { ...off, person: BILL })).status).toBe(409);
     expect(await t.sql.all("SELECT id FROM chats")).toHaveLength(1);
-  });
-
-  test("a person who asks for one from an older app already has one", async () => {
-    const { t, app, write, mails } = await setup();
-    expect((await app({ handOver: true })).body.chat).toBeNull();
-    await write("Help");
-    expect((await app({ handOver: true })).body.chat?.case).toBe(1);
-    expect(await t.sql.all("SELECT number FROM cases")).toHaveLength(1);
-    expect(mails).toHaveLength(1);
   });
 });
 
@@ -655,7 +741,8 @@ describe("BlackArk always hears of it", () => {
   });
 
   test("the case is one step: stopped half-way nothing of it is there, and the next try or the next round does all of it", async () => {
-    const { t, app, write, mails, desk } = await setup();
+    const { t, app, say, write, mails, desk } = await setup();
+    await say("Hello");
     const broken = async (work: () => Promise<unknown>) => {
       const batch = t.sql.batch;
       t.sql.batch = async (statements) => {
@@ -668,7 +755,7 @@ describe("BlackArk always hears of it", () => {
     // The app hears an error, and sends the same message again.
     const message = { id: randomUUID(), text: "Help" };
     await broken(() => app({ message }));
-    expect(await messagesOf(t.sql, 1)).toHaveLength(1);
+    expect(await messagesOf(t.sql, 1)).toHaveLength(2);
     expect(await t.sql.all("SELECT number FROM cases")).toEqual([]);
     expect((await app({ message })).body.chat?.case).toBe(1);
     expect((await reachOf(t.sql, 1))?.install_id).toBe(INSTALL);

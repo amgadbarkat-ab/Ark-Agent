@@ -105,14 +105,17 @@ export const EL_SUPPORT: Record<string, string> = {
     "Γράψτε στην BlackArk και διαβάστε εδώ την απάντηση.",
   "BlackArk answered. Open the chat to read it.":
     "Η BlackArk απάντησε. Ανοίξτε τη συνομιλία για να τη διαβάσετε.",
-  // Legal's words of 22 Dec 2026, without the assistant (25 Dec 2026): change them only with Legal.
-  "People at BlackArk answer you here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.":
-    "Εδώ σας απαντούν άνθρωποι της BlackArk. Μην κοινοποιείτε κωδικούς πρόσβασης, κλειδιά API, στοιχεία πληρωμής ή ευαίσθητα προσωπικά δεδομένα. Οι απαντήσεις παρέχονται μόνο για τεχνική καθοδήγηση και δεν τροποποιούν τη σύμβαση, την τιμολόγηση ή τους όρους επιστροφής χρημάτων.",
+  // Legal's words of 22 Dec 2026, with the automatic reply in place of the assistant (25 Dec 2026): change them only with Legal.
+  "Your first message gets an automatic reply. You can then talk to a person at BlackArk here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.":
+    "Στο πρώτο σας μήνυμα λαμβάνετε αυτόματη απάντηση. Έπειτα μπορείτε να μιλήσετε εδώ με άνθρωπο της BlackArk. Μην κοινοποιείτε κωδικούς πρόσβασης, κλειδιά API, στοιχεία πληρωμής ή ευαίσθητα προσωπικά δεδομένα. Οι απαντήσεις παρέχονται μόνο για τεχνική καθοδήγηση και δεν τροποποιούν τη σύμβαση, την τιμολόγηση ή τους όρους επιστροφής χρημάτων.",
   "It comes with a chat inside the app, where people at BlackArk answer you.":
     "Περιλαμβάνει συνομιλία μέσα στην εφαρμογή, όπου σας απαντούν άνθρωποι της BlackArk.",
   "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
     "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
-  "This chat is case #{number}.": "Αυτή η συνομιλία είναι η υπόθεση #{number}.",
+  "This chat is case #{number}. A person at BlackArk answers you here.":
+    "Αυτή η συνομιλία είναι η υπόθεση #{number}. Σας απαντά εδώ άνθρωπος της BlackArk.",
+  "Talk to a person": "Μιλήστε με άνθρωπο",
+  "I would like to talk to a person.": "Θα ήθελα να μιλήσω με άνθρωπο.",
   "This chat is closed. Write again to start a new one.":
     "Αυτή η συνομιλία έκλεισε. Γράψτε ξανά για να ξεκινήσετε νέα.",
   "Your message": "Το μήνυμά σας",

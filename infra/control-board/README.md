@@ -357,10 +357,14 @@ stands (`POST /intake/order`, kind `training`) and passes on the package of a pa
 
 Customers with 24/7 Priority Support write from the app (home screen, or Help & support → Chat with
 BlackArk). blackark.uk's `checkin/support/chat/` checks the install's proof and that 24/7 support is
-paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. **Only people answer** (v0.1.82).
+paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one automatic reply, **only people answer** (v0.1.82).
 
-- **Every chat is a support case from its first message:** urgent, and due within an hour. The email to
-  General@ goes out at once. Its case takes the owner, the notes and the end of the chat.
+- **The automatic reply** to a chat's first message is fixed text (`AUTOMATIC` in `livechat.ts`): what it is,
+  three pages of blackark.uk, and the offer of a person. No AI, no email and no case. The list says "Has not
+  asked for a person". Nobody is told of such a chat, and it is deleted after a quiet week.
+- **The customer asks for a person** with the button in the app, or by writing anything more. The chat is then
+  a support case: urgent, and due within an hour from there. The email to General@ goes out at once. Its
+  case takes the owner, the notes and the end of the chat.
 - **The Live chat page:** who waits, longest first. Owner, admin and support open a chat and answer in the
   box under it; read-only reads. The page brings itself up to date every 5 seconds. An answer there is a
   reply on the case, and the customer reads it in the chat. The case's page shows the conversation too.

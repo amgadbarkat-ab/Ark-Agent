@@ -44,6 +44,10 @@ export const EL: Record<string, string> = {
     "Δεν διαγράφηκε: ο χώρος αποθήκευσης των πακέτων δεν ήταν διαθέσιμος.",
   // Live chat (19 Dec 2026).
   "Live chat": "Ζωντανή συνομιλία",
+  "automatic reply": "αυτόματη απάντηση",
+  "Has not asked for a person": "Δεν ζήτησε άνθρωπο",
+  "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email and this page becomes a case.":
+    "Ο πελάτης έλαβε την αυτόματη απάντηση και δεν έχει ζητήσει ακόμη άνθρωπο. Αν ζητήσει, λαμβάνετε email και η συνομιλία γίνεται υπόθεση.",
   "No chats.": "Δεν υπάρχουν συνομιλίες.",
   Updated: "Ενημερώθηκε",
   "Last message": "Τελευταίο μήνυμα",
@@ -60,8 +64,6 @@ export const EL: Record<string, string> = {
     "Η απάντησή σας (ο πελάτης τη βλέπει στη συνομιλία)",
   "To end the chat, or to give it to somebody else, open its case:":
     "Για να τελειώσετε τη συνομιλία ή να τη δώσετε σε άλλον, ανοίξτε την υπόθεσή της:",
-  "Its case is being made. Open the page again in a few minutes.":
-    "Η υπόθεσή της δημιουργείται. Ανοίξτε ξανά τη σελίδα σε λίγα λεπτά.",
   "This chat is closed. The customer starts a new one by writing again.":
     "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
   "Your role can read chats but not change them.":

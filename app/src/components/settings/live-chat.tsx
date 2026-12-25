@@ -37,8 +37,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * Chat with BlackArk (Amgad, 19 and 22 Dec 2026), for customers with 24/7 Priority Support: the
- * person writes, and people at BlackArk answer (25 Dec 2026). What goes to BlackArk is said before the
- * first message.
+ * person writes, gets one automatic reply, and can then talk to people at BlackArk (25 Dec 2026). What
+ * goes to BlackArk is said before the first message.
  */
 export function LiveChatRow() {
   const available = useQuery(supportChatAvailableQueryOptions());
@@ -57,8 +57,11 @@ function ChatRow() {
   const [open, setOpen] = useState(false);
   const chat = useQuery(supportChatQueryOptions(language, false));
   const last = chat.data?.messages.at(-1);
+  // Without a case there is only the automatic reply.
   const answered =
-    chat.data?.status === "open" && last !== undefined && last.from !== "you";
+    chat.data?.status === "open" &&
+    chat.data.caseNumber !== null &&
+    last?.from === "blackark";
   return (
     <>
       <Item
@@ -127,6 +130,7 @@ function LiveChatDialog({
   const [text, setText] = useState("");
   // Kept until the message is taken, so sending it again after a lost answer is not a second one.
   const [id, setId] = useState(() => crypto.randomUUID());
+  const [personId, setPersonId] = useState(() => crypto.randomUUID());
   const send = useMutation(sendSupportChatMutationOptions(queryClient));
   const end = useRef<HTMLDivElement>(null);
   const messages = chat?.messages ?? [];
@@ -149,6 +153,18 @@ function LiveChatDialog({
       },
     );
   };
+  // An ordinary message: BlackArk gives whatever follows the automatic reply to a person.
+  const askPerson = () => {
+    if (send.isPending) return;
+    send.mutate(
+      {
+        id: personId,
+        text: tNow("I would like to talk to a person."),
+        language,
+      },
+      { onSuccess: () => setPersonId(crypto.randomUUID()) },
+    );
+  };
   const problem = send.error?.message ?? error?.message;
 
   return (
@@ -158,7 +174,7 @@ function LiveChatDialog({
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
             {t(
-              "People at BlackArk answer you here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
+              "Your first message gets an automatic reply. You can then talk to a person at BlackArk here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -182,9 +198,10 @@ function LiveChatDialog({
           )}
           {chat?.caseNumber && chat.status === "open" ? (
             <p className="mt-3 text-muted-foreground text-sm">
-              {tNow("This chat is case #{number}.", {
-                number: chat.caseNumber,
-              })}
+              {tNow(
+                "This chat is case #{number}. A person at BlackArk answers you here.",
+                { number: chat.caseNumber },
+              )}
             </p>
           ) : null}
           {chat?.status === "closed" ? (
@@ -229,6 +246,17 @@ function LiveChatDialog({
                 value={text}
               />
               <div className="flex items-center justify-end gap-2">
+                {chat?.status === "open" && !chat.caseNumber && count > 0 ? (
+                  <Button
+                    disabled={send.isPending}
+                    onClick={askPerson}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("Talk to a person")}
+                  </Button>
+                ) : null}
                 <Button
                   disabled={!text.trim() || send.isPending}
                   onClick={submit}
@@ -243,6 +271,26 @@ function LiveChatDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** BlackArk's words, as text, with only its own site's addresses as links. */
+function withLinks(text: string) {
+  return text.split(/(https:\/\/blackark\.uk\/[\w./-]*)/).map((part, index) =>
+    index % 2 ? (
+      <a
+        className="underline underline-offset-2"
+        href={part}
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+        key={index}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -264,7 +312,9 @@ function ChatLine({ message }: { message: SupportChat["messages"][number] }) {
           timeStyle: "short",
         })}
       </p>
-      <p className="mt-1 whitespace-pre-wrap break-words">{message.text}</p>
+      <p className="mt-1 whitespace-pre-wrap break-words">
+        {mine ? message.text : withLinks(message.text)}
+      </p>
     </li>
   );
 }

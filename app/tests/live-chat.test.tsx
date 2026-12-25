@@ -139,11 +139,75 @@ test("answers are BlackArk's, and are text, never HTML", async () => {
   expect(screen.getByText(/This chat is closed/)).toBeTruthy();
 });
 
-test("the row says when BlackArk answered", async () => {
+const AUTOMATIC: Message[] = [
+  { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+  {
+    id: "a1",
+    at: "2026-12-22T08:00:00Z",
+    from: "blackark",
+    text: "This is an automatic reply.\nThe newest version: https://blackark.uk/get/\nNot ours: https://blackark.uk.example.com/x",
+  },
+];
+
+test("after the automatic reply, one button asks for a person, once, and leaves the words being written", async () => {
+  const server = serve([...AUTOMATIC]);
+  server.lost = 1;
+  const { screen, user } = await open();
+  const box = screen.getByLabelText("Your message") as HTMLTextAreaElement;
+  await user.type(box, "It is about");
+  const ask = await screen.findByRole(
+    "button",
+    { name: "Talk to a person" },
+    SLOW,
+  );
+  await user.click(ask);
+  await screen.findByRole("alert", {}, SLOW);
+  await user.click(ask);
+  expect(
+    await screen.findByText("I would like to talk to a person.", {}, SLOW),
+  ).toBeTruthy();
+  expect(server.sent[0]).toBe(server.sent[1] as string);
+  expect(server.messages).toHaveLength(3);
+  expect(box.value).toBe("It is about");
+});
+
+test("only BlackArk's own addresses in its answers are links", async () => {
   serve([
-    { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
-    { id: "m2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Hello" },
+    ...AUTOMATIC,
+    {
+      id: "m2",
+      at: "2026-12-22T08:01:00Z",
+      from: "you",
+      text: "See https://blackark.uk/mine",
+    },
   ]);
+  const { screen } = await open();
+  await screen.findByText(/This is an automatic reply/, {}, SLOW);
+  expect(
+    [...document.querySelectorAll("li a")].map((a) => a.getAttribute("href")),
+  ).toEqual(["https://blackark.uk/get/"]);
+});
+
+test("the automatic reply is not called an answer", async () => {
+  serve([...AUTOMATIC]);
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatRow />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Write to BlackArk/, {}, SLOW)).toBeTruthy();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), SLOW);
+  expect(screen.queryByText(/BlackArk answered/)).toBeNull();
+});
+
+test("the row says when BlackArk answered", async () => {
+  serve(
+    [
+      { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+      { id: "r2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Hello" },
+    ],
+    { caseNumber: 12 },
+  );
   const screen = render(
     <QueryClientProvider client={queryClient}>
       <LiveChatRow />
@@ -152,12 +216,12 @@ test("the row says when BlackArk answered", async () => {
   expect(await screen.findByText(/BlackArk answered/, {}, SLOW)).toBeTruthy();
 });
 
-test("it says that people answer, asks for no secrets, and names no assistant", async () => {
+test("it says that a person answers after an automatic reply, asks for no secrets, and names no assistant", async () => {
   serve();
   const { screen } = await open();
   expect(
     screen.getByText(
-      /People at BlackArk answer you here.*do not share passwords/,
+      /gets an automatic reply\. You can then talk to a person at BlackArk here\..*do not share passwords/,
     ),
   ).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/assistant|\bAI\b|night/i);
@@ -206,9 +270,13 @@ test("the case number shows once the chat has its case", async () => {
   });
   const { screen } = await open();
   expect(
-    await screen.findByText("This chat is case #12.", {}, SLOW),
+    await screen.findByText(
+      "This chat is case #12. A person at BlackArk answers you here.",
+      {},
+      SLOW,
+    ),
   ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Talk to a person" })).toBeNull();
 });
 
 test("a chat that can only be read shows its answers and says where to write", async () => {

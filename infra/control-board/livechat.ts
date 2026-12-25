@@ -1,14 +1,18 @@
 /**
  * Live support chat (Amgad, 19 and 25 Dec 2026): a customer with 24/7 Priority Support writes to
- * BlackArk inside the app, and a person at BlackArk answers on the Live chat page. No bot has a way in.
+ * BlackArk inside the app. The first message gets one fixed, automatic reply, which offers a person;
+ * from then on only people at BlackArk answer, on the Live chat page. No bot has a way in.
  *
  * - `POST /intake/chat` (signed by blackark.uk, which checks that 24/7 support is paid): a message
  *   from the app, or a look at the chat. A chat belongs to one install, one customer id and one
  *   person of it; nobody else's chat ever comes back. The app's message id makes a repeat change
  *   nothing.
- * - Its first message makes the chat a support case at once: urgent, due within the hour, and BlackArk
- *   is emailed. The email is tried again until it goes out, and a reminder follows before the hour is
- *   up. A new chat starts only while the board can send that email.
+ * - The automatic reply says what it is and that nobody has read the message. Whatever the customer
+ *   writes next is a yes to a person ("Talk to a person" in the app writes one for them), so a question
+ *   is never left with it.
+ * - That makes the chat a support case at once: urgent, due within the hour, and BlackArk is emailed.
+ *   The email is tried again until it goes out, and a reminder follows before the hour is up. A new
+ *   chat starts only while the board can send that email.
  * - Staff answer on the chat's page or on its case; both are the same reply, kept with the case and
  *   read in the chat.
  * - Reading a chat always works, and so does writing to the person who has it: the off switch or an
@@ -75,7 +79,7 @@ export type Chat = {
   plan: "trial" | "paid";
   app_version: string;
   status: "open" | "closed";
-  /** 1 while the customer has written something that nobody answered. */
+  /** 1 while the customer waits for a person's answer. */
   waiting: number;
   case_number: number | null;
   created_at: string;
@@ -99,6 +103,33 @@ export const messagesOf = (sql: Sql, chat: number): Promise<Message[]> =>
       MAX_SHOWN,
     )
     .then((rows) => rows.reverse());
+
+/**
+ * The reply to a new chat's first message. Only what blackark.uk says and where; Legal confirms the
+ * words before the chat opens. Not kept: it is the same for everybody, and shown after that message.
+ */
+const AUTOMATIC = {
+  en: `Thank you for writing to BlackArk. This is an automatic reply, and nobody has read your message yet.
+
+You may find the answer here:
+• ArkAgent, prices, and questions and answers: https://blackark.uk/product-arkagent.html
+• The newest version: https://blackark.uk/get/
+• Refunds: https://blackark.uk/refund.html
+
+Would you like to talk to a person at BlackArk? Select "Talk to a person", or answer yes. A person then answers you here within 1 hour.`,
+  el: `Ευχαριστούμε που γράψατε στην BlackArk. Αυτή είναι μια αυτόματη απάντηση και κανείς δεν έχει διαβάσει ακόμη το μήνυμά σας.
+
+Ίσως βρείτε την απάντηση εδώ:
+• ArkAgent, τιμές και συχνές ερωτήσεις: https://blackark.uk/el/product-arkagent.html
+• Η νεότερη έκδοση: https://blackark.uk/el/get/
+• Επιστροφές χρημάτων: https://blackark.uk/el/refund.html
+
+Θέλετε να μιλήσετε με άνθρωπο της BlackArk; Επιλέξτε «Μιλήστε με άνθρωπο» ή απαντήστε ναι. Τότε σας απαντά εδώ άνθρωπος μέσα σε 1 ώρα.`,
+} as const;
+
+/** The customer wrote more than the first message, so a person has the chat or is about to. */
+const ASKED =
+  "(SELECT COUNT(*) FROM chat_messages WHERE chat_id = chats.id) > 1";
 
 const getChat = (sql: Sql, id: number) =>
   sql.first<Chat>("SELECT * FROM chats WHERE id = ?", id);
@@ -210,7 +241,7 @@ async function takeMessage(
     // unique index keeps one open chat per person.
     await sql.run(
       `INSERT OR IGNORE INTO chats (install_id, customer_id, person, language, plan, app_version, status, waiting, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?
+       SELECT ?, ?, ?, ?, ?, ?, 'open', 0, ?, ?
         WHERE (SELECT COUNT(*) FROM chats WHERE install_id = ? AND created_at > ?) < ?
           AND (SELECT COUNT(*) FROM chats WHERE customer_id = ? AND created_at > ?) < ?`,
       asked.installId,
@@ -288,7 +319,7 @@ async function takeMessage(
       ...mine,
     ],
     [
-      `UPDATE chats SET waiting = 1, updated_at = ?, language = ?, plan = ?, app_version = ?
+      `UPDATE chats SET waiting = (case_number IS NOT NULL), updated_at = ?, language = ?, plan = ?, app_version = ?
         WHERE id = ? AND ${taken}`,
       at,
       asked.language,
@@ -332,6 +363,14 @@ async function forApp(
     from: one.sender as "customer" | "blackark",
     text: one.body,
   }));
+  // Right after the first message.
+  if (chat)
+    messages.splice(1, 0, {
+      id: `a${chat.id}`,
+      at: chat.created_at,
+      from: "blackark",
+      text: AUTOMATIC[chat.language],
+    });
   // Once it is a case, BlackArk's replies to the case are read here too.
   if (chat?.case_number)
     for (const reply of await repliesOf(sql, chat.case_number))
@@ -361,7 +400,8 @@ async function forApp(
 /**
  * Nightly: an answered chat that is quiet for a week is over, so its case is solved and the chat
  * closed; both go on again if the customer writes before that. A chat is deleted a week after its case
- * was solved or closed. One with a message that nobody answered is never closed here.
+ * was solved or closed. One with a message that nobody answered is never closed here. One that stayed
+ * with the automatic reply is deleted after a quiet week.
  */
 export async function sweepChats(sql: Sql, now: number): Promise<void> {
   const at = new Date(now).toISOString();
@@ -388,6 +428,10 @@ export async function sweepChats(sql: Sql, now: number): Promise<void> {
       `UPDATE chats SET status = 'closed' WHERE status = 'open' AND waiting = 0
           AND EXISTS (SELECT 1 FROM cases WHERE number = chats.case_number AND status IN ('solved', 'closed'))`,
     ],
+    [
+      `UPDATE chats SET status = 'closed' WHERE status = 'open' AND case_number IS NULL AND updated_at < ? AND NOT ${ASKED}`,
+      since,
+    ],
     [`DELETE FROM chat_alerts WHERE chat_id IN (${gone})`, old, old],
     [`DELETE FROM chat_messages WHERE chat_id IN (${gone})`, old, old],
     [`DELETE FROM chats WHERE id IN (${gone})`, old, old],
@@ -412,21 +456,24 @@ export type Desk = {
 const SUBJECT = { en: "Live chat", el: "Ζωντανή συνομιλία" };
 
 /** Said to staff, never with the customer's words. */
-const OPENED = "A customer with 24/7 Priority Support opened a live chat.";
+const OPENED =
+  "A customer with 24/7 Priority Support asks for a person in the live chat.";
 
 /**
  * Makes the chat a support case, once, in one step: urgent, due within the hour that 24/7 support
- * promises (counted from the customer's first message), with the way back to the customer and the
- * email to BlackArk owed. False: it is one already, or there is no such open chat.
+ * promises (counted from the message that asked for a person), with the way back to the customer and
+ * the email to BlackArk owed. False: the customer has not asked, it is a case already, or there is no
+ * such open chat.
  */
 async function toCase(sql: Sql, chat: Chat, now: number): Promise<boolean> {
   const by = "live-chat";
   const at = new Date(now).toISOString();
   const sourceRef = `chat:${chat.id}`;
-  const first = await sql.first<{ at: string | null }>(
-    "SELECT MIN(at) AS at FROM chat_messages WHERE chat_id = ?",
+  const asked = await sql.first<{ at: string }>(
+    "SELECT at FROM chat_messages WHERE chat_id = ? ORDER BY id LIMIT 1 OFFSET 1",
     chat.id,
   );
+  if (!asked) return false;
   const its = "SELECT number FROM cases WHERE source_ref = ?";
   const unlinked = `(SELECT case_number FROM chats WHERE id = ?) IS NULL`;
   await sql.batch([
@@ -435,9 +482,7 @@ async function toCase(sql: Sql, chat: Chat, now: number): Promise<boolean> {
        SELECT customer_id, 'in-app', language, 'urgent', plan, 'new', ?, ?, ?, ?, ?, ? FROM chats
         WHERE id = ? AND status = 'open' AND case_number IS NULL`,
       `${SUBJECT[chat.language]} #${chat.id}`,
-      new Date(
-        (first?.at ? Date.parse(first.at) : now) + RESPONSE_MS,
-      ).toISOString(),
+      new Date(Date.parse(asked.at) + RESPONSE_MS).toISOString(),
       at,
       by,
       at,
@@ -586,7 +631,7 @@ export async function remindWaiting(sql: Sql, now: number): Promise<number> {
   return due === 0 ? 0 : due + (await owe(REMIND_TOGETHER_MS)).changes;
 }
 
-/** Every five minutes: a chat whose first message was kept but whose case was not made gets it now. */
+/** Every five minutes: a chat whose customer asked for a person but whose case was not made gets it now. */
 export async function giveCases(
   sql: Sql,
   now: number,
@@ -594,7 +639,7 @@ export async function giveCases(
 ): Promise<number> {
   let made = 0;
   for (const chat of await sql.all<Chat>(
-    "SELECT * FROM chats WHERE status = 'open' AND case_number IS NULL ORDER BY id LIMIT 50",
+    `SELECT * FROM chats WHERE status = 'open' AND case_number IS NULL AND ${ASKED} ORDER BY id LIMIT 50`,
   ))
     try {
       if (await toCase(sql, chat, now)) made += 1;
@@ -655,19 +700,31 @@ export function caseChat(sql: Sql): CaseChat {
 
 // ---- Pages -------------------------------------------------------------------------------------
 
-type Line = { at: string; who: string | null; body: string };
+type Line = {
+  at: string;
+  who: string | null;
+  body: string;
+  automatic?: boolean;
+};
 
 /** What the customer wrote and what BlackArk answered, in order; `who`: the member of staff. */
 async function conversation(sql: Sql, chat: Chat): Promise<Line[]> {
   const replies = chat.case_number
     ? await repliesOf(sql, chat.case_number)
     : [];
+  const lines: Line[] = (await messagesOf(sql, chat.id)).map((one) => ({
+    at: one.at,
+    who: null,
+    body: one.body,
+  }));
+  lines.splice(1, 0, {
+    at: chat.created_at,
+    who: "",
+    body: AUTOMATIC[chat.language],
+    automatic: true,
+  });
   return [
-    ...(await messagesOf(sql, chat.id)).map((one) => ({
-      at: one.at,
-      who: null,
-      body: one.body,
-    })),
+    ...lines,
     ...replies.map((one) => ({ at: one.at, who: one.author, body: one.body })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -697,6 +754,8 @@ function listPart(l: Lang, rows: ListRow[]): Html {
 function stateTag(l: Lang, row: Chat): Html {
   if (row.status === "closed")
     return html`<span class="tag muted">${t(l, "closed")}</span>`;
+  if (row.case_number === null)
+    return html`<span class="tag muted">${t(l, "Has not asked for a person")}</span>`;
   return row.waiting
     ? html`<span class="tag bad">${t(l, "Waiting for a person")}</span>`
     : html`<span class="tag ok">${t(l, "Answered")}</span>`;
@@ -711,7 +770,7 @@ async function threadPart(sql: Sql, l: Lang, row: Chat): Promise<Html> {
 function thread(l: Lang, lines: Line[]): Html {
   return html`<ol class="timeline">${lines.map(
     (one) =>
-      html`<li><time datetime="${one.at}">${when(l, one.at)}</time> <strong>${one.who === null ? t(l, "Customer") : `BlackArk (${one.who})`}</strong><br>${one.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}</li>`,
+      html`<li><time datetime="${one.at}">${when(l, one.at)}</time> <strong>${one.who === null ? t(l, "Customer") : `BlackArk (${one.automatic ? t(l, "automatic reply") : one.who})`}</strong><br>${one.body.split("\n").map((line, index) => html`${index ? html`<br>` : ""}${line}`)}</li>`,
   )}</ol>`;
 }
 
@@ -752,7 +811,7 @@ ${
   <button type="submit">${t(l, "Send")}</button>
 </form>
 <p class="muted">${t(l, "To end the chat, or to give it to somebody else, open its case:")} ${caseLink}</p>`
-        : html`<p class="muted">${t(l, "Its case is being made. Open the page again in a few minutes.")}</p>`
+        : html`<p class="muted">${t(l, "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email and this page becomes a case.")}</p>`
 }
 <script src="/livechat.js" defer></script>`,
   );
