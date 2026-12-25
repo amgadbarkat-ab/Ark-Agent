@@ -269,7 +269,31 @@ export const EL: Record<string, string> = {
   "The form expired. Please try again.": "Η φόρμα έληξε. Δοκιμάστε ξανά.",
   "Your session ended. Please sign in again.":
     "Η σύνδεσή σας έληξε. Συνδεθείτε ξανά.",
-  "Read-only keys": "Κλειδιά μόνο για ανάγνωση",
+  Keys: "Κλειδιά",
+  "BlackArk's AI assistant": "Βοηθός τεχνητής νοημοσύνης της BlackArk",
+  "Read-only key": "Κλειδί μόνο για ανάγνωση",
+  "Support cases key": "Κλειδί για υποθέσεις υποστήριξης",
+  "Customer Support's assistant may read and answer cases":
+    "Ο βοηθός της Υποστήριξης Πελατών μπορεί να διαβάζει και να απαντά σε υποθέσεις",
+  "On: with a key for support cases, the assistant reads and answers them.":
+    "Ανοιχτό: με κλειδί για υποθέσεις υποστήριξης, ο βοηθός τις διαβάζει και απαντά.",
+  "Off: the assistant can read and answer nothing.":
+    "Κλειστό: ο βοηθός δεν μπορεί να διαβάσει ούτε να απαντήσει τίποτα.",
+  "Switch it on": "Ενεργοποίηση",
+  "Switch it off now": "Απενεργοποίηση τώρα",
+  "The customer asks for a person": "Ο πελάτης ζητά άνθρωπο",
+  "Mail waits for a person": "Μήνυμα περιμένει άνθρωπο",
+  "Not given to the assistant": "Δεν δόθηκε στον βοηθό",
+  "from another address": "από άλλη διεύθυνση",
+  "failed the sender check": "απέτυχε στον έλεγχο αποστολέα",
+  "not clearly from this address": "όχι σίγουρα από αυτή τη διεύθυνση",
+  "arrived before the sender check": "ήρθε πριν από τον έλεγχο αποστολέα",
+  "Only an owner can switch it on.":
+    "Μόνο ένας κάτοχος μπορεί να τον ενεργοποιήσει.",
+  "Run the schema step first (the board's README): the support assistant has no tables yet.":
+    "Εκτελέστε πρώτα το βήμα του σχήματος (στο README του πίνακα): ο βοηθός υποστήριξης δεν έχει ακόμη πίνακες στη βάση.",
+  "Only for the program that runs BlackArk's own Customer Support assistant, and only while the switch above is on. It lists the support cases without their text, and opens one case at a time to the assistant, for an hour: what the customer wrote, without their email address, and to write replies and notes. It opens nothing else. It runs out after 90 days, or when its owner's account is disabled.":
+    "Μόνο για το πρόγραμμα που τρέχει τον βοηθό της Υποστήριξης Πελατών της BlackArk, και μόνο όσο ο διακόπτης από πάνω είναι ανοιχτός. Δείχνει ποιες υποθέσεις υποστήριξης υπάρχουν, χωρίς το κείμενό τους, και ανοίγει στον βοηθό μία υπόθεση τη φορά, για μία ώρα: όσα έγραψε ο πελάτης, χωρίς τη διεύθυνση email του, και για να γράψει απαντήσεις και σημειώσεις. Δεν ανοίγει τίποτε άλλο. Λήγει μετά από 90 ημέρες ή όταν απενεργοποιηθεί ο λογαριασμός του ιδιοκτήτη του.",
   "The key for {name}. It is shown only now: put it in the helper's own secret store, never in a chat, an email or GitHub.":
     "Το κλειδί για {name}. Εμφανίζεται μόνο τώρα: βάλτε το στον χώρο μυστικών του βοηθού, ποτέ σε συνομιλία, email ή GitHub.",
   "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It says which customers are on trial or have a phone balance, by their customer id, which can hold a company's or a person's name. It cannot read what a customer wrote, and it cannot change anything. It runs out after 90 days, or when its owner's account is disabled.":

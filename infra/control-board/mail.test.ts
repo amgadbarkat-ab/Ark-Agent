@@ -3,6 +3,7 @@ import { graphToken } from "../microsoft-graph";
 import { getCase, notes } from "./cases";
 import { pollMailbox } from "./intake";
 import { graphMailbox } from "./mail";
+import { graph, mail, NOW, SETTINGS, startAgain } from "./mail-test-helpers";
 import { type TestBoard, testBoard } from "./test-helpers";
 
 let current: TestBoard | null = null;
@@ -11,163 +12,7 @@ afterEach(() => {
   current = null;
 });
 
-type Stored = {
-  id: string;
-  internetMessageId: string;
-  to: string[];
-  cc: string[];
-  /** The raw To header, when Exchange lists something else in toRecipients (an alias). */
-  rawTo?: string;
-  subject: string;
-  text: string;
-  inReplyTo?: string;
-  isRead: boolean;
-  receivedDateTime: string;
-};
-
-const SETTINGS = {
-  tenantId: "contoso-tenant-id",
-  clientId: "board-app-id",
-  clientSecret: "app-secret",
-  mailbox: "General@blackark.uk",
-};
-let made = 0;
-beforeEach(() => {
-  made = 0;
-});
-function mail(fields: {
-  to?: string[];
-  cc?: string[];
-  rawTo?: string;
-  subject?: string;
-  text?: string;
-  inReplyTo?: string;
-  isRead?: boolean;
-  received?: string;
-}): Stored {
-  made += 1;
-  return {
-    id: `g${made}`,
-    internetMessageId: `<m${made}@x>`,
-    to: fields.to ?? ["general@blackark.uk"],
-    cc: fields.cc ?? [],
-    ...(fields.rawTo ? { rawTo: fields.rawTo } : {}),
-    subject: fields.subject ?? `Message ${made}`,
-    text: fields.text ?? "Hello",
-    ...(fields.inReplyTo ? { inReplyTo: fields.inReplyTo } : {}),
-    isRead: fields.isRead ?? false,
-    // Each one a minute after the last, so "newest first" has an order to keep.
-    receivedDateTime:
-      fields.received ??
-      new Date(Date.UTC(2026, 10, 23, 9, made)).toISOString(),
-  };
-}
-
-/**
- * A stand-in for Microsoft Graph and its sign-in, holding General@'s Inbox. It answers only the
- * requests the board should make, records every one, and refuses anything without the token.
- */
-function graph(messages: Stored[], options: { nextLink?: string } = {}) {
-  const requests: string[] = [];
-  const recipients = (list: string[]) =>
-    list.map((address) => ({ emailAddress: { address, name: address } }));
-  const rawHeaders = (m: Stored) => [
-    { name: "To", value: m.rawTo ?? m.to.join(", ") },
-    ...(m.cc.length ? [{ name: "Cc", value: m.cc.join(", ") }] : []),
-    ...(m.inReplyTo ? [{ name: "In-Reply-To", value: m.inReplyTo }] : []),
-  ];
-  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const method = init?.method ?? "GET";
-    const headers = new Headers(init?.headers);
-    if (url.hostname === "login.microsoftonline.com") {
-      const form = new URLSearchParams(String(init?.body));
-      requests.push(`${method} ${url.pathname} ${form.get("grant_type")}`);
-      const ok =
-        url.pathname === `/${SETTINGS.tenantId}/oauth2/v2.0/token` &&
-        form.get("client_id") === SETTINGS.clientId &&
-        form.get("client_secret") === SETTINGS.clientSecret &&
-        form.get("scope") === "https://graph.microsoft.com/.default";
-      return ok
-        ? Response.json({ access_token: "token-1", token_type: "Bearer" })
-        : Response.json(
-            {
-              error: "invalid_client",
-              error_description: `AADSTS7000215 for app ${form.get("client_id")}`,
-            },
-            { status: 401 },
-          );
-    }
-    requests.push(`${method} ${url.pathname}${url.search ? "?…" : ""}`);
-    if (headers.get("authorization") !== "Bearer token-1")
-      return new Response("", { status: 401 });
-    const base = "/v1.0/users/General%40blackark.uk";
-    if (
-      method === "GET" &&
-      url.pathname === `${base}/mailFolders/inbox/messages`
-    ) {
-      const filter = url.searchParams.get("$filter") ?? "";
-      const since = filter.match(/^receivedDateTime ge (\S+)$/)?.[1];
-      if (
-        !since ||
-        url.searchParams.get("$orderby") !== "receivedDateTime desc"
-      )
-        return new Response("InefficientFilter", { status: 400 });
-      const top = Number(url.searchParams.get("$top"));
-      const skip = Number(url.searchParams.get("$skip") ?? 0);
-      const recent = messages
-        .filter((m) => m.receivedDateTime >= since)
-        .sort((a, b) => b.receivedDateTime.localeCompare(a.receivedDateTime));
-      const page = recent.slice(skip, skip + top);
-      const next = new URL(url);
-      next.searchParams.set("$skip", String(skip + top));
-      return Response.json({
-        value: page.map((m) => ({
-          id: m.id,
-          internetMessageId: m.internetMessageId,
-          toRecipients: recipients(m.to),
-          ccRecipients: recipients(m.cc),
-          internetMessageHeaders: rawHeaders(m),
-        })),
-        ...(skip + top < recent.length
-          ? { "@odata.nextLink": options.nextLink ?? next.toString() }
-          : {}),
-      });
-    }
-    const one = url.pathname.match(new RegExp(`^${base}/messages/([^/]+)$`));
-    const stored =
-      one &&
-      messages.find((m) => m.id === decodeURIComponent(one[1] as string));
-    if (stored && method === "GET") {
-      const text = headers.get("prefer") === 'outlook.body-content-type="text"';
-      return Response.json({
-        id: stored.id,
-        internetMessageId: stored.internetMessageId,
-        subject: stored.subject,
-        from: {
-          emailAddress: { address: "customer@example.com", name: "A Customer" },
-        },
-        toRecipients: recipients(stored.to),
-        ccRecipients: recipients(stored.cc),
-        body: text
-          ? { contentType: "text", content: stored.text }
-          : { contentType: "html", content: `<p>${stored.text}</p>` },
-        internetMessageHeaders: rawHeaders(stored),
-      });
-    }
-    if (stored && method === "PATCH") {
-      const body = JSON.parse(String(init?.body));
-      if (JSON.stringify(body) !== '{"isRead":true}')
-        return new Response("", { status: 400 });
-      stored.isRead = true;
-      return Response.json({ id: stored.id, isRead: true });
-    }
-    return new Response("", { status: 404 });
-  }) as typeof fetch;
-  return { requests, fetch: fetcher };
-}
-
-const NOW = () => Date.UTC(2026, 10, 23, 12, 0);
+beforeEach(startAgain);
 
 describe("General@ through Microsoft Graph, filtered on support@", () => {
   test("takes only messages sent to support@ (To or Cc), read or not; everything else is never fetched in full or marked read", async () => {
@@ -395,4 +240,75 @@ describe("General@ through Microsoft Graph, filtered on support@", () => {
     }).unseen();
     expect(one?.text).toBe("Plain words");
   });
+
+  test.each([
+    ["no result", [], undefined],
+    [
+      "all passed",
+      [
+        "spf=pass (sender IP is 203.0.113.9) smtp.mailfrom=example.com; dkim=pass (signature was verified) header.d=example.com;dmarc=pass action=none header.from=example.com;compauth=pass reason=100",
+      ],
+      "passed",
+    ],
+    [
+      "nothing to check",
+      ["dkim=none (message not signed) header.d=none;dmarc=none action=none"],
+      undefined,
+    ],
+    ...["none", "softpass", "neutral", "other"].map(
+      (word): [string, string[], undefined] => [
+        `the overall result is ${word}`,
+        [
+          `spf=pass; dkim=pass; dmarc=pass action=none header.from=example.com;compauth=${word} reason=400`,
+        ],
+        undefined,
+      ],
+    ),
+    [
+      "no overall result",
+      ["spf=pass; dkim=pass; dmarc=pass action=none header.from=example.com"],
+      undefined,
+    ],
+    [
+      "a second result that says it passed",
+      ["spf=none; compauth=none reason=405", "spf=pass; compauth=pass"],
+      undefined,
+    ],
+    [
+      "a result without an overall one stands first",
+      ["dkim=none;dmarc=none action=none", "spf=pass; compauth=pass"],
+      undefined,
+    ],
+    [
+      "the overall result failed",
+      ["spf=pass; compauth=fail reason=001"],
+      "failed",
+    ],
+    [
+      "DMARC failed, no overall result",
+      ["spf=pass; DMARC=Fail action=none"],
+      "failed",
+    ],
+    ["SPF failed and no signature", ["spf=softfail; dkim=none"], "failed"],
+    [
+      "SPF failed, signed",
+      ["spf=fail; dkim=pass header.d=x.example"],
+      undefined,
+    ],
+    [
+      "one of two results failed",
+      ["spf=pass; compauth=pass", "spf=fail; compauth=fail reason=000"],
+      "failed",
+    ],
+  ] as [string, string[], "passed" | "failed" | undefined][])(
+    "the mail system's own check of the sender: %s",
+    async (_name, checks, result) => {
+      const g = graph([mail({ to: ["support@blackark.uk"], checks })]);
+      const [one] = await graphMailbox(SETTINGS, {
+        fetch: g.fetch,
+        now: NOW,
+      }).unseen();
+      expect(one?.check).toBe(result as never);
+    },
+  );
 });
