@@ -11,7 +11,6 @@ import {
   standInMailbox,
 } from "./intake";
 import { appReplies, type OutgoingMail, type ReplyMailer } from "./replies";
-import type { Sql } from "./sql";
 import { Browser, ORIGIN, type TestBoard, testBoard } from "./test-helpers";
 
 const SECRET = "intake-secret-for-tests-0123456789abcdef";
@@ -38,30 +37,20 @@ export function mailbox(fail = false): ReplyMailer & { sent: OutgoingMail[] } {
   };
 }
 
-export async function setup(
-  options: {
-    mailer?: ReplyMailer | null;
-    /** Runs after a reply has its place and before its email goes out. */
-    beforeEmail?: () => Promise<unknown>;
-  } = {},
-) {
+export async function setup(options: { mailer?: ReplyMailer | null } = {}) {
   const mailer = options.mailer ?? null;
   const t = await testBoard((sql, clock) => {
     const now = () => clock.now;
-    const watched: Sql = {
-      ...sql,
-      async run(query, ...params) {
-        const done = await sql.run(query, ...params);
-        if (query.includes("INTO case_reply_claims"))
-          await options.beforeEmail?.();
-        return done;
-      },
-    };
     return [
       casesExtension(sql, { mailer }),
       appIntake(sql, { secret: SECRET, now }),
       appReplies(sql, { secret: SECRET, now }),
-      assistantCases(watched, { mailer, now }),
+      assistantCases(sql, {
+        mailer,
+        notify: "desk@example.com",
+        now,
+        log: () => {},
+      }),
     ];
   });
   current = t;

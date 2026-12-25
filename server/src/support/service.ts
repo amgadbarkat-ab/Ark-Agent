@@ -28,8 +28,7 @@
  * blackark.uk/checkin/support/chat/ takes one message, or none to see what is new, with the same
  * proof, and checks itself that 24/7 support is paid. What goes: the person's words, their language,
  * the app version, the customer and install ids, and an id made here that keeps one person's chat
- * from a colleague's and says nothing about them. BlackArk's AI assistant answers, and people where
- * it cannot. The chat is kept by BlackArk's board, not on this computer.
+ * from a colleague's and says nothing about them. People at BlackArk answer. The chat is kept by BlackArk's board, not on this computer.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { arch, release, type } from "node:os";
@@ -121,7 +120,7 @@ export type SupportChatView = {
   messages: Array<{
     id: string;
     at: string;
-    from: "you" | "assistant" | "blackark";
+    from: "you" | "blackark";
     text: string;
   }>;
 };
@@ -597,13 +596,12 @@ export function createSupportService(
 
     /**
      * The person's live chat; with a message, that message is sent first. Its id makes sending it
-     * again after a lost answer the same message. `person`: they ask for a person to answer.
+     * again after a lost answer the same message.
      */
     async chat(
       userId: string,
       language: "el" | "en",
       message: SupportChatMessage | null = null,
-      person = false,
     ): Promise<SupportChatView> {
       const who = await installIdentity(database);
       if (!who) throw new SupportUnavailableError();
@@ -625,7 +623,6 @@ export function createSupportService(
             language,
             appVersion: options.version,
             proof: who.proof,
-            handOver: person,
             message,
           }),
           signal: AbortSignal.timeout(20_000),
@@ -726,9 +723,7 @@ function readChatAnswer(raw: unknown): SupportChatView | null {
         Number.isNaN(Date.parse(m.at)) ||
         typeof m.text !== "string" ||
         m.text.length > 40_000 ||
-        (m.from !== "customer" &&
-          m.from !== "assistant" &&
-          m.from !== "blackark")
+        (m.from !== "customer" && m.from !== "blackark")
       )
         return [];
       const from: SupportChatView["messages"][number]["from"] =

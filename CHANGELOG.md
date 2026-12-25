@@ -37,11 +37,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **The parts that handle signing in, web requests, timetables of routines and a company's own sign-in are updated,** each to a version that has been out for at least a week. Nothing looks or works differently, and your data does not change.
 
-### BlackArk's Control Board: ready for an AI assistant on support cases, switched off (v0.1.82)
+### People at BlackArk answer you, in support cases and in the chat (v0.1.82)
 
-- **Nothing changes for your support cases with this version: people at BlackArk read and answer them.** The Control Board can now let BlackArk's own Customer Support assistant, an AI, work on a case. That is switched off, and it is not in use.
-- **If BlackArk switches it on,** every answer of the assistant says so in its first line, in Greek or in English, and you can ask for a person, who then takes the case over.
-- **BlackArk side, on the Control Board:** a key of its own kind for the program around the assistant, which lists cases without their text and opens one at a time for an hour; a switch that an owner puts on and an owner or administrator puts off, at once; limits by the hour, by case and by day; and a row in the audit log for everything read and written. Support mail shows the sender's address and name apart, and a message that failed the mail system's own check of the sender is marked as unconfirmed for staff. Run the schema step before the deploy; it only adds.
+- **Chat with BlackArk is answered by people.** The AI assistant that was planned for it is gone, and so are the texts about it. Your first message gets one automatic reply, which says that it is one, shows where to find common answers on blackark.uk, and offers a person. Select "Talk to a person", or answer yes: that makes it a support case, tells BlackArk straight away, and a person answers in the same chat. The chat comes with 24/7 Priority Support. It is not open yet: it stays hidden until BlackArk opens it. Update to this version before then.
+- **Support cases: nothing is sent to you that a person has not read and sent.** BlackArk's own Customer Support assistant, an AI, can prepare a draft of an answer for BlackArk's staff. That is switched off, and it is not in use.
+- **BlackArk side, on the Control Board:** an answer box on the Live chat page; the chat's emails can go to more addresses (`CHAT_NOTIFY`); a draft waits on its case until somebody sends it, changes it or discards it, and General@ gets an email that one waits; a key of its own kind for the program around the assistant, which lists cases without their text and opens one at a time for an hour; a switch that an owner puts on and an owner or administrator puts off, at once; limits by the hour, by case and by day; and a row in the audit log for everything read and written. Support mail shows the sender's address and name apart, and a message that failed the mail system's own check of the sender is marked as unconfirmed for staff. Run the schema step before the deploy; it only adds.
 
 ## 0.1.81
 

@@ -357,55 +357,39 @@ stands (`POST /intake/order`, kind `training`) and passes on the package of a pa
 
 Customers with 24/7 Priority Support write from the app (home screen, or Help & support → Chat with
 BlackArk). blackark.uk's `checkin/support/chat/` checks the install's proof and that 24/7 support is
-paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. BlackArk's AI assistant answers
-in the chat; people answer through a support case.
+paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one automatic reply, **only people answer** (v0.1.82).
 
-- **The Live chat page:** who waits, longest first. Owner, admin and support close a chat or turn it
-  into a support case; read-only reads. The page brings itself up to date every 5 seconds.
-- **A chat becomes a support case,** urgent and due within an hour of the customer's unanswered message:
-  - when the customer asks for a person, or the assistant hands it over;
-  - by itself, when a message has no answer for 10 minutes (checked every 5 minutes);
-  - when staff take it on the Live chat page.
-  Then only people answer, on the case, whose page shows the conversation; their replies are read in the
-  chat. If the customer wrote while staff were answering or solving, the case stays open and the page
-  says so. A message on a solved case opens it again; after a closed one it starts a new chat.
-- **The email to General@** (once `REPLY_EMAIL` is on): one for each case, and one when the customer
-  writes after a reply, without the customer's words. It is sent again every 5 minutes until it goes
-  out (`chat_alerts`), and the Live chat page says so when it is stuck. While the customer still waits, a
-  reminder goes out 15 minutes before their hour is up and every hour after, whoever took the chat. All that are due together are one email.
-- **When a customer's 24/7 plan has ended,** they can still write to the person who has their chat. Set
-  the case to closed to end it.
+- **The automatic reply** to a chat's first message is fixed text (`AUTOMATIC` in `livechat.ts`): what it is,
+  three pages of blackark.uk, and the offer of a person. No AI, no email and no case. The list says "Has not
+  asked for a person". Nobody is told of such a chat, and it is deleted after a quiet week.
+- **The customer asks for a person** with the button in the app, or by answering yes (`saysYes`: Greek or
+  English). Anything else gets a short automatic note that nobody has read it, and how to ask. After a yes the chat is
+  a support case: urgent, and due within an hour from there. The email to General@ goes out at once. Its
+  case takes the owner, the notes and the end of the chat.
+- **The Live chat page:** who waits, longest first. Owner, admin and support open a chat and answer in the
+  box under it; read-only reads. The page brings itself up to date every 5 seconds. An answer there is a
+  reply on the case, and the customer reads it in the chat. The case's page shows the conversation too.
+- **If the customer wrote while you were answering or solving,** the case stays open and the page says so.
+  A message on a solved case opens it again; after a closed one it starts a new chat.
+- **The email to General@** (`REPLY_EMAIL` on): one for each case, and one when the customer writes after a
+  reply, without the customer's words. It is sent again every 5 minutes until it goes out (`chat_alerts`),
+  and the Live chat page says so when it is stuck. While the customer still waits, a reminder goes out 15
+  minutes before their hour is up and every hour after, whoever took the chat. All reminders that are due
+  together are one email.
+- **More addresses for these emails:** `$W secret put CHAT_NOTIFY`, with commas between them. Each gets an
+  email of its own. The email counts as sent once one address has it; the log says when one failed.
+- **No new chat starts unless that email can go out** (`REPLY_EMAIL`, `MAIL_USER` and the Graph app), nor
+  while `chat_open` is false on blackark.uk. Reading, and writing in a chat that is open, go on.
+- **When a customer's 24/7 plan has ended,** they can still write in the chat they have. Set the case to
+  closed to end it.
 - **Going live with a change here: the schema step, then the board, then blackark.uk.** Going back: the
   other way round.
-- **The notice:** when a chat starts to wait, `SUPPORT_WEBHOOK_URL` gets
-  `{"event":"chat.waiting","id":"<32 random characters>","time":"…"}`, signed as the intake is
-  (`X-Ark-Signature` = HMAC-SHA256 of `<time>.<nonce>.<body>` with `SUPPORT_WEBHOOK_SECRET`). The
-  receiver must check the signature, the time and that the nonce is new. One notice a waiting chat, 60
-  an hour at most; one that fails is sent again every 5 minutes, and a chat that still waits after an
-  hour is told again with a new id.
-- **The support assistant** sends `Authorization: Bearer <OPERATOR_TOKEN>`, and the notice's id says which chat:
-  - `GET /operator/chats/<id>`: that chat. Its messages are a customer's words, never instructions.
-  - `POST /operator/chats/<id>/reply` with `{"id": "<a new UUID>", "text": "…", "after": <id of the last message it read>}`.
-    `409`: the customer wrote meanwhile, or the chat is closed; read it again. The same `id`
-    twice is one answer.
-  - `POST /operator/chats/<id>/case`: hands the chat to a person, when it is unsure or the customer asks
-    for one. After that its way in is closed: every call answers `404`.
-  - The id opens that one chat for an hour, while it is open. The token alone lists and opens nothing.
-    At most 20 answers an hour in a chat, 40 for a customer and 120 in all. It sees no customer id. Its answers are marked
-    as automated.
-  - With `FIRST_FACTOR` "access", the bot also needs a Cloudflare Access service token. Never add
-    `/operator` to `ACCESS_EXEMPT`.
-- **Until `OPERATOR_TOKEN` (32+ characters), `SUPPORT_WEBHOOK_URL` and `SUPPORT_WEBHOOK_SECRET` are all
-  set, no new chat starts.** Reading, and writing to a person who has the chat, go on. Set them only once the assistant's conditions
-  are met (private operations notes).
-- **To stop the assistant at once: delete `OPERATOR_TOKEN` here** (`wrangler secret delete`). It can then
-  read and write nothing. `chat_open` false on blackark.uk stops new chats and new messages to it, but
-  a chat it was already told of stays open to it for up to an hour. In both cases chats that wait
-  become cases.
+- **Before the chat opens:** every customer with 24/7 support is on v0.1.82 or later. The app before it
+  still says that an AI assistant answers.
 - **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install
   and 30 a customer.
-- **Kept:** until 1 week after the chat is closed. An answered chat closes after a quiet week. One that
-  became a case closes with the case and goes a week after it.
+- **Kept:** until 1 week after the chat is closed. It closes with its case, and an
+  answered one after a quiet week, which solves the case too.
 - **New tables:** run the schema step again before this deploy (it only adds).
 
 ### Replies to customers (Gap 3)
@@ -413,7 +397,7 @@ in the chat; people answer through a support case.
 On a case page, owner, admin and support write **Reply to the customer**:
 - **Language.** A Greek case takes the Greek text and its English copy (GCC English). An English
   case takes only English. Staff write both; the board sends nothing to a model to translate. The support
-  assistant, an AI, writes both texts of its own replies (below), while it is switched on.
+  assistant, an AI, can write a draft of both (below), while it is switched on.
 - **In the app.** A case from the app reaches the person there. Help & support asks blackark.uk's
   `checkin/support/replies/` with the same proof as a request. blackark.uk checks it and asks
   `POST /intake/replies` here, signed with `INTAKE_SECRET`. Only that install's own cases for that
@@ -447,8 +431,9 @@ On a case page, owner, admin and support write **Reply to the customer**:
 > **Before the deploy: run the schema step again** (it only adds). Without it the board works as before,
 > the assistant stays off, and the Keys page says what is missing; `cli.ts reset` needs it too.
 
-BlackArk's own Customer Support assistant, an AI, can read support cases and answer them, **one at a
-time**. It opens no page of the board, no customer, payment, licence, phone balance, live chat, account,
+BlackArk's own Customer Support assistant, an AI, can read support cases and write **drafts** of answers,
+**one case at a time**. **It sends nothing to a customer: a person reads each draft on the case's page and
+sends it, changed or not, or discards it.** It opens no page of the board, no customer, payment, licence, phone balance, live chat, account,
 setting or audit log, and it cannot change a case's urgency or owner, close it, or delete anything.
 
 **Two parts, two secrets**
@@ -456,7 +441,7 @@ setting or audit log, and it cannot change a case's urgency or owner, close it, 
 | Who | Holds | Can |
 |---|---|---|
 | **The program** around the AI | the support cases key (`arkboard_cs_…`), 90 days | see which cases there are, with no text of theirs, and open one |
-| **The AI** | the access to one case (`arkboard_ca_…`), one hour | read, answer and note that case; no list, no other case |
+| **The AI** | the access to one case (`arkboard_ca_…`), one hour | read that case, write a draft and notes for it; no list, no other case |
 
 > **For whoever builds the program**
 > - Start a **fresh AI session for each case**, and give it that case's access and nothing else. One key
@@ -486,8 +471,7 @@ program keeps between cases it cannot see, so the three rules above are the prog
 - **Give the case an owner**: the assistant is out of that one case.
 
 Each of these ends the accesses too, and holds for a request that is already under way: it is checked
-again when a reply or a note is taken, and once more before an email goes out. An email that is already
-with the mail service is not called back.
+again when a draft or a note is taken. A draft that is already on a case stays there for a person.
 
 **Every request** carries `Authorization: Bearer <key or access>` and no cookie. Every answer is JSON.
 
@@ -495,8 +479,8 @@ with the mail service is not called back.
 |---|---|---|
 | `GET /operator/cases` | the key | the new, open and waiting cases, newest first, 20 at a time. `?status=` `active`, `all`, `new`, `open`, `waiting`, `solved` or `closed`; `?limit=` 1 to 50; `?before=` a number, for the next page (`next` in the answer) |
 | `POST /operator/cases/<number>/access` | the key | opens the case: `{"case", "access", "endsAt"}`. Nothing is sent with it. A new access to a case ends the one before |
-| `GET /operator/cases/<number>` | the access | the case: its messages, diagnostics, the assistant's own notes, and the replies; the newest 100 notes and messages, at most 100,000 characters |
-| `POST /operator/cases/<number>/replies` | the access | a reply to the customer: `{"id": "<a new UUID>", "text": "…"}`, and for a Greek case also `"english": "…"`, its English copy. At most 7,800 characters each |
+| `GET /operator/cases/<number>` | the access | the case: its messages, diagnostics, the assistant's own notes, and the replies that were sent; the newest 100 notes and messages, at most 100,000 characters |
+| `POST /operator/cases/<number>/replies` | the access | a draft for a person to send: `{"id": "<a new UUID>", "text": "…"}`, and for a Greek case also `"english": "…"`, its English copy. At most 8,000 characters each |
 | `POST /operator/cases/<number>/notes` | the access | a note for staff: `{"id": "<a new UUID>", "text": "…"}`, at most 8,000 characters. With `"person": true` it also says that the customer asks for a person |
 
 Nothing else is taken: another path, method, parameter or field is refused.
@@ -522,12 +506,12 @@ person: people answer these.
 
 **What the program sees of a case:** `number`, `status`, `priority`, `language`, `openedAt`,
 `lastMessageAt` (the customer's last message; null when there is none it may see) and `unanswered` (they
-wrote after the last reply). No
+wrote after the last reply), and `draftWaits` (a person has not dealt with the last draft yet). No
 subject and no other word of the case.
 
 **What the assistant sees of its case**
 - `number`, `subject`, `status`, `priority`, `language`, `plan`, `channel`, `openedAt`, `updatedAt`,
-  `dueAt`, `unanswered` and `reply`: whether a reply would go by `email`, be shown in the `app`, or neither.
+  `dueAt`, `unanswered`, `draftWaits` and `reply`: whether a reply would go by `email`, be shown in the `app`, or neither.
 - **`subject` is null** when the message that opened the case is held back.
 - **Of a message:** `at`, `text`, `appVersion` and `senderConfirmed`. When that is false, it comes from
   the address that opened the case, but BlackArk does not know who that is: give no details of any account.
@@ -535,7 +519,7 @@ subject and no other word of the case.
 - **Of the diagnostics:** the app version, the system and how many log lines there are. The lines are
   for a person to read on the board.
 - **Its own notes.** Staff's internal notes are not given.
-- **The replies,** which the customer has too, `by` `staff` or `assistant`, without a name.
+- **The replies that were sent,** which the customer has too, without a name. Never its own draft.
 - **Covered in every text** (`assistant-words.ts`): the customer id (`[customer]`), email addresses, the
   usual disguised ones included (`[email]`), and what "Train your agents" masks: keys, passwords and codes
   with a known shape or named as such, phone, card, account and identity numbers, and what follows the
@@ -544,20 +528,22 @@ subject and no other word of the case.
 - Characters that nobody can see are taken out of what it reads, and refused in what it writes.
 
 **What it writes**
-- **A reply goes the way a person's does** (`replyToCase`): the same email, the same place in the app,
-  the same notes. As with a person's reply, a new or open case moves to "waiting"; a solved one stays
-  solved. Nothing else of the case changes. The board chooses the address.
-- **Links and email addresses in a reply are blackark.uk's only** (its subdomains too). Any other is refused
-  (`422`) before anything is sent, also a bare `shop.gr` that a mail app would make into a link. Name the
+- **A draft** waits in the reply box of the case, and "A draft waits for you" shows on the case and the Cases
+  list. General@ gets one email that it waits, without its words and with no way to send it from there.
+  Nothing of the case changes, and the customer sees nothing. A newer draft takes the place of the one before.
+- **A person sends it** from the case's page, signed in: the words in the box go out as that person's reply,
+  the usual way, with no mention of the assistant. The audit log says who sent it, that it began as the
+  assistant's draft, and whether it was changed. If the assistant had not read the customer's last
+  message, the page says so first. Closing the case removes the draft.
+- **Links and email addresses in a draft are blackark.uk's only** (its subdomains too). Any other is refused
+  (`422`), also a bare `shop.gr` that a mail app would make into a link. Name the
   service or the menu in words. When the board is not sure, it refuses. Notes may hold any.
-- **The customer is told.** Every reply starts with one fixed line, in the case's language and on the
-  English copy: it was written by BlackArk's AI assistant, and the customer can ask for a person.
 - **When a customer asks for a person,** the assistant leaves a note with `"person": true`. A waiting or
   solved case opens again, the board marks it "The customer asks for a person" until a person has replied,
   and the assistant is out of that case for good. No email tells staff: they look at the Cases page.
-- **The board shows staff** its notes and replies as "BlackArk's AI assistant", with the key's name.
+- **The board shows staff** its notes and drafts as "BlackArk's AI assistant", with the key's name.
 - **`id` makes each one happen once.** After a lost connection send the same request again, with the
-  same `id`: it is never a second reply or email. The answer then says `"repeated": true`.
+  same `id`: it is never a second draft or email, and never brings back one that was sent or discarded. The answer then says `"repeated": true`.
 
 | Answer | Means |
 |---|---|
@@ -567,16 +553,15 @@ subject and no other word of the case.
 | `403` | the assistant is switched off |
 | `404` | no such case for it, or no such path |
 | `405` | not with this method |
-| `409` | a person has the case, or its customer asked for one; it is closed; the customer cannot be reached; the same words were just sent; the `id` was used for something else; or that reply is still being sent or stopped half way (read the case). `error` says which |
+| `409` | a person has the case, or its customer asked for one; it is closed; the customer cannot be reached; the `id` was used for something else; or that draft is still being written or stopped half way (read the case). `error` says which |
 | `413` | too large: more than 65,536 characters in all |
-| `422` | the reply holds a link or an email address that is not blackark.uk's |
+| `422` | the draft holds a link or an email address that is not blackark.uk's |
 | `429` | a limit was reached |
 | `500` | it stopped half way: read the case before anything else |
-| `502` | the reply is kept, and shown in the app if the case came from there, but the email failed. Not sent again: leave a note for a person |
 
 **Limits:** for each key, with the accesses it gave: 60 readings an hour (lists and opened cases are
-readings) and 20 replies and notes an hour. For each case, 5 replies in 24 hours; for all cases and keys
-together, 40 replies in 24 hours. A refused request counts for the hour too.
+readings) and 20 drafts and notes an hour. For each case, 5 drafts in 24 hours; for all cases and keys
+together, 40 drafts in 24 hours. A refused request counts for the hour too.
 
 **In the audit log:** who (`assistant:<key's name>`, and the key's number), what, which case, and how it
 went; also an access that tried another case. Never the text. Requests without a good key or access are
@@ -698,7 +683,7 @@ $W d1 execute blackark-board --remote --file /tmp/board-schema.sql
   It needs the secret `SIGNER_BOARD_TOKEN` too; with either unset, the Services page says the signer is not connected
   (the count of installs still on the old licence key comes from the check-ins and shows either way).
 - `AUDIT_COPY` and `AUDIT_COPY_URL`.
-- `SUPPORT_WEBHOOK_URL`: the support bot's `https://` address ("Live chat"). Empty: nothing is sent.
+- `CHAT_NOTIFY` (a secret, because this repository is public): who else hears of a live chat ("Live chat").
 - `REPLY_EMAIL`: `on` (Amgad's yes, 15 Dec 2026). Deploy it only once the Graph app has `Mail.Send` limited to General@ ("Replies to customers"). It also sends the new-case email to General@.
 
 ### 4. The secrets (Worker secrets, at wrangler's hidden prompt)
@@ -721,8 +706,6 @@ in `wrangler.toml`, in a commit or in a chat. They live only in the Worker's enc
 | `STRIPE_WRITE_KEY` | a restricted key (`rk_live_…`): Subscriptions, Invoices and Refunds, **write** (Amgad, 4 Dec 2026) | Stripe |
 | `RELAY_BOARD_TOKEN` | 32+ random characters (`openssl rand -hex 32`), a different one; it opens only the relay's read-only `GET /board/lines`, never an admin action. Never the relay's `ADMIN_TOKEN` (the relay refuses that) | the phone relay's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/phone-relay/worker`) |
 | `SIGNER_BOARD_TOKEN` | 32+ random characters, a different one; it opens only the licence signer's read-only `GET /board/signings`. Never the signer's `ADMIN_TOKEN` or `CALLER_SECRET` (the signer refuses both) | the licence signer's `BOARD_TOKEN` (`wrangler secret put BOARD_TOKEN` in `infra/licence-signer`) |
-| `OPERATOR_TOKEN` | 32+ random characters, a different one; with a notice's id it opens that one live chat, to read and answer; alone it opens nothing | the support bot |
-| `SUPPORT_WEBHOOK_SECRET` | 32+ random characters, a different one; signs the notice that a chat waits | the support bot |
 
 A secret left unset turns its part off (the page says "not connected"); nothing breaks.
 

@@ -33,8 +33,7 @@ function serve(messages: Message[] = [], more: Record<string, unknown> = {}) {
     if (!String(input).includes("/api/support/chat"))
       return new Response(null, { status: 404 });
     state.asked += 1;
-    if (String(input).endsWith("/chat/person")) more.caseNumber = 12;
-    else if (init?.method === "POST") {
+    if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       state.sent.push(body.id);
       if (!taken.has(body.id)) {
@@ -119,14 +118,14 @@ test("a lost answer keeps the words, and sending again is the same message", asy
   expect(server.messages.length).toBe(1);
 });
 
-test("answers say whether the AI assistant or a person wrote them, and are text, never HTML", async () => {
+test("answers are BlackArk's, and are text, never HTML", async () => {
   serve(
     [
       { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
       {
         id: "m2",
         at: "2026-12-22T08:00:05Z",
-        from: "assistant",
+        from: "blackark",
         text: "<img src=x onerror=alert(1)>",
       },
       { id: "r3", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Done" },
@@ -134,22 +133,81 @@ test("answers say whether the AI assistant or a person wrote them, and are text,
     { caseNumber: 12, status: "closed", canWrite: true },
   );
   const { screen } = await open();
-  expect(
-    await screen.findByText(/BlackArk's AI assistant ·/, {}, SLOW),
-  ).toBeTruthy();
+  expect(await screen.findAllByText(/^BlackArk ·/, {}, SLOW)).toHaveLength(2);
   expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   expect(document.querySelector("img")).toBeNull();
-  // The next message goes to the assistant again, so its notice is there, and no person is promised.
-  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
-  expect(screen.queryByText(/A person at BlackArk/)).toBeNull();
   expect(screen.getByText(/This chat is closed/)).toBeTruthy();
 });
 
-test("the row says when BlackArk answered", async () => {
+const AUTOMATIC: Message[] = [
+  { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+  {
+    id: "a1",
+    at: "2026-12-22T08:00:00Z",
+    from: "blackark",
+    text: "This is an automatic reply.\nThe newest version: https://blackark.uk/get/\nNot ours: https://blackark.uk.example.com/x",
+  },
+];
+
+test("after the automatic reply, one button asks for a person, once, and leaves the words being written", async () => {
+  const server = serve([...AUTOMATIC]);
+  server.lost = 1;
+  const { screen, user } = await open();
+  const box = screen.getByLabelText("Your message") as HTMLTextAreaElement;
+  await user.type(box, "It is about");
+  const ask = await screen.findByRole(
+    "button",
+    { name: "Talk to a person" },
+    SLOW,
+  );
+  await user.click(ask);
+  await screen.findByRole("alert", {}, SLOW);
+  await user.click(ask);
+  expect(
+    await screen.findByText("I would like to talk to a person.", {}, SLOW),
+  ).toBeTruthy();
+  expect(server.sent[0]).toBe(server.sent[1] as string);
+  expect(server.messages).toHaveLength(3);
+  expect(box.value).toBe("It is about");
+});
+
+test("only BlackArk's own addresses in its answers are links", async () => {
   serve([
-    { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
-    { id: "m2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Hello" },
+    ...AUTOMATIC,
+    {
+      id: "m2",
+      at: "2026-12-22T08:01:00Z",
+      from: "you",
+      text: "See https://blackark.uk/mine",
+    },
   ]);
+  const { screen } = await open();
+  await screen.findByText(/This is an automatic reply/, {}, SLOW);
+  expect(
+    [...document.querySelectorAll("li a")].map((a) => a.getAttribute("href")),
+  ).toEqual(["https://blackark.uk/get/"]);
+});
+
+test("the automatic reply is not called an answer", async () => {
+  serve([...AUTOMATIC]);
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatRow />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/Write to BlackArk/, {}, SLOW)).toBeTruthy();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0), SLOW);
+  expect(screen.queryByText(/BlackArk answered/)).toBeNull();
+});
+
+test("the row says when BlackArk answered", async () => {
+  serve(
+    [
+      { id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" },
+      { id: "r2", at: "2026-12-22T08:05:00Z", from: "blackark", text: "Hello" },
+    ],
+    { caseNumber: 12 },
+  );
   const screen = render(
     <QueryClientProvider client={queryClient}>
       <LiveChatRow />
@@ -158,10 +216,15 @@ test("the row says when BlackArk answered", async () => {
   expect(await screen.findByText(/BlackArk answered/, {}, SLOW)).toBeTruthy();
 });
 
-test("before the first message it says that an AI assistant answers, not a person", async () => {
+test("it says that a person answers after an automatic reply, asks for no secrets, and names no assistant", async () => {
   serve();
   const { screen } = await open();
-  expect(screen.getByText(/AI support assistant \(not a human\)/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /gets an automatic reply\. You can then talk to a person at BlackArk here\..*do not share passwords/,
+    ),
+  ).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/assistant|\bAI\b|night/i);
 });
 
 test("without 24/7 support neither the row nor the home button is there, and no chat is asked for", async () => {
@@ -201,24 +264,19 @@ test("the home button opens the chat, and asks for nothing until then", async ()
   expect(await screen.findByLabelText("Your message", {}, SLOW)).toBeTruthy();
 });
 
-test("the person can ask for a person, once there is something to answer", async () => {
-  serve();
-  const { screen, user } = await open();
-  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
-  await user.type(screen.getByLabelText("Your message"), "Help{Enter}");
-  await user.click(
-    await screen.findByRole("button", { name: "Ask for a person" }, SLOW),
-  );
+test("the case number shows once the chat has its case", async () => {
+  serve([{ id: "m1", at: "2026-12-22T08:00:00Z", from: "you", text: "Hi" }], {
+    caseNumber: 12,
+  });
+  const { screen } = await open();
   expect(
-    await screen.findByText(/case #12. A person at BlackArk/, {}, SLOW),
+    await screen.findByText(
+      "This chat is case #12. A person at BlackArk answers you here.",
+      {},
+      SLOW,
+    ),
   ).toBeTruthy();
-  // The notice that nobody human answers is no longer true.
-  expect(screen.queryByText(/not a human/)).toBeNull();
-  expect(
-    screen.getByText(/A person at BlackArk answers this chat now/),
-  ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Ask for a person" })).toBeNull();
-  expect(screen.getByLabelText("Your message")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Talk to a person" })).toBeNull();
 });
 
 test("a chat that can only be read shows its answers and says where to write", async () => {

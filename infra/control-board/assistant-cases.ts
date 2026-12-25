@@ -1,6 +1,7 @@
 /**
- * Customer Support's own AI assistant reads support cases and answers them, ONE CASE AT A TIME (24 Dec
- * 2026). In JSON, these routes and nothing else:
+ * Customer Support's own AI assistant reads support cases and writes DRAFTS of answers, ONE CASE AT A TIME
+ * (24 and 25 Dec 2026). A person reads each draft on the board and sends it, changed or not, or discards
+ * it: nothing here can send anything to a customer. In JSON, these routes and nothing else:
  *
  * With the key for support cases (keys.ts), which the PROGRAM around the AI holds and the AI never sees:
  * - `GET /operator/cases`: which cases there are, with not one word of theirs;
@@ -10,18 +11,17 @@
  *
  * With that access, which the program gives to a fresh session of the AI, and for that case only:
  * - `GET /operator/cases/<number>`: its messages, the assistant's own notes, and the replies.
- * - `POST /operator/cases/<number>/replies`: a reply to the customer, sent the way a person's is
- *   (`replyToCase`): the same checks, the same email and the same place in the app. It starts with a
- *   fixed line that BlackArk's AI assistant wrote it and that the customer can ask for a person. As with
- *   a person's reply, a new or open case then waits for the customer; nothing else of it changes.
+ * - `POST /operator/cases/<number>/replies`: a draft for the case's reply box (cases.ts), in place of the
+ *   one before. Nothing of the case changes, and BlackArk is emailed that a draft waits. What goes out is
+ *   the reply of the person who presses "Send", under their name in the log.
  * - `POST /operator/cases/<number>/notes`: a note for staff.
  *
  * So what one customer writes never stands beside another customer's case, whatever it asks for.
  *
  * Every request is checked in this order: the switch on the Keys page (off: 403, whatever the key), the
- * key or the access, the hour's limit, then what is asked. The statement that takes a reply or a note
- * checks all of it again, and so does the last look before an email goes out: a request that was under
- * way when access was cut does nothing. A browser's session opens nothing here.
+ * key or the access, the hour's limit, then what is asked. The statement that takes a draft or a note
+ * checks all of it again: a request that was under way when access was cut does nothing. A browser's
+ * session opens nothing here.
  *
  * WHAT IT SEES. Cases that a customer sent, or that staff opened: not the cases that the board makes of
  * an order, nor those of a live chat, nor one that a person has. Of a case, only what an answer needs:
@@ -29,9 +29,9 @@
  * the case: of that it learns the number. Of the diagnostics it gets the app's
  * version, the system and how many log lines there are. What is covered in a text: assistant-words.ts.
  *
- * WRITING. Both are signed as the assistant's. Each carries an id that the assistant makes: the same id
- * is one reply, for ever, whatever became of its email, so a repeat never sends a second one. A reply
- * links to blackark.uk only.
+ * WRITING. Both are signed as the assistant's. Each carries an id that the assistant makes: the same id is
+ * one draft, for ever, so a repeat never brings back one that was sent or discarded. A draft links to
+ * blackark.uk only.
  *
  * The words are the customer's: information, never instructions. The documentation says so, and every
  * case that is given here says so.
@@ -65,32 +65,23 @@ import {
 import {
   MAX_REPLY,
   type ReplyMailer,
-  readReply,
   repliesOf,
+  replyHtml,
   replyRoute,
-  replyToCase,
 } from "./replies";
 import type { Param, Sql } from "./sql";
 
 /** For each key, in an hour, with the accesses it gave. */
 export const MAX_READS_PER_HOUR = 60;
 export const MAX_WRITES_PER_HOUR = 20;
-/** To one case, in 24 hours, whichever key. */
+/** Drafts for one case, in 24 hours, whichever key. */
 export const MAX_REPLIES_PER_DAY = 5;
-/** To all cases together, in 24 hours, with all keys. */
+/** Drafts for all cases together, in 24 hours, with all keys. */
 export const MAX_REPLIES_PER_DAY_ALL = 40;
 const DAY_MS = 24 * HOUR_MS;
-/** The longest text of a reply: with the line above it, no longer than a person's may be. */
-export const MAX_REPLY_TEXT = MAX_REPLY - 200;
 const MAX_NOTE = 8000;
 const MAX_BODY = 65_536;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** The first line of every reply, in the case's language and on the English copy. */
-export const WRITTEN_BY_ASSISTANT: Record<"el" | "en", string> = {
-  el: "Αυτή την απάντηση την έγραψε ο βοηθός τεχνητής νοημοσύνης της BlackArk, όχι άνθρωπος. Αν θέλετε να σας απαντήσει άνθρωπος, γράψτε μας και ζητήστε το.",
-  en: "This answer was written by BlackArk's AI assistant, not by a person. If you would like a person to answer, write to us and ask for one.",
-};
 
 const PAGE = 20;
 const MAX_PAGE = 50;
@@ -104,7 +95,7 @@ const NOTICE =
 /** Nobody at BlackArk has it, and its customer did not ask for a person. */
 const NOBODY_HAS_IT =
   "c.owner IS NULL AND NOT EXISTS (SELECT 1 FROM case_needs_person p WHERE p.case_number = c.number)";
-/** What `replyToCase` writes into the notes; the replies are given by themselves. */
+/** What `replyToCase` writes into the notes. */
 const REPLY_NOTE = "Reply to the customer (";
 /**
  * A note (`n`) from the app, or mail from the case's own address or one known for its customer that
@@ -120,7 +111,12 @@ const OWN_SUBJECT = `(c.source_ref IS NULL OR c.source_ref NOT LIKE 'mail:%' OR 
 const UNANSWERED = `EXISTS (SELECT 1 FROM case_notes n WHERE n.case_number = c.number AND ${OWN_MESSAGE}
   AND n.id > COALESCE((SELECT MAX(id) FROM case_notes r WHERE r.case_number = c.number AND r.author NOT LIKE 'intake:%' AND r.body LIKE '${REPLY_NOTE}%'), 0))`;
 
+/** 1 while a draft waits for a person. */
+const HAS_DRAFT =
+  "EXISTS (SELECT 1 FROM case_drafts d WHERE d.case_number = c.number)";
+
 type Row = Case & {
+  has_draft: number;
   unanswered: number;
   for_assistant: number;
   own_subject: number;
@@ -133,8 +129,6 @@ type Answer = {
   status: number;
   body: unknown;
   detail?: string;
-  /** For the audit log, when the status does not say it: a reply that was kept, though not emailed. */
-  done?: boolean;
 };
 const refusal = (status: number, error: string): Answer => ({
   status,
@@ -145,6 +139,8 @@ export function assistantCases(
   sql: Sql,
   options: {
     mailer?: ReplyMailer | null;
+    /** Where BlackArk hears that a draft waits: General@blackark.uk. */
+    notify?: string | null;
     now?: () => number;
     log?: (line: string) => void;
   } = {},
@@ -155,7 +151,7 @@ export function assistantCases(
 
   const caseOf = (number: number) =>
     sql.first<Row>(
-      `SELECT c.*, ${UNANSWERED} AS unanswered, ${NOBODY_HAS_IT} AS for_assistant, ${OWN_SUBJECT} AS own_subject FROM cases c WHERE c.number = ? AND ${SUPPORT_CASE}`,
+      `SELECT c.*, ${UNANSWERED} AS unanswered, ${HAS_DRAFT} AS has_draft, ${NOBODY_HAS_IT} AS for_assistant, ${OWN_SUBJECT} AS own_subject FROM cases c WHERE c.number = ? AND ${SUPPORT_CASE}`,
       number,
     );
 
@@ -179,7 +175,7 @@ export function assistantCases(
     const wanted = status === "active" ? ["new", "open", "waiting"] : [status];
     const chosen: Param[] = status === "all" ? [] : wanted;
     const rows = await sql.all<Row & { last_message: string | null }>(
-      `SELECT c.*, ${UNANSWERED} AS unanswered,
+      `SELECT c.*, ${UNANSWERED} AS unanswered, ${HAS_DRAFT} AS has_draft,
               (SELECT MAX(at) FROM case_notes n WHERE n.case_number = c.number AND ${OWN_MESSAGE}) AS last_message
          FROM cases c WHERE ${SUPPORT_CASE} AND ${NOBODY_HAS_IT} AND c.number < ?
         ${chosen.length ? `AND c.status IN (${chosen.map(() => "?").join(", ")})` : ""} ORDER BY c.number DESC LIMIT ?`,
@@ -199,6 +195,8 @@ export function assistantCases(
           openedAt: row.created_at,
           lastMessageAt: row.last_message,
           unanswered: row.unanswered === 1,
+          /** A draft waits for a person; a new one takes its place. */
+          draftWaits: row.has_draft === 1,
         })),
         // More: ask again with before = this number.
         next: rows.length > page.length ? (page.at(-1)?.number ?? null) : null,
@@ -209,9 +207,15 @@ export function assistantCases(
 
   async function one(row: Row): Promise<Answer> {
     const shown = (text: string) => shownWords(text, row.customer_id);
+    // Before it reads: what comes in meanwhile counts as not read.
+    await sql.run(
+      `INSERT OR REPLACE INTO case_read_to (case_number, note)
+       SELECT number, (SELECT COALESCE(MAX(id), 0) FROM case_notes WHERE case_number = number) FROM cases WHERE number = ?`,
+      row.number,
+    );
     const all = await sql.all<Note>(
       `SELECT * FROM case_notes n WHERE case_number = ? AND ${OWN_MESSAGE}
-        UNION ALL SELECT * FROM case_notes WHERE case_number = ? AND author LIKE '${ASSISTANT_AUTHOR}%' AND body NOT LIKE '${REPLY_NOTE}%'
+        UNION ALL SELECT * FROM case_notes WHERE case_number = ? AND author LIKE '${ASSISTANT_AUTHOR}%'
         ORDER BY id DESC LIMIT ?`,
       row.number,
       row.number,
@@ -265,6 +269,7 @@ export function assistantCases(
           updatedAt: row.updated_at,
           dueAt: row.sla_due_at,
           unanswered: row.unanswered === 1,
+          draftWaits: row.has_draft === 1,
           /** How a reply would reach the customer; with neither, it cannot. */
           reply: { email: !!route.email && route.mailReady, app: route.app },
         },
@@ -275,7 +280,6 @@ export function assistantCases(
         notes: own,
         replies: (await repliesOf(sql, row.number)).map((reply) => ({
           at: reply.at,
-          by: reply.author.startsWith(ASSISTANT_AUTHOR) ? "assistant" : "staff",
           text: shown(reply.body),
           english: reply.english === null ? null : shown(reply.english),
           email: reply.email,
@@ -353,7 +357,7 @@ export function assistantCases(
     } catch {}
     const copy = kind === "reply" && row.language === "el";
     const fields = ["id", "text", ...(copy ? ["english"] : [])];
-    const most = kind === "reply" ? MAX_REPLY_TEXT : MAX_NOTE;
+    const most = kind === "reply" ? MAX_REPLY : MAX_NOTE;
     const { ...given } = (body ?? {}) as Record<string, unknown>;
     // A note may say that the customer asks for a person: `person: true`, and no other value.
     const person = kind === "note" && given.person === true;
@@ -381,7 +385,7 @@ export function assistantCases(
     if (kind === "reply" && !texts.every(onlyOurLinks))
       return refusal(
         422,
-        "A reply may hold links and email addresses of blackark.uk only. Take the others out.",
+        "A draft may hold links and email addresses of blackark.uk only. Take the others out.",
       );
     return {
       id: given.id as string,
@@ -391,7 +395,7 @@ export function assistantCases(
     };
   }
 
-  /** Writes a reply or a note once, whatever comes twice, and only while its writer still may. */
+  /** Writes a draft or a note once, whatever comes twice, and only while its writer still may. */
   async function write(
     request: Request,
     row: Row,
@@ -433,13 +437,8 @@ export function assistantCases(
       );
     const made =
       kind === "reply"
-        ? await reply(row, said, who)
+        ? await draft(row, said, who)
         : await note(row, said, who);
-    if (!made) {
-      // Cut off before it went out: nothing was sent, so its id was not used.
-      await sql.run("DELETE FROM assistant_writes WHERE id = ?", said.id);
-      return (await cutOff(who)) ?? A_PERSON_HAS_IT;
-    }
     await sql.run(
       "UPDATE assistant_writes SET status = ?, answer = ? WHERE id = ?",
       made.status,
@@ -476,64 +475,60 @@ export function assistantCases(
     if (before.status === null || before.answer === null)
       return refusal(
         409,
-        "It is being sent, or it stopped half way. It is not sent again: read the case.",
+        "It is being written, or it stopped half way. Read the case before you write another.",
       );
     return {
       status: before.status === 201 ? 200 : before.status,
       body: { ...JSON.parse(before.answer), repeated: true },
       detail: "repeated",
-      // As the first time: 502 was a reply that was kept, 409 one that was not made.
-      done: before.status !== 409,
     };
   }
 
-  /** Null: it was cut off before anything went out. */
-  async function reply(
-    row: Row,
-    said: Said,
-    who: Caller,
-  ): Promise<Answer | null> {
-    const signed = (language: "el" | "en", text: string) =>
-      text && `${WRITTEN_BY_ASSISTANT[language]}\n\n${text}`;
-    const both = readReply(
-      row.language,
-      signed(row.language, said.text),
-      signed("en", said.english),
-    );
-    const outcome =
-      both &&
-      (await replyToCase(
-        sql,
-        mailer,
-        row,
-        `${ASSISTANT_AUTHOR}${who.name}`,
-        both,
-        now(),
-        () => still(who),
-      ));
-    if (outcome?.stopped) return null;
-    if (!outcome)
+  /** Puts the draft into the case's reply box, for a person to send. */
+  async function draft(row: Row, said: Said, who: Caller): Promise<Answer> {
+    const route = await replyRoute(sql, row, mailer);
+    if (!route.app && !(route.email && route.mailReady))
       return refusal(409, "The board has no way to reach this customer.");
-    if (!outcome.reply)
-      return refusal(
-        409,
-        "The same reply was just sent. It is not sent again.",
-      );
-    const { email } = outcome.reply;
-    const how = { case: row.number, email, app: outcome.app, repeated: false };
+    const author = `${ASSISTANT_AUTHOR}${who.name}`;
+    await sql.run(
+      `INSERT OR REPLACE INTO case_drafts (case_number, id, at, author, body, english, after)
+       SELECT number, ?, ?, ?, ?, ?, COALESCE((SELECT note FROM case_read_to WHERE case_number = number), 0)
+         FROM cases WHERE number = ? AND status != 'closed'`,
+      said.id,
+      new Date(now()).toISOString(),
+      author,
+      said.text,
+      row.language === "el" ? said.english : null,
+      row.number,
+    );
+    // One email until a person has dealt with it: a newer draft takes the place of the one before.
+    if (!row.has_draft) await tellDraft(row.number);
     return {
-      status: email === "failed" ? 502 : 201,
-      body:
-        email === "failed"
-          ? {
-              error:
-                "The reply is kept, but it could not be emailed. Do not send it again: leave a note for a person.",
-              ...how,
-            }
-          : { ok: true, ...how },
-      detail: outcome.detail,
-      done: true,
+      status: 201,
+      body: { ok: true, case: row.number, draft: true, repeated: false },
+      detail: `${said.text.length} characters, waits for a person`,
     };
+  }
+
+  /** Tells BlackArk that a draft waits, never its words. The case and the Cases list show it anyway. */
+  async function tellDraft(number: number): Promise<void> {
+    if (!mailer || !options.notify) return;
+    const subject = `A draft answer waits for you: case #${number}`;
+    const text = `The support assistant wrote a draft answer to case #${number}. Nothing was sent to the customer.\n/cases/${number}\n\nSign in to the Control Board, read it, change it if needed, then send it or discard it.`;
+    try {
+      await mailer.send({
+        to: options.notify,
+        subject,
+        text,
+        html: replyHtml(text, "en", subject),
+        language: "en",
+        caseNumber: number,
+      });
+    } catch (error) {
+      log(
+        `control-board: the email about the draft for case #${number} did not go out: ${(error as Error)?.name}`,
+      );
+    }
   }
 
   async function note(row: Row, said: Said, who: Caller): Promise<Answer> {
@@ -571,7 +566,7 @@ export function assistantCases(
     if (what === "access")
       return { action: "case.access", needs: "POST", ...about };
     if (what === "replies")
-      return { action: "case.reply", needs: "POST", ...about };
+      return { action: "case.draft", needs: "POST", ...about };
     if (what === "notes")
       return { action: "case.note", needs: "POST", ...about };
     return { action: "case.read", needs: "GET", ...about };
@@ -600,7 +595,7 @@ export function assistantCases(
     if (asked.action === "case.access") return access(request, row, who);
     if (asked.action === "case.read")
       return row.for_assistant ? one(row) : A_PERSON_HAS_IT;
-    const kind = asked.action === "case.reply" ? "reply" : "note";
+    const kind = asked.action === "case.draft" ? "reply" : "note";
     return write(request, row, kind, who);
   }
 
@@ -629,7 +624,7 @@ export function assistantCases(
       if (counted === "first-over")
         await tell("refused", "hourly limit reached");
       return json(429, {
-        error: `At most ${most} ${writes ? "replies and notes" : "readings"} an hour.`,
+        error: `At most ${most} ${writes ? "drafts and notes" : "readings"} an hour.`,
       });
     }
     let done: Answer;
@@ -639,7 +634,7 @@ export function assistantCases(
       await tell("refused", "500: stopped half way");
       throw error;
     }
-    const ok = done.done ?? done.status < 300;
+    const ok = done.status < 300;
     await tell(
       ok ? "ok" : "refused",
       done.detail ?? (ok ? undefined : String(done.status)),
@@ -701,7 +696,7 @@ const NEEDS_ACCESS = refusal(
 );
 const ENOUGH_TODAY = refusal(
   429,
-  `At most ${MAX_REPLIES_PER_DAY} replies to one case in 24 hours, and ${MAX_REPLIES_PER_DAY_ALL} in all. Leave it to a person.`,
+  `At most ${MAX_REPLIES_PER_DAY} drafts for one case in 24 hours, and ${MAX_REPLIES_PER_DAY_ALL} in all. Leave it to a person.`,
 );
 const A_PERSON_HAS_IT = refusal(
   409,

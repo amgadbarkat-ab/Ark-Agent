@@ -101,30 +101,28 @@ export const EL_SUPPORT: Record<string, string> = {
     "Το αίτημα δεν διαβάστηκε. Γράψτε το ξανά.",
   // Live chat (Amgad, 19 and 22 Dec 2026).
   "Chat with BlackArk": "Συνομιλία με την BlackArk",
-  "BlackArk's AI assistant answers day and night.":
-    "Ο βοηθός τεχνητής νοημοσύνης της BlackArk απαντά μέρα και νύχτα.",
+  "Write to BlackArk, and read the answer here.":
+    "Γράψτε στην BlackArk και διαβάστε εδώ την απάντηση.",
   "BlackArk answered. Open the chat to read it.":
     "Η BlackArk απάντησε. Ανοίξτε τη συνομιλία για να τη διαβάσετε.",
-  // Legal's words, approved 22 Dec 2026: change them only with Legal.
-  "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.":
-    "Συνομιλείτε με τον αυτοματοποιημένο βοηθό υποστήριξης AI 24/7 της BlackArk (όχι με άνθρωπο). Μην κοινοποιείτε κωδικούς πρόσβασης, κλειδιά API, στοιχεία πληρωμής ή ευαίσθητα προσωπικά δεδομένα. Οι απαντήσεις παρέχονται μόνο για τεχνική καθοδήγηση και δεν τροποποιούν τη σύμβαση, την τιμολόγηση ή τους όρους επιστροφής χρημάτων.",
-  "It comes with a chat inside the app: BlackArk's AI assistant answers day and night, and a person where it cannot.":
-    "Περιλαμβάνει συνομιλία μέσα στην εφαρμογή: ο βοηθός τεχνητής νοημοσύνης της BlackArk απαντά μέρα και νύχτα, και άνθρωπος όπου δεν μπορεί εκείνος.",
+  // Legal's words of 22 Dec 2026, with the automatic reply in place of the assistant (25 Dec 2026): change them only with Legal.
+  "Your first message gets an automatic reply. You can then talk to a person at BlackArk here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.":
+    "Στο πρώτο σας μήνυμα λαμβάνετε αυτόματη απάντηση. Έπειτα μπορείτε να μιλήσετε εδώ με άνθρωπο της BlackArk. Μην κοινοποιείτε κωδικούς πρόσβασης, κλειδιά API, στοιχεία πληρωμής ή ευαίσθητα προσωπικά δεδομένα. Οι απαντήσεις παρέχονται μόνο για τεχνική καθοδήγηση και δεν τροποποιούν τη σύμβαση, την τιμολόγηση ή τους όρους επιστροφής χρημάτων.",
+  "It comes with a chat inside the app, where people at BlackArk answer you.":
+    "Περιλαμβάνει συνομιλία μέσα στην εφαρμογή, όπου σας απαντούν άνθρωποι της BlackArk.",
   "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
     "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
-  "This is now case #{number}. A person at BlackArk answers it here.":
-    "Αυτή είναι πλέον η υπόθεση #{number}. Απαντά εδώ άνθρωπος της BlackArk.",
+  "This chat is case #{number}. A person at BlackArk answers you here.":
+    "Αυτή η συνομιλία είναι η υπόθεση #{number}. Σας απαντά εδώ άνθρωπος της BlackArk.",
+  "Talk to a person": "Μιλήστε με άνθρωπο",
+  "I would like to talk to a person.": "Θα ήθελα να μιλήσω με άνθρωπο.",
   "This chat is closed. Write again to start a new one.":
     "Αυτή η συνομιλία έκλεισε. Γράψτε ξανά για να ξεκινήσετε νέα.",
   "Your message": "Το μήνυμά σας",
-  "Ask for a person": "Ζητήστε άνθρωπο",
-  "A person at BlackArk answers this chat now.":
-    "Σε αυτή τη συνομιλία απαντά πλέον άνθρωπος της BlackArk.",
   "You can read this chat. To write to BlackArk, use Write to BlackArk in Help & support.":
     "Μπορείτε να διαβάσετε αυτή τη συνομιλία. Για να γράψετε στην BlackArk, χρησιμοποιήστε το «Γράψτε στην BlackArk» στη Βοήθεια και υποστήριξη.",
   "Write a message. Never a password or a card number.":
     "Γράψτε μήνυμα. Ποτέ κωδικό πρόσβασης ή αριθμό κάρτας.",
-  "BlackArk's AI assistant": "Βοηθός τεχνητής νοημοσύνης της BlackArk",
   "The chat comes with 24/7 Priority Support, which is not active now. Use Write to BlackArk instead.":
     "Η συνομιλία περιλαμβάνεται στην υποστήριξη προτεραιότητας 24/7, που δεν είναι ενεργή τώρα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
   "The chat is not open now. Use Write to BlackArk instead.":

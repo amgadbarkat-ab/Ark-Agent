@@ -240,6 +240,25 @@ export const SCHEMA: string[] = [
   )`,
   "CREATE INDEX IF NOT EXISTS assistant_writes_case ON assistant_writes (case_number, kind, at)",
   "CREATE INDEX IF NOT EXISTS assistant_writes_at ON assistant_writes (kind, at)",
+  // The support assistant's answer to a case, until a person sends it, changed or not, or discards it: one
+  // for each case, the newest. `after`: the last note the assistant had read, so that a message it does
+  // not know shows. A closed case has none.
+  `CREATE TABLE IF NOT EXISTS case_drafts (
+    case_number INTEGER PRIMARY KEY REFERENCES cases (number),
+    id TEXT NOT NULL UNIQUE,
+    at TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    english TEXT,
+    after INTEGER NOT NULL
+  )`,
+  // The case's last note when the assistant last read it.
+  `CREATE TABLE IF NOT EXISTS case_read_to (
+    case_number INTEGER PRIMARY KEY REFERENCES cases (number),
+    note INTEGER NOT NULL
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS case_drafts_closed AFTER UPDATE OF status ON cases WHEN NEW.status = 'closed'
+    BEGIN DELETE FROM case_drafts WHERE case_number = NEW.number; END`,
   // 24/7 Priority Support orders (orders.ts), one per Stripe subscription, each with its board case.
   `CREATE TABLE IF NOT EXISTS support_orders (
     subscription_id TEXT PRIMARY KEY,

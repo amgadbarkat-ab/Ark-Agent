@@ -22,13 +22,11 @@ import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
 import {
   caseChat,
   type Desk,
-  handOverUnanswered,
+  giveCases,
   liveChat,
-  notifyWaiting,
   remindWaiting,
   sendAlerts,
   sweepChats,
-  type Webhook,
 } from "./livechat";
 import { graphMailbox, graphSender } from "./mail";
 import { manageExtension } from "./manage";
@@ -78,6 +76,8 @@ export type Env = {
   SUPPORT_ADDRESS?: string;
   /** The mailbox read through Microsoft Graph: General@blackark.uk. */
   MAIL_USER?: string;
+  /** More addresses that hear of a live chat, with commas between them. */
+  CHAT_NOTIFY?: string;
   /**
    * "on" once the Graph app also has Mail.Send (README, "Replies to customers"): staff replies then
    * go by email too. Anything else: replies reach only the app.
@@ -106,22 +106,7 @@ export type Env = {
   BOARD_SECRET?: string;
   /** A restricted Stripe key with Subscriptions, Invoices and Refunds (write). */
   STRIPE_WRITE_KEY?: string;
-  /** The support bot's own: opens only /operator/chats (livechat.ts). At least 32 characters. */
-  OPERATOR_TOKEN?: string;
-  /** Where the board says that a chat waits: the event, an id and the time only. A var, https. */
-  SUPPORT_WEBHOOK_URL?: string;
-  /** Signs those notices. At least 32 characters. */
-  SUPPORT_WEBHOOK_SECRET?: string;
 };
-
-/** The support bot's address and the secret that signs what it hears; null: nothing is sent. */
-export function webhookFrom(env: Env): Webhook | null {
-  const url = env.SUPPORT_WEBHOOK_URL ?? "";
-  const secret = env.SUPPORT_WEBHOOK_SECRET ?? "";
-  return /^https:\/\/[^\s/@]+(\/\S*)?$/.test(url) && secret.length >= 32
-    ? { url, secret }
-    : null;
-}
 
 /** The prices an owner may move a subscription to, from STRIPE_PRICES; none when it is not JSON. */
 function pricesFrom(raw: string | undefined): Record<string, string> {
@@ -228,10 +213,22 @@ export function replyMailer(env: Env): ReplyMailer | null {
   );
 }
 
+/** Who hears of a live chat: General@, and the addresses in CHAT_NOTIFY (Amgad, 25 Dec 2026). */
+export function chatDesk(env: Env): Desk {
+  const main = env.MAIL_USER ?? null;
+  return {
+    mailer: replyMailer(env),
+    notify: main,
+    also: (env.CHAT_NOTIFY ?? "")
+      .split(",")
+      .map((one) => one.trim())
+      .filter((one) => one && one.toLowerCase() !== main?.toLowerCase()),
+  };
+}
+
 /**
- * Every five minutes, for the live chat: one nobody answered becomes a case first, so the assistant
- * is not told of it again; then the assistant's notices, the reminders and the emails still owed. Each goes on
- * whatever happened to the one before.
+ * Every five minutes, for the live chat: a chat still without its case gets one, then the reminders
+ * and the emails still owed. Each goes on whatever happened to the one before.
  */
 export async function chatRounds(
   sql: Sql,
@@ -239,13 +236,9 @@ export async function chatRounds(
   now: number,
   log: (line: string) => void,
 ): Promise<void> {
-  const desk: Desk = {
-    mailer: replyMailer(env),
-    notify: env.MAIL_USER ?? null,
-  };
+  const desk = chatDesk(env);
   for (const [name, work] of [
-    ["hand-over", () => handOverUnanswered(sql, now, desk, log)],
-    ["notices", () => notifyWaiting(sql, webhookFrom(env), now)],
+    ["cases", () => giveCases(sql, now, log)],
     ["reminders", () => remindWaiting(sql, now)],
     ["emails", () => sendAlerts(sql, desk, now, null, log)],
   ] as const)
@@ -272,19 +265,19 @@ export default {
         mailer: replyMailer(env),
         chat: caseChat(sql),
       }),
-      // Live chat (Amgad, 19 Dec 2026): the app's side needs INTAKE_SECRET, the bot's its own token.
+      // Live chat (Amgad, 19 and 25 Dec 2026): people answer. The app's side needs INTAKE_SECRET.
       liveChat(sql, {
         secret:
           (env.INTAKE_SECRET ?? "").length >= 32 ? env.INTAKE_SECRET : null,
-        operatorToken: env.OPERATOR_TOKEN ?? null,
-        webhook: webhookFrom(env),
-        mailer: replyMailer(env),
-        notify: env.MAIL_USER ?? null,
+        ...chatDesk(env),
         later: context ? (work) => context.waitUntil(work) : undefined,
       }),
       // Customer Support's assistant (24 Dec 2026): support cases only, with a key an owner made on the
       // Keys page, while the switch there is on.
-      assistantCases(sql, { mailer: replyMailer(env) }),
+      assistantCases(sql, {
+        mailer: replyMailer(env),
+        notify: env.MAIL_USER ?? null,
+      }),
       // "Train your agents" (Amgad, 19 Dec 2026): packages need INTAKE_SECRET and the bucket.
       trainingExtension(sql, {
         secret:

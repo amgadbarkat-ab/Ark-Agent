@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  MAX_REPLIES_PER_DAY_ALL,
-  MAX_REPLY_TEXT,
-  WRITTEN_BY_ASSISTANT,
-} from "./assistant-cases";
+import { MAX_REPLIES_PER_DAY_ALL } from "./assistant-cases";
 import { closeBoard, INSTALL, mailbox, setup } from "./assistant-test-helpers";
 import { openCase } from "./cases";
 import { UNCONFIRMED_SENDER } from "./intake";
 import { KEY_MS } from "./keys";
+import { MAX_REPLY } from "./replies";
 import { Browser } from "./test-helpers";
 
 afterEach(closeBoard);
@@ -53,6 +50,7 @@ describe("the support assistant reads cases", () => {
           openedAt: "2026-11-18T10:01:00.000Z",
           lastMessageAt: null,
           unanswered: false,
+          draftWaits: false,
         },
         {
           number: 2,
@@ -62,6 +60,7 @@ describe("the support assistant reads cases", () => {
           openedAt: "2026-11-18T10:01:00.000Z",
           lastMessageAt: "2026-11-18T10:02:00.000Z",
           unanswered: true,
+          draftWaits: false,
         },
       ],
       next: null,
@@ -145,6 +144,7 @@ describe("the support assistant reads cases", () => {
         updatedAt: "2026-11-18T10:00:00.000Z",
         dueAt: expect.any(String),
         unanswered: true,
+        draftWaits: false,
         reply: { email: true, app: true },
       },
       messages: [
@@ -170,7 +170,6 @@ describe("the support assistant reads cases", () => {
       replies: [
         {
           at: "2026-11-18T10:00:00.000Z",
-          by: "staff",
           text: "Please sign in to Gmail again.",
           english: null,
           email: "sent",
@@ -600,67 +599,235 @@ describe("who gets in", () => {
   });
 });
 
-const EN =
-  "This answer was written by BlackArk's AI assistant, not by a person. If you would like a person to answer, write to us and ask for one.";
-const EL =
-  "Αυτή την απάντηση την έγραψε ο βοηθός τεχνητής νοημοσύνης της BlackArk, όχι άνθρωπος. Αν θέλετε να σας απαντήσει άνθρωπος, γράψτε μας και ζητήστε το.";
-
-describe("the support assistant answers", () => {
+describe("the support assistant writes drafts, and a person sends them", () => {
   const replies = "/operator/cases/1/replies";
 
-  test("a reply goes the way a person's does: by email and in the app, with the line that an AI wrote it", async () => {
+  /** What a person does with the case's page as it is on the screen. */
+  const onPage = async (
+    at: Awaited<ReturnType<typeof setup>>,
+    action: "reply" | "discard",
+    change: Record<string, string> = {},
+    number = 1,
+  ) => {
+    const page = (await at.browser.get(`/cases/${number}`)).text;
+    const box = (name: string) =>
+      new RegExp(`<textarea name="${name}"[^>]*>([^<]*)</textarea>`).exec(
+        page,
+      )?.[1];
+    return at.browser.post(`/cases/${number}`, {
+      csrf: at.csrf,
+      action,
+      after: "0",
+      draft: /name="draft" value="([^"]+)"/.exec(page)?.[1] ?? "",
+      ...(action === "reply"
+        ? {
+            // As a browser sends it.
+            body: (box("body") ?? "").replace(/\n/g, "\r\n"),
+            english: (box("english") ?? "").replace(/\n/g, "\r\n"),
+          }
+        : {}),
+      ...change,
+    });
+  };
+  const toCustomer = (sent: { to: string }[]) =>
+    sent.filter((one) => one.to !== "desk@example.com");
+
+  test("a draft reaches nobody until a person sends it, and then it is that person's reply, with no word of an AI", async () => {
     const mailer = mailbox();
-    const { browser, call, signed, fromApp, rows } = await setup({ mailer });
+    const at = await setup({ mailer });
+    const { t, browser, call, signed, fromApp, rows } = at;
     await fromApp();
-    const id = randomUUID();
-    const sent = await call("POST", replies, {
-      id,
-      text: "Please sign in to Gmail again.",
+    const inApp = async () =>
+      (
+        await signed("/intake/replies", {
+          customerId: "kafeneio-papadopoulos",
+          installId: INSTALL,
+        })
+      ).json();
+    const made = await call("POST", replies, {
+      id: randomUUID(),
+      text: "Please sign in\nto Gmail again.",
     });
-    expect([sent.status, sent.body]).toEqual([
+    expect([made.status, made.body]).toEqual([
       201,
-      { ok: true, case: 1, email: "sent", app: true, repeated: false },
+      { ok: true, case: 1, draft: true, repeated: false },
     ]);
+    // BlackArk hears that it waits, not what it says; the customer hears nothing.
     expect(mailer.sent).toHaveLength(1);
-    expect(mailer.sent[0]?.to).toBe("maria@shop.example");
-    expect(mailer.sent[0]?.subject).toBe("[Case #1] Gmail stopped");
-    expect(mailer.sent[0]?.text).toBe(
-      `${EN}\n\nPlease sign in to Gmail again.\n\nTo answer us, reply to this email.\nBlackArk Support`,
-    );
-    const inApp = await signed("/intake/replies", {
-      customerId: "kafeneio-papadopoulos",
-      installId: INSTALL,
+    expect(mailer.sent[0]?.to).toBe("desk@example.com");
+    expect(mailer.sent[0]?.subject).toContain("case #1");
+    expect(JSON.stringify(mailer.sent)).not.toContain("sign in");
+    expect(await t.sql.all("SELECT id FROM case_replies")).toEqual([]);
+    expect(await inApp()).toMatchObject({
+      cases: [{ status: "new", replies: [] }],
     });
-    expect(await inApp.json()).toMatchObject({
-      cases: [
-        {
-          status: "waiting",
-          replies: [{ text: `${EN}\n\nPlease sign in to Gmail again.` }],
-        },
-      ],
-    });
-    // Staff see who wrote it, on the reply and on its note.
-    const page = (await browser.get("/cases/1")).text;
-    expect(page.match(/AI assistant<\/strong> \(support desk\)/g)).toHaveLength(
-      2,
-    );
     const seen = await call("GET", "/operator/cases/1");
-    expect(seen.body.replies[0].by).toBe("assistant");
-    expect(seen.body.notes).toEqual([]);
-    expect(seen.body.case.unanswered).toBe(false);
+    expect(seen.body.case).toMatchObject({
+      draftWaits: true,
+      unanswered: true,
+      status: "new",
+    });
+    expect((await call("GET", "/operator/cases")).body.cases[0]).toMatchObject({
+      draftWaits: true,
+    });
+    expect((await browser.get("/cases")).text).toContain("A draft waits");
+    const page = (await browser.get("/cases/1")).text;
+    expect(page).toContain("nothing was sent yet");
+    expect(page).toContain("AI assistant</strong> (support desk)");
+
+    expect((await onPage(at, "reply")).status).toBe(303);
+    expect(toCustomer(mailer.sent)).toHaveLength(1);
+    expect(mailer.sent[1]).toMatchObject({
+      to: "maria@shop.example",
+      subject: "[Case #1] Gmail stopped",
+    });
+    expect(mailer.sent[1]?.text.replace(/\r/g, "")).toBe(
+      "Please sign in\nto Gmail again.\n\nTo answer us, reply to this email.\nBlackArk Support",
+    );
+    const answered = await inApp();
+    expect(answered.cases[0].status).toBe("waiting");
+    expect(answered.cases[0].replies).toHaveLength(1);
+    for (const words of [mailer.sent[1]?.text, JSON.stringify(answered)])
+      expect(words).not.toMatch(/\bAI\b|assistant|maria"/i);
+    expect(await t.sql.all("SELECT author FROM case_replies")).toEqual([
+      { author: "maria" },
+    ]);
+    expect((await browser.get("/cases")).text).not.toContain("A draft waits");
     const log = await rows();
-    expect(log.find((row) => row.action === "case.reply")).toMatchObject({
+    expect(log.find((row) => row.action === "case.draft")).toMatchObject({
       actor: "assistant:support desk",
       target: "case:1",
       outcome: "ok",
-      detail: "case-key:1, emailed, app",
     });
-    expect(JSON.stringify(log)).not.toContain("sign in to Gmail");
+    expect(log.find((row) => row.action === "case.reply")).toMatchObject({
+      actor: "maria",
+      detail: "emailed, app, from assistant:support desk's draft, unchanged",
+    });
+    expect(JSON.stringify(log)).not.toContain("Gmail again");
   });
 
-  test("a Greek case takes both texts, and each has the line in its language", async () => {
+  test("a person changes a draft, or discards it, and what they did not send never goes out", async () => {
     const mailer = mailbox();
-    const { call, fromApp } = await setup({ mailer });
+    const at = await setup({ mailer });
+    const { call, fromApp, rows, browser } = at;
+    await fromApp();
+    await call("POST", replies, { id: randomUUID(), text: "DRAFT-ONE" });
+    await onPage(at, "reply", { body: "In my own words." });
+    expect(toCustomer(mailer.sent)).toHaveLength(1);
+    expect(JSON.stringify(mailer.sent)).not.toContain("DRAFT-ONE");
+    expect(
+      (await rows()).find((row) => row.action === "case.reply")?.detail,
+    ).toContain("draft, changed");
+    const second = { id: randomUUID(), text: "DRAFT-TWO" };
+    await call("POST", replies, second);
+    expect((await onPage(at, "discard")).status).toBe(303);
+    expect((await browser.get("/cases/1")).text).not.toContain("DRAFT-TWO");
+    // The same request again does not bring it back.
+    expect((await call("POST", replies, second)).body.repeated).toBe(true);
+    expect((await browser.get("/cases/1")).text).not.toContain("DRAFT-TWO");
+    expect(toCustomer(mailer.sent)).toHaveLength(1);
+  });
+
+  test("a newer draft takes the place of the one before, with one email; one on the screen is sent as it was read", async () => {
+    const mailer = mailbox();
+    const at = await setup({ mailer });
+    const { t, csrf, browser, call, fromApp } = at;
+    await fromApp();
+    const first = randomUUID();
+    await call("POST", replies, { id: first, text: "First <b>draft</b>" });
+    const page = (await browser.get("/cases/1")).text;
+    expect(page).toContain("First &lt;b&gt;draft&lt;/b&gt;</textarea>");
+    await call("POST", replies, { id: randomUUID(), text: "Second draft" });
+    expect(mailer.sent).toHaveLength(1);
+    // The person had the first on the screen: their words go out, and the second still waits.
+    await browser.post("/cases/1", {
+      csrf,
+      action: "reply",
+      draft: first,
+      body: "First draft",
+    });
+    expect(toCustomer(mailer.sent)).toHaveLength(1);
+    expect(mailer.sent[1]?.text).toStartWith("First draft");
+    expect(await t.sql.all("SELECT body FROM case_drafts")).toEqual([
+      { body: "Second draft" },
+    ]);
+  });
+
+  test("a draft by an assistant that had not read the customer's last message says so, and a closed case has none", async () => {
+    const at = await setup({ mailer: mailbox() });
+    const { t, browser, call, fromApp, mail } = at;
+    await fromApp();
+    const warning = "had not read the customer";
+    await call("GET", "/operator/cases/1");
+    await call("POST", replies, { id: randomUUID(), text: "Try again." });
+    expect((await browser.get("/cases/1")).text).not.toContain(warning);
+    await mail(
+      "m1@x",
+      "Re: [Case #1] Gmail stopped",
+      "It works now.",
+      "maria@shop.example",
+    );
+    expect((await browser.get("/cases/1")).text).toContain(warning);
+    // Written after that message, by an assistant that has not read it.
+    await call("POST", replies, { id: randomUUID(), text: "Once more." });
+    expect((await browser.get("/cases/1")).text).toContain(warning);
+    await call("GET", "/operator/cases/1");
+    await call("POST", replies, { id: randomUUID(), text: "Good to hear." });
+    expect((await browser.get("/cases/1")).text).not.toContain(warning);
+    await t.sql.run("UPDATE cases SET status = 'closed'");
+    expect(await t.sql.all("SELECT id FROM case_drafts")).toEqual([]);
+  });
+
+  test("a read-only account neither sends nor discards a draft", async () => {
+    const mailer = mailbox();
+    const { t, call, fromApp } = await setup({ mailer });
+    await fromApp();
+    await call("POST", replies, { id: randomUUID(), text: "Try again." });
+    await t.addAccount("nikos", "read-only");
+    const reader = t.browser();
+    await reader.signIn("nikos", t.code("nikos"));
+    const page = (await reader.get("/cases/1")).text;
+    expect(page).not.toContain("Send the reply");
+    const draft = (
+      await t.sql.first<{ id: string }>("SELECT id FROM case_drafts")
+    )?.id;
+    for (const action of ["reply", "discard"])
+      expect(
+        (
+          await reader.post("/cases/1", {
+            csrf: Browser.csrfFrom((await reader.get("/")).text),
+            action,
+            draft: draft ?? "",
+            body: "x",
+          })
+        ).status,
+      ).toBe(403);
+    expect(toCustomer(mailer.sent)).toEqual([]);
+    expect(await t.sql.all("SELECT id FROM case_drafts")).toHaveLength(1);
+  });
+
+  test("an email to BlackArk that fails loses nothing: the draft waits on the page", async () => {
+    const { browser, call, fromApp } = await setup({ mailer: mailbox(true) });
+    await fromApp();
+    expect(
+      (await call("POST", replies, { id: randomUUID(), text: "Try again." }))
+        .status,
+    ).toBe(201);
+    expect((await browser.get("/cases")).text).toContain("A draft waits");
+  });
+
+  test("before the schema step the cases still open", async () => {
+    const { t, browser, fromApp } = await setup();
+    await fromApp();
+    await t.sql.run("DROP TABLE case_drafts");
+    expect((await browser.get("/cases")).text).toContain("Gmail stopped");
+    expect((await browser.get("/cases/1")).text).toContain("Send the reply");
+  });
+
+  test("a Greek case takes both texts, and both are in the person's boxes", async () => {
+    const mailer = mailbox();
+    const at = await setup({ mailer });
+    const { call, fromApp } = at;
     await fromApp({ language: "el" });
     expect(
       (await call("POST", replies, { id: randomUUID(), text: "Καλησπέρα." }))
@@ -675,11 +842,13 @@ describe("the support assistant answers", () => {
         })
       ).status,
     ).toBe(201);
-    expect(mailer.sent[0]?.text).toStartWith(`${EL}\n\nΚαλησπέρα.`);
-    expect(mailer.sent[0]?.text).toContain(`${EN}\n\nGood evening.`);
+    expect(toCustomer(mailer.sent)).toEqual([]);
+    expect((await onPage(at, "reply")).status).toBe(303);
+    expect(mailer.sent[1]?.text).toStartWith("Καλησπέρα.");
+    expect(mailer.sent[1]?.text).toContain("Good evening.");
   });
 
-  test("the same id twice, together or later, is one reply and one email", async () => {
+  test("the same id twice, together or later, is one draft and one email", async () => {
     const mailer = mailbox();
     const { t, call, fromApp, open, make } = await setup({ mailer });
     const secondKey = await make("cases", "second");
@@ -695,9 +864,9 @@ describe("the support assistant answers", () => {
     const later = await call("POST", replies, body);
     expect([later.status, later.body]).toEqual([
       200,
-      { ok: true, case: 1, email: "sent", app: true, repeated: true },
+      { ok: true, case: 1, draft: true, repeated: true },
     ]);
-    // The id belongs to that reply: with other words, on another case or as a note it is refused.
+    // The id belongs to that draft: with other words, on another case or as a note it is refused.
     await fromApp();
     for (const [path, other] of [
       [replies, { ...body, text: "Something else" }],
@@ -709,78 +878,24 @@ describe("the support assistant answers", () => {
     const key = await open(1, secondKey);
     expect((await call("POST", replies, body, { key })).status).toBe(200);
     expect(mailer.sent).toHaveLength(1);
-    expect(await t.sql.all("SELECT id FROM case_replies")).toHaveLength(1);
+    expect(await t.sql.all("SELECT id FROM case_drafts")).toHaveLength(1);
   });
 
-  test("the same words under a new id within two minutes are the same reply", async () => {
-    const mailer = mailbox();
-    const { call, fromApp, rows } = await setup({ mailer });
-    await fromApp();
-    const say = () =>
-      call("POST", replies, { id: randomUUID(), text: "Please try again." });
-    expect((await say()).status).toBe(201);
-    const id = randomUUID();
-    for (let i = 0; i < 2; i++)
-      expect(
-        (await call("POST", replies, { id, text: "Please try again." })).status,
-      ).toBe(409);
-    expect(mailer.sent).toHaveLength(1);
-    expect(
-      (await rows())
-        .filter((row) => row.action === "case.reply")
-        .map((row) => row.outcome),
-    ).toEqual(["ok", "refused", "refused"]);
-  });
-
-  test("an email that fails is said, kept, and never sent again by itself", async () => {
-    const mailer = mailbox(true);
-    const { call, fromApp, rows } = await setup({ mailer });
+  test("a draft whose end is not known is not written again under its id", async () => {
+    const { t, call, fromApp, rows } = await setup({ mailer: mailbox() });
     await fromApp();
     const body = { id: randomUUID(), text: "Please try again." };
-    const first = await call("POST", replies, body);
-    expect([first.status, first.body]).toEqual([
-      502,
-      {
-        error: expect.stringContaining("could not be emailed"),
-        case: 1,
-        email: "failed",
-        app: true,
-        repeated: false,
-      },
-    ]);
-    expect(await call("POST", replies, body)).toMatchObject({
-      status: 502,
-      body: { email: "failed", repeated: true },
-    });
-    expect(mailer.sent).toHaveLength(1);
+    await t.sql.run("ALTER TABLE assistant_writes RENAME COLUMN answer TO x");
+    expect((await call("POST", replies, body)).status).toBe(500);
+    await t.sql.run("ALTER TABLE assistant_writes RENAME COLUMN x TO answer");
+    expect((await call("POST", replies, body)).status).toBe(409);
     expect(
       (await rows())
-        .filter((row) => row.action === "case.reply")
+        .filter((row) => row.action === "case.draft")
         .map((row) => [row.outcome, row.detail]),
     ).toEqual([
-      ["ok", "case-key:1, email failed (sendMail refused (HTTP 403)), app"],
-      ["ok", "case-key:1, repeated"],
-    ]);
-  });
-
-  test("a reply whose end is not known is not sent again", async () => {
-    const mailer = mailbox();
-    const { t, call, fromApp, rows } = await setup({ mailer });
-    await fromApp();
-    const body = { id: randomUUID(), text: "Please try again." };
-    // The board stops between the email and its own note of it.
-    await t.sql.run("ALTER TABLE case_replies RENAME TO gone");
-    expect((await call("POST", replies, body)).status).toBe(500);
-    await t.sql.run("ALTER TABLE gone RENAME TO case_replies");
-    expect((await call("POST", replies, body)).status).toBe(409);
-    expect(mailer.sent).toHaveLength(1);
-    expect(
-      (await rows())
-        .filter((row) => row.action === "case.reply")
-        .map((row) => [row.action, row.target, row.outcome, row.detail]),
-    ).toEqual([
-      ["case.reply", "case:1", "refused", "case-key:1, 500: stopped half way"],
-      ["case.reply", "case:1", "refused", "case-key:1, 409"],
+      ["refused", "case-key:1, 500: stopped half way"],
+      ["refused", "case-key:1, 409"],
     ]);
   });
 
@@ -819,7 +934,7 @@ describe("the support assistant answers", () => {
       (await call("POST", "/operator/cases/2/replies", body())).status,
     ).toBe(409);
     expect(mailer.sent).toEqual([]);
-    expect(await t.sql.all("SELECT id FROM case_replies")).toEqual([]);
+    expect(await t.sql.all("SELECT id FROM case_drafts")).toEqual([]);
   });
 
   test("empty, over-long and hidden text, other fields and other shapes are refused, and nothing is sent", async () => {
@@ -827,7 +942,7 @@ describe("the support assistant answers", () => {
     const { t, call, fromApp } = await setup({ mailer });
     await fromApp();
     const id = randomUUID();
-    const long = "a".repeat(MAX_REPLY_TEXT + 1);
+    const long = "a".repeat(MAX_REPLY + 1);
     const bad: unknown[] = [
       { id, text: "" },
       { id, text: " \n\u00a0 " },
@@ -878,45 +993,22 @@ describe("the support assistant answers", () => {
       ).status,
     ).toBe(413);
     expect(mailer.sent).toEqual([]);
-    // The longest text, with the line, still fits what a person may write.
-    const most = await call("POST", replies, {
-      id,
-      text: "a".repeat(MAX_REPLY_TEXT),
-    });
-    expect(most.status).toBe(201);
-    const [kept] = await t.sql.all<{ body: string }>(
-      "SELECT body FROM case_replies",
-    );
-    expect(kept?.body.length).toBeLessThanOrEqual(8000);
-    for (const line of Object.values(WRITTEN_BY_ASSISTANT))
-      expect(line.length + 2 + MAX_REPLY_TEXT).toBeLessThanOrEqual(8000);
+    expect(
+      (await call("POST", replies, { id, text: "a".repeat(MAX_REPLY) })).status,
+    ).toBe(201);
   });
 
-  test("a reply moves a new or open case to waiting, as a person's does, and changes nothing else", async () => {
-    const mailer = mailbox();
-    const { t, call, fromApp } = await setup({ mailer });
+  test("a draft changes nothing of its case", async () => {
+    const { t, call, fromApp } = await setup({ mailer: mailbox() });
     await fromApp({ urgent: true });
     await t.sql.run("UPDATE cases SET status = 'open', github_issue = 7");
-    const now = (columns: string) =>
-      t.sql.first<Record<string, unknown>>(
-        `SELECT ${columns} FROM cases WHERE number = 1`,
-      );
-    const before = await now("*");
-    const send = mailer.send.bind(mailer);
-    // While the email goes out, somebody at BlackArk changes the case.
-    mailer.send = async (mail) => {
-      await send(mail);
-      await t.sql.run("UPDATE cases SET github_issue = 8 WHERE number = 1");
-    };
+    const all = async () => [
+      await t.sql.all("SELECT * FROM cases"),
+      await t.sql.all("SELECT * FROM case_notes"),
+    ];
+    const before = await all();
     await call("POST", replies, { id: randomUUID(), text: "Hello there." });
-    expect(await now("*")).toEqual({
-      ...before,
-      status: "waiting",
-      github_issue: 8,
-    });
-    await t.sql.run("UPDATE cases SET status = 'solved'");
-    await call("POST", replies, { id: randomUUID(), text: "And one more." });
-    expect(await now("status")).toEqual({ status: "solved" });
+    expect(await all()).toEqual(before);
   });
 
   test("a note is for staff: marked as the assistant's, once, never sent, and not in the audit log", async () => {
@@ -961,7 +1053,7 @@ describe("the support assistant answers", () => {
     expect(JSON.stringify(log)).not.toContain("WAITS-FOR");
   });
 
-  test("at most 5 replies to a case in a day, also when they come together, and 20 writings an hour", async () => {
+  test("at most 5 drafts for a case in a day, also when they come together, and 20 writings an hour", async () => {
     const mailer = mailbox();
     const { t, call, fromApp } = await setup({ mailer });
     await fromApp();
@@ -976,7 +1068,7 @@ describe("the support assistant answers", () => {
     const answers = await Promise.all(Array.from({ length: 8 }, () => say(1)));
     expect(answers.filter((one) => one.status === 201)).toHaveLength(5);
     expect(answers.filter((one) => one.status === 429)).toHaveLength(3);
-    expect(mailer.sent).toHaveLength(5);
+    expect(toCustomer(mailer.sent)).toEqual([]);
     expect((await say(2)).status).toBe(201);
     expect((await say(1, "notes")).status).toBe(201);
     for (let i = 0; i < 10; i++) await say(2, "notes");
@@ -987,7 +1079,7 @@ describe("the support assistant answers", () => {
     expect((await say(1)).status).toBe(201);
   });
 
-  test("at most 40 replies in a day in all, whichever case and key", async () => {
+  test("at most 40 drafts in a day in all, whichever case and key", async () => {
     const mailer = mailbox();
     const { t, call, open, make, fromApp } = await setup({ mailer });
     expect(MAX_REPLIES_PER_DAY_ALL).toBe(40);
@@ -1012,7 +1104,7 @@ describe("the support assistant answers", () => {
     const second = await open(9, secondKey);
     expect(await say(9, second)).toBe(429);
     expect(await say(9, second, "notes")).toBe(201);
-    expect(mailer.sent).toHaveLength(40);
+    expect(toCustomer(mailer.sent)).toEqual([]);
     t.clock.now += 86_400_000 - 3_600_000;
     expect(await say(9)).toBe(201);
   });
@@ -1027,6 +1119,7 @@ describe("the support assistant answers", () => {
       id: randomUUID(),
       text: "Please try again.",
     });
+    await t.sql.run("UPDATE cases SET status = 'waiting' WHERE number = 1");
     const token = await open(1);
     const notes = "/operator/cases/1/notes";
     for (const person of [false, "true", 1, null])
@@ -1119,7 +1212,7 @@ describe("the support assistant answers", () => {
     );
   });
 
-  test("a reply holds links and addresses of blackark.uk only", async () => {
+  test("a draft holds links and addresses of blackark.uk only", async () => {
     const mailer = mailbox();
     const { t, call, fromApp, rows } = await setup({ mailer });
     await fromApp({ language: "el" });
@@ -1135,14 +1228,14 @@ describe("the support assistant answers", () => {
         422,
         {
           error:
-            "A reply may hold links and email addresses of blackark.uk only. Take the others out.",
+            "A draft may hold links and email addresses of blackark.uk only. Take the others out.",
         },
       ]);
     }
     expect(mailer.sent).toEqual([]);
     expect(await t.sql.all("SELECT id FROM assistant_writes")).toEqual([]);
     expect(
-      (await rows()).filter((row) => row.action === "case.reply").at(-1),
+      (await rows()).filter((row) => row.action === "case.draft").at(-1),
     ).toMatchObject({ outcome: "refused", detail: "case-key:1, 422" });
     expect(
       (await say("Δείτε https://blackark.uk/help ή support@blackark.uk"))

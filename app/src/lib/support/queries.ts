@@ -75,7 +75,7 @@ export const supportKeys = {
 
 /**
  * The person's live chat with BlackArk (Amgad, 19 and 22 Dec 2026), with 24/7 Priority Support. Only
- * they see it. `assistant` is BlackArk's AI assistant, `blackark` a person.
+ * they see it. `blackark` is a person at BlackArk.
  */
 export type SupportChat = {
   status: "none" | "open" | "closed";
@@ -86,7 +86,7 @@ export type SupportChat = {
   messages: Array<{
     id: string;
     at: string;
-    from: "you" | "assistant" | "blackark";
+    from: "you" | "blackark";
     text: string;
   }>;
 };

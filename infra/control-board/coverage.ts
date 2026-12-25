@@ -281,7 +281,7 @@ export const ENDPOINTS: Record<string, Covered> = {
   support: {
     page: "cases",
     manage: ["cases.write"],
-    note: "support/chat/ is the app's live chat, on the Live chat page: read, close, turn into a case. The support bot answers; only customers with 24/7 support have it.",
+    note: "support/chat/ is the app's live chat, on the Live chat page: read and answer; each chat has its case. Only customers with 24/7 support have it.",
   },
   team: {
     page: "customer",
@@ -413,11 +413,6 @@ export const BOARD_ENDPOINTS: Record<string, Covered> = {
   "/intake/team": { page: "customer", manage: ["blackark.team.unbind"] },
   "/intake/chat": { page: "livechat", manage: ["cases.write"] },
   "/intake/training": { page: "training", manage: ["training.write"] },
-  "/operator/chats": {
-    page: "livechat",
-    manage: ["cases.write"],
-    note: "The support bot reads and answers a live chat it was told of; staff take the chat over on the page.",
-  },
   "/operator/status": {
     page: "keys",
     manage: [],
@@ -426,6 +421,6 @@ export const BOARD_ENDPOINTS: Record<string, Covered> = {
   "/operator/cases": {
     page: "keys",
     manage: ["cases.write"],
-    note: "Customer Support's assistant reads and answers support cases, one at a time (v0.1.82). An owner makes and ends the key and switches it on and off on the Keys page, an administrator only off; what it wrote is marked as the assistant's on the case, and so is a customer who asks for a person.",
+    note: "Customer Support's assistant reads support cases, one at a time, and writes drafts (v0.1.82). An owner makes and ends the key and switches it on and off on the Keys page, an administrator only off; on the case a person sends or discards each draft, and sees when a customer asks for a person.",
   },
 };

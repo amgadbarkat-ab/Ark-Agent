@@ -552,11 +552,9 @@ Amgad decided on 18 Nov: in-app Help & support is BlackArk's only support channe
 
 **The app's live chat (v0.1.78):** `…/checkin/support/chat/`, POST only, for customers with 24/7 Priority Support.
 - **No new chat starts until `'chat_open' => true`** in config.php (503, and the app shows nothing of it).
-  Set it only once the support assistant is connected on the board, its conditions are met, and the
-  privacy notice names the company that runs it. `false` stops new chats and new messages to the
-  assistant; to stop the assistant itself at once, delete the board's `OPERATOR_TOKEN`.
-- The app sends one message, or none to see what is new, with the same proof as a request, and
-  `"handOver": true` when the customer asks for a person.
+  People at BlackArk answer, on the board: set it only once Amgad says "open" and somebody is there to
+  answer within the hour. `false` stops new chats; those that are open go on.
+- The app sends one message, or none to see what is new, with the same proof as a request.
 - **This server checks the proof and that 24/7 support is paid (`support_plans`, status active) on
   every ask,** and tells the board in `open`. Without it no new chat starts: 402.
 - Reading a chat, and writing to a person who already has it, go on whatever the plan or the switch

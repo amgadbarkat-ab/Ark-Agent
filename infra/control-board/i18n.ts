@@ -44,11 +44,13 @@ export const EL: Record<string, string> = {
     "Δεν διαγράφηκε: ο χώρος αποθήκευσης των πακέτων δεν ήταν διαθέσιμος.",
   // Live chat (19 Dec 2026).
   "Live chat": "Ζωντανή συνομιλία",
+  "automatic reply": "αυτόματη απάντηση",
+  "Has not asked for a person": "Δεν ζήτησε άνθρωπο",
+  "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email and this page becomes a case.":
+    "Ο πελάτης έλαβε την αυτόματη απάντηση και δεν έχει ζητήσει ακόμη άνθρωπο. Αν ζητήσει, λαμβάνετε email και η συνομιλία γίνεται υπόθεση.",
   "No chats.": "Δεν υπάρχουν συνομιλίες.",
   Updated: "Ενημερώθηκε",
   "Last message": "Τελευταίο μήνυμα",
-  "Waiting for the assistant": "Περιμένει τον βοηθό",
-  "With a person": "Σε άνθρωπο",
   "The email that a customer waits for a person is not going out. Answer the chats below, and check the board's mail settings.":
     "Το email ότι ένας πελάτης περιμένει άνθρωπο δεν στέλνεται. Απαντήστε στις παρακάτω συνομιλίες και ελέγξτε τις ρυθμίσεις email του πίνακα.",
   "Waiting for a person": "Περιμένει άνθρωπο",
@@ -58,18 +60,12 @@ export const EL: Record<string, string> = {
   "Still open: the customer wrote meanwhile. Read the chat and answer.":
     "Μένει ανοιχτή: ο πελάτης έγραψε στο μεταξύ. Διαβάστε τη συνομιλία και απαντήστε.",
   Answered: "Απαντήθηκε",
-  "Support assistant": "Βοηθός υποστήριξης",
-  "Subject (the customer sees it)": "Θέμα (το βλέπει ο πελάτης)",
-  "The AI assistant answers here. To answer yourself, turn the chat into a support case: your replies to the case are shown in the chat, and the assistant stops.":
-    "Εδώ απαντά ο βοηθός τεχνητής νοημοσύνης. Για να απαντήσετε εσείς, μετατρέψτε τη συνομιλία σε υπόθεση: οι απαντήσεις σας στην υπόθεση εμφανίζονται στη συνομιλία και ο βοηθός σταματά.",
-  "A person answers this chat now, on its case. Your replies there are shown in the chat.":
-    "Σε αυτή τη συνομιλία απαντά πλέον άνθρωπος, στην υπόθεσή της. Οι απαντήσεις σας εκεί εμφανίζονται στη συνομιλία.",
-  "Turn into a support case": "Μετατροπή σε υπόθεση",
-  "Close the chat": "Κλείσιμο συνομιλίας",
+  "Your answer (the customer sees it in the chat)":
+    "Η απάντησή σας (ο πελάτης τη βλέπει στη συνομιλία)",
+  "To end the chat, or to give it to somebody else, open its case:":
+    "Για να τελειώσετε τη συνομιλία ή να τη δώσετε σε άλλον, ανοίξτε την υπόθεσή της:",
   "This chat is closed. The customer starts a new one by writing again.":
     "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
-  "Not closed: the customer wrote meanwhile, or it was closed already.":
-    "Δεν έκλεισε: ο πελάτης έγραψε στο μεταξύ ή είχε ήδη κλείσει.",
   "Your role can read chats but not change them.":
     "Ο ρόλος σας μπορεί να διαβάζει τις συνομιλίες, αλλά όχι να τις αλλάζει.",
   // The licence signer (Move 1, 17 Dec 2026).
@@ -273,12 +269,19 @@ export const EL: Record<string, string> = {
   "BlackArk's AI assistant": "Βοηθός τεχνητής νοημοσύνης της BlackArk",
   "Read-only key": "Κλειδί μόνο για ανάγνωση",
   "Support cases key": "Κλειδί για υποθέσεις υποστήριξης",
-  "Customer Support's assistant may read and answer cases":
-    "Ο βοηθός της Υποστήριξης Πελατών μπορεί να διαβάζει και να απαντά σε υποθέσεις",
-  "On: with a key for support cases, the assistant reads and answers them.":
-    "Ανοιχτό: με κλειδί για υποθέσεις υποστήριξης, ο βοηθός τις διαβάζει και απαντά.",
-  "Off: the assistant can read and answer nothing.":
-    "Κλειστό: ο βοηθός δεν μπορεί να διαβάσει ούτε να απαντήσει τίποτα.",
+  "Customer Support's assistant may read cases and write drafts":
+    "Ο βοηθός της Υποστήριξης Πελατών μπορεί να διαβάζει υποθέσεις και να γράφει προσχέδια",
+  "On: with a key for support cases, the assistant reads them and writes drafts. A person sends each answer.":
+    "Ανοιχτό: με κλειδί για υποθέσεις υποστήριξης, ο βοηθός τις διαβάζει και γράφει προσχέδια. Κάθε απάντηση τη στέλνει άνθρωπος.",
+  "Off: the assistant can read and write nothing.":
+    "Κλειστό: ο βοηθός δεν μπορεί να διαβάσει ούτε να γράψει τίποτα.",
+  "A draft waits for you": "Ένα προσχέδιο σας περιμένει",
+  "Draft: nothing was sent yet.": "Προσχέδιο: δεν στάλθηκε τίποτα ακόμη.",
+  "Read it, change it if needed, then send it or discard it.":
+    "Διαβάστε το, αλλάξτε το αν χρειάζεται και μετά στείλτε το ή απορρίψτε το.",
+  "The assistant had not read the customer's last message when it wrote this draft. Read it first.":
+    "Ο βοηθός δεν είχε διαβάσει το τελευταίο μήνυμα του πελάτη όταν έγραψε αυτό το προσχέδιο. Διαβάστε το πρώτα.",
+  "Discard the draft": "Απόρριψη προσχεδίου",
   "Switch it on": "Ενεργοποίηση",
   "Switch it off now": "Απενεργοποίηση τώρα",
   "The customer asks for a person": "Ο πελάτης ζητά άνθρωπο",
@@ -292,8 +295,8 @@ export const EL: Record<string, string> = {
     "Μόνο ένας κάτοχος μπορεί να τον ενεργοποιήσει.",
   "Run the schema step first (the board's README): the support assistant has no tables yet.":
     "Εκτελέστε πρώτα το βήμα του σχήματος (στο README του πίνακα): ο βοηθός υποστήριξης δεν έχει ακόμη πίνακες στη βάση.",
-  "Only for the program that runs BlackArk's own Customer Support assistant, and only while the switch above is on. It lists the support cases without their text, and opens one case at a time to the assistant, for an hour: what the customer wrote, without their email address, and to write replies and notes. It opens nothing else. It runs out after 90 days, or when its owner's account is disabled.":
-    "Μόνο για το πρόγραμμα που τρέχει τον βοηθό της Υποστήριξης Πελατών της BlackArk, και μόνο όσο ο διακόπτης από πάνω είναι ανοιχτός. Δείχνει ποιες υποθέσεις υποστήριξης υπάρχουν, χωρίς το κείμενό τους, και ανοίγει στον βοηθό μία υπόθεση τη φορά, για μία ώρα: όσα έγραψε ο πελάτης, χωρίς τη διεύθυνση email του, και για να γράψει απαντήσεις και σημειώσεις. Δεν ανοίγει τίποτε άλλο. Λήγει μετά από 90 ημέρες ή όταν απενεργοποιηθεί ο λογαριασμός του ιδιοκτήτη του.",
+  "Only for the program that runs BlackArk's own Customer Support assistant, and only while the switch above is on. It lists the support cases without their text, and opens one case at a time to the assistant, for an hour: what the customer wrote, without their email address, and to write drafts and notes. It sends nothing to a customer and opens nothing else. It runs out after 90 days, or when its owner's account is disabled.":
+    "Μόνο για το πρόγραμμα που τρέχει τον βοηθό της Υποστήριξης Πελατών της BlackArk, και μόνο όσο ο διακόπτης από πάνω είναι ανοιχτός. Δείχνει ποιες υποθέσεις υποστήριξης υπάρχουν, χωρίς το κείμενό τους, και ανοίγει στον βοηθό μία υπόθεση τη φορά, για μία ώρα: όσα έγραψε ο πελάτης, χωρίς τη διεύθυνση email του, και για να γράψει προσχέδια και σημειώσεις. Δεν στέλνει τίποτα σε πελάτη και δεν ανοίγει τίποτε άλλο. Λήγει μετά από 90 ημέρες ή όταν απενεργοποιηθεί ο λογαριασμός του ιδιοκτήτη του.",
   "The key for {name}. It is shown only now: put it in the helper's own secret store, never in a chat, an email or GitHub.":
     "Το κλειδί για {name}. Εμφανίζεται μόνο τώρα: βάλτε το στον χώρο μυστικών του βοηθού, ποτέ σε συνομιλία, email ή GitHub.",
   "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It says which customers are on trial or have a phone balance, by their customer id, which can hold a company's or a person's name. It cannot read what a customer wrote, and it cannot change anything. It runs out after 90 days, or when its owner's account is disabled.":
@@ -581,6 +584,7 @@ export const EL: Record<string, string> = {
   "Write in plain words, in GCC English for the English. Never paste passwords, keys or another customer's data.":
     "Γράψτε απλά, και στα αγγλικά με αγγλικά GCC. Μην επικολλάτε ποτέ κωδικούς, κλειδιά ή δεδομένα άλλου πελάτη.",
   "Send the reply": "Αποστολή απάντησης",
+  Send: "Αποστολή",
   "Replies by email are not switched on for this board yet, and this case did not come from the app. Answer the customer another way and add a note.":
     "Οι απαντήσεις με email δεν έχουν ενεργοποιηθεί ακόμη σε αυτόν τον πίνακα, και η υπόθεση δεν ήρθε από την εφαρμογή. Απαντήστε στον πελάτη με άλλον τρόπο και προσθέστε σημείωση.",
   "This case has no email address and did not come from the app, so the board cannot reply. Answer the customer another way and add a note.":

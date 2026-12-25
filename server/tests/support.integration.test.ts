@@ -601,7 +601,6 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
         profile: trial.profile,
         signature: trial.signature,
       },
-      handOver: false,
       message,
     });
     expect(person).toMatch(/^[0-9a-f]{64}$/);
@@ -733,15 +732,5 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
         .length,
     ).toBe(2);
     expect(sent[0]?.body).toMatchObject({ customerId: "demo-shop", message });
-    const person = await app.request("/chat/person", {
-      method: "POST",
-      body: JSON.stringify({ language: "el" }),
-    });
-    expect(person.status).toBe(200);
-    expect(sent[1]?.body).toMatchObject({
-      handOver: true,
-      language: "el",
-      message: null,
-    });
   });
 });

@@ -9,13 +9,14 @@ const OTHER = "other@else.example";
 
 describe("mail that reaches the assistant as part of a case", () => {
   test("only from the case's own address or one known for the customer; of the rest it learns the number", async () => {
-    const { t, browser, call, fromApp, mail } = await setup({
+    const { t, browser, csrf, call, fromApp, mail } = await setup({
       mailer: mailbox(),
     });
     await fromApp();
-    await call("POST", "/operator/cases/1/replies", {
-      id: randomUUID(),
-      text: "Please try again.",
+    await browser.post("/cases/1", {
+      csrf,
+      action: "reply",
+      body: "Please try again.",
     });
     t.clock.now += 60_000;
     await mail("m1@x", "[Case #1] hello", "STRANGER-WORDS", OTHER);
@@ -54,7 +55,7 @@ describe("mail that reaches the assistant as part of a case", () => {
 
   test("a case from an unknown customer is answered: the address that opened it is its own", async () => {
     const mailer = mailbox();
-    const { call, mail } = await setup({ mailer });
+    const { browser, csrf, call, mail } = await setup({ mailer });
     await mail("m1@x", "It does not start", "First.", "new@home.example", {
       fromName: "New",
     });
@@ -78,7 +79,15 @@ describe("mail that reaches the assistant as part of a case", () => {
         })
       ).status,
     ).toBe(201);
-    expect(mailer.sent[0]?.to).toBe("new@home.example");
+    await browser.post("/cases/1", {
+      csrf,
+      action: "reply",
+      body: "Please try again.",
+    });
+    expect(mailer.sent.map((one) => one.to)).toEqual([
+      "desk@example.com",
+      "new@home.example",
+    ]);
   });
 
   test("a message that failed the mail system's check is held back, whatever address it shows", async () => {
