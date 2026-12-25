@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { pushSubscriptions, revokedAccess, users } from "../db/schema";
+import { pushSubscriptions } from "../db/schema";
+import { stillHere } from "../people/still-here";
 
 /** What a browser gives when it subscribes: where to send, and the keys to encrypt with. */
 export type PushSubscriptionInput = {
@@ -60,21 +61,6 @@ export const showsDetailsNow = sql<boolean>`exists (
     and s.expires_at > now()
 )`;
 
-/**
- * Whether the person may still use this deployment: not removed by an administrator, and not a
- * sub-profile that is unpaid, suspended or removed (the same reading as accounts/team.ts,
- * `standingOf`). Asked here, on every send, because a digital employee can still be at work for
- * somebody who may no longer sign in.
- */
-const stillHere = sql`not exists (
-  select 1 from ${users} u join ${revokedAccess} r on r.email = lower(u.email)
-  where u.id = "push_subscriptions"."user_id"
-) and not exists (
-  select 1 from team_members t
-  where t.user_id = "push_subscriptions"."user_id"
-    and t.kind <> 'admin' and t.status <> 'active'
-)`;
-
 export function createPushStore(database: Database): PushStore {
   return {
     async save(userId, input) {
@@ -129,16 +115,25 @@ export function createPushStore(database: Database): PushStore {
         .where(eq(pushSubscriptions.endpoint, endpoint));
     },
     async forUser(userId) {
-      return database
-        .select({
-          id: pushSubscriptions.id,
-          endpoint: pushSubscriptions.endpoint,
-          p256dh: pushSubscriptions.p256dh,
-          auth: pushSubscriptions.auth,
-          showDetails: showsDetailsNow,
-        })
-        .from(pushSubscriptions)
-        .where(and(eq(pushSubscriptions.userId, userId), stillHere));
+      return (
+        database
+          .select({
+            id: pushSubscriptions.id,
+            endpoint: pushSubscriptions.endpoint,
+            p256dh: pushSubscriptions.p256dh,
+            auth: pushSubscriptions.auth,
+            showDetails: showsDetailsNow,
+          })
+          .from(pushSubscriptions)
+          // Asked on every send: a digital employee can still be at work for somebody who may no longer
+          // sign in.
+          .where(
+            and(
+              eq(pushSubscriptions.userId, userId),
+              stillHere(pushSubscriptions.userId),
+            ),
+          )
+      );
     },
     async count(userId) {
       const rows = await database

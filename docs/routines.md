@@ -123,3 +123,9 @@ limit; and a tenant package cannot yet ship routines the way it ships agents, ch
   shared work queue.
 - [Coworkers](coworkers.md) — durable Bot profiles and channels, which a routine posts into.
 - [Configuration](configuration.md) — `WORKER_SHARED_SECRET`, `SERVER_INTERNAL_URL`.
+
+## When somebody leaves
+
+A routine runs only while its owner may use this ArkAgent. When an administrator removes the person,
+or their sub-profile is suspended, removed or not paid for, their routines stop. They stay on record
+and carry on if the access is given back; occurrences that passed in between are not made up.
