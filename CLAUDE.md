@@ -99,6 +99,14 @@ customer does. So, for every release from v0.1.69 on:
   "first-run: waived by Amgad on <date>, because <reason>". The PE fixes the test before the next
   release.
 
+## Live tests by the lab (Amgad, 25 Dec 2026)
+
+- **Every new function of every release is tested live by DT Lab, with real accounts.** The PE tells the
+  lab on the private operations channel what is new in the release and how to try it.
+- **After every fix, a live retest is mandatory.** A finding of the lab is closed by its own retest on the
+  published version, not by the PE's tests.
+- These tests come on top of the checks before a release above. They replace none of them.
+
 ## What customers pay for is decided on BlackArk's side (Amgad, 8 Dec 2026)
 
 A check that runs on a customer's own computer can be worked around by someone who edits it; only
