@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Routines follow the person's access (v0.1.82)
+
+- **A routine runs only while its owner may use ArkAgent.** When an administrator removes somebody, or a sub-profile is suspended, removed or not paid for, that person's routines stop with it. They carry on by themselves if the access is given back; a time that passed in between is not made up.
+
 ### Drafts, and waiting for your word (v0.1.82)
 
 - **Asked for a draft, a digital employee is told to write it at once,** with what it knows. What is missing stands in [square brackets], every date and time you gave stays in, and it asks at most one short question. Before, it could ask the same questions twice and never write the draft.

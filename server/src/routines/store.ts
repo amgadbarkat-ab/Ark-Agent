@@ -42,6 +42,7 @@ import {
   routineSweeps,
   routines,
 } from "../db/schema";
+import { stillHere } from "../people/still-here";
 import { describeCron, nextOccurrence, ScheduleRefusedError } from "./schedule";
 
 const SWEEP_ID = "routines";
@@ -737,6 +738,9 @@ export function createRoutineStore(database: Database): RoutineStore {
             // The comparison Postgres makes against its own clock. A replica's `Date.now()` here
             // would decide what is due from a clock the row was never written by.
             lte(routines.nextRunAt, sql`now()`),
+            // A routine works only for somebody who may still use this ArkAgent. It stays switched
+            // on, so it carries on by itself if an administrator gives the access back.
+            stillHere(routines.ownerUserId),
           ),
         )
         // Oldest due first, so a backlog drains in the order it built up. The id is a tiebreak, so
@@ -817,7 +821,9 @@ export function createRoutineStore(database: Database): RoutineStore {
         })
         .from(routineRuns)
         .innerJoin(routines, eq(routines.id, routineRuns.routineId))
-        .where(eq(routineRuns.id, runId))
+        // No row either for somebody who may no longer use this ArkAgent: the run has nobody to work
+        // for.
+        .where(and(eq(routineRuns.id, runId), stillHere(routines.ownerUserId)))
         .limit(1);
       return row ?? null;
     },
@@ -826,7 +832,10 @@ export function createRoutineStore(database: Database): RoutineStore {
       // A single select, not owner-scoped — the sweep's read, like `dueRoutines`. A routine id here
       // comes from a work item's own payload, not from a person, so there is no owner to check.
       const [row] = await database
-        .select({ id: routines.id, enabled: routines.enabled })
+        .select({
+          id: routines.id,
+          enabled: sql<boolean>`${routines.enabled} and ${stillHere(routines.ownerUserId)}`,
+        })
         .from(routines)
         .where(eq(routines.id, id))
         .limit(1);
