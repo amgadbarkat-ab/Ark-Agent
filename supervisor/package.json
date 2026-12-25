@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "dockerode": "5.0.1",
-    "hono": "^4.13.13"
+    "hono": "^4.13.27"
   },
   "devDependencies": {
     "@types/dockerode": "4.0.1",
