@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Newer versions of the software ArkAgent is built on (v0.1.82)
+
+- **The parts that handle signing in, web requests, timetables of routines and a company's own sign-in are updated,** each to a version that has been out for at least a week. Nothing looks or works differently, and your data does not change.
+
 ## 0.1.81
 
 ### A new look for opening ArkAgent (v0.1.81)
