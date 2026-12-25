@@ -15,7 +15,7 @@
 
 /** Words that speak of a result by themselves. */
 const RESULT =
-  /\b(results?|diagnos(is|es|ed)|biops(y|ies)|malignan\w*|benign|cancer\w*|tumou?rs?)\b|αποτελεσμα|πορισμα|ευρημα|διαγνωσ(η|ησ|εισ|εων)(?!\p{L})|βιοψι|καρκιν|κακοηθ|καλοηθ|\bapotelesma/u;
+  /\b(results?|diagnos(is|es|ed)|biops(y|ies)|malignan\w*|benign|cancer\w*|tumou?rs?)\b|αποτελεσμα(?!τικ)|πορισμα|ευρημα|διαγνωσ(η|ησ|εισ|εων)(?!\p{L})|βιοψι|καρκιν|κακοηθ|καλοηθ|\bapotelesma/u;
 /** The same words where they only join two halves of a sentence. */
 const AS_A_RESULT = /\bas a result\b|(με|ωσ) αποτελεσμα(?!\p{L})/gu;
 
