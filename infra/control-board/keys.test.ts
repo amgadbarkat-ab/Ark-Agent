@@ -238,15 +238,15 @@ describe("keys for support cases, and the switch", () => {
   test("the switch is off until an owner puts it on, and off again at once", async () => {
     const { t, browser, csrf } = await setup();
     expect((await browser.get("/keys")).text).toContain(
-      "Off: the assistant can read and answer nothing.",
+      "Off: the assistant can read and write nothing.",
     );
     await browser.post("/keys", { csrf, action: "cases-on" });
     expect((await browser.get("/keys")).text).toContain(
-      "On: with a key for support cases, the assistant reads and answers them.",
+      "On: with a key for support cases, the assistant reads them and writes drafts. A person sends each answer.",
     );
     await browser.post("/keys", { csrf, action: "cases-off" });
     expect((await browser.get("/keys")).text).toContain(
-      "Off: the assistant can read and answer nothing.",
+      "Off: the assistant can read and write nothing.",
     );
     expect(
       (await readAudit(t.sql, 50, 0))

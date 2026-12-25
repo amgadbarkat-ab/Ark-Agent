@@ -68,7 +68,7 @@ describe("access is cut at once, also for a request that is under way", () => {
         send();
         expect((await answer).status).toBe(status);
         expect(mailer.sent).toEqual([]);
-        expect(await at.t.sql.all("SELECT id FROM case_replies")).toEqual([]);
+        expect(await at.t.sql.all("SELECT id FROM case_drafts")).toEqual([]);
         expect(await at.t.sql.all("SELECT id FROM assistant_writes")).toEqual(
           [],
         );
@@ -78,28 +78,4 @@ describe("access is cut at once, also for a request that is under way", () => {
           ),
         ).toEqual([]);
       });
-
-  for (const [name, change, status] of PRESS)
-    test(`${name} just before the email goes out`, async () => {
-      const mailer = mailbox();
-      let at: Setup | null = null;
-      at = await setup({
-        mailer,
-        beforeEmail: async () => at && (await change(at)),
-      });
-      await at.fromApp();
-      const token = await at.open(1);
-      const answer = await at.ask("POST", "/operator/cases/1/replies", token, {
-        id: randomUUID(),
-        text: "Please try again.",
-      });
-      expect(answer.status).toBe(status);
-      expect(mailer.sent).toEqual([]);
-      for (const table of [
-        "case_replies",
-        "assistant_writes",
-        "case_reply_claims",
-      ])
-        expect(await at.t.sql.all(`SELECT * FROM ${table}`)).toEqual([]);
-    });
 });

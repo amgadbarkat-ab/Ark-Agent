@@ -330,6 +330,41 @@ const personTag = (l: Lang) =>
  */
 export const ASSISTANT_AUTHOR = "assistant:";
 
+/** The assistant's answer that waits for a person, in the case's reply box. */
+export type Draft = {
+  id: string;
+  at: string;
+  author: string;
+  body: string;
+  english: string | null;
+  /** 1 when the customer wrote something that the assistant had not read. */
+  behind: number;
+};
+
+const draftOf = (sql: Sql, number: number) =>
+  untilTable(
+    sql.first<Draft>(
+      `SELECT id, at, author, body, english, EXISTS (SELECT 1 FROM case_notes n
+        WHERE n.case_number = d.case_number AND n.id > d.after AND n.author LIKE 'intake:%') AS behind
+       FROM case_drafts d WHERE case_number = ?`,
+      number,
+    ),
+    null,
+  );
+
+const draftedCases = async (sql: Sql) =>
+  new Set(
+    (
+      await untilTable(
+        sql.all<{ case_number: number }>("SELECT case_number FROM case_drafts"),
+        [],
+      )
+    ).map((one) => one.case_number),
+  );
+
+const draftTag = (l: Lang) =>
+  html` <span class="tag warn">${t(l, "A draft waits for you")}</span>`;
+
 function authorName(l: Lang, author: string): Html {
   return author.startsWith(ASSISTANT_AUTHOR)
     ? html`<strong>${t(l, "BlackArk's AI assistant")}</strong> (${author.slice(ASSISTANT_AUTHOR.length)})`
@@ -484,6 +519,7 @@ function listPage(
   priority247: Set<string> = new Set(),
   wantPerson: Set<number> = new Set(),
   mailWaits: Set<number> = new Set(),
+  drafts: Set<number> = new Set(),
 ) {
   const l = frame.lang;
   return pages.layout(
@@ -501,7 +537,7 @@ function listPage(
         ? html`<tr><td colspan="10">${t(l, "No cases.")}</td></tr>`
         : rows.map(
             (row) =>
-              html`<tr><td><a href="/cases/${row.number}">#${row.number}</a></td><td><a href="/customers/${encodeURIComponent(row.customer_id)}">${row.customer_id}</a>${priority247.has(row.customer_id) ? html` <span class="tag bad">24/7</span>` : ""}</td><td>${row.subject}${wantPerson.has(row.number) ? personTag(l) : ""}${mailWaits.has(row.number) ? mailTag(l) : ""}</td><td>${t(l, CHANNEL_NAMES[row.channel])}</td><td>${row.language}</td><td>${t(l, row.priority)}</td><td>${t(l, row.status)}</td><td>${row.owner ?? "–"}</td><td>${dueCell(l, row, now)}</td><td>${githubLink(repo, row.github_issue)}</td></tr>`,
+              html`<tr><td><a href="/cases/${row.number}">#${row.number}</a></td><td><a href="/customers/${encodeURIComponent(row.customer_id)}">${row.customer_id}</a>${priority247.has(row.customer_id) ? html` <span class="tag bad">24/7</span>` : ""}</td><td>${row.subject}${wantPerson.has(row.number) ? personTag(l) : ""}${mailWaits.has(row.number) ? mailTag(l) : ""}${drafts.has(row.number) ? draftTag(l) : ""}</td><td>${t(l, CHANNEL_NAMES[row.channel])}</td><td>${row.language}</td><td>${t(l, row.priority)}</td><td>${t(l, row.status)}</td><td>${row.owner ?? "–"}</td><td>${dueCell(l, row, now)}</td><td>${githubLink(repo, row.github_issue)}</td></tr>`,
           )
     }</tbody></table></div>`,
   );
@@ -549,6 +585,7 @@ function casePage(
     chat?: { part: Html; last: number } | null;
     wantsPerson?: boolean;
     held?: HeldNote[];
+    draft: Draft | null;
   },
   error?: string,
 ) {
@@ -643,10 +680,11 @@ function repliesSection(
     replies: Reply[];
     route: Route;
     chat?: { last: number } | null;
+    draft: Draft | null;
   },
   canWrite: boolean,
 ): Html {
-  const { replies, route } = answers;
+  const { replies, route, draft } = answers;
   const emailWay = route.email && route.mailReady;
   const ways = [
     emailWay
@@ -679,14 +717,30 @@ ${
                 "This case has no email address and did not come from the app, so the board cannot reply. Answer the customer another way and add a note.",
               )
         }</p>`
-      : html`<form method="post" action="/cases/${row.number}" class="stack">
+      : html`${
+          draft
+            ? html`<p><strong>${t(l, "Draft: nothing was sent yet.")}</strong> ${authorName(l, draft.author)}, ${when(l, draft.at)}. ${t(l, "Read it, change it if needed, then send it or discard it.")}</p>
+${draft.behind ? html`<p class="error" role="alert">${t(l, "The assistant had not read the customer's last message when it wrote this draft. Read it first.")}</p>` : ""}`
+            : ""
+        }
+<form method="post" action="/cases/${row.number}" class="stack">
   <input type="hidden" name="csrf" value="${csrf}">
+  ${draft ? html`<input type="hidden" name="draft" value="${draft.id}">` : ""}
   <input type="hidden" name="action" value="reply"><input type="hidden" name="after" value="${String(answers.chat?.last ?? 0)}">
-  <label>${t(l, greek ? "Reply in Greek" : "Reply in English")}<textarea name="body" rows="6" maxlength="${MAX_REPLY}" required></textarea></label>
-  ${greek ? html`<label>${t(l, "English copy (shown below the Greek)")}<textarea name="english" rows="6" maxlength="${MAX_REPLY}" required></textarea></label>` : ""}
+  <label>${t(l, greek ? "Reply in Greek" : "Reply in English")}<textarea name="body" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.body ?? ""}</textarea></label>
+  ${greek ? html`<label>${t(l, "English copy (shown below the Greek)")}<textarea name="english" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.english ?? ""}</textarea></label>` : ""}
   <p class="muted">${t(l, "The customer sees this reply")} ${ways.map((way, index) => html`${index ? html` ${t(l, "and")} ` : ""}${way}`)}. ${t(l, "Write in plain words, in GCC English for the English. Never paste passwords, keys or another customer's data.")}</p>
   <button type="submit">${t(l, "Send the reply")}</button>
+</form>
+${
+  draft
+    ? html`<form method="post" action="/cases/${row.number}" class="inline">
+  <input type="hidden" name="csrf" value="${csrf}">
+  <input type="hidden" name="action" value="discard"><input type="hidden" name="draft" value="${draft.id}">
+  <button type="submit" class="ghost danger">${t(l, "Discard the draft")}</button>
 </form>`
+    : ""
+}`
 }`;
 }
 
@@ -739,6 +793,7 @@ export function casesExtension(
     support247: await latest247(sql, row.customer_id),
     wantsPerson: (await needingPerson(sql)).has(row.number),
     held: await heldMail(sql, row.number),
+    draft: await draftOf(sql, row.number),
   });
   const calendar = options.calendar ?? {};
   return {
@@ -791,6 +846,7 @@ export function casesExtension(
                 .filter((note) => note.waits)
                 .map((note) => note.case_number),
             ),
+            await draftedCases(sql),
           ),
         );
       }
@@ -940,6 +996,13 @@ export function casesExtension(
             ),
             400,
           );
+        // The draft this reply began as, for the log; the words that go out are those in the box.
+        const given = form.get("draft") ?? "";
+        const draft = given ? await draftOf(sql, row.number) : null;
+        const its = draft?.id === given ? draft : null;
+        // A browser sends its own line ends.
+        const plain = (text: string | null) =>
+          (text ?? "").replace(/\r\n/g, "\n");
         const outcome = await replyToCase(
           sql,
           mailer,
@@ -964,8 +1027,12 @@ export function casesExtension(
           "case.reply",
           `case:${row.number}`,
           outcome.reply ? "ok" : "refused",
-          outcome.detail,
+          its
+            ? `${outcome.detail}, from ${its.author}'s draft, ${its.body === plain(words.body) && (its.english ?? "") === plain(words.english) ? "unchanged" : "changed"}`
+            : outcome.detail,
         );
+        if (outcome.reply && its)
+          await sql.run("DELETE FROM case_drafts WHERE id = ?", its.id);
         // The same reply again was not sent, so it answers nothing.
         const settled = !outcome.reply || (await chatAnswered());
         if (outcome.reply?.email === "failed")
@@ -984,6 +1051,19 @@ export function casesExtension(
             ),
             409,
           );
+        return redirect(`/cases/${row.number}`);
+      }
+      if (action === "discard") {
+        const gone = await sql.run(
+          "DELETE FROM case_drafts WHERE case_number = ? AND id = ?",
+          row.number,
+          form.get("draft") ?? "",
+        );
+        await context.audit(
+          "case.draft-discarded",
+          `case:${row.number}`,
+          gone.changes ? "ok" : "refused",
+        );
         return redirect(`/cases/${row.number}`);
       }
       if (action === "note") {

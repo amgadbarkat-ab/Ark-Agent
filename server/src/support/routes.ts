@@ -9,7 +9,6 @@
  * - GET  /chat/available  whether the live chat is this customer's (24/7 Priority Support)
  * - GET  /chat       the person's live chat with BlackArk (?language=el or en)
  * - POST /chat       sends one message in it: an id made by the app, and the words
- * - POST /chat/person  asks for a person to answer it
  * - GET  /priority   24/7 Priority Support: the offer, this customer's plan and BlackArk's buy page
  *                    (`?fresh=1` asks BlackArk again, after paying)
  */
@@ -157,24 +156,6 @@ export function supportRoutes(
     try {
       return context.json({
         chat: await service.chat(context.var.actor.id, language, { id, text }),
-      });
-    } catch (error) {
-      const { status, message } = chatFailure(error);
-      return context.json({ error: message }, status);
-    }
-  });
-
-  app.post("/chat/person", async (context) => {
-    const { language } = (await context.req.json().catch(() => null)) ?? {};
-    const asked = chatLanguage.safeParse(language);
-    try {
-      return context.json({
-        chat: await service.chat(
-          context.var.actor.id,
-          asked.success ? asked.data : "en",
-          null,
-          true,
-        ),
       });
     } catch (error) {
       const { status, message } = chatFailure(error);

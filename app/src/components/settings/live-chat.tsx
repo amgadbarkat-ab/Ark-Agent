@@ -27,10 +27,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { dateLocale, tNow, useLanguage, useT } from "@/lib/i18n";
-import {
-  askForPersonMutationOptions,
-  sendSupportChatMutationOptions,
-} from "@/lib/support/mutations";
+import { sendSupportChatMutationOptions } from "@/lib/support/mutations";
 import {
   type SupportChat,
   supportChatAvailableQueryOptions,
@@ -40,8 +37,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * Chat with BlackArk (Amgad, 19 and 22 Dec 2026), for customers with 24/7 Priority Support: the
- * person writes, and BlackArk's AI assistant answers, day and night; people where it cannot. That it
- * is not a person is said before the first message, and so is what goes to BlackArk.
+ * person writes, and people at BlackArk answer (25 Dec 2026). What goes to BlackArk is said before the
+ * first message.
  */
 export function LiveChatRow() {
   const available = useQuery(supportChatAvailableQueryOptions());
@@ -76,7 +73,7 @@ function ChatRow() {
           <ItemDescription>
             {answered
               ? t("BlackArk answered. Open the chat to read it.")
-              : t("BlackArk's AI assistant answers day and night.")}
+              : t("Write to BlackArk, and read the answer here.")}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -131,7 +128,6 @@ function LiveChatDialog({
   // Kept until the message is taken, so sending it again after a lost answer is not a second one.
   const [id, setId] = useState(() => crypto.randomUUID());
   const send = useMutation(sendSupportChatMutationOptions(queryClient));
-  const askPerson = useMutation(askForPersonMutationOptions(queryClient));
   const end = useRef<HTMLDivElement>(null);
   const messages = chat?.messages ?? [];
   const count = messages.length;
@@ -153,8 +149,7 @@ function LiveChatDialog({
       },
     );
   };
-  const problem =
-    send.error?.message ?? askPerson.error?.message ?? error?.message;
+  const problem = send.error?.message ?? error?.message;
 
   return (
     <Dialog onOpenChange={onOpenChange} open>
@@ -162,11 +157,9 @@ function LiveChatDialog({
         <DialogHeader>
           <DialogTitle>{t("Chat with BlackArk")}</DialogTitle>
           <DialogDescription>
-            {chat?.caseNumber && chat.status === "open"
-              ? t("A person at BlackArk answers this chat now.")
-              : t(
-                  "You are chatting with BlackArk's 24/7 AI support assistant (not a human). Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
-                )}
+            {t(
+              "People at BlackArk answer you here. Please do not share passwords, API keys, payment details, or sensitive personal data. Answers are for technical guidance only and do not change your contract, pricing, or refund terms.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
@@ -189,12 +182,9 @@ function LiveChatDialog({
           )}
           {chat?.caseNumber && chat.status === "open" ? (
             <p className="mt-3 text-muted-foreground text-sm">
-              {tNow(
-                "This is now case #{number}. A person at BlackArk answers it here.",
-                {
-                  number: chat.caseNumber,
-                },
-              )}
+              {tNow("This chat is case #{number}.", {
+                number: chat.caseNumber,
+              })}
             </p>
           ) : null}
           {chat?.status === "closed" ? (
@@ -239,17 +229,6 @@ function LiveChatDialog({
                 value={text}
               />
               <div className="flex items-center justify-end gap-2">
-                {chat?.status === "open" && !chat.caseNumber && count > 0 ? (
-                  <Button
-                    disabled={askPerson.isPending}
-                    onClick={() => askPerson.mutate(language)}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {t("Ask for a person")}
-                  </Button>
-                ) : null}
                 <Button
                   disabled={!text.trim() || send.isPending}
                   onClick={submit}
@@ -279,12 +258,7 @@ function ChatLine({ message }: { message: SupportChat["messages"][number] }) {
       }
     >
       <p className="text-muted-foreground text-xs">
-        {mine
-          ? t("You")
-          : message.from === "assistant"
-            ? t("BlackArk's AI assistant")
-            : t("BlackArk")}{" "}
-        ·{" "}
+        {mine ? t("You") : t("BlackArk")} ·{" "}
         {new Date(message.at).toLocaleString(dateLocale(), {
           dateStyle: "short",
           timeStyle: "short",

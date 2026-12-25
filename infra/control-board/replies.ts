@@ -3,7 +3,7 @@
  *
  * - The customer's language first, then an English copy below it (GCC English, as staff write it).
  *   Staff write both: the board sends no text to a model to translate. Customer Support's assistant, an
- *   AI, writes both texts of its own replies, from the cases it reads (assistant-cases.ts).
+ *   AI, may have written a draft of both (assistant-cases.ts), which a person reads and sends.
  * - By email, when the case has an address: the sender of an email case, or the address a person
  *   gave before their install was activated. It goes from General@ through Microsoft Graph (From
  *   General@, Reply-To support@blackark.uk), in BlackArk's HTML look with a plain-text part, and
@@ -184,8 +184,6 @@ export type ReplyOutcome = {
   detail: string;
   /** Whether the customer's app shows it. */
   app: boolean;
-  /** `still` said no: nothing was sent or kept. */
-  stopped?: true;
 };
 
 /** How long the same reply from the same person counts as a repeat of the one just sent. */
@@ -202,8 +200,6 @@ export async function replyToCase(
   by: string,
   words: { body: string; english: string | null },
   now: number,
-  /** Asked last, before the reply goes out: whether whoever writes it still may. */
-  still?: () => Promise<boolean>,
 ): Promise<ReplyOutcome | null> {
   const route = await replyRoute(sql, row, mailer);
   const english = row.language === "el" ? words.english : null;
@@ -231,10 +227,6 @@ export async function replyToCase(
       row.number,
       digest,
     );
-  if (still && !(await still())) {
-    await release();
-    return { reply: null, detail: "", app: route.app, stopped: true };
-  }
   let email: Reply["email"] = "none";
   let failure = "";
   if (route.email && mailer) {

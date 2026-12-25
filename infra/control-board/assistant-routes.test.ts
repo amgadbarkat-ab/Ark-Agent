@@ -91,9 +91,6 @@ beforeAll(async () => {
     DB: d1(sql),
     BOARD_PUBLIC_ORIGIN: "https://board.example",
     INTAKE_SECRET: secret(),
-    OPERATOR_TOKEN: secret(),
-    SUPPORT_WEBHOOK_URL: "https://bot.example/hook",
-    SUPPORT_WEBHOOK_SECRET: secret(),
     BOARD_SECRET: secret(),
     STRIPE_WRITE_KEY: "rk_test",
     TRAINING_BUCKET: {} as Env["TRAINING_BUCKET"],
@@ -143,7 +140,6 @@ describe("a key for support cases, and the access it gives, open support cases o
       "/customers/1/act",
       "/training/sub_1/package",
       "/operator/status",
-      "/operator/chats/11111111111111111111111111111111/reply",
       "/intake/chat",
       "/keys",
       "/accounts",
@@ -192,7 +188,7 @@ describe("a key for support cases, and the access it gives, open support cases o
     ]);
     for (const path of routes)
       for (const method of METHODS)
-        for (const key of [null, numbers, env.OPERATOR_TOKEN as string])
+        for (const key of [null, numbers, env.INTAKE_SECRET as string])
           expect([path, (await ask(method, path, key)).status]).toEqual([
             path,
             401,

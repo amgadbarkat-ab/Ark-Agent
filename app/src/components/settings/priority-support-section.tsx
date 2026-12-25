@@ -89,7 +89,7 @@ export function PrioritySupportSection() {
                 {data.chat === "offered" ? (
                   <span className="mt-2 block">
                     {t(
-                      "It comes with a chat inside the app: BlackArk's AI assistant answers day and night, and a person where it cannot.",
+                      "It comes with a chat inside the app, where people at BlackArk answer you.",
                     )}
                   </span>
                 ) : null}

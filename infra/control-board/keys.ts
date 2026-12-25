@@ -2,7 +2,7 @@
  * Keys, for a helper that cannot use a passkey. Two kinds, each with its own prefix and its own table,
  * and neither opens what the other does:
  * - "numbers": read-only (Amgad, 21 Dec 2026: the COO's daily report), below;
- * - "cases": Customer Support's assistant reads and answers support cases with it (24 Dec 2026), and
+ * - "cases": Customer Support's assistant reads support cases and writes drafts with it (24 Dec 2026), and
  *   nothing else (assistant-cases.ts), while the switch on this page is on. It is off by default.
  *
  * Read-only keys:
@@ -324,7 +324,9 @@ export function boardKeys(
   /** Whether the schema step was run for the support assistant. */
   const tablesReady = () =>
     untilTable(
-      sql.all("SELECT 1 FROM case_access LIMIT 1").then(() => true),
+      sql
+        .all("SELECT 1 FROM case_access, case_drafts LIMIT 1")
+        .then(() => true),
       false,
     );
 
@@ -357,8 +359,8 @@ export function boardKeys(
         t(l, "Keys"),
         html`${message.error ? html`<p class="error" role="alert">${message.error}</p>` : ""}
 ${message.made ? html`<div class="info" role="status"><p>${t(l, "The key for {name}. It is shown only now: put it in the helper's own secret store, never in a chat, an email or GitHub.", { name: message.name ?? "" })}</p><p><code class="secret">${message.made}</code></p></div>` : ""}
-<h2>${t(l, "Customer Support's assistant may read and answer cases")}</h2>
-<p>${on ? html`<strong>${t(l, "On: with a key for support cases, the assistant reads and answers them.")}</strong>` : html`${t(l, "Off: the assistant can read and answer nothing.")}`}</p>
+<h2>${t(l, "Customer Support's assistant may read cases and write drafts")}</h2>
+<p>${on ? html`<strong>${t(l, "On: with a key for support cases, the assistant reads them and writes drafts. A person sends each answer.")}</strong>` : html`${t(l, "Off: the assistant can read and write nothing.")}`}</p>
 ${
   !ready
     ? html`<p class="error">${t(l, NOT_READY)}</p>`
@@ -374,7 +376,7 @@ ${owner ? ownersPart() : ""}`,
     function ownersPart(): Html {
       return html`<h2>${t(l, "Keys")}</h2>
 <p><strong>${t(l, KIND_NAMES.numbers)}.</strong> ${t(l, "A key reads the board's numbers: open cases, trials, phone balances and which service is up. It says which customers are on trial or have a phone balance, by their customer id, which can hold a company's or a person's name. It cannot read what a customer wrote, and it cannot change anything. It runs out after 90 days, or when its owner's account is disabled.")}</p>
-<p><strong>${t(l, KIND_NAMES.cases)}.</strong> ${t(l, "Only for the program that runs BlackArk's own Customer Support assistant, and only while the switch above is on. It lists the support cases without their text, and opens one case at a time to the assistant, for an hour: what the customer wrote, without their email address, and to write replies and notes. It opens nothing else. It runs out after 90 days, or when its owner's account is disabled.")}</p>
+<p><strong>${t(l, KIND_NAMES.cases)}.</strong> ${t(l, "Only for the program that runs BlackArk's own Customer Support assistant, and only while the switch above is on. It lists the support cases without their text, and opens one case at a time to the assistant, for an hour: what the customer wrote, without their email address, and to write drafts and notes. It sends nothing to a customer and opens nothing else. It runs out after 90 days, or when its owner's account is disabled.")}</p>
 <div class="scroll"><table>
 <thead><tr><th>${t(l, "Name")}</th><th>${t(l, "Kind")}</th><th>${t(l, "Status")}</th><th>${t(l, "Added")}</th><th>${t(l, "Runs out")}</th><th>${t(l, "Last used")}</th><th></th></tr></thead>
 <tbody>${keys.map(

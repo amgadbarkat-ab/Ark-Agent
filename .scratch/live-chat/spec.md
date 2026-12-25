@@ -1,5 +1,7 @@
 # Live support chat (v0.1.78)
 
+> **Changed 25 Dec 2026 (v0.1.82): only people answer.** Rule 1 below, the webhook, `/operator/chats` and the hand-over are gone. A chat is a support case from its first message, and staff answer on the Live chat page. How it works now: `infra/control-board/README.md`, "Live chat".
+
 Toolkit: Matt Pocock `/tdd`. Asked for by Amgad, 19 Dec 2026; rules set by Amgad, 22 Dec 2026:
 
 1. BlackArk's AI assistant answers from day one, day and night, and may read customers' messages.
