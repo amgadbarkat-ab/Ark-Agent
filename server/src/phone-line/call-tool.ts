@@ -18,6 +18,7 @@ import { z } from "zod";
 import type { ApprovalExecutor, ApprovalStore } from "../approvals/store";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import { type GrantedTool, REFUSAL_MARKER } from "../plugins/tools";
+import { phoneCallSummary, soundsLikeMedicalResult } from "./medical-purpose";
 
 export const PHONE_CALL_KIND = "phone.call";
 export const PHONE_TOOL_PREFIX = "phone_";
@@ -86,7 +87,7 @@ const parameters = z.object({
   purpose: z
     .string()
     .describe(
-      "What the call is for, in one sentence. The person reads it before they approve, and you say it at the start of the call",
+      "What the call is for, in one sentence. The person reads it before they approve, and you say it at the start of the call. Never a medical result",
     ),
 });
 
@@ -119,7 +120,7 @@ export async function phoneCallTools(options: {
         ownerUserId: actorId,
         requestedByAgentId: botId,
         kind: PHONE_CALL_KIND,
-        summary: `Phone ${number}. What for: ${purpose}`,
+        summary: phoneCallSummary(number, purpose),
         payload: { number, purpose },
         ...(run.threadId ? { threadId: run.threadId } : {}),
         ...(run.runId ? { runId: run.runId } : {}),
@@ -136,7 +137,11 @@ export async function phoneCallTools(options: {
     } catch (error) {
       return `${REFUSAL_MARKER} ${error instanceof Error ? error.message : "The request could not be made."}`;
     }
-    return "Asked the person. Nothing is dialled until they approve this call in Requests. Tell them it is waiting for their approval, and do not say the call was made.";
+    const waiting =
+      "Asked the person. Nothing is dialled until they approve this call in Requests. Tell them it is waiting for their approval, and do not say the call was made.";
+    return soundsLikeMedicalResult(purpose)
+      ? `${waiting} What it is for looks like a medical result, so it will not be said on the call: the call only asks them to phone the business. Tell the person that too.`
+      : waiting;
   };
   return [
     {

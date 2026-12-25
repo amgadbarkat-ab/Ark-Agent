@@ -1,6 +1,13 @@
 import type { BaseEvent, RunAgentInput } from "@ag-ui/client";
 import { AbstractAgent } from "@ag-ui/client";
-import { defer, from, type Observable, switchMap } from "rxjs";
+import {
+  defer,
+  from,
+  type Observable,
+  Subject,
+  switchMap,
+  takeUntil,
+} from "rxjs";
 import type { MarkAttachmentsSent } from "../copilot";
 import { attachmentIdsIn } from "./attachment-parts";
 
@@ -16,10 +23,15 @@ import { attachmentIdsIn } from "./attachment-parts";
  * `inlineAttachments` still records the same files when a run gets that far, for the turns that do not
  * pass here; recording twice changes nothing. A file that cannot be recorded refuses the turn with the
  * sentence `markAttachmentsSent` gives, before anything is started.
+ *
+ * Stop pressed while the files are being recorded ends the turn there: they stay recorded, because
+ * their message is in the conversation, and the employee is never started.
  */
 export class SendRecordingAgent extends AbstractAgent {
   private inner: AbstractAgent;
   private markSent: MarkAttachmentsSent;
+  /** Told of a Stop while the files are being recorded, when there is no run inside to tell yet. */
+  private recording?: Subject<void>;
 
   constructor(inner: AbstractAgent, markSent: MarkAttachmentsSent) {
     super({ agentId: inner.agentId, description: inner.description });
@@ -32,11 +44,14 @@ export class SendRecordingAgent extends AbstractAgent {
     const asked = input.messages.findLast((message) => message.role === "user");
     const ids = asked ? attachmentIdsIn(asked.content) : [];
     if (ids.length === 0) return this.inner.run(input);
-    return defer(() =>
-      from(this.markSent(ids, input.threadId)).pipe(
+    return defer(() => {
+      const stopped = new Subject<void>();
+      this.recording = stopped;
+      return from(this.markSent(ids, input.threadId)).pipe(
+        takeUntil(stopped),
         switchMap(() => this.inner.run(input)),
-      ),
-    );
+      );
+    });
   }
 
   getCapabilities() {
@@ -48,10 +63,12 @@ export class SendRecordingAgent extends AbstractAgent {
     // The base clone copies only its own fields; the runtime clones before every run.
     cloned.inner = this.inner.clone();
     cloned.markSent = this.markSent;
+    cloned.recording = undefined;
     return cloned;
   }
 
   abortRun(): void {
+    this.recording?.next();
     this.inner.abortRun();
     super.abortRun();
   }

@@ -22,6 +22,17 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Asked only for a plan, or what it can do, it answers at once.** Asked to book on "Monday", it asks which date and which service, also when it cannot make the booking itself. When it writes a file, it names it.
 - These are instructions to the AI you chose, about 300 tokens more with every message. How well they are followed depends on that AI.
 
+### Medical results in outgoing calls (v0.1.82)
+
+- **A medical result is not said when a digital employee calls somebody.** What a call is for used to be said in the first sentence, whatever it was. If it looks like a result, a diagnosis or a laboratory value, in Greek or in English, the call now only asks the person to phone your business and speak with your authorised staff.
+- **You are told before you approve.** The request says that the text looks like a medical result and will not be said. Nothing is dialled without your approval, as before.
+- ArkAgent recognises this by the words used. A result described in other words can be missed, so please read each request before you approve it.
+
+### Files on a message (v0.1.82)
+
+- **Files that ArkAgent keeps do not use up your limit of unsent files.** The limit is 32 files waiting to be sent. Files that were never sent and that ArkAgent has decided to keep counted too, so somebody who often adds files without sending them could one day add none at all.
+- **Stop works from the first moment.** If you press Stop while the file on your message is still being recorded, the digital employee does not start. The message and its file stay in the conversation.
+
 ### Newer versions of the software ArkAgent is built on (v0.1.82)
 
 - **The parts that handle signing in, web requests, timetables of routines and a company's own sign-in are updated,** each to a version that has been out for at least a week. Nothing looks or works differently, and your data does not change.
