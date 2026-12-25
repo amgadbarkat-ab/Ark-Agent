@@ -152,6 +152,24 @@ describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
     expect(OFFICE_GUIDANCE).toContain("ask which date and which service");
   });
 
+  test("told to wait for a word or a yes, it waits, for a look-up as well", () => {
+    expect(OFFICE_GUIDANCE).toContain("wait for a word or a yes");
+    expect(OFFICE_GUIDANCE).toContain("not even a lookup");
+    // Before the rule about lookups, which it limits.
+    expect(OFFICE_GUIDANCE.indexOf("wait for a word")).toBeLessThan(
+      OFFICE_GUIDANCE.indexOf("only the lookups"),
+    );
+  });
+
+  test("a draft is written with what is known, the rest in square brackets, and every date and time kept", () => {
+    expect(OFFICE_GUIDANCE).toContain("Asked for a draft, write it now");
+    expect(OFFICE_GUIDANCE).toContain("every date and time given");
+    expect(OFFICE_GUIDANCE).toContain("[square brackets]");
+    expect(OFFICE_GUIDANCE).toContain("at most one short question");
+    // The question about a weekday is for making a booking, not for a draft of one.
+    expect(OFFICE_GUIDANCE).toContain("To make a booking, a weekday alone");
+  });
+
   test("medical results: not read out, interpreted, released or asked for; a clinician does it", () => {
     expect(OFFICE_GUIDANCE).toContain(
       "never read them out, interpret or release",
@@ -177,7 +195,49 @@ describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
     expect(OFFICE_GUIDANCE).toContain("επανάκληση, «να σας καλέσουμε»");
   });
 
+  // The lab's test of v0.1.80, 24 Dec 2026, from here to the length.
+  test("terms: nothing is added to what the business's own text says, and a gap is named (U06)", () => {
+    expect(OFFICE_GUIDANCE).toContain("only what the business's own text says");
+    for (const added of ["condition", "exception", "refund", "deadline"]) {
+      expect(OFFICE_GUIDANCE).toContain(added);
+    }
+    expect(OFFICE_GUIDANCE).toContain("[not stated: to be confirmed]");
+  });
+
+  test("a question about the business is looked up before it says it does not know (U01)", () => {
+    expect(OFFICE_GUIDANCE).toContain("before you say you do not know");
+    expect(OFFICE_GUIDANCE).toContain("hours");
+  });
+
+  test("published is shipped, and says nothing about a test (U04)", () => {
+    expect(OFFICE_GUIDANCE).toContain("Published or released means shipped");
+  });
+
+  test("a plan, or what it can do, is answered at once and without a tool (U10)", () => {
+    expect(OFFICE_GUIDANCE).toContain("answer at once, without a tool");
+  });
+
+  test("a booking is asked about also when it cannot be made here (U05)", () => {
+    expect(OFFICE_GUIDANCE).toContain(
+      "even when you cannot make the booking yourself",
+    );
+  });
+
+  test("stock: what is available, and what is missing (T01, U09)", () => {
+    expect(OFFICE_GUIDANCE).toContain("on hand less reserved");
+    expect(OFFICE_GUIDANCE).toContain("how many are missing");
+  });
+
+  test("what is left of a budget is not a profit, and a net price is without VAT (U07, C05)", () => {
+    expect(OFFICE_GUIDANCE).toContain("is not a margin or a profit");
+    expect(OFFICE_GUIDANCE).toContain("A net price is without VAT");
+  });
+
+  test("what it wrote is named (C06)", () => {
+    expect(OFFICE_GUIDANCE).toContain("name it, with the file's name");
+  });
+
   test("stays short: every message pays for it", () => {
-    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(1_350);
+    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(2_500);
   });
 });

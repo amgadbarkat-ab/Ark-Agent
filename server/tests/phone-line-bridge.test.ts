@@ -125,6 +125,18 @@ describe("medical results on the phone", () => {
   const line = (rules: string) =>
     rules.split("\n").find((rule) => rule.startsWith("Medical results")) ?? "";
 
+  test("a caller hears only the prices, hours and terms the instruction gives", () => {
+    for (const rules of [open, closed]) {
+      expect(rules).toContain(
+        "Prices, opening hours, terms and policies: say only what your instructions state",
+      );
+      expect(rules).toContain("Never add a condition, exception or offer");
+    }
+    // Closed: nobody to put the caller through to.
+    expect(open).toContain("say you do not know and put them through");
+    expect(closed).toContain("say you do not know and offer a callback");
+  });
+
   test("every call: never read out, interpreted, released or asked for, and who does it", () => {
     for (const rules of [open, closed, outgoing]) {
       expect(line(rules)).toContain(

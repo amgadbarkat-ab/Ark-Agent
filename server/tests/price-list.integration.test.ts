@@ -143,6 +143,20 @@ describe("the price list (#109)", () => {
     expect(fold("Ροζέ")).toBe("ροζε");
   });
 
+  test("a price written as net is told to be without VAT", async () => {
+    await savePriceList({
+      fileName: "net.csv",
+      bytes: new TextEncoder().encode("code,name,net price EUR\nB1,BLUE,12\n"),
+      by: null,
+    });
+    const found = await callTool(
+      { url: "builtin://price-list" },
+      "find_price",
+      { query: "BLUE" },
+    );
+    expect(found.text).toContain("“net” or “καθαρή” means without VAT");
+  });
+
   test("an XLSX is read from its first sheet, and replaces the list", async () => {
     const saved = await savePriceList({
       fileName: "prices.xlsx",

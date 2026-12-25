@@ -1541,6 +1541,17 @@ answer_to() { curl -s -w ' %{http_code}' -X POST --data "$1" "$2"; }
 not_sent='{"error":"The email could not be sent. Try again in a few minutes, or contact BlackArk."} 502'
 fail1=9a0b1c2d-0000-4000-8000-0000000000c1; fail2=9a0b1c2d-0000-4000-8000-0000000000c2
 password_db "DELETE FROM request_log"
+# A wrong code gets the same answer whether or not a trial was already used, by this address or company.
+six_wrong() { # email, install: six wrong codes after asking for one, the answers in order
+  ask_trial "$(start_body Six "$1" "$2")"; echo
+  for _ in 1 2 3 4 5 6; do answer_to "{\"action\":\"confirm\",\"email\":\"$1\",\"installId\":\"$2\",\"code\":\"000000\"}" "$trial_url"; echo; done
+}
+password_db "DELETE FROM selfserve_pending WHERE email_key = 'maria@lambrou.example'"
+never_used="$(six_wrong eleni@neverused.example 9a0b1c2d-0000-4000-8000-0000000000d1)"
+is "six wrong codes for a new address: five are wrong, then no more today" "$(grep -c '"code":"wrong"' <<<"$never_used") $(grep -c 'Too many wrong codes' <<<"$never_used")" "5 1"
+is "the same answers for an address whose trial was used" "$(six_wrong maria@lambrou.example 9a0b1c2d-0000-4000-8000-0000000000d2)" "$never_used"
+is "and for a company whose trial was used" "$(six_wrong petros@lambrou.example 9a0b1c2d-0000-4000-8000-0000000000d3)" "$never_used"
+password_db "DELETE FROM selfserve_pending WHERE email_key LIKE '%lambrou.example'; DELETE FROM request_log"
 ask_trial "$(start_body Failing eva@failing.example "$fail1")" >/dev/null; kept_code="$(mailed_code "$fail1")"
 age_pending
 password_fresh
