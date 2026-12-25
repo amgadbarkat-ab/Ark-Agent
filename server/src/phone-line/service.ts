@@ -48,6 +48,7 @@ import {
   startScriptedCall,
 } from "./bridge";
 import type { DialOutcome, OutgoingDial } from "./call-tool";
+import { outgoingOpening } from "./medical-purpose";
 
 /** The administrator's switches (v0.1.72). */
 export type PhoneFeatures = { outgoingCalls: boolean; approvalCalls: boolean };
@@ -872,6 +873,11 @@ export function createPhoneLineService(
       payload: { call: callId, agent: entry.agentId, direction: "outgoing" },
     });
     if (!live.has(callId)) return;
+    const opening = outgoingOpening({
+      business,
+      employee: employee.name,
+      purpose: entry.purpose,
+    });
     const bridge = startCallBridge({
       callId,
       from: entry.to,
@@ -883,14 +889,14 @@ export function createPhoneLineService(
           business,
           employee: employee.name,
           title: employee.title,
-          purpose: entry.purpose,
+          purpose: opening.purpose,
           blockAmka,
         }),
         "",
         "Your standing instruction follows.",
         employee.instruction,
       ].join("\n"),
-      greeting: `Καλημέρα σας, είμαι ${employee.name} από ${business} και σας καλώ εκ μέρους της επιχείρησης. ${entry.purpose}`,
+      greeting: opening.greeting,
       blockAmka,
       afterHours: false,
       outgoing: true,

@@ -904,6 +904,51 @@ describe("POST /:channelId/attachments", () => {
   });
 
   /*
+   * A server that clears unsent files by itself keeps those that may have been sent after all. They
+   * stay for good, and nobody can send or remove them, so they must not fill this person's limit.
+   */
+  test("files the server has decided to keep do not count against the backstop", async () => {
+    const { app, database: db, channelId, memberId } = await harness();
+    const file = (index: number, kept: object) => ({
+      channelId,
+      uploadedBy: memberId,
+      uploadGroup: randomUUID(),
+      name: `kept-${index}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 3,
+      bytes: Buffer.from("abc"),
+      ...kept,
+    });
+    await db.insert(attachments).values([
+      // From before the server cleared files by itself.
+      ...Array.from({ length: MAX_STAGED_ATTACHMENTS_PER_UPLOADER }, (_, i) =>
+        file(i, { clearable: false }),
+      ),
+      // Past the time when it would have been cleared.
+      ...Array.from({ length: MAX_STAGED_ATTACHMENTS_PER_UPLOADER }, (_, i) =>
+        file(i, { createdAt: new Date(Date.now() - 25 * 60 * 60 * 1_000) }),
+      ),
+      // And one short of the limit still waiting for their message.
+      ...Array.from(
+        { length: MAX_STAGED_ATTACHMENTS_PER_UPLOADER - 1 },
+        (_, i) => file(i, {}),
+      ),
+    ]);
+    const add = (name: string) =>
+      upload(
+        app,
+        channelId,
+        new File([new TextEncoder().encode("abc")], name, {
+          type: "text/plain",
+        }),
+        randomUUID(),
+      );
+
+    expect((await add("the-last-one.txt")).status).toBe(201);
+    expect((await add("one-too-many.txt")).status).toBe(409);
+  });
+
+  /*
    * THE BACKSTOP UNDER THE SAME RACE THE CAP HAD TO BE FIXED FOR.
    *
    * Postgres is READ COMMITTED here, so `insert ... select ... where (select count(*)) < n` is not

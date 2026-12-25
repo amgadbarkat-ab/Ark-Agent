@@ -30,12 +30,6 @@
       "package": "domutils",
       "reason": "Decided 2026-12-24. getFeed() can use much memory on a nested feed. Same path as GHSA-42h4-gpjh-8xhf. htmlparser2 calls getFeed() only from parseFeed(), which reads RSS and Atom feeds; neither html-to-text, mailparser nor our code calls it.",
       "expires": "2027-01-31"
-    },
-    {
-      "advisory": "GHSA-q747-mqgr-4gh7",
-      "package": "better-auth",
-      "reason": "Decided 2026-12-24. The phone number plugin lets a number be claimed before it is verified. ArkAgent does not use that plugin: people sign in with an email and password or with their company's sign-in. Fixed in 1.7.16; the update is planned for v0.1.81, with the sign-in tests, and not on the day of a release.",
-      "expires": "2027-01-15"
     }
   ]
 }

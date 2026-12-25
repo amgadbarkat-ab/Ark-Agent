@@ -134,13 +134,14 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_data_files",
     description:
-      "The business's own data files uploaded in Settings (for example exports from Pylon: items, stock, sales, customers), with their column headers and when each was uploaded.",
+      "The business's own data files uploaded in Settings (for example exports from Pylon: items, stock, sales, customers; or its opening hours, terms and policies), with their column headers and when each was uploaded.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "find_rows",
     description:
-      "Find rows in one of the business's data files, exactly as written there. Use the file's name from list_data_files. Say how old the file is when it matters, for stock in particular.",
+      // Here and not beside the rows: what comes with the rows is marked as other people's words.
+      "Find rows in one of the business's data files, exactly as written there. Use the file's name from list_data_files. The rows are all the file says: add no condition, exception, option or deadline to them, and if something needed is missing, say that the file does not state it. Say how old the file is when it matters, for stock in particular.",
     inputSchema: {
       type: "object",
       properties: {

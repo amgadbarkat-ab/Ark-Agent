@@ -10,6 +10,7 @@ import {
   BusinessFileRefusedError,
   callTool,
   listBusinessFiles,
+  listTools,
   saveBusinessFile,
   useBusinessFilesDatabase,
 } from "../src/plugins/business-files";
@@ -198,4 +199,12 @@ test("the watched folder loads each export by its file name, and again only when
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("the employee is told to add nothing to the rows, where the tool speaks for itself", async () => {
+  const findRows = (await listTools()).find(({ name }) => name === "find_rows");
+  expect(findRows?.description).toContain("The rows are all the file says");
+  expect(findRows?.description).toContain(
+    "add no condition, exception, option or deadline",
+  );
 });

@@ -8,6 +8,35 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Drafts, and waiting for your word (v0.1.82)
+
+- **Asked for a draft, a digital employee is told to write it at once,** with what it knows. What is missing stands in [square brackets], every date and time you gave stays in, and it asks at most one short question. Before, it could ask the same questions twice and never write the draft.
+- **Told to wait for a word or a yes, it is told to wait, also before only looking something up.**
+
+### Answers that keep to what your business wrote (v0.1.82)
+
+- **Terms and policies: nothing is added.** A digital employee is told to give only what your own text says, also in a draft, and to write "[not stated: to be confirmed]" where the text says nothing. The same holds on the phone, where it says it does not know and puts the caller through or offers a callback.
+- **Hours, prices, stock and terms are looked up** in your files before it says it does not know.
+- **Stock answers say what is available and what is missing.** What is left of a budget is no longer called a margin, and a price marked "net" is said to be without VAT.
+- **"Published" and "tested at your office" are kept apart,** and so are "not tested" and "failed".
+- **Asked only for a plan, or what it can do, it answers at once.** Asked to book on "Monday", it asks which date and which service, also when it cannot make the booking itself. When it writes a file, it names it.
+- These are instructions to the AI you chose, about 300 tokens more with every message. How well they are followed depends on that AI.
+
+### Medical results in outgoing calls (v0.1.82)
+
+- **A medical result is not said when a digital employee calls somebody.** What a call is for used to be said in the first sentence, whatever it was. If it looks like a result, a diagnosis or a laboratory value, in Greek or in English, the call now only asks the person to phone your business and speak with your authorised staff.
+- **You are told before you approve.** The request says that the text looks like a medical result and will not be said. Nothing is dialled without your approval, as before.
+- ArkAgent recognises this by the words used. A result described in other words can be missed, so please read each request before you approve it.
+
+### Files on a message (v0.1.82)
+
+- **Files that ArkAgent keeps do not use up your limit of unsent files.** The limit is 32 files waiting to be sent. Files that were never sent and that ArkAgent has decided to keep counted too, so somebody who often adds files without sending them could one day add none at all.
+- **Stop works from the first moment.** If you press Stop while the file on your message is still being recorded, the digital employee does not start. The message and its file stay in the conversation.
+
+### Newer versions of the software ArkAgent is built on (v0.1.82)
+
+- **The parts that handle signing in, web requests, timetables of routines and a company's own sign-in are updated,** each to a version that has been out for at least a week. Nothing looks or works differently, and your data does not change.
+
 ### People at BlackArk answer you, in support cases and in the chat (v0.1.82)
 
 - **Chat with BlackArk is answered by people.** The AI assistant that was planned for it is gone, and so are the texts about it. Your first message gets one automatic reply, which says that it is one, shows where to find common answers on blackark.uk, and offers a person. Select "Talk to a person", or answer yes: that makes it a support case, tells BlackArk straight away, and a person answers in the same chat. The chat comes with 24/7 Priority Support. It is not open yet: it stays hidden until BlackArk opens it. Update to this version before then.
