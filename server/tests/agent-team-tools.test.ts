@@ -372,6 +372,20 @@ describe("asking a colleague for work", () => {
     }
   });
 
+  test("the line of an employee that is not this person's is not taken for their own of that name", async () => {
+    const { call, calls } = harness();
+    for (const given of [
+      "- Ben — Finance (the deployment's, runs here)",
+      "Ben — Finance (somebody else's, runs at its own address)",
+    ]) {
+      const said = await call("team_ask", { colleague: given, task: "x" }, run);
+      expect(said).toContain(
+        "is not one of this person's own digital employees",
+      );
+    }
+    expect(calls.sent).toHaveLength(0);
+  });
+
   test("a line that names nobody, or two, is not guessed at", async () => {
     for (const given of ["Benjamin (Teammate)", "id: ana, id: benny", ""]) {
       const { call, calls } = harness();

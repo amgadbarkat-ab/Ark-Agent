@@ -209,6 +209,7 @@ import { originAllowed, trustedOrigins } from "./origin-guard";
 import { deploymentFacts } from "./overview/facts";
 import { createOverviewStore } from "./overview/store";
 import { createOnboardingStore } from "./people/onboarding";
+import { isStillHere } from "./people/still-here";
 import { createPeopleStore } from "./people/store";
 import { createTermsStore } from "./people/terms";
 import { relayPhoneProvider, simulatedPhoneProvider } from "./phone/provider";
@@ -1534,6 +1535,10 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
   const standing = await team?.mayAct(ownerUserId);
   if (standing && !standing.ok) {
     throw new Error(standing.reason);
+  }
+  // Read here for everything done on somebody's behalf, asked work included.
+  if (!(await isStillHere(database, ownerUserId))) {
+    throw new Error("This person no longer uses this ArkAgent.");
   }
   return {
     id: ownerUserId,

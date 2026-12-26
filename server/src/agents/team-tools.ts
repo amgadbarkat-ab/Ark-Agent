@@ -177,6 +177,13 @@ async function resolveColleague(
     if (named) return { ok: true, colleague: named };
   }
   const line = wanted.replace(/^- /, "");
+  // list_bots also shows employees that are not this person's. One of theirs may have the same name.
+  if (/\((?:the deployment's|somebody else's), runs [^()]*\)$/.test(line)) {
+    return {
+      ok: false,
+      refusal: `${REFUSAL_MARKER} "${clip(given ?? "", 60)}" is not one of this person's own digital employees. Ask one that team_list shows, by its name or id.`,
+    };
+  }
   const names = team
     .map((profile) => profile.name.toLowerCase())
     .filter(

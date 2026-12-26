@@ -1,5 +1,6 @@
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import type { Database } from "../db/client";
 import { revokedAccess, teamMembers, users } from "../db/schema";
 
 /**
@@ -21,4 +22,17 @@ export function stillHere(column: PgColumn): SQL {
   where t.user_id = ${userId}
     and t.kind <> 'admin' and t.status <> 'active'
 )`;
+}
+
+/** The same, for one person: false as well when there is nobody by that id. */
+export async function isStillHere(
+  database: Database,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await database
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, userId), stillHere(users.id)))
+    .limit(1);
+  return row !== undefined;
 }
