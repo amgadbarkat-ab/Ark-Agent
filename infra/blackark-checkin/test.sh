@@ -1074,9 +1074,11 @@ page="$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" "http://127.0.0.1:$port/che
 csrf="$(grep -o 'name="csrf" value="[0-9a-f]*"' <<<"$page" | head -1 | sed 's/.*value="//; s/"//')"
 grep -q 'Ark Private Server — GPU Entry' <<<"$page" && grep -q 'setting_up' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff see the order waiting to be set up"; } || { fail=$((fail+1)); echo "FAIL admin order list"; }
+# Read whole ("$(…)"), never through <(…): grep -q stops at the first match without waiting for curl,
+# and curl empties the cookie file before it writes it again, so the next request could go signed out.
 attach() { curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=server_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_srv_1" \
   --data-urlencode "base_url=$2" --data-urlencode "model=qwen2.5:32b" --data-urlencode "api_key=$3" "http://127.0.0.1:$port/checkin/admin/"; }
-grep -q 'must be https' <(attach "$csrf" "http://srv-1.example/v1" "sk-test-0123456789abcdef") \
+grep -q 'must be https' <<<"$(attach "$csrf" "http://srv-1.example/v1" "sk-test-0123456789abcdef")" \
   && { pass=$((pass+1)); echo "ok   an address that is not https is refused"; } || { fail=$((fail+1)); echo "FAIL http accepted"; }
 [[ "$(curl -s -u "$admin_lock" -o /dev/null -w '%{http_code}' --data "action=server_attach&csrf=nope&subscription=sub_srv_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
   && { pass=$((pass+1)); echo "ok   attaching without signing in is refused"; } || { fail=$((fail+1)); echo "FAIL attach without session"; }
@@ -1149,9 +1151,9 @@ grep -q 'Phone numbers' <<<"$page" && grep -q 'sub_num_1' <<<"$page" \
   && { pass=$((pass+1)); echo "ok   staff see the number waiting to be set up"; } || { fail=$((fail+1)); echo "FAIL admin number list"; }
 attach_number() { curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$1" --data-urlencode "subscription=sub_num_1" \
   --data-urlencode "number=$2" --data-urlencode "line_token=$3" "http://127.0.0.1:$port/checkin/admin/"; }
-grep -q 'E.164' <(attach_number "$csrf" "2100000099" "line-token-for-the-new-number-000001") \
+grep -q 'E.164' <<<"$(attach_number "$csrf" "2100000099" "line-token-for-the-new-number-000001")" \
   && { pass=$((pass+1)); echo "ok   a number not in +E.164 form is refused"; } || { fail=$((fail+1)); echo "FAIL bad number accepted"; }
-grep -q 'line token' <(attach_number "$csrf" "+302100000099" "short") \
+grep -q 'line token' <<<"$(attach_number "$csrf" "+302100000099" "short")" \
   && { pass=$((pass+1)); echo "ok   a line token too short to be one is refused"; } || { fail=$((fail+1)); echo "FAIL short token accepted"; }
 [[ "$(curl -s -u "$admin_lock" -o /dev/null -w '%{http_code}' --data "action=number_attach&csrf=nope&subscription=sub_num_1" "http://127.0.0.1:$port/checkin/admin/")" == 403 ]] \
   && { pass=$((pass+1)); echo "ok   attaching a number without signing in is refused"; } || { fail=$((fail+1)); echo "FAIL number attach without session"; }
@@ -1163,8 +1165,8 @@ grep -q 'Attached' <<<"$page" && ! grep -q 'line-token-for-the-new-number-000001
 num_take() { echo "{\"customerId\":\"$1\",\"installId\":\"$2\",\"proof\":$3,\"take\":true}"; }
 # demo-lab's trial ended 5 days ago: it may still list what it ordered, but never take a token.
 send_event '{"id":"evt_num_lab","type":"checkout.session.completed","data":{"object":{"id":"cs_test_number0002","client_reference_id":"demo-lab","customer":"cus_l","subscription":"sub_num_2","payment_status":"paid","metadata":{"kind":"phone_number","customer_id":"demo-lab"}}}}' >/dev/null
-grep -q 'Attached' <(curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$csrf" --data-urlencode "subscription=sub_num_2" \
-  --data-urlencode "number=+302100000098" --data-urlencode "line_token=line-token-for-the-lab-number-0000002" "http://127.0.0.1:$port/checkin/admin/") || { fail=$((fail+1)); echo "FAIL lab number attach"; }
+grep -q 'Attached' <<<"$(curl -s -u "$admin_lock" -c "$jar" -b "$jar" --data-urlencode "action=number_attach" --data-urlencode "csrf=$csrf" --data-urlencode "subscription=sub_num_2" \
+  --data-urlencode "number=+302100000098" --data-urlencode "line_token=line-token-for-the-lab-number-0000002" "http://127.0.0.1:$port/checkin/admin/")" || { fail=$((fail+1)); echo "FAIL lab number attach"; }
 list="$(curl -s -X POST --data "$(num_take demo-lab "$num_inst" "$(profile_proof "$(json recentlyEnded)")")" "$numbers")"
 php -r '$n = json_decode($argv[1], true)["numbers"][0] ?? null; exit($n !== null && $n["status"] === "ready" && $n["number"] === "+302100000098" && $n["lineToken"] === null ? 0 : 1);' "$list" \
   && { pass=$((pass+1)); echo "ok   a trial that ended sees its number, but never gets its line token"; } || { fail=$((fail+1)); echo "FAIL ended proof: $list"; }
