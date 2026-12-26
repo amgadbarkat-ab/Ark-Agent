@@ -343,10 +343,32 @@ describe("asking a colleague for work", () => {
       "- Ben (Teammate), id: ben. Ben works.",
       "Ben (Teammate)",
       "id: ben",
+      // As list_bots writes it.
+      "- Ben — Teammate (yours, runs here)",
+      "Ben — Teammate",
+      "Ben: Teammate",
     ]) {
       const { call, calls } = harness();
       await call("team_ask", { colleague: given, task: "x" }, run);
       expect(calls.sent).toMatchObject([{ target: "ben" }]);
+    }
+  });
+
+  test("a colleague whose name begins with another's is never taken for it", async () => {
+    const roster = [
+      profile("ana", "Ana", { primary: true }),
+      profile("ben", "Ben"),
+      profile("ben2", "Ben — Sales"),
+    ];
+    for (const [given, target] of [
+      ["Ben", "ben"],
+      ["Ben — Sales", "ben2"],
+      ["Ben — Sales — Teammate (yours, runs here)", "ben2"],
+      ["Ben — Teammate (yours, runs here)", "ben"],
+    ] as const) {
+      const { call, calls } = harness({ roster });
+      await call("team_ask", { colleague: given, task: "x" }, run);
+      expect(calls.sent).toMatchObject([{ target }]);
     }
   });
 

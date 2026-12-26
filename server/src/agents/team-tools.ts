@@ -165,8 +165,9 @@ async function resolveColleague(
   const team = await colleaguesOf(context);
   const byId = team.find((profile) => profile.id.toLowerCase() === wanted);
   if (byId) return { ok: true, colleague: byId };
-  // Its whole line from team_list, copied as it stands ("- Ben (Finance), id: agent_1. ..."), is
-  // still that one. The id decides whenever there is one: never a guess between two.
+  // Its whole line from a list, copied as it stands, is still that one: "Ben (Finance), id: agent_1"
+  // from team_list, "Ben — Finance (yours, runs here)" from list_bots. The id decides whenever there
+  // is one, then the exact name, then the longest name the line opens with: never a guess.
   const ids = wanted.match(/\bid: ([\w-]+)/g);
   if (ids) {
     const named =
@@ -175,13 +176,21 @@ async function resolveColleague(
         : undefined;
     if (named) return { ok: true, colleague: named };
   }
-  const byName = team.filter((profile) => {
-    const name = profile.name.toLowerCase();
-    return (
-      name === wanted ||
-      (!ids && wanted.replace(/^- /, "").startsWith(`${name} (`))
+  const line = wanted.replace(/^- /, "");
+  const names = team
+    .map((profile) => profile.name.toLowerCase())
+    .filter(
+      (name) =>
+        name === line ||
+        (!ids &&
+          [" (", " — ", " - ", ", ", ": "].some((end) =>
+            line.startsWith(name + end),
+          )),
     );
-  });
+  const best = names.sort((a, b) => b.length - a.length)[0];
+  const byName = team.filter(
+    (profile) => best !== undefined && profile.name.toLowerCase() === best,
+  );
   if (byName.length === 1 && byName[0]) {
     return { ok: true, colleague: byName[0] };
   }
