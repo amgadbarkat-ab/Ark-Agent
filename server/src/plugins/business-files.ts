@@ -15,8 +15,8 @@ import { businessFiles } from "../db/schema";
 import { answer } from "./business-http";
 import type { McpCallResult, McpTool } from "./mcp";
 import {
+  findRows,
   fold,
-  matchingRows,
   PriceListRefusedError,
   priceRowsFrom,
 } from "./price-list";
@@ -141,14 +141,15 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     name: "find_rows",
     description:
       // Here and not beside the rows: what comes with the rows is marked as other people's words.
-      "Find rows in one of the business's data files, exactly as written there. Use the file's name from list_data_files. The rows are all the file says: add no condition, exception, option or deadline to them, and if something needed is missing, say that the file does not state it. Say how old the file is when it matters, for stock in particular.",
+      "Find rows in one of the business's data files, exactly as written there. Use the file's name from list_data_files. You get the matching rows, never the whole file: say that something is not in it only after a lookup for that one thing alone found nothing. The rows are all the file says: add no condition, exception, option or deadline to them, and if something needed is missing, say that the file does not state it. Say how old the file is when it matters, for stock in particular.",
     inputSchema: {
       type: "object",
       properties: {
         file: { type: "string", description: "The data file's name." },
         query: {
           type: "string",
-          description: "Words or a code to look for in the rows.",
+          description:
+            "The code or words of the row you need, without column names. One item at a time: a row must hold every word.",
         },
       },
       required: ["file", "query"],
@@ -209,10 +210,10 @@ export async function callTool(
     .from(businessFiles)
     .where(eq(businessFiles.name, name));
   if (!row) return answer(`There is no data file called “${name}”.`, true);
-  const found = matchingRows(row.rows, query);
+  const { found, note } = findRows(row.header, row.rows, query);
   if (found.length === 0) {
     return answer(
-      `Not found: nothing in ${name} (${row.fileName}) matches “${query}”. That is an answer: say so. Do not search elsewhere unless asked. Try once more here only if the file may write it differently (another language, a code).`,
+      `Not found: nothing in ${name} (${row.fileName}) matches “${query}”. A row must hold every word: look for one item at a time, by its value (a code, a name) and without column names. If that is what you did, it is an answer: say so. Do not search elsewhere unless asked. Try once more here only if the file may write it differently (another language, a code).`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);
@@ -220,7 +221,7 @@ export async function callTool(
   return answer(
     outsideText(
       [
-        `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Quote values exactly as written.`,
+        `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. ${note} Quote values exactly as written.`,
         row.header,
         ...shown,
         ...(found.length > shown.length

@@ -143,6 +143,14 @@ describe("the price list (#109)", () => {
     expect(fold("Ροζέ")).toBe("ροζε");
   });
 
+  test("the name of a column beside the product does not hide it (v0.1.82)", async () => {
+    const found = await find("Τιμή Ασύρτικο");
+    expect(found.text).toContain("looked for “Ασύρτικο”");
+    expect(found.text).toContain("18,50");
+    const none = await find("Τιμή Σαμπάνια");
+    expect(none.text).toContain("Do not give a price");
+  });
+
   test("a price written as net is told to be without VAT", async () => {
     await savePriceList({
       fileName: "net.csv",

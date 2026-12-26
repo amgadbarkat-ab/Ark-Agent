@@ -139,6 +139,71 @@ test("an empty lookup is an answer, and the search stays in the file that was as
   expect(none.text).toContain("Do not search elsewhere unless asked");
 });
 
+test("column names, quotes and signs around a value do not hide its row (v0.1.82)", async () => {
+  await saveBusinessFile({
+    name: "codes",
+    fileName: "codes.csv",
+    bytes: bytes("SKU;Περιγραφή;Net_Price\n0042;Padded;11\n42;Plain;9\n"),
+    by: null,
+  });
+  for (const query of ["SKU 0042", 'sku = "0042"', "SKU: «0042»"]) {
+    const found = await find("codes", query);
+    expect(found.text, query).toContain("0042;Padded;11");
+    expect(found.text, query).not.toContain("42;Plain");
+    // Said, so nobody takes it for a match of every word that was asked.
+    expect(found.text, query).toContain("looked for “0042”");
+  }
+  expect((await find("codes", "0042")).text).not.toContain("looked for");
+});
+
+test("two codes in one lookup give both rows, and say which one is not there (v0.1.82)", async () => {
+  await saveBusinessFile({
+    name: "small-stock",
+    fileName: "small-stock.csv",
+    bytes: bytes("sku,stock\nA,\nB,0\n"),
+    by: null,
+  });
+  // The lab's live case of 26 Dec: only A was looked up again, and B was said not to be in the file.
+  for (const query of ["SKU A SKU B", "A B", "sku A or sku B"]) {
+    const both = await find("small-stock", query);
+    expect(both.text, query).toContain("No row has every word asked");
+    expect(both.text, query).toContain("\nA,\nB,0");
+  }
+  const one = await find("codes", "SKU 0042, SKU 777");
+  expect(one.text).toContain("0042;Padded;11");
+  expect(one.text).not.toContain("42;Plain");
+  expect(one.text).toContain("Not looked up alone yet: 777");
+  // A decimal comma is not the edge of a cell in a file with semicolons.
+  await saveBusinessFile({
+    name: "decimals",
+    fileName: "decimals.csv",
+    bytes: bytes("sku;price\nX;12,50\nY;3,25\n"),
+    by: null,
+  });
+  expect((await find("decimals", "12 25")).text).toContain("Not found");
+});
+
+test("a lookup says how many of the file's rows it shows (v0.1.82)", async () => {
+  const found = await find("small-stock", "A");
+  expect(found.text).toContain("1 of its 2 rows match");
+  const about = (await listTools()).find((tool) => tool.name === "find_rows");
+  expect(about?.description).toContain("never the whole file");
+});
+
+test("a search nothing matches says how to look, so a miss is not taken for an answer too early (v0.1.82)", async () => {
+  // A column name alone, or no word at all: neither says that something is not there.
+  for (const query of ["SKU", "=", "red chair"]) {
+    const none = await find("codes", query);
+    expect(none.isError, query).toBe(false);
+    expect(none.text, query).toContain("Not found");
+    expect(none.text, query).toContain("one item at a time");
+  }
+  // A code that is not in the file stays not found, with its column name too.
+  expect((await find("codes", "SKU 777")).text).toContain("Not found");
+  const about = (await listTools()).find((tool) => tool.name === "find_rows");
+  expect(JSON.stringify(about?.inputSchema)).toContain("One item at a time");
+});
+
 test("a bad name or an empty file is refused, and a new upload replaces the old", async () => {
   await expect(
     saveBusinessFile({

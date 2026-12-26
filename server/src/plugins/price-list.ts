@@ -125,6 +125,55 @@ export function matchingRows(rows: string[], query: string): string[] {
   });
 }
 
+/** The cells of a row, by the sign the header is split with. */
+function cellsOf(header: string, row: string): string[] {
+  const sign = [";", "\t"].find((one) => header.includes(one)) ?? ",";
+  return row.split(sign).map((cell) => fold(cell.trim().replace(/^"|"$/g, "")));
+}
+
+/**
+ * The rows a lookup means, and how they were found: facts only, because a file's rows go under the
+ * note on outside text (what to do with them stands in the tool's description).
+ *
+ * Every word must be in the row. When no row has them all, the names of the columns and the signs
+ * around a value are left out («SKU = "0042"» looks for 0042). When that finds nothing either,
+ * several codes may have been asked at once («SKU A SKU B»): then the rows that have one of the words
+ * as a whole cell.
+ */
+export function findRows(
+  header: string,
+  rows: string[],
+  query: string,
+): { found: string[]; note: string } {
+  const shown = (found: string[], note = "") => ({
+    found,
+    note: `${note}${found.length} of its ${rows.length} rows match.`,
+  });
+  const exact = matchingRows(rows, query);
+  if (exact.length > 0) return shown(exact);
+  const columns = new Set(fold(header).split(/[^\p{L}\p{N}]+/u));
+  const words = query
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter((word) => word && !columns.has(fold(word)));
+  const looked = matchingRows(rows, words.join(" "));
+  if (looked.length > 0) {
+    return shown(
+      looked,
+      `No row has every word asked; looked for “${words.join(" ")}”. `,
+    );
+  }
+  const cells = rows.map((row) => new Set(cellsOf(header, row)));
+  const inCell = (word: string) => cells.some((row) => row.has(fold(word)));
+  const there = words.filter(inCell);
+  if (there.length === 0) return { found: [], note: "" };
+  const others = [...new Set(words.filter((word) => !inCell(word)))];
+  return shown(
+    rows.filter((_, at) => there.some((word) => cells[at]?.has(fold(word)))),
+    `No row has every word asked; these have one as a whole cell: ${there.join(", ")}.${others.length > 0 ? ` Not looked up alone yet: ${others.join(", ")}.` : ""} `,
+  );
+}
+
 // ---- storage ---------------------------------------------------------------------------------
 
 let database: Database | null = null;
@@ -189,7 +238,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "find_price",
     description:
-      "Look a product up in the business's own price list and get its rows exactly as written there (code, name, size, price, VAT, whatever the list has). Only for a question about a price, not about stock. This is the only place a price may come from: never give a price from memory or guess one. If it says the prices are not loaded, tell the person that, and do not give any price.",
+      "Look a product up in the business's own price list and get its rows exactly as written there (code, name, size, price, VAT, whatever the list has). Only for a question about a price, not about stock. This is the only place a price may come from: never give a price from memory or guess one. You get the matching rows, never the whole list: say that a product is not on it only after a lookup for that product alone found nothing. If it says the prices are not loaded, tell the person that, and do not give any price.",
     inputSchema: {
       type: "object",
       properties: {
@@ -236,16 +285,16 @@ export async function callTool(
   }
   const row = await load();
   if (!row) return answer(NOT_LOADED);
-  const found = matchingRows(row.rows, query);
+  const { found, note } = findRows(row.header, row.rows, query);
   if (found.length === 0) {
     return answer(
-      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; try other words or the product code, or say it is not on the list. Do not search elsewhere unless asked.`,
+      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; look for one item at a time, by its name or code; if it is still not there, say it is not on the list. Do not search elsewhere unless asked.`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);
   return answer(
     [
-      `From the price list ${row.fileName}, uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Give each price exactly as it is written in its row (14.90 stays 14.90: do not add a currency sign, change the decimal mark or round it). Say whether a price includes VAT only if the header or the row says so: “net” or “καθαρή” means without VAT. If neither says anything about it, say that the list does not say.`,
+      `From the price list ${row.fileName}, uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. ${note} Give each price exactly as it is written in its row (14.90 stays 14.90: do not add a currency sign, change the decimal mark or round it). Say whether a price includes VAT only if the header or the row says so: “net” or “καθαρή” means without VAT. If neither says anything about it, say that the list does not say.`,
       row.header,
       ...shown,
       ...(found.length > shown.length

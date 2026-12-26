@@ -21,6 +21,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - **Terms and policies: nothing is added.** A digital employee is told to give only what your own text says, also in a draft, and to write "[not stated: to be confirmed]" where the text says nothing. The same holds on the phone, where it says it does not know and puts the caller through or offers a callback.
 - **Hours, prices, stock and terms are looked up** in your files before it says it does not know.
+- **A lookup in your files and price list finds a row by its value,** also when the name of a column or quotes stand beside it (`SKU = "0042"`). Before, that said "not found", and the digital employee had to try again. It now says what it looked for. Two codes in one lookup give both rows, and each answer says how many of the file's rows it shows, so a digital employee does not take a few rows for the whole file.
 - **Stock answers say what is available and what is missing.** What is left of a budget is no longer called a margin, and a price marked "net" is said to be without VAT.
 - **"Published" and "tested at your office" are kept apart,** and so are "not tested" and "failed".
 - **Asked only for a plan, or what it can do, it answers at once.** Asked to book on "Monday", it asks which date and which service, also when it cannot make the booking itself. When it writes a file, it names it.
