@@ -79,6 +79,24 @@ describe("moving the data", () => {
     expect(compare(source, load(toSql(source), true)).same).toBe(true);
   });
 
+  test("the empty tables of a function taken out stay behind; with a row in one, it stops", () => {
+    const source = onecom();
+    source.exec(
+      "CREATE TABLE skroutz_inboxes (id TEXT PRIMARY KEY, customer_id TEXT NOT NULL); CREATE TABLE skroutz_events (id INTEGER PRIMARY KEY AUTOINCREMENT, inbox_id TEXT NOT NULL, received_at TEXT NOT NULL, body TEXT NOT NULL)",
+    );
+    expect(toSql(source)).not.toContain("skroutz");
+    const there = load(toSql(source), true);
+    expect(compare(source, there).same).toBe(true);
+    // The way back into the same file leaves them as they are.
+    expect(backInto(there, source).same).toBe(true);
+    source.exec(
+      "INSERT INTO skroutz_events (inbox_id, received_at, body) VALUES ('i', 'a', 'an order')",
+    );
+    expect(() => plan(source)).toThrow(
+      "skroutz_events is no longer used, but has rows.",
+    );
+  });
+
   test("the way back: D1's data in a file the PHP reads", () => {
     const dir = mkdtempSync(join(tmpdir(), "move-"));
     const exported = join(dir, "export.sql");
