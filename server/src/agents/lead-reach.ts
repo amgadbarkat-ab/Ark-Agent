@@ -1,73 +1,41 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import type { Database } from "../db/client";
-import {
-  agentProfiles,
-  channelAgents,
-  intelligenceChannelMappings,
-} from "../db/schema";
+import { agentProfiles } from "../db/schema";
 
 /**
  * Whether one digital employee may ask another for work without a grant from an administrator.
  *
- * The other way to be allowed is a grant (`HANDOFF_GRANT`), which is how two employees that are not
- * on one team reach each other. Two things make a grant unnecessary, and both are the owner's own
- * decision made already:
+ * ANY TWO EMPLOYEES OF ONE PERSON MAY, from any conversation, whoever leads. The person made both,
+ * and could put the same question to either. A grant (`HANDOFF_GRANT`) stays the way to reach anybody
+ * else: a platform employee, or one that belongs to another person.
  *
- *  - The LEAD of a person's team may ask that person's other employees. The person made it the lead.
- *  - Two employees of one person may ask each other in a conversation both are members of, which is
- *    the team channel. The person put them in the same room.
+ * FOR THE PERSON THE RUN IS FOR. Both employees must belong to them, not only to each other's owner:
+ * a shared employee is used by people who do not own it, and its owner's other employees are not
+ * theirs to put to work.
  *
- * Both employees must belong to the same person and neither may be deleted. Read on every ask and
- * never held, so choosing another lead, or taking someone out of the room, applies to the very next
- * ask. Depth and fan-out caps still apply on top: this decides who may be asked, not how much.
+ * Neither may be deleted. Read on every ask and never held. How much may be asked is not decided
+ * here: the depth, fan-out and per-request caps apply on top, and the employee that is asked runs for
+ * the same person, with its own tools, its own limits and the same approvals.
  */
 export function createTeamReach(database: Database) {
   return async function mayAsk(
     fromBotId: string,
     toBotId: string,
-    threadId?: string,
+    actorId: string,
   ): Promise<boolean> {
     const rows = await database
       .select({
         id: agentProfiles.agentId,
         owner: agentProfiles.ownerUserId,
-        primary: agentProfiles.isPrimary,
         deletedAt: agentProfiles.deletedAt,
       })
       .from(agentProfiles)
       .where(inArray(agentProfiles.agentId, [fromBotId, toBotId]));
-    const from = rows.find((row) => row.id === fromBotId);
-    const to = rows.find((row) => row.id === toBotId);
-    if (
-      !from ||
-      !to ||
-      from.deletedAt !== null ||
-      to.deletedAt !== null ||
-      from.owner === null ||
-      from.owner !== to.owner
-    ) {
-      return false;
-    }
-    if (from.primary) return true;
-    if (!threadId) return false;
-
-    // Both in the room this conversation is happening in.
-    const room = await database
-      .select({ agentId: channelAgents.agentId })
-      .from(intelligenceChannelMappings)
-      .innerJoin(
-        channelAgents,
-        eq(channelAgents.channelId, intelligenceChannelMappings.channelId),
-      )
-      .where(
-        and(
-          eq(intelligenceChannelMappings.threadId, threadId),
-          inArray(channelAgents.agentId, [fromBotId, toBotId]),
-        ),
+    const theirs = (id: string) =>
+      rows.some(
+        (row) =>
+          row.id === id && row.owner === actorId && row.deletedAt === null,
       );
-    return room.length === 2;
+    return theirs(fromBotId) && theirs(toBotId);
   };
 }
-
-/** The lead-only question this started as. Kept so a caller that never had a thread still reads well. */
-export const createLeadReach = createTeamReach;

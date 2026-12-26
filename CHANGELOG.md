@@ -36,7 +36,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Asking another digital employee (v0.1.82)
 
-- **When a digital employee may not ask another one, it says what works.** Start a New group with both on the Digital Team page and ask there, or make it your primary digital employee, who may ask all your others. Before, it said that an administrator grants this, and its Handoff page said that it could not ask anybody. Who may ask whom has not changed.
+- **Every digital employee can ask any other one of yours, from its own chat.** Before, only the primary one could, or two that were in the same group chat. The answer still comes back into the chat that asked, under the name of the one who gave it. Group chats work as before.
+- **What does not change:** they never reach another person's digital employees without a grant from an administrator, the one that is asked keeps its own tools, limits and approvals, and the limits on how much work can be passed on still apply.
+- **An answer that finds the chat busy arrives sooner.** It is tried again after 5 seconds instead of a minute.
+- **A digital employee that copies a colleague's whole line from the list now reaches that colleague,** and it is told not to say how long an answer will take.
 
 ### Files on a message (v0.1.82)
 

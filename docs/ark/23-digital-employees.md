@@ -101,9 +101,9 @@ involves, in the same shape OpenBot describes (instructions, plus the connection
   recorded as `team.action`), `team_request_change` (becomes a Request) and `team_ask` (ask a colleague for work through the
   existing hand-off desk, with its depth and fan-out caps and its audit rows). Everyone else on a team of two or more gets
   `team_list` and `team_ask` only. A team of one is offered nothing.
-- **Asking without a grant.** The lead may ask the same person's other employees, and two employees of one person may ask
-  each other in a conversation both are members of, without an administrator granting it: the person made one the lead, or
-  put them in the same room. The default chain depth is 5 (`BOT_HANDOFF_MAX_DEPTH`; it was 1 until release E), one run may
+- **Asking without a grant.** Any two employees of the same person may ask each other, from any conversation,
+  whoever leads, as long as the run is for that person (`lead-reach.ts`). A platform employee, or one that belongs to
+  another person, is reached only with a grant. The default chain depth is 5 (`BOT_HANDOFF_MAX_DEPTH`; it was 1 until release E), one run may
   ask 3 colleagues (`BOT_HANDOFF_MAX_PER_RUN`), and everything one request of the person's causes, however deep or wide,
   stops at 20 hops (`BOT_HANDOFF_MAX_PER_REQUEST`). A colleague's answer is relayed into the lead's conversation by running
   the lead again at the hop's depth, so a lead planning one step after another can take about five steps in a row before the

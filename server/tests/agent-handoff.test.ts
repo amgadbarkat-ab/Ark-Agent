@@ -50,6 +50,7 @@ function desk(options?: {
   offered?: number;
   caps?: HandoffCaps;
   role?: "admin" | "user";
+  mayAddress?: (from: string, to: string, actor: string) => Promise<boolean>;
 }) {
   const rows: Array<{ kind: string; key: string; payload: unknown }> = [];
   const events: Array<{
@@ -112,7 +113,7 @@ function desk(options?: {
     desk: createHandoffDesk({
       queue,
       profiles,
-      mayAddress: async () => options?.granted ?? true,
+      mayAddress: options?.mayAddress ?? (async () => options?.granted ?? true),
       actorFor: async (id: string) => ({
         id,
         role: options?.role ?? ("user" as const),
@@ -558,10 +559,8 @@ describe("handing work to another Bot", () => {
       target: "researcher",
       envelope: { task: "t" },
     });
-    // The lab, 26 Dec: it said an administrator grants this, and no such switch is on the screen of
-    // an employee made in the app. It names the two ways that work there.
-    expect(JSON.stringify(said)).toContain("New group");
-    expect(JSON.stringify(said)).toContain("primary digital employee");
+    // The lab, 26 Dec: it said an administrator grants this, which was not the reason.
+    expect(JSON.stringify(said)).toContain("belong to the person");
     expect(refused.events.map((event) => event.eventType)).toEqual([
       "agent.handoff_refused",
     ]);
@@ -816,4 +815,20 @@ describe("the same ask a second time", () => {
     if (!outcome.ok)
       expect(outcome.refusal).toContain("could not be confirmed");
   });
+});
+
+test("whether it may be asked is decided for the person the run is for", async () => {
+  const asked: unknown[][] = [];
+  const { desk: sender } = desk({
+    mayAddress: async (...args) => {
+      asked.push(args);
+      return true;
+    },
+  });
+  await sender.send({
+    from: FROM,
+    target: "researcher",
+    envelope: { task: "t" },
+  });
+  expect(asked).toEqual([[FROM.botId, "researcher", FROM.actorId]]);
 });

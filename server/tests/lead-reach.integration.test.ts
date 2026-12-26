@@ -72,102 +72,83 @@ async function employee(owner: { id: string; role: "user" }, name: string) {
   return made;
 }
 
-const leadMayAddress = createTeamReach(database);
+const mayAsk = createTeamReach(database);
 const channelStore = createChannelStore(
   database,
   profiles,
   createThreadIdentity("test-deployment"),
 );
 
-describe("who the lead may ask without a grant", () => {
-  test("the lead may ask the other employees of the same person", async () => {
+async function publicEmployee(owner: { id: string; role: "user" }) {
+  const made = await profiles.create(owner, {
+    name: "Theirs",
+    title: "Teammate",
+    roleDescription: "Theirs works.",
+    visibility: "public",
+  });
+  agentIds.push(made.id);
+  return made;
+}
+
+describe("who may ask whom without a grant", () => {
+  test("any two employees of the person, in either direction, whoever leads", async () => {
     const owner = await person();
-    const lead = await employee(owner, "Ana");
-    const other = await employee(owner, "Ben");
-    expect(lead.primary).toBe(true);
-    expect(await leadMayAddress(lead.id, other.id)).toBe(true);
+    const ana = await employee(owner, "Ana");
+    const ben = await employee(owner, "Ben");
+    const cy = await employee(owner, "Cy");
+    expect(ana.primary).toBe(true);
+    for (const [from, to] of [
+      [ana, ben],
+      [ben, ana],
+      [ben, cy],
+      [cy, ben],
+    ] as const) {
+      expect(await mayAsk(from.id, to.id, owner.id)).toBe(true);
+    }
   });
 
-  test("a colleague that does not lead may not, in either direction", async () => {
-    const owner = await person();
-    const lead = await employee(owner, "Ana");
-    const other = await employee(owner, "Ben");
-    expect(await leadMayAddress(other.id, lead.id)).toBe(false);
-  });
-
-  test("not somebody else's employee, even a public one", async () => {
-    const owner = await person();
-    const stranger = await person();
-    const lead = await employee(owner, "Ana");
-    const theirs = await profiles.create(stranger, {
-      name: "Theirs",
-      title: "Teammate",
-      roleDescription: "Theirs works.",
-      visibility: "public",
-    });
-    agentIds.push(theirs.id);
-    expect(await leadMayAddress(lead.id, theirs.id)).toBe(false);
-  });
-
-  test("not a deleted colleague, and not once another has been made the lead", async () => {
-    const owner = await person();
-    const lead = await employee(owner, "Ana");
-    const other = await employee(owner, "Ben");
-    await profiles.setPrimary(owner, other.id);
-    expect(await leadMayAddress(lead.id, other.id)).toBe(false);
-    expect(await leadMayAddress(other.id, lead.id)).toBe(true);
-    await profiles.softDelete(owner, lead.id);
-    expect(await leadMayAddress(other.id, lead.id)).toBe(false);
-  });
-
-  test("not itself being unknown", async () => {
-    expect(await leadMayAddress("agent_nope", "agent_nada")).toBe(false);
-  });
-});
-
-describe("who may ask whom in a room", () => {
-  test("two colleagues may ask each other in the team channel, and not outside it", async () => {
+  test("a room is not needed, and being in one takes nothing away", async () => {
     const owner = await person();
     await employee(owner, "Ana");
     const ben = await employee(owner, "Ben");
     const cy = await employee(owner, "Cy");
-    const team = await channelStore.team(owner);
-
-    // Neither of them leads, so without the room the answer is no.
-    expect(await leadMayAddress(ben.id, cy.id)).toBe(false);
-    expect(await leadMayAddress(ben.id, cy.id, "some-other-thread")).toBe(
-      false,
-    );
-    expect(await leadMayAddress(ben.id, cy.id, team.threadId)).toBe(true);
-    expect(await leadMayAddress(cy.id, ben.id, team.threadId)).toBe(true);
-  });
-
-  test("a colleague who is not in the room may not be asked from it", async () => {
-    const owner = await person();
-    await employee(owner, "Ana");
-    const ben = await employee(owner, "Ben");
-    await employee(owner, "Cy");
-    const team = await channelStore.team(owner);
-    // Made after the room, and not yet in it until the channel is opened again.
-    const dee = await employee(owner, "Dee");
-    expect(await leadMayAddress(ben.id, dee.id, team.threadId)).toBe(false);
     await channelStore.team(owner);
-    expect(await leadMayAddress(ben.id, dee.id, team.threadId)).toBe(true);
+    expect(await mayAsk(ben.id, cy.id, owner.id)).toBe(true);
   });
 
-  test("never across two people, whatever room they share", async () => {
+  test("never across two people, even to a public one, in either direction", async () => {
     const owner = await person();
     const stranger = await person();
-    await employee(owner, "Ana");
+    const ana = await employee(owner, "Ana");
+    const theirs = await publicEmployee(stranger);
+    for (const actor of [owner, stranger]) {
+      expect(await mayAsk(ana.id, theirs.id, actor.id)).toBe(false);
+      expect(await mayAsk(theirs.id, ana.id, actor.id)).toBe(false);
+    }
+  });
+
+  test("not when somebody else is using a shared employee: its owner's others stay the owner's", async () => {
+    const owner = await person();
+    const visitor = await person();
+    const shared = await publicEmployee(owner);
+    const other = await employee(owner, "Ben");
+    expect(await mayAsk(shared.id, other.id, visitor.id)).toBe(false);
+    expect(await mayAsk(shared.id, other.id, owner.id)).toBe(true);
+  });
+
+  test("not a deleted colleague, from either side", async () => {
+    const owner = await person();
+    const ana = await employee(owner, "Ana");
     const ben = await employee(owner, "Ben");
-    const theirs = await profiles.create(stranger, {
-      name: "Theirs",
-      title: "Teammate",
-      roleDescription: "Theirs works.",
-      visibility: "public",
-    });
-    agentIds.push(theirs.id);
-    const team = await channelStore.team(owner);
-    expect(await leadMayAddress(ben.id, theirs.id, team.threadId)).toBe(false);
+    await profiles.softDelete(owner, ana.id);
+    expect(await mayAsk(ben.id, ana.id, owner.id)).toBe(false);
+    expect(await mayAsk(ana.id, ben.id, owner.id)).toBe(false);
+  });
+
+  test("not one that is unknown", async () => {
+    const owner = await person();
+    const ana = await employee(owner, "Ana");
+    expect(await mayAsk("agent_nope", "agent_nada", owner.id)).toBe(false);
+    expect(await mayAsk(ana.id, "agent_nada", owner.id)).toBe(false);
   });
 });

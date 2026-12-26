@@ -165,9 +165,23 @@ async function resolveColleague(
   const team = await colleaguesOf(context);
   const byId = team.find((profile) => profile.id.toLowerCase() === wanted);
   if (byId) return { ok: true, colleague: byId };
-  const byName = team.filter(
-    (profile) => profile.name.toLowerCase() === wanted,
-  );
+  // Its whole line from team_list, copied as it stands ("- Ben (Finance), id: agent_1. ..."), is
+  // still that one. The id decides whenever there is one: never a guess between two.
+  const ids = wanted.match(/\bid: ([\w-]+)/g);
+  if (ids) {
+    const named =
+      ids.length === 1
+        ? team.find((profile) => `id: ${profile.id.toLowerCase()}` === ids[0])
+        : undefined;
+    if (named) return { ok: true, colleague: named };
+  }
+  const byName = team.filter((profile) => {
+    const name = profile.name.toLowerCase();
+    return (
+      name === wanted ||
+      (!ids && wanted.replace(/^- /, "").startsWith(`${name} (`))
+    );
+  });
   if (byName.length === 1 && byName[0]) {
     return { ok: true, colleague: byName[0] };
   }
@@ -518,7 +532,7 @@ export async function teamTools(context: Context): Promise<GrantedTool[]> {
           },
         });
         return outcome.ok
-          ? `${HANDED_OVER}${outcome.toName}. Its answer will be relayed back into this conversation when it finishes, so tell the person you have asked it and what for, and do not answer on its behalf.`
+          ? `${HANDED_OVER}${outcome.toName}. Its answer will be relayed back into this conversation when it finishes, so tell the person you have asked it and what for, do not say how long it will take, and do not answer on its behalf.`
           : outcome.refusal;
       },
     },

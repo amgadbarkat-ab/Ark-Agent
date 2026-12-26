@@ -1085,7 +1085,7 @@ const handoffDesk = createHandoffDesk({
   profiles: agentProfileStore,
   // Read per hop and never held, so revoking a grant applies to the next hop rather than after a
   // restart.
-  mayAddress: async (fromBotId, toBotId, threadId) =>
+  mayAddress: async (fromBotId, toBotId, actorId) =>
     (
       await pluginStore
         .botsReachableFrom(fromBotId)
@@ -1093,8 +1093,8 @@ const handoffDesk = createHandoffDesk({
         // would let a Bot address one nobody gave it because the database blinked.
         .catch(() => [] as string[])
     ).includes(toBotId) ||
-    // The lead of a person's team, and employees in one room, may ask each other without a grant.
-    (await teamMayAsk(fromBotId, toBotId, threadId).catch(() => false)),
+    // Two employees of the person this run is for may ask each other without a grant.
+    (await teamMayAsk(fromBotId, toBotId, actorId).catch(() => false)),
   /*
    * Deferred rather than passed directly, because `actorFor` is defined further down with the rest
    * of the run-building collaborators. It is only ever called during a hop, long after this module

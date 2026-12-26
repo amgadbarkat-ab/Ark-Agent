@@ -337,6 +337,36 @@ describe("asking a colleague for work", () => {
     ]);
   });
 
+  test("a colleague named by its whole line from the list is still that one", async () => {
+    // The lab, 26 Dec: the model copied the line, and was told there is nobody by that name.
+    for (const given of [
+      "- Ben (Teammate), id: ben. Ben works.",
+      "Ben (Teammate)",
+      "id: ben",
+    ]) {
+      const { call, calls } = harness();
+      await call("team_ask", { colleague: given, task: "x" }, run);
+      expect(calls.sent).toMatchObject([{ target: "ben" }]);
+    }
+  });
+
+  test("a line that names nobody, or two, is not guessed at", async () => {
+    for (const given of ["Benjamin (Teammate)", "id: ana, id: benny", ""]) {
+      const { call, calls } = harness();
+      expect(
+        await call("team_ask", { colleague: given, task: "x" }, run),
+      ).toContain("Refused.");
+      expect(calls.sent).toEqual([]);
+    }
+  });
+
+  test("it is told to give no time for the answer", async () => {
+    const { call } = harness();
+    expect(
+      await call("team_ask", { colleague: "Ben", task: "x" }, run),
+    ).toContain("do not say how long");
+  });
+
   test("without a run it says what it can do instead, and sends nothing", async () => {
     const { call, calls } = harness();
     const text = await call("team_ask", { colleague: "Ben", task: "x" });

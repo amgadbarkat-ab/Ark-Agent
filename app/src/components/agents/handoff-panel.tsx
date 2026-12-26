@@ -108,12 +108,12 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
         <Item variant="muted">
           <ItemContent>
             <ItemTitle>
-              {t("There is no switch for this one: it asks in two other ways")}
+              {t("It can already ask your other digital employees")}
             </ItemTitle>
             {/* Unclamped for the same reason as above: three lines, and the third is the useful one. */}
             <ItemDescription className="line-clamp-none">
               {t(
-                "Your primary digital employee can ask all your others. Any other one can ask those who are in the same group chat: choose New group on the Digital Team page.",
+                "No switch is needed. Your digital employees can ask each other for work from any chat, and each answers under its own name.",
               )}
             </ItemDescription>
           </ItemContent>

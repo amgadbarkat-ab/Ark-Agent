@@ -128,6 +128,26 @@ const RENEW_EVERY_MS = 20_000;
  */
 const REAP_OLDER_THAN_MS = 24 * 60 * 60 * 1_000;
 
+/** The conversation a hop goes to has somebody else speaking in it: a wait, not a failure. */
+export class ConversationBusyError extends Error {
+  constructor(threadId: string) {
+    super(`${threadId} is busy with another run; the hop will be tried again`);
+    this.name = "ConversationBusyError";
+  }
+}
+
+/** How long a hop that failed is put off, when nothing says it will be ready sooner. */
+const RETRY_AFTER_MS = 60_000;
+
+/**
+ * How long after each try, when all that stopped it was a busy conversation.
+ *
+ * The usual case is a colleague's answer that is ready while the one that asked is still finishing
+ * its own sentence, which is seconds; a flat minute made the person wait for words that were there.
+ * The later waits are longer, so a conversation that stays busy gets as long in all as it did.
+ */
+const BUSY_RETRY_AFTER_MS = [5_000, 15_000, 60_000, 160_000];
+
 export function createHandoffRunner(options: {
   queue: WorkQueue;
   delivery: HandoffDelivery;
@@ -517,7 +537,10 @@ export function createHandoffRunner(options: {
               kind: HANDOFF_KIND,
               key: item.key,
               owner,
-              delayMs: 60_000,
+              delayMs:
+                error instanceof ConversationBusyError
+                  ? (BUSY_RETRY_AFTER_MS[item.attempts - 1] ?? RETRY_AFTER_MS)
+                  : RETRY_AFTER_MS,
               reason,
             });
             ours.delete(item.key);
