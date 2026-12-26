@@ -187,12 +187,46 @@ test("a lookup says how many of the file's rows it shows (v0.1.82)", async () =>
   const found = await find("small-stock", "A");
   expect(found.text).toContain("1 of its 2 rows match");
   const about = (await listTools()).find((tool) => tool.name === "find_rows");
-  expect(about?.description).toContain("never the whole file");
+  expect(about?.description).toContain("not always the whole file");
+});
+
+test("the name of a column alone gives the file's rows from the start (v0.1.82)", async () => {
+  // The lab's live case of 26 Dec: «marker» found nothing, and the answer came from another file.
+  await saveBusinessFile({
+    name: "marker",
+    fileName: "marker.csv",
+    bytes: bytes("marker\n10\n"),
+    by: null,
+  });
+  const found = await find("marker", "marker");
+  expect(found.text).toContain("\nmarker\n10");
+  expect(found.text).toContain("Only names of columns were asked");
+  // A word that is a value in a row still finds that row first.
+  expect((await find("marker", "10")).text).not.toContain("names of columns");
+
+  const many = Array.from({ length: 45 }, (_, at) => `R${at + 1},x`).join("\n");
+  await saveBusinessFile({
+    name: "long",
+    fileName: "long.csv",
+    bytes: bytes(`row_id,category\n${many}\n`),
+    by: null,
+  });
+  const start = await find("long", "row_id category");
+  expect(start.text).toContain("\nR40,x");
+  expect(start.text).not.toContain("\nR41,x");
+  expect(start.text).toContain("from its first row, 45 rows in all");
+  expect(start.text).toContain("and 5 more rows");
+});
+
+test("a file attached in the chat is told apart from a business data file of the same name (v0.1.82)", async () => {
+  const about = (await listTools()).find((tool) => tool.name === "find_rows");
+  expect(about?.description).toContain(
+    "A file attached in the chat is another file, also when it has the same name",
+  );
 });
 
 test("a search nothing matches says how to look, so a miss is not taken for an answer too early (v0.1.82)", async () => {
-  // A column name alone, or no word at all: neither says that something is not there.
-  for (const query of ["SKU", "=", "red chair"]) {
+  for (const query of ["=", "red chair"]) {
     const none = await find("codes", query);
     expect(none.isError, query).toBe(false);
     expect(none.text, query).toContain("Not found");
