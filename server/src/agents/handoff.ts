@@ -309,7 +309,7 @@ export function createHandoffDesk(options: {
           from,
           target,
           "not_granted",
-          `You have not been given ${found.name} to hand work to. An administrator grants that.`,
+          `You may not ask ${found.name} from here. Tell your person the two ways that work when both digital employees are theirs: start a New group with both on the Digital Team page and ask there, or make you their primary digital employee, who may ask all the others.`,
         );
       }
 
