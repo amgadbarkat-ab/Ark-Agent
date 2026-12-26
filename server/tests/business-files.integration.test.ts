@@ -139,6 +139,37 @@ test("an empty lookup is an answer, and the search stays in the file that was as
   expect(none.text).toContain("Do not search elsewhere unless asked");
 });
 
+test("column names, quotes and signs around a value do not hide its row (v0.1.82)", async () => {
+  await saveBusinessFile({
+    name: "codes",
+    fileName: "codes.csv",
+    bytes: bytes("SKU;Περιγραφή;Net_Price\n0042;Padded;11\n42;Plain;9\n"),
+    by: null,
+  });
+  for (const query of ["SKU 0042", 'sku = "0042"', "SKU: «0042»"]) {
+    const found = await find("codes", query);
+    expect(found.text, query).toContain("0042;Padded;11");
+    expect(found.text, query).not.toContain("42;Plain");
+    // Said, so nobody takes it for a match of every word that was asked.
+    expect(found.text, query).toStartWith("Looked for “0042”");
+  }
+  expect((await find("codes", "0042")).text).not.toContain("Looked for");
+});
+
+test("a search nothing matches says how to look, so a miss is not taken for an answer too early (v0.1.82)", async () => {
+  // Two items at once, and a column name alone: neither says that the item is not there.
+  for (const query of ["SKU 0042 SKU 7", "SKU", "="]) {
+    const none = await find("codes", query);
+    expect(none.isError, query).toBe(false);
+    expect(none.text, query).toContain("Not found");
+    expect(none.text, query).toContain("one item at a time");
+  }
+  // A code that is not in the file stays not found, with its column name too.
+  expect((await find("codes", "SKU 777")).text).toContain("Not found");
+  const about = (await listTools()).find((tool) => tool.name === "find_rows");
+  expect(JSON.stringify(about?.inputSchema)).toContain("One item at a time");
+});
+
 test("a bad name or an empty file is refused, and a new upload replaces the old", async () => {
   await expect(
     saveBusinessFile({

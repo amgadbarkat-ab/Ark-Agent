@@ -15,8 +15,9 @@ import { businessFiles } from "../db/schema";
 import { answer } from "./business-http";
 import type { McpCallResult, McpTool } from "./mcp";
 import {
+  findRows,
   fold,
-  matchingRows,
+  lookedFor,
   PriceListRefusedError,
   priceRowsFrom,
 } from "./price-list";
@@ -148,7 +149,8 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         file: { type: "string", description: "The data file's name." },
         query: {
           type: "string",
-          description: "Words or a code to look for in the rows.",
+          description:
+            "The code or words of the row you need, without column names. One item at a time: a row must hold every word.",
         },
       },
       required: ["file", "query"],
@@ -209,25 +211,28 @@ export async function callTool(
     .from(businessFiles)
     .where(eq(businessFiles.name, name));
   if (!row) return answer(`There is no data file called “${name}”.`, true);
-  const found = matchingRows(row.rows, query);
+  const { found, looked } = findRows(row.header, row.rows, query);
   if (found.length === 0) {
     return answer(
-      `Not found: nothing in ${name} (${row.fileName}) matches “${query}”. That is an answer: say so. Do not search elsewhere unless asked. Try once more here only if the file may write it differently (another language, a code).`,
+      `Not found: nothing in ${name} (${row.fileName}) matches “${query}”. A row must hold every word: look for one item at a time, by its value (a code, a name) and without column names. If that is what you did, it is an answer: say so. Do not search elsewhere unless asked. Try once more here only if the file may write it differently (another language, a code).`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);
   // A supplier's list holds other people's words. What we say ourselves above goes without the note.
   return answer(
-    outsideText(
-      [
-        `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Quote values exactly as written.`,
-        row.header,
-        ...shown,
-        ...(found.length > shown.length
-          ? [`… and ${found.length - shown.length} more rows. Narrow it down.`]
-          : []),
-      ].join("\n"),
-    ),
+    lookedFor(looked) +
+      outsideText(
+        [
+          `From ${name} (${row.fileName}), uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Quote values exactly as written.`,
+          row.header,
+          ...shown,
+          ...(found.length > shown.length
+            ? [
+                `… and ${found.length - shown.length} more rows. Narrow it down.`,
+              ]
+            : []),
+        ].join("\n"),
+      ),
   );
 }
 

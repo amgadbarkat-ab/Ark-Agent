@@ -125,6 +125,33 @@ export function matchingRows(rows: string[], query: string): string[] {
   });
 }
 
+/**
+ * The rows a lookup means. Every word must be in the row; when no row has them all, the names of the
+ * columns and the signs around a value are left out («SKU = "0042"» looks for 0042), and `looked`
+ * says what was looked for instead.
+ */
+export function findRows(
+  header: string,
+  rows: string[],
+  query: string,
+): { found: string[]; looked: string | null } {
+  const found = matchingRows(rows, query);
+  if (found.length > 0) return { found, looked: null };
+  const columns = new Set(fold(header).split(/[^\p{L}\p{N}]+/u));
+  const looked = query
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter((word) => word && !columns.has(fold(word)))
+    .join(" ");
+  return { found: matchingRows(rows, looked), looked };
+}
+
+/** Before the rows, when they were found without some of the words that were asked. */
+export const lookedFor = (looked: string | null) =>
+  looked
+    ? `Looked for “${looked}”: no row has all the words you gave. Check that this is what was asked.\n`
+    : "";
+
 // ---- storage ---------------------------------------------------------------------------------
 
 let database: Database | null = null;
@@ -236,23 +263,24 @@ export async function callTool(
   }
   const row = await load();
   if (!row) return answer(NOT_LOADED);
-  const found = matchingRows(row.rows, query);
+  const { found, looked } = findRows(row.header, row.rows, query);
   if (found.length === 0) {
     return answer(
-      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; try other words or the product code, or say it is not on the list. Do not search elsewhere unless asked.`,
+      `No product in the price list (${row.fileName}) matches “${query}”. Do not give a price; look for one item at a time, by its name or code; if it is still not there, say it is not on the list. Do not search elsewhere unless asked.`,
     );
   }
   const shown = found.slice(0, MAX_MATCHES);
   return answer(
-    [
-      `From the price list ${row.fileName}, uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Give each price exactly as it is written in its row (14.90 stays 14.90: do not add a currency sign, change the decimal mark or round it). Say whether a price includes VAT only if the header or the row says so: “net” or “καθαρή” means without VAT. If neither says anything about it, say that the list does not say.`,
-      row.header,
-      ...shown,
-      ...(found.length > shown.length
-        ? [
-            `… and ${found.length - shown.length} more rows. Ask for more exact words to narrow it down.`,
-          ]
-        : []),
-    ].join("\n"),
+    lookedFor(looked) +
+      [
+        `From the price list ${row.fileName}, uploaded ${row.uploadedAt.toISOString().slice(0, 10)}. Give each price exactly as it is written in its row (14.90 stays 14.90: do not add a currency sign, change the decimal mark or round it). Say whether a price includes VAT only if the header or the row says so: “net” or “καθαρή” means without VAT. If neither says anything about it, say that the list does not say.`,
+        row.header,
+        ...shown,
+        ...(found.length > shown.length
+          ? [
+              `… and ${found.length - shown.length} more rows. Ask for more exact words to narrow it down.`,
+            ]
+          : []),
+      ].join("\n"),
   );
 }
