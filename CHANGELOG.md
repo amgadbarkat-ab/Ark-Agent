@@ -8,6 +8,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 0.1.82
+
 ### Routines follow the person's access (v0.1.82)
 
 - **A routine runs only while its owner may use ArkAgent.** When an administrator removes somebody, or a sub-profile is suspended, removed or not paid for, that person's routines stop with it. They carry on by themselves if the access is given back; a time that passed in between is not made up.
