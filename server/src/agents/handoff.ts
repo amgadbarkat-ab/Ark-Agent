@@ -100,8 +100,8 @@ export function createHandoffDesk(options: {
   mayAddress: (
     fromBotId: string,
     toBotId: string,
-    /** The conversation the ask is made in, for the rules that depend on who is in the room. */
-    threadId?: string,
+    /** Who the run is for: an employee may ask that person's others, and nobody else's. */
+    actorId: string,
   ) => Promise<boolean>;
   /**
    * Who the person is, as the roster is decided for them. Null when that cannot be established.
@@ -304,12 +304,12 @@ export function createHandoffDesk(options: {
 
       // Read per hop and never held, so revoking a grant applies to the next hop rather than after a
       // restart.
-      if (!(await mayAddress(from.botId, found.id, from.threadId))) {
+      if (!(await mayAddress(from.botId, found.id, from.actorId))) {
         return refuse(
           from,
           target,
           "not_granted",
-          `You may not ask ${found.name} from here. Tell your person the two ways that work when both digital employees are theirs: start a New group with both on the Digital Team page and ask there, or make you their primary digital employee, who may ask all the others.`,
+          `You may not ask ${found.name}. Digital employees can ask each other when both belong to the person you are working for, and ${found.name} is not one of those.`,
         );
       }
 

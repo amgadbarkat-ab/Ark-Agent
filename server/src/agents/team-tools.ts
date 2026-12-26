@@ -165,8 +165,38 @@ async function resolveColleague(
   const team = await colleaguesOf(context);
   const byId = team.find((profile) => profile.id.toLowerCase() === wanted);
   if (byId) return { ok: true, colleague: byId };
+  // Its whole line from a list, copied as it stands, is still that one: "Ben (Finance), id: agent_1"
+  // from team_list, "Ben — Finance (yours, runs here)" from list_bots. The id decides whenever there
+  // is one, then the exact name, then the longest name the line opens with: never a guess.
+  const ids = wanted.match(/\bid: ([\w-]+)/g);
+  if (ids) {
+    const named =
+      ids.length === 1
+        ? team.find((profile) => `id: ${profile.id.toLowerCase()}` === ids[0])
+        : undefined;
+    if (named) return { ok: true, colleague: named };
+  }
+  const line = wanted.replace(/^- /, "");
+  // list_bots also shows employees that are not this person's. One of theirs may have the same name.
+  if (/\((?:the deployment's|somebody else's), runs [^()]*\)$/.test(line)) {
+    return {
+      ok: false,
+      refusal: `${REFUSAL_MARKER} "${clip(given ?? "", 60)}" is not one of this person's own digital employees. Ask one that team_list shows, by its name or id.`,
+    };
+  }
+  const names = team
+    .map((profile) => profile.name.toLowerCase())
+    .filter(
+      (name) =>
+        name === line ||
+        (!ids &&
+          [" (", " — ", " - ", ", ", ": "].some((end) =>
+            line.startsWith(name + end),
+          )),
+    );
+  const best = names.sort((a, b) => b.length - a.length)[0];
   const byName = team.filter(
-    (profile) => profile.name.toLowerCase() === wanted,
+    (profile) => best !== undefined && profile.name.toLowerCase() === best,
   );
   if (byName.length === 1 && byName[0]) {
     return { ok: true, colleague: byName[0] };
@@ -518,7 +548,7 @@ export async function teamTools(context: Context): Promise<GrantedTool[]> {
           },
         });
         return outcome.ok
-          ? `${HANDED_OVER}${outcome.toName}. Its answer will be relayed back into this conversation when it finishes, so tell the person you have asked it and what for, and do not answer on its behalf.`
+          ? `${HANDED_OVER}${outcome.toName}. Its answer will be relayed back into this conversation when it finishes, so tell the person you have asked it and what for, do not say how long it will take, and do not answer on its behalf.`
           : outcome.refusal;
       },
     },

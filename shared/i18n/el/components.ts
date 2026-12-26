@@ -9,10 +9,10 @@ export const EL_COMPONENTS: Record<string, string> = {
     "Απενεργοποιημένο σε αυτή την εγκατάσταση",
   "These grants are kept but none takes effect until handing work between digital employees is switched back on.":
     "Οι άδειες διατηρούνται, αλλά καμία δεν ισχύει μέχρι να ενεργοποιηθεί ξανά η ανάθεση εργασίας μεταξύ ψηφιακών υπαλλήλων.",
-  "There is no switch for this one: it asks in two other ways":
-    "Εδώ δεν υπάρχει διακόπτης: ζητά εργασία με δύο άλλους τρόπους",
-  "Your primary digital employee can ask all your others. Any other one can ask those who are in the same group chat: choose New group on the Digital Team page.":
-    "Ο κύριος ψηφιακός υπάλληλός σας μπορεί να ζητήσει εργασία από όλους τους άλλους. Κάθε άλλος μπορεί να ζητήσει από όσους είναι στην ίδια ομαδική συνομιλία: επιλέξτε «Νέα ομάδα» στη σελίδα «Ψηφιακή ομάδα».",
+  "It can already ask your other digital employees":
+    "Μπορεί ήδη να ζητά εργασία από τους άλλους ψηφιακούς υπαλλήλους σας",
+  "No switch is needed. Your digital employees can ask each other for work from any chat, and each answers under its own name.":
+    "Δεν χρειάζεται διακόπτης. Οι ψηφιακοί υπάλληλοί σας μπορούν να ζητούν εργασία ο ένας από τον άλλον από κάθε συνομιλία, και ο καθένας απαντά με το όνομά του.",
   "No other digital employee here yet":
     "Δεν υπάρχει ακόμη άλλος ψηφιακός υπάλληλος εδώ",
   "When this deployment has more digital employees, this is where this one is allowed to ask them.":

@@ -13,7 +13,7 @@
  */
 import type { AbstractAgent, BaseEvent } from "@ag-ui/client";
 import type { Observable } from "rxjs";
-import type { HandoffDelivery } from "./handoff-runner";
+import { ConversationBusyError, type HandoffDelivery } from "./handoff-runner";
 import { textOf } from "./message-text";
 import type { RunDeadlines } from "./run-limits";
 
@@ -295,9 +295,7 @@ export function createHandoffDelivery(options: {
            * and is tried again: a person mid-question, or the Bot that asked still finishing its own
            * sentence, is a wait rather than a failure.
            */
-          throw new Error(
-            `${where.threadId} is busy with another run; the hop will be tried again`,
-          );
+          throw new ConversationBusyError(where.threadId);
         }
 
         const runId = held.runId;

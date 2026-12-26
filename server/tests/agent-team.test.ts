@@ -45,6 +45,11 @@ describe("teamGuidance", () => {
     expect(teamGuidance({ id: "b" }, team)).toContain(
       "Ana is the lead of this team.",
     );
+    // Any of them may ask any other, from its own chat, and is told so.
+    expect(teamGuidance({ id: "b" }, team)).toContain(
+      "you CAN ask any of your colleagues",
+    );
+    expect(teamGuidance({ id: "b" }, team)).not.toContain("team channel");
   });
 
   test("promises no way of messaging a colleague that a tool has not given", () => {

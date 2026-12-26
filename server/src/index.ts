@@ -209,6 +209,7 @@ import { originAllowed, trustedOrigins } from "./origin-guard";
 import { deploymentFacts } from "./overview/facts";
 import { createOverviewStore } from "./overview/store";
 import { createOnboardingStore } from "./people/onboarding";
+import { isStillHere } from "./people/still-here";
 import { createPeopleStore } from "./people/store";
 import { createTermsStore } from "./people/terms";
 import { relayPhoneProvider, simulatedPhoneProvider } from "./phone/provider";
@@ -1085,7 +1086,7 @@ const handoffDesk = createHandoffDesk({
   profiles: agentProfileStore,
   // Read per hop and never held, so revoking a grant applies to the next hop rather than after a
   // restart.
-  mayAddress: async (fromBotId, toBotId, threadId) =>
+  mayAddress: async (fromBotId, toBotId, actorId) =>
     (
       await pluginStore
         .botsReachableFrom(fromBotId)
@@ -1093,8 +1094,8 @@ const handoffDesk = createHandoffDesk({
         // would let a Bot address one nobody gave it because the database blinked.
         .catch(() => [] as string[])
     ).includes(toBotId) ||
-    // The lead of a person's team, and employees in one room, may ask each other without a grant.
-    (await teamMayAsk(fromBotId, toBotId, threadId).catch(() => false)),
+    // Two employees of the person this run is for may ask each other without a grant.
+    (await teamMayAsk(fromBotId, toBotId, actorId).catch(() => false)),
   /*
    * Deferred rather than passed directly, because `actorFor` is defined further down with the rest
    * of the run-building collaborators. It is only ever called during a hop, long after this module
@@ -1534,6 +1535,10 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
   const standing = await team?.mayAct(ownerUserId);
   if (standing && !standing.ok) {
     throw new Error(standing.reason);
+  }
+  // Read here for everything done on somebody's behalf, asked work included.
+  if (!(await isStillHere(database, ownerUserId))) {
+    throw new Error("This person no longer uses this ArkAgent.");
   }
   return {
     id: ownerUserId,
