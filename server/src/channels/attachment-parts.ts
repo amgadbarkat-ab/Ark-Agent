@@ -128,6 +128,13 @@ function cutForModel(full: string): string {
 }
 
 /**
+ * Said beside a table somebody attached. The business data files are tables too, and one of them can
+ * have the same name: asked for the business's file, a model answered from the attached one (lab, 26 Dec).
+ */
+const NOT_BUSINESS_DATA =
+  "attached in this chat, not one of the business data files";
+
+/**
  * A Word, Excel or PDF file, as the text in it (desk #83).
  *
  * The model is told what the file was, because "Attached file x.xlsx" followed by comma-separated
@@ -168,7 +175,7 @@ async function documentPart(attachment: StoredAttachment): Promise<{
   }
   return {
     type: "text",
-    text: `Attached file "${attachment.name}" (${what}, given here as its text):\n\n${cutForModel(text)}`,
+    text: `Attached file "${attachment.name}" (${what}, given here as its text${sheet ? `; ${NOT_BUSINESS_DATA}` : ""}):\n\n${cutForModel(text)}`,
   };
 }
 
@@ -529,7 +536,7 @@ async function resolvePart(
     const text = extractDocumentText(attachment.bytes);
     return {
       type: "text",
-      text: `Attached file "${attachment.name}":\n\n${text}`,
+      text: `Attached file "${attachment.name}"${/\.csv$/i.test(attachment.name) ? ` (${NOT_BUSINESS_DATA})` : ""}:\n\n${text}`,
     };
   }
 

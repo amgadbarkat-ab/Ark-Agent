@@ -73,6 +73,30 @@ describe("resolving stored attachment references into model-readable content", (
     });
   });
 
+  test("a table is told apart from the business data files, which can have the same name", async () => {
+    const result = (await resolveAttachmentParts(
+      [
+        {
+          type: "document",
+          source: { type: "url", value: "/api/attachments/t1" },
+          metadata: { attachmentId: "t1", filename: "stock.csv" },
+        },
+      ],
+      loadFrom({
+        t1: {
+          mimeType: "text/plain",
+          name: "stock.csv",
+          bytes: Buffer.from("marker\n99\n", "utf8"),
+        },
+      }),
+    )) as Array<Record<string, unknown>>;
+
+    expect(result[0]).toEqual({
+      type: "text",
+      text: 'Attached file "stock.csv" (attached in this chat, not one of the business data files):\n\nmarker\n99\n',
+    });
+  });
+
   test("text past MAX_EXTRACTED_CHARACTERS is cut AT that many characters", async () => {
     /*
      * THE WHOLE PART, NOT `toContain("truncated")`.
@@ -960,7 +984,7 @@ describe("a Word or Excel file reaches the model as its text (desk #83)", () => 
 
     expect(result[0]?.type).toBe("text");
     expect(result[0]?.text).toStartWith(
-      'Attached file "wines.xlsx" (an Excel workbook, given here as its text):\n\nSheet "wines":\nΚρασί,Περιοχή,Τιμή,Σε απόθεμα\n',
+      'Attached file "wines.xlsx" (an Excel workbook, given here as its text; attached in this chat, not one of the business data files):\n\nSheet "wines":\nΚρασί,Περιοχή,Τιμή,Σε απόθεμα\n',
     );
   });
 

@@ -125,6 +125,29 @@ export function matchingRows(rows: string[], query: string): string[] {
   });
 }
 
+/** The words of a lookup, without the signs around them. */
+const wordsOf = (query: string): string[] =>
+  query
+    .split(/\s+/)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter(Boolean);
+
+const columnWords = (header: string): Set<string> =>
+  new Set(fold(header).split(/[^\p{L}\p{N}]+/u));
+
+/** A lookup that names columns and no value: it asks what the file holds there. */
+export function onlyColumns(header: string, query: string): boolean {
+  const columns = columnWords(header);
+  const words = wordsOf(query);
+  return words.length > 0 && words.every((word) => namesColumn(word, columns));
+}
+
+/** «row_id» is one word of a lookup and two of a header. */
+const namesColumn = (word: string, columns: Set<string>): boolean =>
+  fold(word)
+    .split(/[^\p{L}\p{N}]+/u)
+    .every((part) => columns.has(part));
+
 /** The cells of a row, by the sign the header is split with. */
 function cellsOf(header: string, row: string): string[] {
   const sign = [";", "\t"].find((one) => header.includes(one)) ?? ",";
@@ -151,11 +174,8 @@ export function findRows(
   });
   const exact = matchingRows(rows, query);
   if (exact.length > 0) return shown(exact);
-  const columns = new Set(fold(header).split(/[^\p{L}\p{N}]+/u));
-  const words = query
-    .split(/\s+/)
-    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
-    .filter((word) => word && !columns.has(fold(word)));
+  const columns = columnWords(header);
+  const words = wordsOf(query).filter((word) => !namesColumn(word, columns));
   const looked = matchingRows(rows, words.join(" "));
   if (looked.length > 0) {
     return shown(
