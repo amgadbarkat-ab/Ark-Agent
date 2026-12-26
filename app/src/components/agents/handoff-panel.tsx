@@ -108,12 +108,12 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
         <Item variant="muted">
           <ItemContent>
             <ItemTitle>
-              {t("This digital employee cannot hand work on")}
+              {t("There is no switch for this one: it asks in two other ways")}
             </ItemTitle>
             {/* Unclamped for the same reason as above: three lines, and the third is the useful one. */}
             <ItemDescription className="line-clamp-none">
               {t(
-                "Handing work on is a tool that runs inside this deployment's own loop, and this digital employee runs as its own agent — so there is nothing to grant it. It can still be asked by digital employees that can.",
+                "Your primary digital employee can ask all your others. Any other one can ask those who are in the same group chat: choose New group on the Digital Team page.",
               )}
             </ItemDescription>
           </ItemContent>

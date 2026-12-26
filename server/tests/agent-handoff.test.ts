@@ -553,11 +553,15 @@ describe("handing work to another Bot", () => {
     });
 
     const refused = desk({ granted: false });
-    await refused.desk.send({
+    const said = await refused.desk.send({
       from: FROM,
       target: "researcher",
       envelope: { task: "t" },
     });
+    // The lab, 26 Dec: it said an administrator grants this, and no such switch is on the screen of
+    // an employee made in the app. It names the two ways that work there.
+    expect(JSON.stringify(said)).toContain("New group");
+    expect(JSON.stringify(said)).toContain("primary digital employee");
     expect(refused.events.map((event) => event.eventType)).toEqual([
       "agent.handoff_refused",
     ]);

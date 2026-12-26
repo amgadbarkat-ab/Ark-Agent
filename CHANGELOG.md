@@ -34,6 +34,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **You are told before you approve.** The request says that the text looks like a medical result and will not be said. Nothing is dialled without your approval, as before.
 - ArkAgent recognises this by the words used. A result described in other words can be missed, so please read each request before you approve it.
 
+### Asking another digital employee (v0.1.82)
+
+- **When a digital employee may not ask another one, it says what works.** Start a New group with both on the Digital Team page and ask there, or make it your primary digital employee, who may ask all your others. Before, it said that an administrator grants this, and its Handoff page said that it could not ask anybody. Who may ask whom has not changed.
+
 ### Files on a message (v0.1.82)
 
 - **Files that ArkAgent keeps do not use up your limit of unsent files.** The limit is 32 files waiting to be sent. Files that were never sent and that ArkAgent has decided to keep counted too, so somebody who often adds files without sending them could one day add none at all.
