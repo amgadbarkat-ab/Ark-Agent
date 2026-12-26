@@ -377,6 +377,8 @@ describe("asking a colleague for work", () => {
     for (const given of [
       "- Ben — Finance (the deployment's, runs here)",
       "Ben — Finance (somebody else's, runs at its own address)",
+      // As read_bot writes it.
+      "Ben — Finance (the deployment's)",
     ]) {
       const said = await call("team_ask", { colleague: given, task: "x" }, run);
       expect(said).toContain(

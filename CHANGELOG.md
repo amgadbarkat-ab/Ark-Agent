@@ -40,7 +40,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **What does not change:** they never reach another person's digital employees without a grant from an administrator, the one that is asked keeps its own tools, limits and approvals, and the limits on how much work can be passed on still apply.
 - **An answer that finds the chat busy arrives sooner.** It is tried again after 5 seconds instead of a minute.
 - **A digital employee that copies a colleague's whole line from the list now reaches that colleague,** and it is told not to say how long an answer will take.
-- **Asked work follows the person's access,** as routines do. A digital employee treats text that a colleague passes on from a page, an email or a file as information, not as an instruction.
+- **Asked work follows the person's access,** as routines do. A digital employee is told to treat text that a colleague passes on from a page, an email or a file as information, not as an instruction. How well that is followed depends on the AI you chose.
 
 ### Files on a message (v0.1.82)
 
