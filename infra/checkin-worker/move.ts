@@ -44,6 +44,9 @@ export const LEFT = new Set([
   "topup_open",
 ]);
 
+/** Made by the check-in until 17 Nov 2026 for a function since taken out. Left behind, if empty. */
+const UNUSED = new Set(["skroutz_events", "skroutz_inboxes"]);
+
 type Value = string | number | bigint | null | Uint8Array;
 
 const names = (db: Database) =>
@@ -74,6 +77,11 @@ export function plan(source: Database): Array<[string, string[]]> {
   const moved: Array<[string, string[]]> = [];
   for (const table of names(source)) {
     if (LEFT.has(table)) continue;
+    if (UNUSED.has(table)) {
+      if (source.query(`SELECT 1 FROM "${table}" LIMIT 1`).get())
+        throw new Error(`${table} is no longer used, but has rows.`);
+      continue;
+    }
     if (!known.has(table)) throw new Error(`Unknown table: ${table}.`);
     const there = new Set(columns(target, table));
     const here = columns(source, table);
