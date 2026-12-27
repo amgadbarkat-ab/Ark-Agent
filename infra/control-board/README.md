@@ -238,7 +238,8 @@ Anything else, or outside the limits, only leads to the customer's page, where a
 - **Which customer:** the page also shows when they were last heard from, and warns when another customer has
   nearly the same id.
 - **Once:** one row in `link_requests` is one request to blackark.uk. When its answer is lost, the result is
-  "unclear: look first" and the board never sends it again by itself.
+  "unclear: look first" and the board never sends it again by itself. The next request for
+  that customer waits 10 minutes. Do not use the buttons on the customer's page at the same time.
 - **The reason** is somebody else's words: plain text of 300 characters, with web and email addresses
   taken out. It is not in the audit log, which is for good. It says "most likely written by an AI". Never write a person's name, an address or a key in a link.
 - **A click from another website** first shows "Open the request": the browser gives the board's cookie to

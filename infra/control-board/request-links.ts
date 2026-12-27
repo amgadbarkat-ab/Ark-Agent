@@ -153,6 +153,12 @@ function askedIn(values: URLSearchParams): Asked {
   };
 }
 
+/**
+ * How long a request without a clear answer holds back the next one for its customer. blackark.uk takes a
+ * signed request for 5 minutes, so after this a late one is refused there.
+ */
+const NO_ANSWER_MS = 10 * 60_000;
+
 const KINDS = ["extend", "issue", "free-sub-profiles"];
 
 type Plan = {
@@ -456,7 +462,7 @@ export function requestLinks(options: RequestLinkOptions) {
       `INSERT OR IGNORE INTO link_requests (id, at, approver, customer_id, what, until, days, signs, summary, why, state)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running'
        WHERE ${NAMED}
-         AND NOT EXISTS (SELECT 1 FROM link_requests WHERE customer_id = ? AND state = 'running' AND at > ?)
+         AND NOT EXISTS (SELECT 1 FROM link_requests WHERE customer_id = ? AND state IN ('running', 'unclear') AND at > ?)
          AND (? = 0 OR ? + (SELECT COALESCE(SUM(days), 0) FROM link_requests WHERE customer_id = ? AND at > ? AND ${ENDED_NOW}) <= ?)
          AND (? = 0 OR ? + (SELECT COALESCE(SUM(signs), 0) FROM link_requests WHERE at > ? AND ${ENDED_NOW}) <= ?)`,
       once,
@@ -471,7 +477,7 @@ export function requestLinks(options: RequestLinkOptions) {
       asked.why,
       approverSetting(account.id),
       asked.customerId,
-      now - 5 * 60_000,
+      now - NO_ANSWER_MS,
       plan.days,
       plan.days,
       asked.customerId,
@@ -662,7 +668,7 @@ ${form}`);
         (await limit(l, plan, asked.customerId, context.now)) ??
           t(
             l,
-            "Another request for this customer is being done right now. Nothing was done with this one.",
+            "Another request for this customer has no answer yet. Nothing was done with this one. Look at the customer, and try again in 10 minutes.",
           ),
         409,
         "limits or another request",

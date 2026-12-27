@@ -66,8 +66,8 @@ export const EL: Record<string, string> = {
     "Αιτήματα για αυτόν τον πελάτη τις τελευταίες 7 ημέρες",
   "The customer has changed since you opened this page. Nothing was done. Look again, and approve again if it is still right.":
     "Τα στοιχεία του πελάτη άλλαξαν από τη στιγμή που ανοίξατε τη σελίδα. Δεν έγινε τίποτα. Δείτε τα ξανά και εγκρίνετε πάλι, αν είναι ακόμη σωστό.",
-  "Another request for this customer is being done right now. Nothing was done with this one.":
-    "Εκτελείται αυτή τη στιγμή άλλο αίτημα για αυτόν τον πελάτη. Με αυτό εδώ δεν έγινε τίποτα.",
+  "Another request for this customer has no answer yet. Nothing was done with this one. Look at the customer, and try again in 10 minutes.":
+    "Ένα άλλο αίτημα για αυτόν τον πελάτη δεν έχει απαντηθεί ακόμη. Με αυτό δεν έγινε τίποτα. Δείτε τον πελάτη και δοκιμάστε ξανά σε 10 λεπτά.",
   "no answer yet": "χωρίς απάντηση ακόμη",
   done: "έγινε",
   "not done": "δεν έγινε",

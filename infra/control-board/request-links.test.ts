@@ -296,7 +296,7 @@ describe("a request link", () => {
     while (calls.length === 0) await Bun.sleep(1);
     const second = await approve(t, browser, other.text);
     expect(second.status).toBe(409);
-    expect(second.text).toContain("being done right now");
+    expect(second.text).toContain("has no answer yet");
     answerNow();
     expect((await first).status).toBe(303);
     expect(calls).toHaveLength(1);
@@ -413,6 +413,15 @@ describe("a request link", () => {
     answers.lost = false;
     const next = await browser.get(link({ do: "extend", until: day(21) }));
     expect(next.text).toContain("had no clear answer");
+    // And waits until blackark.uk would no longer take the first one, however late it arrives.
+    t.clock.now += 9 * 60_000;
+    const early = await approve(t, browser, next.text);
+    expect(early.status).toBe(409);
+    expect(early.text).toContain("has no answer yet");
+    expect(calls).toHaveLength(1);
+    t.clock.now += 2 * 60_000;
+    expect((await approve(t, browser, early.text)).status).toBe(303);
+    expect(calls).toHaveLength(2);
   });
 
   test("a pause at blackark.uk is not done, and leaves the limits as they were", async () => {
