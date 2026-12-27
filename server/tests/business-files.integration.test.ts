@@ -183,6 +183,14 @@ test("two codes in one lookup give both rows, and say which one is not there (v0
   expect((await find("decimals", "12 25")).text).toContain("Not found");
 });
 
+test("the list says who can read the files (CORE-04-09)", async () => {
+  const list = (await listTools()).find(
+    (tool) => tool.name === "list_data_files",
+  );
+  expect(list?.description).toContain("can read all of these files");
+  expect(list?.description).toContain("a private file does not belong here");
+});
+
 test("a lookup says how many of the file's rows it shows (v0.1.82)", async () => {
   const found = await find("small-stock", "A");
   expect(found.text).toContain("1 of its 2 rows match");

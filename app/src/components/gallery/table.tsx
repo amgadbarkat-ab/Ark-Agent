@@ -139,7 +139,7 @@ export function DataTable(props: Record<string, unknown>) {
                 {columns.map((column, index) => (
                   <td
                     key={column}
-                    className={`min-w-24 max-w-xs break-words px-3 py-2.5 align-top ${typeof row.cells[index] === "number" ? "text-right tabular-nums" : ""}`}
+                    className={`min-w-24 max-w-xs whitespace-pre-line break-words px-3 py-2.5 align-top ${typeof row.cells[index] === "number" ? "text-right tabular-nums" : ""}`}
                   >
                     {row.cells[index] === "" ? (
                       <>
@@ -197,7 +197,8 @@ export const GALLERY: GalleryComponent[] = [
       "Show a sortable table to compare records, plans, or other structured facts. Supply up to eight columns and 100 rows, with exactly one cell per column. Use numbers for quantities so sorting is numeric. Show only data you have; do not invent rows.",
     parameters: DataTableProps,
     Component: DataTable,
-    confirmation: "The sortable table is now on screen for the person.",
+    confirmation:
+      "The sortable table is now on screen for the person: do not write it again in your answer.",
     preview: {
       title: tNow("Team capacity"),
       caption: tNow(

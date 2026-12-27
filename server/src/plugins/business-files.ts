@@ -135,7 +135,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "list_data_files",
     description:
-      "The business's own data files uploaded in Settings (for example exports from Pylon: items, stock, sales, customers; or its opening hours, terms and policies), with their column headers and when each was uploaded.",
+      "The business's own data files uploaded in Settings (for example exports from Pylon: items, stock, sales, customers; or its opening hours, terms and policies), with their column headers and when each was uploaded. Every digital employee that has this tool can read all of these files; no file can be kept from one of them. Asked who can see a file, or to keep one private, say this: a private file does not belong here.",
     inputSchema: { type: "object", properties: {} },
   },
   {

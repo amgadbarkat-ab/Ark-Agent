@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type A2UIClientEventMessage,
   A2UIProvider,
@@ -70,11 +72,11 @@ const operations: ServerToClientMessage[] = [
   },
 ];
 
-function TripSurface() {
+function TripSurface({ messages = operations }) {
   const { processMessages } = useA2UIActions();
   useEffect(() => {
-    processMessages(operations);
-  }, [processMessages]);
+    processMessages(messages);
+  }, [processMessages, messages]);
   return <A2UIRenderer surfaceId="trip" />;
 }
 
@@ -117,4 +119,68 @@ test("disabled and unresolved deployments do not activate or advertise the A2UI 
   // Existing OpenBot gallery components retain their separate per-Bot tool/grant path.
   expect(OPENBOT_A2UI_CATALOG.components.has("showTable")).toBe(false);
   expect(OPENBOT_A2UI_CATALOG.components.has("askForm")).toBe(false);
+});
+
+/**
+ * The SDK writes its colours and widths inline, so `a2ui.css` finds the parts by how the SDK draws
+ * them. An update that draws them another way would bring the faults back without a word: this fails.
+ * The layout itself was measured in a browser at 360, 480 and 700 pixels, light and dark.
+ */
+test("the parts the stylesheet corrects are still drawn the way it expects", async () => {
+  const css = readFileSync(
+    join(import.meta.dir, "../src/lib/copilot/a2ui.css"),
+    "utf8",
+  );
+  expect(css).not.toContain("overflow-wrap: anywhere");
+  const view = render(
+    <A2UIProvider catalog={OPENBOT_A2UI_CATALOG} onAction={() => {}}>
+      <TripSurface
+        messages={
+          [
+            operations[0],
+            {
+              version: "v0.9",
+              updateComponents: {
+                surfaceId: "trip",
+                components: [
+                  { id: "root", component: "Card", child: "row" },
+                  { id: "row", component: "Row", children: ["col", "pick"] },
+                  { id: "col", component: "Column", children: ["label"] },
+                  {
+                    id: "label",
+                    component: "Text",
+                    text: "Net price",
+                    variant: "caption",
+                  },
+                  {
+                    id: "pick",
+                    component: "ChoicePicker",
+                    displayStyle: "chips",
+                    options: [
+                      { label: "Alpha", value: "a" },
+                      { label: "Beta", value: "b" },
+                    ],
+                    value: ["a"],
+                  },
+                ],
+              },
+            },
+          ] as ServerToClientMessage[]
+        }
+      />
+    </A2UIProvider>,
+  );
+  await view.findByText("Net price");
+  for (const selector of [
+    '[data-openbot-a2ui="Card"] > div',
+    '[data-openbot-a2ui="Row"] > div > [data-openbot-a2ui="Column"] > *',
+    '[data-openbot-a2ui="Text"] > small',
+    '[data-openbot-a2ui="ChoicePicker"] button',
+  ]) {
+    expect(view.container.querySelector(selector), selector).toBeTruthy();
+  }
+  const chosen = view.container.querySelectorAll(
+    '[data-openbot-a2ui="ChoicePicker"] button[style*="--a2ui-primary-color"]',
+  );
+  expect(Array.from(chosen, (chip) => chip.textContent)).toEqual(["Alpha"]);
 });

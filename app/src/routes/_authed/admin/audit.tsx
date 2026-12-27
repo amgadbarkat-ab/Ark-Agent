@@ -393,6 +393,13 @@ function Row({
             </span>
           </div>
         ) : null}
+        {/* A hand-over keeps its reason under another name than an action does. */}
+        {event.eventType === "agent.handoff_failed" &&
+        typeof payload.reason === "string" ? (
+          <div className="mt-0.5 w-[22rem] break-words text-xs text-muted-foreground">
+            {sentenceNow(payload.reason)}
+          </div>
+        ) : null}
         {failed && typeof payload.failure === "string" ? (
           <div className="mt-0.5 text-xs text-muted-foreground">
             {payload.failure}

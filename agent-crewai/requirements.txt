@@ -3,4 +3,8 @@ ag-ui-crewai
 # model call through litellm fails with "cannot import name 'CacheableResult' from 'mcp.types'". Hold it on the
 # last line that does not need them until crewai moves to mcp 2.
 litellm<1.106
+# crewai 1.15.55 (26 Dec 2026) ends every run with an error: when a flow finishes it waits on a lock that
+# the per-request copy made by ag-ui-crewai does not have. Hold it on the last version that works until one
+# of the two fixes that.
+crewai<1.15.55
 uvicorn[standard]
