@@ -16,6 +16,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Digital employees are told to show each thing once,** to leave out what you asked them to leave out without naming it, to give a Markdown document as one block that downloads as a `.md` file, and never to say that two lookups agree when one of them found nothing. How well this is followed depends on the AI you chose.
 - **Asked who can see your business data files, a digital employee knows the answer:** every one that was given this tool can read all of them. Keep a private file somewhere else.
 
+### Control Board: requests to approve (for BlackArk)
+
+- **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.
+- **Every form on a customer's page is taken once,** and a licence can only be extended to a later day.
+
 ### Audit (v0.1.83)
 
 - **A hand-over that failed says why,** next to "Did not happen".

@@ -163,6 +163,7 @@ There is no QR code: it would need a package. The key and the `otpauth://` link 
 | **Audit log** | every entry, newest first, and the result of the last nightly chain check |
 | **Accounts** | owners and admins add, disable and reset accounts |
 | **Keys** | owners make and end keys, read-only and for support cases, and switch the support assistant on and off; an administrator can only switch it off |
+| **Requests** | who may approve request links, named by an owner, and the last 50 approved, with their result |
 | **Customer → Manage** | the customer's whole record, read live from blackark.uk, with Stripe's view of each subscription and, for an owner or admin, a form for every action |
 | **Phone numbers** | every number ordered beyond the first: customer, number, status, ordered, paid until; flagged when it needs setting up or a cancelled one's line is still at the relay. Below it, **Lines on the phone relay**: every line, its number, carrier (Twilio, SignalWire, Telnyx, Plivo, Vonage), "SIP on <domain>" when it takes SIP calls, the customer it is billed to (linked when the board has that customer) and whether a fallback is set. Read-only: a carrier is changed with the relay's `cli.ts provider-line`, which refuses it during a live call. A customer's page shows the lines billed to them |
 | **Private servers** | every Ark Private Server order, flagged while it is being set up |
@@ -204,6 +205,50 @@ key or a card.
 **What Stripe's changes do afterwards.** Stripe tells blackark.uk through its webhook, as for a
 customer's own change: a cancellation ends the licence at the period's end, a plan or quantity
 change signs a new key at once, a refund shows on the invoice.
+
+### Request links (Amgad, 27 Dec 2026)
+
+Somebody without any access to this board, an AI seat for example, asks for a change with a link. A person
+that an owner named opens it, signs in as always, sees the customer now and after, and approves with their
+passkey. The board then does that one thing, once. **The link carries no key, and opening one changes
+nothing** (`request-links.ts`).
+
+```
+/request?do=extend&customer=<id>&until=2027-01-31&why=<reason>
+/request?do=issue&customer=<id>&plan=team&people=1&employees=20&until=2027-01-31&why=<reason>
+/request?do=issue&customer=<id>&plan=agent&people=1&until=2027-01-31&why=<reason>
+/request?do=free-sub-profiles&customer=<id>&count=2&until=2027-01-31&why=<reason>
+```
+
+| Change | Limits |
+|---|---|
+| Extend | One licence that was given by hand, never a paid one. Only to a later day, 31 days more at most, and 31 days in 90 for a customer by all links together |
+| Issue | A customer on the board without a licence. Ark Agent, or Ark Team with 1 to 5 people and 5, 10 or 20 digital employees; no phone; 31 days, counted with the row above |
+| Free sub-profiles | 1 or 2, for 31 days at most, never fewer or shorter than now |
+| All customers | Two licences signed from links a day |
+
+Anything else, or outside the limits, only leads to the customer's page, where a person does it by hand.
+
+- **Who approves:** the accounts an owner named on **Requests**. Nobody is named at first, owners included.
+  An administrator can switch somebody off, not on. A reset or disabled account has to be named again.
+  Name only a person whose passkey is on their own device.
+- **The passkey is asked for each request,** also a minute after another one. Its answer is good for that
+  customer, those values and what the page showed. If the customer has changed meanwhile, the page is shown
+  again and nothing is done.
+- **Which customer:** the page also shows when they were last heard from, and warns when another customer has
+  nearly the same id.
+- **Once:** one row in `link_requests` is one request to blackark.uk. When its answer is lost, the result is
+  "unclear: look first" and the board never sends it again by itself. The next request for
+  that customer waits 10 minutes. Do not use the buttons on the customer's page at the same time.
+- **The reason** is somebody else's words: plain text of 300 characters, with web and email addresses
+  taken out. It is not in the audit log, which is for good. It says "most likely written by an AI". Never write a person's name, an address or a key in a link.
+- **A click from another website** first shows "Open the request": the browser gives the board's cookie to
+  the board's own pages only. Whoever is not signed in goes to the sign-in, then to the request.
+- **Going live:** the schema step (it only adds `link_requests`), then the board. Without the step the page
+  says so and the rest of the board works. Going back: the version before; the table can stay.
+
+The forms on a customer's page are single-use too, and "Extend" there refuses a day that is not later than the
+licence's end.
 
 ## Support cases
 

@@ -146,7 +146,7 @@ test("reset: the old passkey and sessions stop working, a new link sets the acco
   expect(done.text).toContain("Setup is done");
 });
 
-test("reset: the keys that person made end, and do not come back with the account", async () => {
+test("reset: the keys that person made end, and do not come back with the account, nor does the right to approve", async () => {
   const t = await testBoard();
   current = t;
   await t.addAccount("boss", "owner");
@@ -155,7 +155,15 @@ test("reset: the keys that person made end, and do not come back with the accoun
   const csrf = Browser.csrfFrom((await browser.get("/")).text);
   for (const kind of ["numbers", "cases"])
     await browser.post("/keys", { csrf, action: "make", kind, name: "helper" });
+  await t.sql.run(
+    "INSERT INTO board_settings (name, value, changed_at, changed_by) SELECT 'request-approver:' || id, 'on', 1, 'boss' FROM accounts",
+  );
   await execute(t, cli(["reset", "boss"]).sql);
+  expect(
+    await t.sql.all(
+      "SELECT 1 FROM board_settings WHERE name LIKE 'request-approver:%'",
+    ),
+  ).toEqual([]);
   for (const table of ["read_keys", "case_keys"])
     expect(await t.sql.all(`SELECT ended_at FROM ${table}`)).toEqual([
       { ended_at: expect.any(Number) },

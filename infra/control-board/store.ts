@@ -183,11 +183,28 @@ export const SCHEMA: string[] = [
     BEGIN SELECT RAISE(ABORT, 'Notes are kept as written.'); END`,
   `CREATE TRIGGER IF NOT EXISTS case_notes_no_delete BEFORE DELETE ON case_notes
     BEGIN SELECT RAISE(ABORT, 'Notes are kept as written.'); END`,
-  // Stripe forms already sent from the Manage page (manage.ts), so each is taken once.
+  // Forms already sent from the Manage page (manage.ts), so each is taken once.
   `CREATE TABLE IF NOT EXISTS manage_forms (
     once TEXT PRIMARY KEY,
     at INTEGER NOT NULL
   )`,
+  // What was approved from a request link (request-links.ts), by its form's one-time token: one row is one
+  // request to blackark.uk, whatever is pressed again. `days`: by how much a licence was made longer.
+  `CREATE TABLE IF NOT EXISTS link_requests (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    approver TEXT NOT NULL,
+    customer_id TEXT NOT NULL,
+    what TEXT NOT NULL,
+    until TEXT NOT NULL,
+    days INTEGER NOT NULL,
+    signs INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    why TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('running', 'done', 'refused', 'unclear')),
+    answer TEXT
+  )`,
+  "CREATE INDEX IF NOT EXISTS link_requests_customer ON link_requests (customer_id, at)",
   `CREATE TABLE IF NOT EXISTS intake_nonces (
     nonce TEXT PRIMARY KEY,
     at INTEGER NOT NULL
