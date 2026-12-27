@@ -235,10 +235,12 @@ Anything else, or outside the limits, only leads to the customer's page, where a
 - **The passkey is asked for each request,** also a minute after another one. Its answer is good for that
   customer, those values and what the page showed. If the customer has changed meanwhile, the page is shown
   again and nothing is done.
+- **Which customer:** the page also shows when they were last heard from, and warns when another customer has
+  nearly the same id.
 - **Once:** one row in `link_requests` is one request to blackark.uk. When its answer is lost, the result is
   "unclear: look first" and the board never sends it again by itself.
-- **The reason** is somebody else's words: plain text of 300 characters, without links, addresses or hidden
-  characters. It says "most likely written by an AI". Never write a person's name, an address or a key in a link.
+- **The reason** is somebody else's words: plain text of 300 characters, with web and email addresses
+  taken out. It is not in the audit log, which is for good. It says "most likely written by an AI". Never write a person's name, an address or a key in a link.
 - **A click from another website** first shows "Open the request": the browser gives the board's cookie to
   the board's own pages only. Whoever is not signed in goes to the sign-in, then to the request.
 - **Going live:** the schema step (it only adds `link_requests`), then the board. Without the step the page

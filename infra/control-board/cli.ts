@@ -111,6 +111,8 @@ export function runCli(
         // As a reset on the board does: the keys this person made end, and do not come back.
         `UPDATE read_keys SET ended_at = ${lit(now)} WHERE created_by = ${lit(name)} AND ended_at IS NULL;`,
         `UPDATE case_keys SET ended_at = ${lit(now)} WHERE created_by = ${lit(name)} AND ended_at IS NULL;`,
+        // Nor may they approve request links until an owner names them again.
+        `DELETE FROM board_settings WHERE name = 'request-approver:' || ${id};`,
         ...link.sql,
         "",
       ].join("\n"),

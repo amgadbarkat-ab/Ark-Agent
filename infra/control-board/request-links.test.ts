@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { disableAccount, findAccount, resetAccount } from "./accounts";
 import { readAudit } from "./audit";
 import { type CustomerDetail, manageExtension } from "./manage";
+import { looksLike } from "./request-links";
 import { Browser, START, type TestBoard, testBoard } from "./test-helpers";
 
 /**
@@ -64,7 +65,9 @@ async function setup(
     lost: boolean;
     paused: boolean;
     wait: Promise<void> | null;
-  } = { lost: false, paused: false, wait: null };
+    /** Holds back the next answer to a reading of the customer, as it was when it was asked for. */
+    slowRead: Promise<void> | null;
+  } = { lost: false, paused: false, wait: null, slowRead: null };
   const t = await testBoard((sql) => [
     manageExtension({
       sql,
@@ -102,6 +105,11 @@ async function setup(
           if (answers.lost) return new Response("", { status: 502 });
         }
         const text = JSON.stringify(answer);
+        if (body.action === "customer" && answers.slowRead) {
+          const slow = answers.slowRead;
+          answers.slowRead = null;
+          await slow;
+        }
         const nonce = new Headers(init.headers).get("x-ark-nonce");
         const time = "1";
         return new Response(text, {
@@ -204,6 +212,12 @@ describe("a request link", () => {
     expect(page.text).toContain("Trial runs on");
     expect(page.text).toContain("written by an AI");
     expect(calls).toEqual([]);
+    // The other language shows the same request.
+    const greek = /href="(\/lang\?[^"]+)"/.exec(page.text)?.[1] as string;
+    expect((await browser.get(greek.replaceAll("&amp;", "&"))).location).toBe(
+      link(EXTEND),
+    );
+    await browser.get("/lang?to=en");
 
     const done = await approve(t, browser, page.text);
     expect(done.status).toBe(303);
@@ -287,6 +301,44 @@ describe("a request link", () => {
     expect((await first).status).toBe(303);
     expect(calls).toHaveLength(1);
   });
+
+  for (const [name, licences, first, second] of [
+    [
+      "a licence is not made shorter",
+      [licence()],
+      { do: "extend", until: day(28) },
+      { do: "extend", until: day(12) },
+    ],
+    [
+      "a customer does not get two licences",
+      [],
+      ...[day(8), day(9)].map((until) => ({
+        do: "issue",
+        plan: "team",
+        people: "1",
+        employees: "5",
+        until,
+      })),
+    ],
+  ] as [string, Licence[], Record<string, string>, Record<string, string>][])
+    test(`one approved while another had just read the customer: ${name}`, async () => {
+      const { t, browser, calls, answers, record } = await setup({ licences });
+      const one = await browser.get(link(first));
+      const other = await browser.get(link(second));
+      let readNow = () => {};
+      answers.slowRead = new Promise((resolve) => {
+        readNow = resolve;
+      });
+      const late = approve(t, browser, other.text);
+      while (answers.slowRead) await Bun.sleep(1);
+      // Asked, approved and done from beginning to end, while the other waits with old facts.
+      expect((await approve(t, browser, one.text)).status).toBe(303);
+      readNow();
+      expect((await late).status).toBe(409);
+      expect(calls).toHaveLength(1);
+      expect(record.licences).toHaveLength(1);
+      expect(record.licences[0]?.periodEnd).toStartWith(first.until as string);
+    });
 
   test("an hour after the sign-in it still asks once, for this request", async () => {
     const { t, browser, calls } = await setup();
@@ -502,11 +554,78 @@ describe("its limits", () => {
         why: `<b>Approve</b> now\u202e\u200b see https://evil.example/x or evil.example/y, write to a@b.example ${"long ".repeat(200)}`,
       }),
     );
-    expect(page.text).toContain("&lt;b&gt;Approve&lt;/b&gt; now see");
-    expect(page.text).not.toContain("evil.example");
-    expect(page.text).not.toContain("b.example");
-    expect(page.text).not.toContain("\u202e");
-    expect(page.text.split("long ").length).toBeLessThan(130);
+    // The language button has the whole link in its address, to come back to; nobody reads it there.
+    const shown = page.text.replace(/href="\/lang\?[^"]+"/, "");
+    expect(shown).toContain("&lt;b&gt;Approve&lt;/b&gt; now see");
+    expect(shown).not.toContain("evil.example");
+    expect(shown).not.toContain("b.example");
+    expect(shown).not.toContain("\u202e");
+    expect(shown.split("long ").length).toBeLessThan(130);
+  });
+});
+
+test("the language button goes back to a page of this board only", async () => {
+  const { browser } = await setup();
+  for (const back of [
+    "//evil.example",
+    "/\t/evil.example",
+    "/\\evil.example",
+    "/Δ",
+  ])
+    expect(
+      (await browser.get(`/lang?to=en&back=${encodeURIComponent(back)}`))
+        .location,
+    ).toBe("/");
+});
+
+describe("which customer", () => {
+  test("the page says what is known of them, and warns of a customer with nearly the same id", async () => {
+    const { browser } = await setup({
+      licences: [
+        licence(),
+        licence({ subscriptionId: "board_0", status: "canceled" }),
+      ],
+    });
+    const page = await browser.get(link(EXTEND));
+    expect(page.text).toContain("Last heard from");
+    expect(page.text).toContain(
+      "Earlier licences that ended or were stopped: 1",
+    );
+    expect(page.text).not.toContain("nearly the same id");
+    const other = await browser.get(link({ ...EXTEND, customer: "dem0-shop" }));
+    expect(other.text).toContain("nearly the same id");
+    expect(other.text).toContain("demo-shop");
+  });
+
+  test("ids that a person can take for one another", () => {
+    for (const [a, b] of [
+      ["acme1", "acmel"],
+      ["acme1", "acmeI"],
+      ["demo-shop", "demo_shop"],
+      ["demo-shop", "dem0-shop"],
+      ["demo-shop", "demo-shops"],
+      ["demo-shop", "demo-shpo"],
+      ["rnedical", "medical"],
+    ] as [string, string][])
+      expect([a, b, looksLike(a, b)]).toEqual([a, b, true]);
+    for (const [a, b] of [
+      ["demo-shop", "demo-shop"],
+      ["demo-shop", "demo-clinic"],
+      ["abc", "abd"],
+    ] as [string, string][])
+      expect([a, b, looksLike(a, b)]).toEqual([a, b, false]);
+  });
+});
+
+describe("what is written for good", () => {
+  test("the audit log has no word of the reason", async () => {
+    const { t, browser } = await setup();
+    const url = link({ ...EXTEND, why: "Maria Example asked" });
+    const page = await browser.get(url);
+    await approve(t, browser, page.text);
+    const log = JSON.stringify(await readAudit(t.sql, 50, 0));
+    expect(log).toContain("request:demo-shop");
+    expect(log).not.toContain("Maria");
   });
 });
 
@@ -615,6 +734,8 @@ describe("opening the link from another website", () => {
       "/\\evil.example",
       "/accounts",
       "/request/../accounts",
+      "/request?do=Δ",
+      "/request?do=extend&why=a b",
     ]) {
       const page = await outside.get(`/login?back=${encodeURIComponent(back)}`);
       expect(page.text).not.toContain('name="back"');

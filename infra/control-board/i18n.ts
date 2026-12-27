@@ -7,6 +7,11 @@ export type Lang = "en" | "el";
 
 export const EL: Record<string, string> = {
   // Request links (27 Dec 2026).
+  "Last heard from": "Τελευταία επικοινωνία",
+  "Earlier licences that ended or were stopped":
+    "Προηγούμενες άδειες που έληξαν ή διακόπηκαν",
+  "Another customer has nearly the same id. Check that this is the right one:":
+    "Ένας άλλος πελάτης έχει σχεδόν το ίδιο αναγνωριστικό. Ελέγξτε ότι είναι ο σωστός:",
   Requests: "Αιτήματα",
   "A request for you": "Ένα αίτημα για εσάς",
   "Somebody asks you to approve a change on this board. Nothing is changed by opening it.":
@@ -14,8 +19,10 @@ export const EL: Record<string, string> = {
   "Open the request": "Άνοιγμα του αιτήματος",
   "Request for approval": "Αίτημα προς έγκριση",
   "The reason given": "Ο λόγος που δόθηκε",
-  "Most likely written by an AI: check it. The table above is the board's own.":
-    "Πιθανότατα το έγραψε τεχνητή νοημοσύνη: ελέγξτε το. Ο παραπάνω πίνακας προέρχεται από τα δικά μας στοιχεία.",
+  "Most likely written by an AI: check it.":
+    "Πιθανότατα το έγραψε τεχνητή νοημοσύνη: ελέγξτε το.",
+  "The table above is the board's own.":
+    "Ο παραπάνω πίνακας προέρχεται από τα δικά μας στοιχεία.",
   "No reason was given.": "Δεν δόθηκε λόγος.",
   "Open the customer's page": "Άνοιγμα της σελίδας του πελάτη",
   "Nothing was changed. If you want this change, make it on the customer's page.":

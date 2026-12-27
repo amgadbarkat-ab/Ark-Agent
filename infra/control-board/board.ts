@@ -182,6 +182,9 @@ const ACCESS_EXEMPT = new Set([
   "/intake/training",
 ]);
 
+/** An address as a browser writes it. Anything else does not belong in a redirect. */
+const PRINTABLE = /^[\x21-\x7e]+$/;
+
 /**
  * The request link a person came with (request-links.ts), to go on to after the sign-in. Only that page of
  * this board, or null.
@@ -189,6 +192,7 @@ const ACCESS_EXEMPT = new Set([
 function requestBack(path: string | null): string | null {
   return path &&
     path.length <= 2000 &&
+    PRINTABLE.test(path) &&
     path.startsWith("/request?") &&
     new URLSearchParams(path.slice(path.indexOf("?"))).has("do")
     ? path
@@ -262,7 +266,10 @@ function same(a: string, b: string): boolean {
 }
 
 function safeBack(path: string | null): string {
-  return path?.startsWith("/") && !path.startsWith("//") && !path.includes("\\")
+  return path?.startsWith("/") &&
+    !path.startsWith("//") &&
+    !path.includes("\\") &&
+    PRINTABLE.test(path)
     ? path
     : "/";
 }
@@ -1357,7 +1364,8 @@ export function createBoard(options: BoardOptions) {
       }
       const frame: pages.Frame = {
         lang,
-        path: url.pathname,
+        // The other language is of the same request.
+        path: requestBack(url.pathname + url.search) ?? url.pathname,
         account: session.account,
         csrf: session.csrf,
         cases: (options.extensions ?? []).length > 0,

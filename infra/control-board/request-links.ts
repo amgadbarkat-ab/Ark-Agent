@@ -14,11 +14,12 @@
  *   and a reset or disabled account is named again.
  * - The passkey is asked for each request, and its answer opens that customer, those values and what the
  *   page showed (`digestOf`), nothing else.
- * - The customer is read again just before. When what the page showed is no longer so, it is shown again.
+ * - The customer is read again when the request has its row, so that no other request is between the reading
+ *   and the change. When what the page showed is no longer so, it is shown again and nothing is done.
  * - One row in `link_requests` is one request to blackark.uk. The limits are in the statement that makes
  *   the row, so two tabs cannot pass them together. A lost answer is "unclear", never sent again by itself.
  * - `LIMITS`. Whatever is outside them, or is not one of the three, only leads to the customer's page.
- * - The reason is somebody else's words: shown as plain text, short, without links or hidden characters.
+ * - The reason is somebody else's words: shown as plain text, short, with addresses and hidden characters taken out.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { type Context, CUSTOMER_ID, redirect, respond } from "./board";
@@ -85,6 +86,43 @@ export function plainReason(value: string): string {
     .slice(0, LIMITS.reason);
 }
 
+/** An id as an eye takes it in: l, 1 and I alike, 0 and O, rn and m, with or without a line. */
+const lookOf = (id: string) =>
+  id
+    .replace(/I/g, "l")
+    .toLowerCase()
+    .replace(/[-_]/g, "")
+    .replace(/[1i]/g, "l")
+    .replace(/0/g, "o")
+    .replace(/rn/g, "m")
+    .replace(/vv/g, "w");
+
+/** Whether two ids are one letter apart: one more, one other, or two that changed places. */
+function oneApart(a: string, b: string): boolean {
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  const restA = a.slice(start);
+  const restB = b.slice(start);
+  return (
+    restA.slice(1) === restB ||
+    restA === restB.slice(1) ||
+    restA.slice(1) === restB.slice(1) ||
+    (restA[0] === restB[1] &&
+      restA[1] === restB[0] &&
+      restA.slice(2) === restB.slice(2))
+  );
+}
+
+/** Whether a person could take one customer's id for the other's. */
+export function looksLike(a: string, b: string): boolean {
+  if (a === b) return false;
+  return (
+    lookOf(a) === lookOf(b) ||
+    (Math.min(a.length, b.length) >= 5 &&
+      oneApart(a.toLowerCase(), b.toLowerCase()))
+  );
+}
+
 type Asked = {
   /** The link's own values, as they came: the form sends them again and they are checked again. */
   given: Record<string, string>;
@@ -114,6 +152,8 @@ function askedIn(values: URLSearchParams): Asked {
     why: plainReason(values.get("why") ?? ""),
   };
 }
+
+const KINDS = ["extend", "issue", "free-sub-profiles"];
 
 type Plan = {
   action: keyof typeof ACTION_HANDLERS;
@@ -147,7 +187,7 @@ function planOf(
   const end = dayEnd(until);
   const whole = (name: string) =>
     /^\d{1,3}$/.test(given[name] ?? "") ? Number(given[name]) : -1;
-  if (!["extend", "issue", "free-sub-profiles"].includes(given.do ?? ""))
+  if (!KINDS.includes(given.do ?? ""))
     return no(t(l, "A link cannot ask for this change."));
   if (!end || Date.parse(end) <= now)
     return no(t(l, "The end date is not a day in the future."));
@@ -445,6 +485,22 @@ export function requestLinks(options: RequestLinkOptions) {
     return made.changes === 1;
   }
 
+  /** Whether there is such a customer at all: blackark.uk answers for any id. */
+  async function onTheBoard(
+    context: Context,
+    detail: CustomerDetail,
+  ): Promise<boolean> {
+    if (detail.licences.length > 0 || detail.trials.length > 0) return true;
+    return (await customersOf(context)).some(
+      (row) => row.customerId === detail.customerId,
+    );
+  }
+
+  async function customersOf(context: Context) {
+    const { value } = await context.snapshot<CheckinExport>("checkins");
+    return value ? customerRows(value, context.now) : [];
+  }
+
   const customerPage = (customerId: string) =>
     CUSTOMER_ID.test(customerId)
       ? `/customers/${encodeURIComponent(customerId)}/manage`
@@ -465,16 +521,17 @@ export function requestLinks(options: RequestLinkOptions) {
         ),
         status,
       );
-    const reason = html`<h2>${t(l, "The reason given")}</h2>
-<p class="muted">${t(l, "Most likely written by an AI: check it. The table above is the board's own.")}</p>
+    const reason = (table?: Html) => html`<h2>${t(l, "The reason given")}</h2>
+<p class="muted">${t(l, "Most likely written by an AI: check it.")} ${table ?? ""}</p>
 <blockquote>${asked.why || t(l, "No reason was given.")}</blockquote>`;
     const byHand = html`<p><a class="button" href="${customerPage(asked.customerId)}">${t(l, "Open the customer's page")}</a></p>`;
+    let facts = html`<p>${t(l, "Customer")}: <strong>${asked.customerId || "–"}</strong></p>`;
     const cannot = (text: string) =>
       page(
-        html`<p>${t(l, "Customer")}: <strong>${asked.customerId || "–"}</strong></p>
+        html`${facts}
 <p class="error" role="alert">${text}</p>
 <p>${t(l, "Nothing was changed. If you want this change, make it on the customer's page.")}</p>
-${byHand}${reason}`,
+${byHand}${reason()}`,
       );
     if (!CUSTOMER_ID.test(asked.customerId))
       return cannot(t(l, "The customer id is not valid."));
@@ -486,16 +543,26 @@ ${byHand}${reason}`,
       return cannot(
         `${t(l, "blackark.uk could not be read")}: ${detail.error}`,
       );
-    const checkins = await context.snapshot<CheckinExport>("checkins");
-    const known =
-      detail.licences.length > 0 ||
-      detail.trials.length > 0 ||
-      (checkins.value !== null &&
-        checkins.value !== undefined &&
-        customerRows(checkins.value, now).some(
-          (row) => row.customerId === asked.customerId,
-        ));
-    const plan = planOf(asked, detail, known, l, now);
+    const rows = await customersOf(context);
+    const row = rows.find((one) => one.customerId === asked.customerId);
+    const alike = rows
+      .map((one) => one.customerId)
+      .filter((id) => looksLike(id, asked.customerId))
+      .slice(0, 3);
+    const ended = detail.licences.filter(
+      (one) => one.status === "canceled",
+    ).length;
+    facts = html`<p>${t(l, "Customer")}: <strong>${asked.customerId}</strong></p>
+<p class="muted">${t(l, "Last heard from")}: ${row?.lastSeen ? when(l, row.lastSeen) : "–"} · ${t(l, "Version")}: ${row?.version ?? "–"} · ${t(l, "Earlier licences that ended or were stopped")}: ${ended}</p>
+${alike.length ? html`<p class="error" role="alert">${t(l, "Another customer has nearly the same id. Check that this is the right one:")} ${alike.join(", ")}</p>` : ""}`;
+
+    const plan = planOf(
+      asked,
+      detail,
+      await onTheBoard(context, detail),
+      l,
+      now,
+    );
     if ("no" in plan) return cannot(plan.no);
     const over = await limit(l, plan, asked.customerId, now);
     if (over) return cannot(over);
@@ -522,13 +589,13 @@ ${pages.proofFields(l, mode)}
 ${mode === "passkey" ? html`<script src="/webauthn.js" defer></script>` : ""}`
       : html`<p class="error" role="alert">${t(l, "You are not named to approve requests. An owner names people on the Requests page.")}</p>
 <p><a href="/requests">${t(l, "Requests")}</a></p>`;
-    return page(html`<p>${t(l, "Customer")}: <strong>${asked.customerId}</strong></p>
+    return page(html`${facts}
 <h2>${plan.title}</h2>
 ${before.some((one) => one.state === "unclear" || one.state === "running") ? html`<p class="error" role="alert">${t(l, "The last request for this customer had no clear answer: look at the customer before you approve another.")}</p>` : ""}
 <div class="wrap"><table><thead><tr><th></th><th>${t(l, "Now")}</th><th>${t(l, "After")}</th></tr></thead><tbody>
 ${plan.rows.map(([name, was, will]) => html`<tr><th scope="row">${name}</th><td>${was}</td><td><strong>${will}</strong></td></tr>`)}
 </tbody></table></div>
-${reason}
+${reason(html`${t(l, "The table above is the board's own.")}`)}
 ${before.length ? html`<h2>${t(l, "Requests for this customer in the last 7 days")}</h2><ul>${before.map((one) => html`<li>${when(l, new Date(one.at).toISOString())} · ${one.summary} · ${stateName(l, one.state)}</li>`)}</ul>` : ""}
 ${form}`);
   }
@@ -572,8 +639,8 @@ ${form}`);
       return redirect(result);
     const detail = await options.detailOf(asked.customerId, account.username);
     if ("error" in detail) return refuse(detail.error, 502, "customer");
-    if (seenOf(detail) !== seen)
-      return refuse(
+    const changed = () =>
+      refuse(
         t(
           l,
           "The customer has changed since you opened this page. Nothing was done. Look again, and approve again if it is still right.",
@@ -581,8 +648,14 @@ ${form}`);
         409,
         "changed since shown",
       );
-    // `seen` is what this page showed, and only a page with a plan has a form: known is settled.
-    const plan = planOf(asked, detail, true, l, context.now);
+    if (seenOf(detail) !== seen) return changed();
+    const plan = planOf(
+      asked,
+      detail,
+      await onTheBoard(context, detail),
+      l,
+      context.now,
+    );
     if ("no" in plan) return refuse(plan.no, 409, "limits");
     if (!(await take(context, once, asked, plan)))
       return refuse(
@@ -594,6 +667,19 @@ ${form}`);
         409,
         "limits or another request",
       );
+    // The row is there, so no other request for this customer runs now. One may have run since the customer
+    // was read above, so they are read once more: what is done is what the page showed, or nothing.
+    const again = await options.detailOf(asked.customerId, account.username);
+    if ("error" in again || seenOf(again) !== seen) {
+      await sql.run(
+        "UPDATE link_requests SET state = 'refused', answer = ? WHERE id = ?",
+        "The customer changed or could not be read. Nothing was done.",
+        once,
+      );
+      return "error" in again
+        ? refuse(again.error, 502, "customer")
+        : changed();
+    }
     const target = plan.target
       ? `licence:${plan.target}`
       : `customer:${asked.customerId}`;
@@ -601,7 +687,7 @@ ${form}`);
       `manage.${plan.action}.asked`,
       target,
       "ok",
-      `request link ${once}: ${plan.done}. Reason given: ${asked.why}`,
+      `request link ${once}: ${plan.done}`,
     );
     let state: Row["state"];
     let answer: string;
@@ -781,7 +867,15 @@ ${rows.map((one) => html`<tr><td><a href="/requests/${one.id}">${when(l, new Dat
     if (path === "/request") {
       if (method === "POST") return approve(context);
       const asked = askedIn(url.searchParams);
-      await context.audit("view", `request:${asked.customerId}`);
+      // The log is for good, so it has no word of the reason: that stays in `link_requests`.
+      await context.audit(
+        "view",
+        `request:${CUSTOMER_ID.test(asked.customerId) ? asked.customerId : "?"}`,
+        "ok",
+        KINDS.includes(asked.given.do ?? "")
+          ? asked.given.do
+          : "another change",
+      );
       return show(context, asked);
     }
     if (method === "POST") return result ? respond("", 405) : name(context);
