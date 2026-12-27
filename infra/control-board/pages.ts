@@ -77,6 +77,7 @@ function nav(frame: Frame): Html {
     ["/audit", "Audit log", can(account.role, "audit.read")],
     ["/accounts", "Accounts", can(account.role, "accounts.manage")],
     // An administrator finds the support assistant's switch-off there, and no key.
+    ["/requests", "Requests", can(account.role, "manage")],
     ["/keys", "Keys", account.role === "owner" || account.role === "admin"],
   ];
   return html`<nav>${links
@@ -208,7 +209,7 @@ export function loginPage(
   frame: Frame,
   preCsrf: string,
   mode: FirstFactor,
-  options: { error?: string; username?: string } = {},
+  options: { error?: string; username?: string; back?: string | null } = {},
 ): string {
   const l = frame.lang;
   const passkey = mode === "passkey";
@@ -219,6 +220,7 @@ export function loginPage(
 ${options.username ? html`<p>${t(l, "Account")}: <strong>${options.username}</strong></p>` : ""}
 <form method="post" action="/login" class="stack"${passkey ? html` data-passkey="/login/options" data-ceremony="sign-in"` : ""}>
   <input type="hidden" name="csrf" value="${preCsrf}">
+  ${options.back ? html`<input type="hidden" name="back" value="${options.back}">` : ""}
   ${passkey ? passkeyFields() : ""}
   ${codeField(l)}
   ${passkey ? html`<p class="error" data-passkey-status hidden>${t(l, "The passkey did not work. Try again.")}</p>` : ""}
@@ -226,6 +228,23 @@ ${options.username ? html`<p>${t(l, "Account")}: <strong>${options.username}</st
 </form>
 ${passkey ? html`<script src="/webauthn.js" defer></script>` : ""}`,
   );
+}
+
+/** A request link opened from another website: the board's cookie comes with a click on this page only. */
+export function openRequestPage(frame: Frame, link: string): string {
+  return layout(
+    frame,
+    t(frame.lang, "A request for you"),
+    html`<p>${t(frame.lang, "Somebody asks you to approve a change on this board. Nothing is changed by opening it.")}</p>
+<p><a class="button" href="${link}">${t(frame.lang, "Open the request")}</a></p>`,
+  );
+}
+
+/** What a form needs for `Context.proof`: the passkey's fields, or the code behind Access. */
+export function proofFields(l: Lang, mode: FirstFactor): Html {
+  return mode === "passkey"
+    ? html`${passkeyFields()}<p class="error" data-passkey-status hidden>${t(l, "The passkey did not work. Try again.")}</p>`
+    : codeField(l);
 }
 
 /** Before a sensitive action, when the last proof of who this is is more than 15 minutes old. */

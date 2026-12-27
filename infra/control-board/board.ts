@@ -99,9 +99,13 @@ export type FirstFactor = pages.FirstFactor;
  * sensitive until it is named here.
  */
 const EVERYDAY = /^\/(logout|cases(\/\d+)?|livechat\/[^/]+)$/;
+/** Asks for a proof of its own each time (request-links.ts): one from before is not enough. */
+const PROVES_ITSELF = /^\/request(\/options)?$/;
 const sensitive = (method: string, path: string) =>
   method === "POST"
-    ? !EVERYDAY.test(path) && !path.startsWith("/confirm")
+    ? !EVERYDAY.test(path) &&
+      !PROVES_ITSELF.test(path) &&
+      !path.startsWith("/confirm")
     : /^\/training\/[^/]+\/package$/.test(path);
 
 /**
@@ -142,6 +146,14 @@ export type Context = {
   ) => Promise<void>;
   refuse: () => Promise<Response>;
   snapshot: <T>(source: string) => Promise<Snapshot<T>>;
+  /** The person's own proof for one thing only (`of`), whatever they proved a moment ago. */
+  proof: {
+    mode: FirstFactor;
+    /** The passkey's challenge for it (webauthn.js). */
+    options: (of: string) => Promise<Response>;
+    /** Null when this form carries a good proof for it, or the page's words for why not. */
+    check: (of: string) => Promise<{ error: string; status: number } | null>;
+  };
 };
 
 export type Extension = {
@@ -169,6 +181,19 @@ const ACCESS_EXEMPT = new Set([
   "/intake/chat",
   "/intake/training",
 ]);
+
+/**
+ * The request link a person came with (request-links.ts), to go on to after the sign-in. Only that page of
+ * this board, or null.
+ */
+function requestBack(path: string | null): string | null {
+  return path &&
+    path.length <= 2000 &&
+    path.startsWith("/request?") &&
+    new URLSearchParams(path.slice(path.indexOf("?"))).has("do")
+    ? path
+    : null;
+}
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
@@ -369,6 +394,8 @@ export function createBoard(options: BoardOptions) {
     accessEmail: string | null,
     /** Whose challenge it must be: null for a sign-in, where nobody is known yet. */
     challengeOf: number | null = null,
+    /** What the challenge must be for (`proofOf`). */
+    challengeFor = "",
   ): Promise<{
     account: Account | null;
     reason?: string;
@@ -387,6 +414,7 @@ export function createBoard(options: BoardOptions) {
       form.get("challengeId") ?? "",
       "sign-in",
       now(),
+      challengeFor,
     );
     if (!taken || taken.accountId !== challengeOf)
       return { account: null, reason: "challenge" };
@@ -421,56 +449,92 @@ export function createBoard(options: BoardOptions) {
     }
   }
 
+  /**
+   * A fresh proof of who the signed-in person is: their passkey, or behind Access their code. `of` says
+   * what it is for: the challenge is kept under it, so a passkey's answer opens that and nothing else.
+   */
+  function proofOf(
+    session: Session,
+    form: URLSearchParams | null,
+    lang: Lang,
+    write: Context["audit"],
+  ): Context["proof"] {
+    const { account } = session;
+    const mode = options.firstFactor;
+    return {
+      mode,
+      async options(of) {
+        if (mode !== "passkey") return respond("", 405);
+        const challenge = randomChallenge();
+        return json({
+          challengeId: await newChallenge(
+            sql,
+            "sign-in",
+            account.id,
+            challenge,
+            now(),
+            of,
+          ),
+          publicKey: signInOptions({ rpId, challenge, person: true }),
+        });
+      },
+      async check(of) {
+        const given = form ?? new URLSearchParams();
+        const key = `account:${account.id}`;
+        if ((await failures(sql, key, now())) >= MAX_FAILURES) {
+          await write("confirm", account.username, "refused", "locked");
+          return {
+            error: t(lang, "Too many attempts. Try again in 15 minutes."),
+            status: 429,
+          };
+        }
+        let reason: string | null = null;
+        if (mode === "passkey") {
+          const first = await firstFactor(given, null, account.id, of);
+          if (first.credential)
+            await setSignCount(
+              sql,
+              first.credential.id,
+              first.credential.count,
+            );
+          if (!first.account) reason = first.reason ?? "passkey";
+          else if (first.account.id !== account.id) reason = "another account";
+        } else if (
+          !(await takeCode(sql, account, given.get("code") ?? "", now()))
+        )
+          reason = "code";
+        if (reason) {
+          await recordFailure(sql, [key], now());
+          await write("confirm", account.username, "refused", reason);
+          return {
+            error: t(
+              lang,
+              "That did not work. Check your passkey or code and try again.",
+            ),
+            status: 401,
+          };
+        }
+        await clearFailures(sql, key);
+        return null;
+      },
+    };
+  }
+
   /** The signed-in person proves again who they are: their passkey, or behind Access their code. */
   async function confirm(context: Context): Promise<Response> {
-    const { request, url, lang, frame, session } = context;
+    const { request, url, frame, session } = context;
     const { account } = session;
     const mode = options.firstFactor;
     const back = safeBack(url.searchParams.get("back"));
     const show = (error?: string, status = 200) =>
       respond(pages.confirmPage(frame, back, mode, error), status);
-    if (url.pathname === "/confirm/options") {
-      if (request.method !== "POST" || mode !== "passkey")
-        return respond("", 405);
-      const challenge = randomChallenge();
-      return json({
-        challengeId: await newChallenge(
-          sql,
-          "sign-in",
-          account.id,
-          challenge,
-          context.now,
-        ),
-        publicKey: signInOptions({ rpId, challenge, person: true }),
-      });
-    }
+    if (url.pathname === "/confirm/options")
+      return request.method === "POST"
+        ? context.proof.options("")
+        : respond("", 405);
     if (request.method === "GET") return show();
-    const form = context.form ?? new URLSearchParams();
-    const key = `account:${account.id}`;
-    if ((await failures(sql, key, context.now)) >= MAX_FAILURES) {
-      await context.audit("confirm", account.username, "refused", "locked");
-      return show(t(lang, "Too many attempts. Try again in 15 minutes."), 429);
-    }
-    let reason: string | null = null;
-    if (mode === "passkey") {
-      const first = await firstFactor(form, null, account.id);
-      if (first.credential)
-        await setSignCount(sql, first.credential.id, first.credential.count);
-      if (!first.account) reason = first.reason ?? "passkey";
-      else if (first.account.id !== account.id) reason = "another account";
-    } else if (
-      !(await takeCode(sql, account, form.get("code") ?? "", context.now))
-    )
-      reason = "code";
-    if (reason) {
-      await recordFailure(sql, [key], context.now);
-      await context.audit("confirm", account.username, "refused", reason);
-      return show(
-        t(lang, "That did not work. Check your passkey or code and try again."),
-        401,
-      );
-    }
-    await clearFailures(sql, key);
+    const wrong = await context.proof.check("");
+    if (wrong) return show(wrong.error, wrong.status);
     await confirmSession(sql, session.tokenHash, context.now);
     await context.audit("confirm", account.username, "ok", mode);
     return redirect(back);
@@ -520,13 +584,18 @@ export function createBoard(options: BoardOptions) {
 
     if (url.pathname === "/login") {
       const pre = preCsrf(jar);
+      const form =
+        request.method === "POST"
+          ? ((await readForm(request)) ?? new URLSearchParams())
+          : url.searchParams;
+      const back = requestBack(form.get("back"));
       const known =
         mode === "access" && accessEmail
           ? await findAccountByEmail(sql, accessEmail)
           : null;
       if (request.method === "GET") {
         if (await findSession(sql, jar.get(SESSION_COOKIE) ?? "", now()))
-          return redirect("/");
+          return redirect(back ?? "/");
         if (mode === "access" && !known) {
           await audit(
             null,
@@ -554,6 +623,7 @@ export function createBoard(options: BoardOptions) {
               ? t(lang, "Your session ended. Please sign in again.")
               : undefined,
             username: known?.username,
+            back,
           }),
           200,
           {},
@@ -562,12 +632,12 @@ export function createBoard(options: BoardOptions) {
       }
       if (request.method !== "POST")
         return respond("", 405, { allow: "GET, POST" });
-      const form = (await readForm(request)) ?? new URLSearchParams();
       const show = (message: string, status: number) =>
         respond(
           pages.loginPage(frame, pre.value, mode, {
             error: message,
             username: known?.username,
+            back,
           }),
           status,
           {},
@@ -635,7 +705,7 @@ export function createBoard(options: BoardOptions) {
       }
       if (accountKey) await clearFailures(sql, accountKey);
       await audit(account, "sign-in", account.username, "ok", mode);
-      return redirect("/", [
+      return redirect(back ?? "/", [
         cookie(SESSION_COOKIE, opened.token, MAX_SESSION_MS / 1000),
         cookie(PRE_COOKIE, "", 0),
       ]);
@@ -1258,8 +1328,30 @@ export function createBoard(options: BoardOptions) {
           session.account.access_email !== accessEmail)
       ) {
         const hadOne = jar.has(SESSION_COOKIE);
+        const wanted =
+          request.method === "GET" && url.pathname === "/request"
+            ? requestBack(url.pathname + url.search)
+            : null;
+        // On a click from another website the browser keeps the board's cookie back (SameSite=Strict), so
+        // a person who is signed in looks as if they were not. One more click, on this page, brings it.
+        if (
+          wanted &&
+          ["cross-site", "same-site"].includes(
+            request.headers.get("sec-fetch-site") ?? "",
+          )
+        )
+          return respond(
+            pages.openRequestPage(
+              { lang, path: url.pathname, account: null, csrf: null },
+              wanted,
+            ),
+          );
+        const query = new URLSearchParams({
+          ...(hadOne ? { ended: "1" } : {}),
+          ...(wanted ? { back: wanted } : {}),
+        }).toString();
         return redirect(
-          hadOne ? "/login?ended=1" : "/login",
+          query ? `/login?${query}` : "/login",
           hadOne ? [cookie(SESSION_COOKIE, "", 0)] : [],
         );
       }
@@ -1278,6 +1370,33 @@ export function createBoard(options: BoardOptions) {
         .join(" ")
         .slice(0, 200);
       const seen = (detail?: string) => detail ?? (asked || undefined);
+      const write: Context["audit"] = async (
+        action,
+        target,
+        outcome = "ok",
+        detail,
+      ) => {
+        // The same page still open is one look, written once in half an hour, not once a minute.
+        if (
+          refreshing &&
+          action === "view" &&
+          (await viewedSince(
+            sql,
+            session.account.username,
+            target,
+            seen(detail),
+            now() - 30 * 60_000,
+          ))
+        )
+          return;
+        await audit(
+          session.account,
+          action,
+          target,
+          outcome,
+          action === "view" ? seen(detail) : detail,
+        );
+      };
       const context: Context = {
         request,
         url,
@@ -1286,28 +1405,8 @@ export function createBoard(options: BoardOptions) {
         frame,
         now: now(),
         form,
-        audit: async (action, target, outcome = "ok", detail) => {
-          // The same page still open is one look, written once in half an hour, not once a minute.
-          if (
-            refreshing &&
-            action === "view" &&
-            (await viewedSince(
-              sql,
-              session.account.username,
-              target,
-              seen(detail),
-              now() - 30 * 60_000,
-            ))
-          )
-            return;
-          await audit(
-            session.account,
-            action,
-            target,
-            outcome,
-            action === "view" ? seen(detail) : detail,
-          );
-        },
+        audit: write,
+        proof: proofOf(session, form, lang, write),
         refuse: async () => {
           await audit(
             session.account,

@@ -20,6 +20,7 @@ export const PAGES = {
   audit: "/audit",
   accounts: "/accounts",
   keys: "/keys",
+  requests: "/requests",
 } as const;
 
 export type PageId = keyof typeof PAGES;

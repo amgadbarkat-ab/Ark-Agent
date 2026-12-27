@@ -35,6 +35,7 @@ import type { ActionId } from "./capabilities";
 import { type Html, html } from "./html";
 import { type Lang, money, t, when } from "./i18n";
 import * as pages from "./pages";
+import { dayEnd, requestLinks } from "./request-links";
 import { can } from "./roles";
 import type { CheckinExport, RelayLine } from "./sources";
 import type { Sql } from "./sql";
@@ -49,7 +50,7 @@ export type ManageOptions = {
   /** The prices an owner may move a subscription to, by Stripe price id, with their names. */
   prices?: Record<string, string>;
   fetch?: typeof fetch;
-  /** The board's store, where each Stripe form's one-time token is kept once it is used. */
+  /** The board's store, where each form's one-time token is kept once it is used. */
   sql?: Sql;
 };
 
@@ -132,7 +133,9 @@ export type CustomerDetail = {
   }[];
 };
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+export type Result =
+  | { ok: true; message: string }
+  | { ok: false; error: string };
 
 type Deps = {
   blackark: (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -168,11 +171,6 @@ export type Handler = {
 
 const text = (form: URLSearchParams, name: string) =>
   (form.get(name) ?? "").trim();
-
-/** An ISO date from a date field, at the end of that day in Athens. */
-function dayEnd(value: string): string | null {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59+02:00` : null;
-}
 
 async function viaBlackark(
   deps: Deps,
@@ -678,6 +676,10 @@ export const ACTION_HANDLERS: Record<
 const UNSURE =
   "No answer from blackark.uk that this board can trust. It may have been done: refresh this page and look before you do it again.";
 
+const REFUSED = "blackark.uk refused this board's signature.";
+const PAUSED =
+  "blackark.uk is paused for a moment. Nothing was changed: try again later.";
+
 /** The HMAC both sides use: "<time>.<nonce>.<body>" with the shared secret. */
 function sign(secret: string, time: string, nonce: string, body: string) {
   return createHmac("sha256", secret)
@@ -722,9 +724,9 @@ function depsFrom(options: ManageOptions): Deps {
       )
         throw new Error(
           response.status === 403
-            ? "blackark.uk refused this board's signature."
+            ? REFUSED
             : response.status === 503 && /"paused":true\}$/.test(answer)
-              ? "blackark.uk is paused for a moment. Nothing was changed: try again later."
+              ? PAUSED
               : UNSURE,
         );
       return JSON.parse(answer) as Record<string, unknown>;
@@ -816,6 +818,15 @@ export function manageExtension(options: ManageOptions): Extension {
     }
   }
 
+  const links = options.sql
+    ? requestLinks({
+        sql: options.sql,
+        detailOf,
+        run: (action, input) => ACTION_HANDLERS[action].run(input, deps),
+        surelyNotDone: (message) => message === REFUSED || message === PAUSED,
+      })
+    : null;
+
   return {
     async customerSection(customerId, lang) {
       const l = lang;
@@ -853,6 +864,9 @@ export function manageExtension(options: ManageOptions): Extension {
           ),
         );
       }
+
+      const requested = await links?.(context);
+      if (requested) return requested;
 
       const match = path.match(/^\/customers\/([^/]+)\/(manage|act)$/);
       if (!match) return null;
@@ -916,17 +930,59 @@ export function manageExtension(options: ManageOptions): Extension {
             `${back}?error=${encodeURIComponent(t(lang, "That is not this customer's."))}`,
           );
         }
-        let result: Result;
-        if (handler.on === "stripe") {
-          // A Stripe change carries the one-time token of the form it came from, so the same form
-          // sent twice (a double click, a reload) is the same request to Stripe, taken once; and it is
-          // logged here and at blackark.uk before Stripe is asked (Security Engineer, 5 Dec 2026).
-          const once = text(form, "once");
-          if (!/^[0-9a-f]{32}$/.test(once)) {
+        // "Extend" only ever makes a licence longer: a wrong date would cut a customer off early.
+        const ends = detail.licences.find(
+          (one) => one.subscriptionId === target,
+        )?.periodEnd;
+        const until = dayEnd(text(form, "until"));
+        if (
+          id === "blackark.licence.extend" &&
+          ends &&
+          until &&
+          Date.parse(until) <= Date.parse(ends)
+        ) {
+          return redirect(
+            `${back}?error=${encodeURIComponent(t(lang, "The licence already runs to that day or longer."))}`,
+          );
+        }
+        // Every form carries a one-time token, so the same form sent twice (a double click, a reload) is
+        // one request: pressed twice, "Issue a licence" gave two licences.
+        const once = text(form, "once");
+        if (!/^[0-9a-f]{32}$/.test(once)) {
+          return redirect(
+            `${back}?error=${encodeURIComponent(t(lang, "This form is old: open the page again."))}`,
+          );
+        }
+        // Taken once: the same form sent again (a double click, a reload, an old tab days later) is
+        // refused here, before anything is asked or logged (Security Engineer re-check, 5 Dec).
+        if (options.sql) {
+          await options.sql.run(
+            "DELETE FROM manage_forms WHERE at < ?",
+            context.now - 7 * 86_400_000,
+          );
+          const taken = await options.sql.run(
+            "INSERT OR IGNORE INTO manage_forms (once, at) VALUES (?, ?)",
+            once,
+            context.now,
+          );
+          if (taken.changes === 0) {
+            await context.audit(
+              `manage.${id}`,
+              handler.on === "customer"
+                ? `customer:${customerId}`
+                : `${handler.on}:${target}`,
+              "refused",
+              "form already sent",
+            );
             return redirect(
-              `${back}?error=${encodeURIComponent(t(lang, "This form is old: open the page again."))}`,
+              `${back}?error=${encodeURIComponent(t(lang, "This form was already sent. Open the page again to do it once more."))}`,
             );
           }
+        }
+        let result: Result;
+        if (handler.on === "stripe") {
+          // A Stripe change is logged here and at blackark.uk before Stripe is asked, and the form's
+          // token makes Stripe's idempotency key (Security Engineer, 5 Dec 2026).
           const log = (stage: "asked" | "ok" | "refused", said: string) =>
             deps.blackark({
               action: "stripe.log",
@@ -937,30 +993,6 @@ export function manageExtension(options: ManageOptions): Extension {
               stage,
               result: said.slice(0, 300),
             });
-          // Taken once: the same form sent again (a double click, a reload, an old tab days later)
-          // is refused here, before Stripe or any log is asked (Security Engineer re-check, 5 Dec).
-          if (options.sql) {
-            await options.sql.run(
-              "DELETE FROM manage_forms WHERE at < ?",
-              context.now - 7 * 86_400_000,
-            );
-            const taken = await options.sql.run(
-              "INSERT OR IGNORE INTO manage_forms (once, at) VALUES (?, ?)",
-              once,
-              context.now,
-            );
-            if (taken.changes === 0) {
-              await context.audit(
-                `manage.${id}`,
-                `stripe:${target}`,
-                "refused",
-                "form already sent",
-              );
-              return redirect(
-                `${back}?error=${encodeURIComponent(t(lang, "This form was already sent. Open the page again to do it once more."))}`,
-              );
-            }
-          }
           await context.audit(
             `manage.${id}.asked`,
             `stripe:${target}`,
@@ -1070,7 +1102,7 @@ function actionForm(
 <input type="hidden" name="csrf" value="${frame.csrf ?? ""}">
 <input type="hidden" name="action" value="${id}">
 <input type="hidden" name="target" value="${target}">
-${handler.on === "stripe" ? html`<input type="hidden" name="once" value="${randomBytes(16).toString("hex")}">` : ""}
+<input type="hidden" name="once" value="${randomBytes(16).toString("hex")}">
 ${(handler.fields ?? []).map((one) => field(l, one, prices))}
 ${handler.danger ? html`<label><input type="checkbox" name="sure" value="yes"> ${t(l, "I am sure")}</label> ` : ""}
 <button class="${handler.danger ? "ghost danger" : "ghost"}">${t(l, handler.label)}</button>

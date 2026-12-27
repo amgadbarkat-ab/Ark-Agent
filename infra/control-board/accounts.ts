@@ -151,6 +151,7 @@ export async function resetAccount(
     ["DELETE FROM passkeys WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
     ...(await endKeysOf(sql, account, now)),
+    ...(await endApprovals(sql, account)),
   ]);
   return newSetupLink(sql, account.id, now);
 }
@@ -168,6 +169,21 @@ async function endKeysOf(sql: Sql, account: Account, now: number) {
   ]);
 }
 
+/** Who may approve request links (request-links.ts) is named again after a reset. */
+async function endApprovals(sql: Sql, account: Account) {
+  return untilTable(
+    sql
+      .all("SELECT 1 FROM board_settings LIMIT 1")
+      .then((): [string, string][] => [
+        [
+          "DELETE FROM board_settings WHERE name = ?",
+          `request-approver:${account.id}`,
+        ],
+      ]),
+    [],
+  );
+}
+
 export async function disableAccount(
   sql: Sql,
   account: Account,
@@ -178,6 +194,7 @@ export async function disableAccount(
     ["DELETE FROM setup_links WHERE account_id = ?", account.id],
     ["DELETE FROM sessions WHERE account_id = ?", account.id],
     ...(await endKeysOf(sql, account, now)),
+    ...(await endApprovals(sql, account)),
   ]);
 }
 
@@ -305,8 +322,10 @@ export async function newChallenge(
   accountId: number | null,
   challenge: string,
   now: number,
+  /** What it is for; it is taken only for that. */
+  of = "",
 ): Promise<string> {
-  const id = newToken();
+  const id = of ? `${newToken()}.${of}` : newToken();
   await sql.run("DELETE FROM challenges WHERE expires_at < ?", now);
   await sql.run(
     "INSERT INTO challenges (id, purpose, challenge, account_id, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -325,7 +344,9 @@ export async function takeChallenge(
   id: string,
   purpose: "register" | "sign-in",
   now: number,
+  of = "",
 ): Promise<{ challenge: string; accountId: number | null } | null> {
+  if ((id.split(".")[1] ?? "") !== of) return null;
   const row = await sql.first<{
     challenge: string;
     account_id: number | null;

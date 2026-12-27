@@ -6,6 +6,87 @@
 export type Lang = "en" | "el";
 
 export const EL: Record<string, string> = {
+  // Request links (27 Dec 2026).
+  Requests: "Αιτήματα",
+  "A request for you": "Ένα αίτημα για εσάς",
+  "Somebody asks you to approve a change on this board. Nothing is changed by opening it.":
+    "Κάποιος σας ζητά να εγκρίνετε μια αλλαγή σε αυτόν τον πίνακα. Το άνοιγμα του αιτήματος δεν αλλάζει τίποτα.",
+  "Open the request": "Άνοιγμα του αιτήματος",
+  "Request for approval": "Αίτημα προς έγκριση",
+  "The reason given": "Ο λόγος που δόθηκε",
+  "Most likely written by an AI: check it. The table above is the board's own.":
+    "Πιθανότατα το έγραψε τεχνητή νοημοσύνη: ελέγξτε το. Ο παραπάνω πίνακας προέρχεται από τα δικά μας στοιχεία.",
+  "No reason was given.": "Δεν δόθηκε λόγος.",
+  "Open the customer's page": "Άνοιγμα της σελίδας του πελάτη",
+  "Nothing was changed. If you want this change, make it on the customer's page.":
+    "Δεν άλλαξε τίποτα. Αν θέλετε αυτή την αλλαγή, κάντε την από τη σελίδα του πελάτη.",
+  "The customer id is not valid.": "Το αναγνωριστικό πελάτη δεν είναι έγκυρο.",
+  "The request is outside what a link may ask for.":
+    "Το αίτημα ξεπερνά όσα μπορεί να ζητήσει ένας σύνδεσμος.",
+  "A link cannot ask for this change.":
+    "Ένας σύνδεσμος δεν μπορεί να ζητήσει αυτή την αλλαγή.",
+  "The end date is not a day in the future.":
+    "Η ημερομηνία λήξης δεν είναι μελλοντική ημέρα.",
+  "A link may give at most {n} days more.":
+    "Ένας σύνδεσμος μπορεί να δώσει το πολύ {n} ημέρες ακόμη.",
+  "This customer has no licence, or more than one, that was given by hand. A paid licence follows its payments.":
+    "Ο πελάτης δεν έχει άδεια που δόθηκε με το χέρι ή έχει περισσότερες από μία. Μια πληρωμένη άδεια ακολουθεί τις πληρωμές της.",
+  "The licence already runs to that day or longer.":
+    "Η άδεια ισχύει ήδη ως εκείνη την ημέρα ή περισσότερο.",
+  "Extend a licence": "Παράταση άδειας",
+  "the same": "η ίδια",
+  "This customer is not on the board yet. Check the customer id.":
+    "Ο πελάτης δεν υπάρχει ακόμη στον πίνακα. Ελέγξτε το αναγνωριστικό πελάτη.",
+  "This customer already has a licence. Ask to extend it.":
+    "Ο πελάτης έχει ήδη άδεια. Ζητήστε την παράτασή της.",
+  "Links may make this customer's licence longer by {a} days in {b}, and {c} are used.":
+    "Οι σύνδεσμοι μπορούν να παρατείνουν την άδεια αυτού του πελάτη κατά {a} ημέρες μέσα σε {b}, και έχουν χρησιμοποιηθεί {c}.",
+  "Links may give or extend two licences a day, and two were done.":
+    "Οι σύνδεσμοι μπορούν να δώσουν ή να παρατείνουν δύο άδειες την ημέρα, και έγιναν ήδη δύο.",
+  "The customer already has this many free sub-profiles, for as long or longer.":
+    "Ο πελάτης έχει ήδη τόσα δωρεάν υποπροφίλ, για το ίδιο ή μεγαλύτερο διάστημα.",
+  Now: "Τώρα",
+  After: "Μετά",
+  "Approve with a passkey": "Έγκριση με passkey",
+  Approve: "Έγκριση",
+  "Do not approve: open the customer's page":
+    "Χωρίς έγκριση: άνοιγμα της σελίδας του πελάτη",
+  "You are not named to approve requests. An owner names people on the Requests page.":
+    "Δεν έχετε οριστεί για έγκριση αιτημάτων. Ο ιδιοκτήτης ορίζει τα άτομα στη σελίδα «Αιτήματα».",
+  "The last request for this customer had no clear answer: look at the customer before you approve another.":
+    "Το τελευταίο αίτημα για αυτόν τον πελάτη δεν πήρε σαφή απάντηση: δείτε τον πελάτη πριν εγκρίνετε άλλο.",
+  "Requests for this customer in the last 7 days":
+    "Αιτήματα για αυτόν τον πελάτη τις τελευταίες 7 ημέρες",
+  "The customer has changed since you opened this page. Nothing was done. Look again, and approve again if it is still right.":
+    "Τα στοιχεία του πελάτη άλλαξαν από τη στιγμή που ανοίξατε τη σελίδα. Δεν έγινε τίποτα. Δείτε τα ξανά και εγκρίνετε πάλι, αν είναι ακόμη σωστό.",
+  "Another request for this customer is being done right now. Nothing was done with this one.":
+    "Εκτελείται αυτή τη στιγμή άλλο αίτημα για αυτόν τον πελάτη. Με αυτό εδώ δεν έγινε τίποτα.",
+  "no answer yet": "χωρίς απάντηση ακόμη",
+  done: "έγινε",
+  "not done": "δεν έγινε",
+  "unclear: look first": "ασαφές: ελέγξτε πρώτα",
+  "There is no such request.": "Δεν υπάρχει τέτοιο αίτημα.",
+  "There is no clear answer. It may have been done: look at the customer before you do anything again.":
+    "Δεν υπάρχει σαφής απάντηση. Μπορεί να έγινε: δείτε τον πελάτη πριν κάνετε οτιδήποτε ξανά.",
+  "Copy this line to whoever asked":
+    "Αντιγράψτε αυτή τη γραμμή σε όποιον το ζήτησε",
+  "Somebody without access to this board asks for a change with a link. A person named here opens it, signs in and approves it with their passkey. The board then does it once.":
+    "Κάποιος χωρίς πρόσβαση σε αυτόν τον πίνακα ζητά μια αλλαγή με έναν σύνδεσμο. Ένα άτομο που ορίζεται εδώ τον ανοίγει, συνδέεται και την εγκρίνει με το passkey του. Ο πίνακας την κάνει τότε μία φορά.",
+  "Who may approve": "Ποιος μπορεί να εγκρίνει",
+  "Name only people whose passkey is on their own device. While nobody is named, no request can be approved.":
+    "Ορίστε μόνο άτομα που έχουν το passkey στη δική τους συσκευή. Όσο δεν έχει οριστεί κανείς, κανένα αίτημα δεν εγκρίνεται.",
+  "May approve": "Μπορεί να εγκρίνει",
+  "Switch off": "Απενεργοποίηση",
+  "Name to approve": "Ορισμός για έγκριση",
+  "Approved from links": "Εγκρίσεις από συνδέσμους",
+  Change: "Αλλαγή",
+  By: "Από",
+  Time: "Ώρα",
+  "Only an active owner or administrator can be named.":
+    "Μπορεί να οριστεί μόνο ενεργός ιδιοκτήτης ή διαχειριστής.",
+  "Request links are not ready: run the schema step first (README, Request links).":
+    "Οι σύνδεσμοι αιτημάτων δεν είναι έτοιμοι: εκτελέστε πρώτα το βήμα του σχήματος (README, Request links).",
+  "Digital employees per person": "Ψηφιακοί υπάλληλοι ανά άτομο",
   // Train your agents (22 Dec 2026).
   Training: "Εκπαίδευση",
   '"Train your agents": digital employees that customers pay BlackArk to train, by the month.':
