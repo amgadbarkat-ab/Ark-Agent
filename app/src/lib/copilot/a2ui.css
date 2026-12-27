@@ -9,10 +9,35 @@
   line-height: 1.5;
 }
 
+/* "break-word", not "anywhere": a word is broken only when it is longer than its whole line, and a
+ * part is never made narrower than its longest word. "anywhere" let a code such as X01 be cut in two
+ * to make room for a longer neighbour. */
 [data-openbot-a2ui] > * {
-  min-width: 0;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+/* What does not fit beside its neighbours goes to the next line, instead of off the side. */
+[data-openbot-a2ui="Row"] > div {
+  flex-wrap: wrap;
+}
+
+/* The SDK makes each of these as wide as the whole row. They share it, down to their longest word. */
+[data-openbot-a2ui="Row"]
+  > div
+  > :is(
+    [data-openbot-a2ui="Card"],
+    [data-openbot-a2ui="Column"],
+    [data-openbot-a2ui="Row"],
+    [data-openbot-a2ui="List"],
+    [data-openbot-a2ui="Tabs"],
+    [data-openbot-a2ui="TextField"],
+    [data-openbot-a2ui="DateTimeInput"],
+    [data-openbot-a2ui="ChoicePicker"],
+    [data-openbot-a2ui="Slider"]
+  )
+  > * {
+  flex: 1 1 0;
 }
 
 [data-openbot-a2ui="Card"] > div {
@@ -22,6 +47,8 @@
   border-radius: var(--radius) !important;
   box-shadow: none !important;
   padding: 1rem !important;
+  /* The SDK's card is 100% wide with 8px of margin on each side, so it always scrolled sideways. */
+  width: calc(100% - 16px) !important;
 }
 
 [data-openbot-a2ui="Button"] > button {
@@ -60,4 +87,24 @@
   font-size: 1.067rem !important;
   font-weight: 600 !important;
   letter-spacing: -0.01em;
+}
+
+/* The SDK writes these in a fixed grey, which cannot be read on a dark card. */
+[data-openbot-a2ui="Text"] > small,
+[data-openbot-a2ui="Slider"] span,
+[data-openbot-a2ui="AudioPlayer"] span {
+  color: var(--muted-foreground) !important;
+}
+
+/* Choices drawn as chips: white on white in the dark theme, unless both colours are ours. */
+[data-openbot-a2ui="ChoicePicker"] button {
+  background: var(--card) !important;
+  color: var(--card-foreground) !important;
+  border-color: var(--input) !important;
+}
+
+[data-openbot-a2ui="ChoicePicker"] button[style*="--a2ui-primary-color"] {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  border-color: var(--primary) !important;
 }

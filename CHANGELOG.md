@@ -8,6 +8,18 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+### Cards, tables and documents in the chat (v0.1.83)
+
+- **Cards fit their place.** A code or a word is no longer cut in two to make room for its neighbour, and a card no longer scrolls sideways for no reason. What does not fit beside the rest goes to the next line.
+- **Cards can be read in the dark theme.** Small labels, and choices that were not picked, were too pale or not visible at all.
+- **A table keeps the line breaks inside a cell.**
+- **Digital employees are told to show each thing once,** to leave out what you asked them to leave out without naming it, to give a Markdown document as one block that downloads as a `.md` file, and never to say that two lookups agree when one of them found nothing. How well this is followed depends on the AI you chose.
+- **Asked who can see your business data files, a digital employee knows the answer:** every one that was given this tool can read all of them. Keep a private file somewhere else.
+
+### Audit (v0.1.83)
+
+- **A hand-over that failed says why,** next to "Did not happen".
+
 ## 0.1.82
 
 ### Routines follow the person's access (v0.1.82)

@@ -192,3 +192,14 @@ test("a memory that was refused is Blocked's sibling, with the reason", async ()
     row.queryByText("Only a digital employee's owner can give it memories."),
   ).not.toBeNull();
 });
+
+test("a hand-over that failed says why", async () => {
+  const view = await renderAuditRow(
+    event("agent.handoff_failed", {
+      from: "bot-a",
+      to: "bot-b",
+      reason: "The conversation was busy.",
+    }),
+  );
+  expect(await view.findByText("The conversation was busy.")).toBeTruthy();
+});

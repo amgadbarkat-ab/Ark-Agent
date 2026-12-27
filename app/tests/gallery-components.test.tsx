@@ -99,6 +99,20 @@ test("table sorts numeric cells in both directions with accessible headers", asy
   expect(header.getAttribute("aria-sort")).toBe("descending");
   expect(view.getByRole("region").getAttribute("tabindex")).toBe("0");
 });
+test("a cell of two lines keeps them, and the model is told not to repeat the table", () => {
+  const view = render(
+    <DataTable
+      title="Notes"
+      columns={["SKU", "Text"]}
+      rows={[{ cells: ["X01", "line one\nline two"] }]}
+    />,
+  );
+  const cell = view.getAllByRole("cell")[1];
+  expect(cell.textContent).toBe("line one\nline two");
+  expect(cell.className).toContain("whitespace-pre-line");
+  expect(TABLES[0].confirmation).toContain("do not write it again");
+});
+
 test("empty tables stay explicit and mismatched cells are refused", () => {
   const view = render(<DataTable {...TABLE} rows={[]} />);
   expect(view.getByText("No rows to show.")).toBeTruthy();

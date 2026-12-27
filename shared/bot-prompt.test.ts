@@ -237,7 +237,20 @@ describe("OFFICE_GUIDANCE (a lab's test of v0.1.78, 23 Dec 2026)", () => {
     expect(OFFICE_GUIDANCE).toContain("name it, with the file's name");
   });
 
+  test("each thing is shown once, what was left out is not named, a document stays a document", () => {
+    expect(OFFICE_GUIDANCE).toContain("one table or card per answer");
+    expect(OFFICE_GUIDANCE).toContain("the same for every row only once");
+    expect(OFFICE_GUIDANCE).toContain("without naming it");
+    expect(OFFICE_GUIDANCE).toContain("one ```markdown block");
+  });
+
+  test("a lookup that found nothing confirms nothing", () => {
+    expect(OFFICE_GUIDANCE).toContain(
+      "Never say that two lookups agree when one found nothing",
+    );
+  });
+
   test("stays short: every message pays for it", () => {
-    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(2_500);
+    expect(OFFICE_GUIDANCE.length).toBeLessThanOrEqual(2_800);
   });
 });
