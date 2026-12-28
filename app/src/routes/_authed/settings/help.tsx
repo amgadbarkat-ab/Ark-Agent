@@ -6,7 +6,8 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useElementVisible } from "@/components/computer/preview-visibility";
 import {
   PageEmpty,
   PageRows,
@@ -15,6 +16,7 @@ import {
 } from "@/components/layout/page-shell";
 import { LiveChatRow } from "@/components/settings/live-chat";
 import { PrioritySupportSection } from "@/components/settings/priority-support-section";
+import { useAnswersShown } from "@/components/settings/support-news";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -44,6 +46,7 @@ import {
   type SupportInput,
   sendSupportRequestMutationOptions,
 } from "@/lib/support/mutations";
+import { NOTICE_WORDS } from "@/lib/support/notice-words";
 import {
   type SupportPayload,
   type SupportReplyCase,
@@ -171,6 +174,16 @@ export function RequestRow({
     enabled: request.caseNumber !== null,
   });
   const answered = replies.data?.find((one) => one.case === request.caseNumber);
+  // Read once the answers are on screen: this list is far down the page.
+  const [answers, onScreen] = useElementVisible<HTMLOListElement>();
+  const isNew = useAnswersShown(
+    request.caseNumber,
+    answered?.replies
+      .map((reply) => reply.at)
+      .sort()
+      .at(-1),
+    onScreen,
+  );
   const caseLabel = tNow("Case #{number}", { number: request.caseNumber ?? 0 });
   const status =
     request.status === "sent"
@@ -199,21 +212,52 @@ export function RequestRow({
           </ItemDescription>
         </ItemContent>
         <ItemActions>
+          {isNew ? (
+            <span
+              className="rounded-full bg-brand px-1.5 py-px font-medium text-[10px] text-brand-foreground"
+              lang="en"
+            >
+              {NOTICE_WORDS.newAnswer}
+            </span>
+          ) : null}
           <span className="text-muted-foreground text-sm">{status}</span>
         </ItemActions>
       </Item>
       {answered && answered.replies.length > 0 ? (
-        <RepliesView replies={answered.replies} />
+        <RepliesView
+          caseNumber={answered.case}
+          ref={answers}
+          replies={answered.replies}
+        />
       ) : null}
     </>
   );
 }
 
 /** BlackArk's replies to one request: the customer's language, then the English copy below it. */
-function RepliesView({ replies }: { replies: SupportReplyCase["replies"] }) {
+function RepliesView({
+  caseNumber,
+  ref,
+  replies,
+}: {
+  caseNumber: number;
+  ref: (node: HTMLOListElement | null) => void;
+  replies: SupportReplyCase["replies"];
+}) {
   const t = useT();
+  const id = `case-${caseNumber}`;
+  // The notice leads to this case. Its answers come after the page, so they are gone to here.
+  useEffect(() => {
+    if (window.location.hash === `#${id}`)
+      document.getElementById(id)?.scrollIntoView?.({ block: "center" });
+  }, [id]);
   return (
-    <ol aria-label={t("BlackArk's replies")} className="space-y-3 px-3 pb-3">
+    <ol
+      aria-label={t("BlackArk's replies")}
+      className="space-y-3 px-3 pb-3"
+      id={id}
+      ref={ref}
+    >
       {replies.map((reply) => (
         <li
           className="rounded-md border-l-2 border-primary bg-muted/40 px-3 py-2 text-sm"

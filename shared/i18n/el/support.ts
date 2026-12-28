@@ -136,4 +136,5 @@ export const EL_SUPPORT: Record<string, string> = {
     "Η BlackArk δεν δέχτηκε αυτό το μήνυμα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
   "Write a message of at most 4,000 characters.":
     "Γράψτε μήνυμα έως 4.000 χαρακτήρες.",
+  "That could not be marked as read.": "Δεν σημειώθηκε ως διαβασμένο.",
 };

@@ -13,6 +13,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
+import { SupportNewsMark } from "@/components/settings/support-news";
 import {
   Sidebar,
   SidebarContent,
@@ -185,6 +186,9 @@ export function SettingsSidebar({
                     >
                       <option.icon className="mr-2 h-4 w-4" />
                       {option.title}
+                      {option.linkOptions.to === "/settings/help" ? (
+                        <SupportNewsMark className="ml-auto" />
+                      ) : null}
                     </Link>
                   )}
                 />

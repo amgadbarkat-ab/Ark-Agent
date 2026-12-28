@@ -12,6 +12,7 @@ import {
   activationState,
   supportInstall,
   supportRequests,
+  supportSeen,
   trialRoster,
   trialState,
 } from "../src/db/schema";
@@ -27,6 +28,7 @@ const NOW = new Date("2026-11-18T10:00:00Z");
 
 async function clear() {
   await database.delete(supportRequests);
+  await database.delete(supportSeen);
   await database.delete(trialState);
   await database.delete(trialRoster);
   await database.delete(activationState);
@@ -732,5 +734,199 @@ describe("live chat with BlackArk (19 and 22 Dec 2026)", () => {
         .length,
     ).toBe(2);
     expect(sent[0]?.body).toMatchObject({ customerId: "demo-shop", message });
+  });
+});
+
+/** Amgad, 28 Dec 2026: an answer of BlackArk is told inside the app, wherever the person is in it. */
+describe("news: what BlackArk answered and the person has not read", () => {
+  const board = (...at: string[]) => ({
+    status: 200,
+    body: {
+      cases: [
+        {
+          case: 9,
+          status: "waiting",
+          replies: at.map((one) => ({ at: one, language: "en", text: "Hi" })),
+        },
+      ],
+    },
+  });
+  /** BlackArk, by address: what each answers now, and how often it was asked. */
+  function blackark(more: { minutes?: number } = {}) {
+    const state = {
+      minutes: more.minutes ?? 0,
+      replies: board() as { status: number; body: unknown },
+      priority: { status: 503, body: {} } as { status: number; body: unknown },
+      chat: { status: 503, body: {} } as { status: number; body: unknown },
+      asked: { replies: 0, priority: 0, chat: 0 },
+    };
+    const service = createSupportService(database, {
+      version: "0.1.83",
+      secret: "a secret of this server, for tests",
+      url: "https://blackark.example/checkin/support/",
+      now: () => new Date(NOW.getTime() + state.minutes * 60_000),
+      fetch: (async (url: string) => {
+        const what = /(replies|priority|chat)\/$/.exec(url)?.[1] as
+          | "replies"
+          | "priority"
+          | "chat"
+          | undefined;
+        if (!what) return Response.json({ case: 9 });
+        state.asked[what] += 1;
+        return Response.json(state[what].body, { status: state[what].status });
+      }) as unknown as typeof fetch,
+    });
+    return { state, service };
+  }
+
+  test("a reply is news for the person who wrote, until they have read it; a later one is news again", async () => {
+    await importTrial();
+    const first = "2026-11-18T10:05:00.000Z";
+    const second = "2026-11-18T10:20:00.000Z";
+    const { state, service } = blackark();
+    state.replies = board(first);
+    await service.submit("user-1", input);
+    expect(await service.news("user-2")).toEqual({ cases: [], chat: null });
+    expect(await service.news("user-1")).toEqual({
+      cases: [{ case: 9, subject: input.subject, at: first }],
+      chat: null,
+    });
+    await service.markSeen("user-2", { case: 9, at: second });
+    expect((await service.news("user-1")).cases).toHaveLength(1);
+    await service.markSeen("user-1", { case: 9, at: first });
+    expect((await service.news("user-1")).cases).toEqual([]);
+    state.minutes = 21;
+    state.replies = board(first, second);
+    expect((await service.news("user-1")).cases).toEqual([
+      { case: 9, subject: input.subject, at: second },
+    ]);
+    // An older page left open does not make a read answer news again.
+    await service.markSeen("user-1", { case: 9, at: second });
+    await service.markSeen("user-1", { case: 9, at: first });
+    expect((await service.news("user-1")).cases).toEqual([]);
+  });
+  test("BlackArk is asked every two minutes at most, however often the app looks, and an answer stays news while it cannot be reached", async () => {
+    await importTrial();
+    const { state, service } = blackark();
+    state.replies = board("2026-11-18T10:05:00.000Z");
+    // Nobody wrote yet: there is nothing to ask about.
+    await service.news("user-1");
+    expect(state.asked.replies).toBe(0);
+    await service.submit("user-1", input);
+    for (let look = 0; look < 6; look += 1) await service.news("user-1");
+    expect(state.asked.replies).toBe(1);
+    state.replies = { status: 429, body: {} };
+    for (state.minutes = 3; state.minutes < 63; state.minutes += 1)
+      expect((await service.news("user-1")).cases).toHaveLength(1);
+    expect(state.asked.replies).toBeLessThanOrEqual(31);
+    // A case of long ago is not watched any more.
+    state.minutes = 91 * 24 * 60;
+    const before = state.asked.replies;
+    expect((await service.news("user-1")).cases).toEqual([]);
+    expect(state.asked.replies).toBe(before);
+  });
+
+  const withPlan = {
+    status: 200,
+    body: {
+      offer: {
+        monthlyCents: 10_000,
+        vat: "excluded",
+        scope: { el: "Όλα", en: "All" },
+      },
+      plan: { status: "active", startedAt: "2026-11-01T00:00:00Z" },
+      buyUrl: "https://blackark.uk/checkin/buy/",
+      chat: "on",
+    },
+  };
+  const chat = (
+    ...messages: Array<[id: string, from: string, at: string]>
+  ) => ({
+    status: 200,
+    body: {
+      chat: messages.length ? { status: "open", case: 12 } : null,
+      canWrite: true,
+      messages: messages.map(([id, from, at]) => ({ id, from, at, text: "x" })),
+    },
+  });
+
+  test("live chat: a person's answer is news, an automatic one is not, and it is over once read", async () => {
+    await importTrial();
+    const { state, service } = blackark();
+    state.priority = withPlan;
+    state.chat = chat(
+      ["m1", "customer", "2026-11-18T10:00:00.000Z"],
+      ["a1", "blackark", "2026-11-18T10:00:00.000Z"],
+      ["m2", "customer", "2026-11-18T10:01:00.000Z"],
+    );
+    expect(await service.news("user-1")).toEqual({ cases: [], chat: null });
+    state.minutes = 2;
+    const at = "2026-11-18T10:01:30.000Z";
+    state.chat = chat(
+      ["m2", "customer", "2026-11-18T10:01:00.000Z"],
+      ["r5", "blackark", at],
+      // Written before they looked: the answer above it is still not read.
+      ["m3", "customer", "2026-11-18T10:01:40.000Z"],
+    );
+    expect(await service.news("user-1")).toEqual({ cases: [], chat: { at } });
+    await service.markSeen("user-1", { case: "chat", at });
+    expect((await service.news("user-1")).chat).toBeNull();
+  });
+
+  test("live chat is looked at often just after a message, seldom when there is none, never without 24/7 support", async () => {
+    await importTrial();
+    const quiet = blackark();
+    await quiet.service.news("user-1");
+    expect(quiet.state.asked.chat).toBe(0);
+
+    const { state, service } = blackark();
+    state.priority = withPlan;
+    state.chat = chat();
+    for (state.minutes = 0; state.minutes < 9; state.minutes += 1)
+      await service.news("user-1");
+    expect(state.asked.chat).toBe(1);
+    // They write: the next answer is looked for at once.
+    state.chat = chat(["m1", "customer", "2026-11-18T10:09:00.000Z"]);
+    await service.chat("user-1", "en", {
+      id: "5e6f7a8b-0000-4000-8000-0000000000d1",
+      text: "Hello",
+    });
+    const asked = state.asked.chat;
+    state.minutes += 0.3;
+    await service.news("user-1");
+    expect(state.asked.chat).toBe(asked + 1);
+  });
+
+  test("over HTTP: the signed-in person's own news, and only a proper mark", async () => {
+    await importTrial();
+    const { state, service } = blackark();
+    const at = "2026-11-18T10:05:00.000Z";
+    state.replies = board(at);
+    await service.submit("user-1", input);
+    const app = new Hono();
+    app.route(
+      "/api/support",
+      supportRoutes(async (context, next) => {
+        context.set("actor" as never, { id: "user-1" } as never);
+        await next();
+      }, service),
+    );
+    const news = async () =>
+      (await (await app.request("/api/support/news")).json()).news;
+    const mark = async (body: unknown) =>
+      (
+        await app.request("/api/support/seen", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      ).status;
+    expect((await news()).cases).toHaveLength(1);
+    expect(await mark({ case: 9, at: "yesterday" })).toBe(400);
+    expect(await mark({ case: "all", at })).toBe(400);
+    expect(await mark({ case: 9, at, userId: "user-2" })).toBe(400);
+    expect((await news()).cases).toHaveLength(1);
+    expect(await mark({ case: 9, at })).toBe(200);
+    expect(await news()).toEqual({ cases: [], chat: null });
   });
 });

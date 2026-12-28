@@ -71,7 +71,32 @@ export const supportKeys = {
   priority: ["support", "priority"] as const,
   chat: ["support", "chat"] as const,
   chatAvailable: ["support", "chat-available"] as const,
+  news: ["support", "news"] as const,
 };
+
+/** What BlackArk answered and this person has not read: when the newest answer came, for each. */
+export type SupportNews = {
+  cases: Array<{ case: number; subject: string; at: string }>;
+  chat: { at: string } | null;
+};
+
+/**
+ * The answers not read yet (Amgad, 28 Dec 2026), looked for while the app is open; null when this
+ * server does not say. Our own server decides how often BlackArk itself is asked.
+ */
+export function supportNewsQueryOptions() {
+  return queryOptions({
+    queryKey: supportKeys.news,
+    queryFn: async (): Promise<SupportNews | null> => {
+      const response = await tryClient("/api/support/news").catch(() => null);
+      if (response?.status !== 200) return null;
+      return ((await response.json()) as { news: SupportNews }).news;
+    },
+    refetchInterval: 20_000,
+    // Nothing is asked while the window is hidden, so what came meanwhile shows on coming back.
+    refetchOnWindowFocus: true,
+  });
+}
 
 /**
  * The person's live chat with BlackArk (Amgad, 19 and 22 Dec 2026), with 24/7 Priority Support. Only

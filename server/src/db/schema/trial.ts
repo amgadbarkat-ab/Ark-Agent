@@ -9,6 +9,7 @@ import {
   boolean,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -150,6 +151,21 @@ export const supportRequests = pgTable("support_requests", {
   createdAt: at("created_at").notNull().defaultNow(),
   sentAt: at("sent_at"),
 });
+
+/**
+ * What each person has read of BlackArk's answers (Amgad, 28 Dec 2026), so an answer is told inside
+ * the app until they have. `thing` is "case:<number>" for a support case, or "chat" for the live
+ * chat; `seen_at` is the time of the newest answer they were shown. Never its words.
+ */
+export const supportSeen = pgTable(
+  "support_seen",
+  {
+    userId: text("user_id").notNull(),
+    thing: text("thing").notNull(),
+    seenAt: at("seen_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.thing] })],
+);
 
 /**
  * Help & support before activation (Amgad, 23 Nov 2026, v0.1.52): this install's random id while it
