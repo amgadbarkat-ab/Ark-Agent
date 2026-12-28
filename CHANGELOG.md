@@ -16,6 +16,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Digital employees are told to show each thing once,** to leave out what you asked them to leave out without naming it, to give a Markdown document as one block that downloads as a `.md` file, and never to say that two lookups agree when one of them found nothing. How well this is followed depends on the AI you chose.
 - **Asked who can see your business data files, a digital employee knows the answer:** every one that was given this tool can read all of them. Keep a private file somewhere else.
 
+### What your calls cost (v0.1.83)
+
+- **Settings, then Phone line, shows what each call cost,** next to its length, which is now in minutes and seconds.
+- **The month's calls stand beside your phone balance:** the charged minutes and what they took from it, in Greece's month. Both come from the record your balance is taken from, so they always agree with it, also for calls that came in while ArkAgent was closed.
+- **A number that no phone balance pays for says so,** instead of showing no balance and no way to top it up.
+- **The short messages a caller hears when nobody can answer,** or when the phone time is used up, are read by a Greek voice chosen by name.
+- For BlackArk: the check-in service and the phone relay must both be deployed for the costs to show; until then the app looks as before. Calls from before that show no cost. The Control Board shows a customer's month beside the balance.
+
 ### BlackArk's answers are told inside the app (v0.1.83)
 
 - **When BlackArk answers your support request or your live chat, ArkAgent says so on whatever screen you are,** within about two minutes for a request and half a minute for a chat you just wrote in. The notice opens the answer. Before, the answer was there but you had to look for it in Help & support.

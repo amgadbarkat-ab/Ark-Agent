@@ -36,6 +36,7 @@ const DETAIL: CustomerDetail = {
     autoTopupFailedAt: "2026-12-15T10:00:00Z",
     autoTopupFailure:
       "customer_tax_location_invalid: The location is not recognized.",
+    month: { minutes: 42, mils: 5418 },
   },
   ledger: [],
   numbers: [
@@ -204,6 +205,8 @@ describe("managing a customer (Amgad, 4 Dec 2026)", () => {
     expect(page.text).toContain(
       "customer_tax_location_invalid: The location is not recognized.",
     );
+    // What the customer's app shows beside its balance (v0.1.83).
+    expect(page.text).toContain("Calls this month: 42 min");
     const read = sent.find((one) => one.url === BLACKARK);
     expect(JSON.parse(read?.body ?? "{}")).toMatchObject({
       action: "customer",

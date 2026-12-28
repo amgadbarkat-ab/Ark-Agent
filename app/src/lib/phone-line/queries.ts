@@ -27,6 +27,8 @@ export type PhoneLine = {
   problem: string | null;
   /** The prepaid phone balance (v0.1.47) as the relay last reported it. Null: not billed. */
   balance: PhoneBalance | null;
+  /** BlackArk said no phone balance pays for this line. Missing on servers before v0.1.83. */
+  unbilled?: boolean;
 };
 
 export type PhoneBalance = {
@@ -36,6 +38,8 @@ export type PhoneBalance = {
   minutesLeftAtLeast: number;
   topUpUrl: string;
   receivedAt: string;
+  /** This month's calls (v0.1.83): charged minutes, and what they took from the balance. */
+  month?: { minutes: number; mils: number };
 };
 
 export type PhoneCall = {
@@ -49,6 +53,8 @@ export type PhoneCall = {
   direction?: "incoming" | "outgoing";
   startedAt: string;
   durationSeconds: number | null;
+  /** What the balance paid for the call, 1/1000 euro. Missing on servers before v0.1.83. */
+  costMils?: number | null;
   outcome: string;
   summary: string;
   callback: {

@@ -14,6 +14,7 @@ import {
   intOf,
   licenceEvidence,
   now,
+  phoneMonth,
   phonePost,
   phoneState,
   sealLineToken,
@@ -209,6 +210,7 @@ export async function board(request: Request, ctx: Ctx): Promise<Response> {
               autoTopup: intOf(phone.auto_topup) === 1,
               autoTopupFailedAt: phone.auto_topup_failed_at || null,
               autoTopupFailure: phone.auto_topup_failure || null,
+              month: await phoneMonth(ctx, customer),
               updatedAt: phone.updated_at,
             }
           : null,

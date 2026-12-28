@@ -46,6 +46,7 @@ import {
   CALL_SID,
   type CallPart,
   CUSTOMER_ID,
+  chargeMessage,
   costOf,
   DAY_MS,
   DEFAULT_RATES,
@@ -88,7 +89,9 @@ import {
   sipAddressOf,
   TIME_UP,
   twilioToDesk,
+  twilioVoice,
   twiml,
+  UNBILLED_MESSAGE,
   xml,
 } from "./core";
 import { type SmtpConfig, sendMail } from "./smtp";
@@ -520,6 +523,7 @@ export function createRelay(config: RelayConfig) {
       wallets.set(line.customerId, view);
       release();
       tellDesk(line, view);
+      if (view.call) toDesk(line, chargeMessage(callId, view.call));
       log(
         `call ${callId} line=${line.name} charged ${parts.map((part) => `${part.kind} ${part.seconds}s`).join(", ")}`,
       );
@@ -555,6 +559,8 @@ export function createRelay(config: RelayConfig) {
       if (view) {
         wallets.set(entry.line.customerId, view);
         tellDesk(entry.line, view);
+        if (view.call)
+          toDesk(entry.line, chargeMessage(entry.callId, view.call));
       } else unsent.push(entry);
     }
   }
@@ -683,7 +689,7 @@ export function createRelay(config: RelayConfig) {
       if (!form) return new Response("Forbidden", { status: 403 });
       const callId = form.CallSid ?? "";
       const line = lineFor(form.To ?? "");
-      if (!line || !CALL_SID.test(callId)) return twiml(SORRY);
+      if (!line || !CALL_SID.test(callId)) return twiml(twilioVoice(SORRY));
       const now = Date.now();
       for (const [id, at] of viaSip) if (now - at > DAY_MS) viaSip.delete(id);
       if (isSipAddress(form.From)) viaSip.set(callId, now);
@@ -696,7 +702,7 @@ export function createRelay(config: RelayConfig) {
         log(
           `call ${callId} line=${line.name}: install not connected, handed over`,
         );
-        return twiml(forward(line, callId));
+        return twiml(twilioVoice(forward(line, callId)));
       }
       const key = randomBytes(24).toString("base64url");
       // A SIP caller's number is the one in its address.
@@ -1020,6 +1026,7 @@ export function createRelay(config: RelayConfig) {
             number: line.number,
           }),
         );
+        if (!line.customerId) socket.send(JSON.stringify(UNBILLED_MESSAGE));
         log(`line=${line.name}: install connected`);
         void balanceFor(line).then((view) => {
           if (view && desks.get(line.name) === socket) tellDesk(line, view);

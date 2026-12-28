@@ -46,7 +46,10 @@ const employees = [
   { id: "a3", name: "Maria" },
 ];
 
-function serve() {
+function serve(
+  line: Record<string, unknown> = reception,
+  calls: Record<string, unknown>[] = [],
+) {
   const sent: { method: string; url: string; body: unknown }[] = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://x").pathname;
@@ -56,15 +59,15 @@ function serve() {
     if (url === "/api/phone-line" && method === "GET")
       return Response.json({
         allowed: true,
-        line: reception,
-        lines: [reception],
+        line,
+        lines: [line],
         features: { outgoingCalls: false, approvalCalls: false },
       });
     if (url === "/api/phone-line/features" && method === "PUT")
       return Response.json({
         features: { outgoingCalls: true, approvalCalls: false },
       });
-    if (url === "/api/phone-line/calls") return Response.json({ calls: [] });
+    if (url === "/api/phone-line/calls") return Response.json({ calls });
     if (url === "/api/phone-line/numbers")
       return Response.json({
         available: true,
@@ -111,6 +114,61 @@ test("each number shows its name and everyone who answers it", async () => {
   await waitFor(() =>
     expect(within(card).getByText("Answered by Anna, Petros")).toBeTruthy(),
   );
+});
+
+const call = {
+  id: "c1",
+  lineId: "line",
+  agentId: "a1",
+  fromNumber: "+306912345678",
+  direction: "incoming",
+  startedAt: "2027-01-12T10:00:00.000Z",
+  durationSeconds: 125,
+  outcome: "answered",
+  summary: "",
+  callback: null,
+};
+
+test("each call shows how long it was and what it cost; one never charged shows no cost", async () => {
+  serve(reception, [
+    { ...call, chargedMinutes: 3, costMils: 387 },
+    {
+      ...call,
+      id: "c2",
+      fromNumber: "+306912345679",
+      durationSeconds: 45,
+      chargedMinutes: null,
+      costMils: null,
+    },
+    // A server from before v0.1.83 sends neither.
+    { ...call, id: "c3", fromNumber: "+306912345680" },
+  ]);
+  const screen = renderSection();
+  const list = await screen.findByRole("list", { name: "Calls" }, SLOW);
+  const [charged, free, old] = within(list).getAllByRole("listitem");
+  expect(charged?.textContent).toContain("2 min 5 s · €0.387");
+  expect(free?.textContent).toContain("45 s");
+  expect(free?.textContent).not.toContain("€");
+  expect(old?.textContent).not.toContain("€");
+  expect(
+    screen.getByText(
+      "Each call is charged by the started minute. Prices are excl. VAT.",
+    ),
+  ).toBeTruthy();
+});
+
+test("a line no phone balance pays for says so, and only when BlackArk said it", async () => {
+  const sentence =
+    "No phone balance pays for this number, so there is no balance, cost or top-up to show here.";
+  serve({ ...reception, unbilled: true });
+  const screen = renderSection();
+  expect(await screen.findByText(sentence, undefined, SLOW)).toBeTruthy();
+  screen.unmount();
+  queryClient.clear();
+  serve(reception);
+  const other = renderSection();
+  await other.findByRole("group", { name: "Reception" }, SLOW);
+  expect(other.queryByText(sentence)).toBeNull();
 });
 
 test("a further number is added with its token and the employees ticked for it", async () => {

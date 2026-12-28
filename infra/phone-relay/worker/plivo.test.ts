@@ -168,7 +168,11 @@ describe("Plivo's signature (X-Plivo-Signature-V3)", () => {
     expect(
       (await t.plivoPost("/plivo/dialed/plivo-shop", params, null)).status,
     ).toBe(403);
-    expect(desk.messages().filter((m) => m.type !== "hello")).toEqual([]);
+    expect(
+      desk
+        .messages()
+        .filter((m) => !["hello", "phone.unbilled"].includes(String(m.type))),
+    ).toEqual([]);
   });
 
   test("Plivo's routes wait for its auth id and token", async () => {

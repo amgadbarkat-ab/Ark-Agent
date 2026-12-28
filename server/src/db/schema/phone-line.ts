@@ -97,6 +97,12 @@ export const phoneCalls = pgTable(
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     durationSeconds: integer("duration_seconds"),
+    /**
+     * What BlackArk's ledger took for the whole call, a hand-over included: charged minutes, and mils
+     * (1/1000 euro, excl. VAT). Null: not charged, or not told (v0.1.83).
+     */
+    chargedMinutes: integer("charged_minutes"),
+    costMils: integer("cost_mils"),
     /** answered | callback | handed_over | after_hours | failed | in_progress */
     outcome: text("outcome").notNull().default("in_progress"),
     summary: text("summary").notNull().default(""),

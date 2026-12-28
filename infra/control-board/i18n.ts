@@ -251,6 +251,7 @@ export const EL: Record<string, string> = {
   on: "ενεργή",
   off: "ανενεργή",
   "No phone balance.": "Δεν υπάρχει υπόλοιπο τηλεφωνίας.",
+  "Calls this month": "Κλήσεις αυτόν τον μήνα",
   "Last entries": "Τελευταίες κινήσεις",
   Numbers: "Αριθμοί",
   Number: "Αριθμός",
