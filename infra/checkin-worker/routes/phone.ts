@@ -1,7 +1,8 @@
 /**
  * POST /checkin/phone/ (phone/index.php): the phone relay's balance and charges. Signed with
  * `relay_secret` (X-Ark-Time, X-Ark-Signature: hex HMAC-SHA256 of "<time>.<body>"), within 5 minutes.
- * {"action":"balance"} or {"action":"charge", callId, parts}; both answer the balance.
+ * {"action":"balance"} or {"action":"charge", callId, parts}; both answer the balance and the
+ * month's calls, and a charge what the whole call has cost so far.
  */
 
 import { concat, hashEquals, hmacHex, utf8 } from "../crypto";
@@ -13,6 +14,7 @@ import {
   meterQueue,
   type PhoneKind,
   phoneAutoTopup,
+  phoneCall,
   phoneCost,
   phoneLowEmail,
   phonePost,
@@ -106,5 +108,5 @@ export async function phone(request: Request, ctx: Ctx): Promise<Response> {
     }
     await meterFlush(ctx, 50);
   });
-  return reply(200, view);
+  return reply(200, { ...view, call: await phoneCall(ctx, customer, callId) });
 }

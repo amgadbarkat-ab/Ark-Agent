@@ -26,6 +26,7 @@ import {
   billingHeaders,
   CALL_SID,
   type CallPart,
+  chargeMessage,
   costOf,
   DAY_MS,
   DEFAULT_RATES,
@@ -72,6 +73,7 @@ import {
   TIME_UP,
   twilioToDesk,
   twiml,
+  UNBILLED_MESSAGE,
   xml,
 } from "../core";
 import { call } from "./directory-object";
@@ -161,6 +163,8 @@ export const LINE_HEADER = "x-phone-line";
 export const PING = '{"type":"ping"}';
 export const PONG = '{"type":"pong"}';
 /** How long an outgoing Vonage call's early end is kept for the call to be stored (L5). */
+/** How long a call's cost waits for an install that is not connected. */
+const UNTOLD_MS = 30 * 24 * 3600_000;
 const VONAGE_EARLY_MS = 60_000;
 
 type DeskAttachment = { kind: "desk" };
@@ -248,6 +252,10 @@ export class LineObject {
     );
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS unsent (id INTEGER PRIMARY KEY AUTOINCREMENT, call TEXT NOT NULL, parts TEXT NOT NULL, first_at INTEGER NOT NULL, cost INTEGER NOT NULL)",
+    );
+    this.sql.exec(
+      // What each call has cost, kept only until the install has been told (30 days at most).
+      "CREATE TABLE IF NOT EXISTS untold (call TEXT PRIMARY KEY, minutes INTEGER NOT NULL, mils INTEGER NOT NULL, at INTEGER NOT NULL)",
     );
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS pending (key TEXT PRIMARY KEY, call TEXT NOT NULL, at INTEGER NOT NULL)",
@@ -387,6 +395,29 @@ export class LineObject {
 
   private tellDesk(view: BalanceView) {
     this.toDesk(balanceMessage(view));
+  }
+
+  /** A call's cost, for the app's call list: now, or once the install is connected again. */
+  private tellCost(callId: string, view: BalanceView) {
+    if (!view.call || this.toDesk(chargeMessage(callId, view.call))) return;
+    this.sql.exec("DELETE FROM untold WHERE at < ?", Date.now() - UNTOLD_MS);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO untold (call, minutes, mils, at) VALUES (?, ?, ?, ?)",
+      callId,
+      view.call.minutes,
+      view.call.mils,
+      Date.now(),
+    );
+  }
+
+  private tellUntold() {
+    for (const row of this.sql
+      .exec<{ call: string; minutes: number; mils: number }>(
+        "SELECT call, minutes, mils FROM untold ORDER BY at",
+      )
+      .toArray())
+      if (this.toDesk(chargeMessage(row.call, row)))
+        this.sql.exec("DELETE FROM untold WHERE call = ?", row.call);
   }
 
   private twilioSocket(callId: string): CfWebSocket | undefined {
@@ -782,6 +813,7 @@ export class LineObject {
     if (view) {
       release();
       this.tellDesk(view);
+      this.tellCost(callId, view);
       this.log(
         `call ${callId} line=${name} charged ${parts.map((part) => `${part.kind} ${part.seconds}s`).join(", ")}`,
       );
@@ -789,7 +821,7 @@ export class LineObject {
     }
     this.sql.exec(
       "INSERT INTO unsent (call, parts, first_at, cost) VALUES (?, ?, ?, ?)",
-      billedId,
+      callId,
       JSON.stringify(parts),
       Date.now(),
       costOf(parts, this.rates()),
@@ -819,12 +851,16 @@ export class LineObject {
       const view = await this.ask({
         action: "charge",
         customerId,
-        callId: row.call,
+        // A row from before v0.1.83 already holds the id in blackark.uk's form.
+        callId: CALL_SID.test(row.call)
+          ? row.call
+          : await billingCallId(this.line(), row.call),
         parts: JSON.parse(row.parts),
       });
       if (!view) return;
       this.sql.exec("DELETE FROM unsent WHERE id = ?", row.id);
       this.tellDesk(view);
+      this.tellCost(row.call, view);
     }
   }
 
@@ -1199,6 +1235,8 @@ export class LineObject {
     server.send(
       JSON.stringify({ type: "hello", line: line.name, number: line.number }),
     );
+    if (!line.customerId) server.send(JSON.stringify(UNBILLED_MESSAGE));
+    this.tellUntold();
     this.log(`line=${line.name}: install connected`);
     void (async () => {
       const view = await this.balance();

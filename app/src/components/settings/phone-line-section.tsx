@@ -195,7 +195,15 @@ function PhoneLineSettings() {
         <div className="flex items-start gap-3">
           <IconPhone aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <div className="min-w-0 flex-1">
-            {balance ? <PhoneBalanceNotice balance={balance} /> : null}
+            {balance ? (
+              <PhoneBalanceNotice balance={balance} />
+            ) : lines.some((one) => one.unbilled) ? (
+              <p className="mt-2 text-xs">
+                {t(
+                  "No phone balance pays for this number, so there is no balance, cost or top-up to show here.",
+                )}
+              </p>
+            ) : null}
             <p className="mt-1 text-muted-foreground text-xs">
               {t(
                 "Digital employees answer the business's numbers: they greet the caller, answer within their instructions, take callbacks and put the caller through to a person. They call out only when you allow it below, and each call only once a person approves it. Nothing is recorded. When several answer one number, each new call goes to the one with the fewest calls.",
@@ -261,7 +269,11 @@ function PhoneLineSettings() {
                 <p className="text-muted-foreground text-sm" key={order.id}>
                   {t(
                     "A number ordered on {date}: BlackArk is setting it up, within 1 working day.",
-                    { date: new Date(order.orderedAt).toLocaleDateString() },
+                    {
+                      date: new Date(order.orderedAt).toLocaleDateString(
+                        dateLocale(),
+                      ),
+                    },
                   )}
                 </p>
               ) : null,
@@ -326,71 +338,90 @@ function PhoneLineSettings() {
                 {t("No calls yet.")}
               </p>
             ) : (
-              <ul aria-label={t("Calls")} className="mt-2 flex flex-col gap-2">
-                {(calls.data ?? []).map((call) => (
-                  <li
-                    className="rounded-md border border-border p-3 text-sm"
-                    key={call.id}
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="font-medium">
-                        {call.fromNumber || t("Unknown number")}
-                      </span>
-                      <span className="text-muted-foreground text-xs">
-                        {call.direction === "outgoing"
-                          ? `${t("Outgoing call")} · `
-                          : ""}
-                        {new Date(call.startedAt).toLocaleString()} ·{" "}
-                        {t(OUTCOMES[call.outcome] ?? call.outcome)}
-                        {call.durationSeconds
-                          ? ` · ${call.durationSeconds} s`
-                          : ""}
-                      </span>
-                    </div>
-                    {lines.length > 1 ||
-                    (call.agentId && names.has(call.agentId)) ? (
-                      <p className="mt-1 text-muted-foreground text-xs">
-                        {[
-                          lines.length > 1 && call.lineId
-                            ? lineNames.get(call.lineId)
-                            : null,
-                          call.agentId ? names.get(call.agentId) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    ) : null}
-                    {call.summary ? (
-                      <p className="mt-1">{call.summary}</p>
-                    ) : null}
-                    {call.callback ? (
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded bg-muted p-2">
-                        <span>
-                          {t("Call back {name} on {number}: {reason}", {
-                            name: call.callback.name,
-                            number: call.callback.number,
-                            reason: call.callback.reason,
-                          })}
+              <>
+                {(calls.data ?? []).some(
+                  (call) => typeof call.costMils === "number",
+                ) ? (
+                  <p className="mt-2 text-muted-foreground text-xs">
+                    {t(
+                      "Each call is charged by the started minute. Prices are excl. VAT.",
+                    )}
+                  </p>
+                ) : null}
+                <ul
+                  aria-label={t("Calls")}
+                  className="mt-2 flex flex-col gap-2"
+                >
+                  {(calls.data ?? []).map((call) => (
+                    <li
+                      className="rounded-md border border-border p-3 text-sm"
+                      key={call.id}
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-medium">
+                          {call.fromNumber || t("Unknown number")}
                         </span>
-                        {call.callback.done ? (
-                          <span className="text-muted-foreground text-xs">
-                            {t("Done")}
-                          </span>
-                        ) : (
-                          <Button
-                            disabled={done.isPending}
-                            onClick={() => done.mutate(call.id)}
-                            size="sm"
-                            variant="outline"
-                          >
-                            {t("Mark as done")}
-                          </Button>
-                        )}
+                        <span className="text-muted-foreground text-xs">
+                          {call.direction === "outgoing"
+                            ? `${t("Outgoing call")} · `
+                            : ""}
+                          {new Date(call.startedAt).toLocaleString(
+                            dateLocale(),
+                          )}{" "}
+                          · {t(OUTCOMES[call.outcome] ?? call.outcome)}
+                          {call.durationSeconds
+                            ? ` · ${callLength(t, call.durationSeconds)}`
+                            : ""}
+                          {typeof call.costMils === "number"
+                            ? ` · ${eurosOf(call.costMils, 3)}`
+                            : ""}
+                        </span>
                       </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+                      {lines.length > 1 ||
+                      (call.agentId && names.has(call.agentId)) ? (
+                        <p className="mt-1 text-muted-foreground text-xs">
+                          {[
+                            lines.length > 1 && call.lineId
+                              ? lineNames.get(call.lineId)
+                              : null,
+                            call.agentId ? names.get(call.agentId) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      ) : null}
+                      {call.summary ? (
+                        <p className="mt-1">{call.summary}</p>
+                      ) : null}
+                      {call.callback ? (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded bg-muted p-2">
+                          <span>
+                            {t("Call back {name} on {number}: {reason}", {
+                              name: call.callback.name,
+                              number: call.callback.number,
+                              reason: call.callback.reason,
+                            })}
+                          </span>
+                          {call.callback.done ? (
+                            <span className="text-muted-foreground text-xs">
+                              {t("Done")}
+                            </span>
+                          ) : (
+                            <Button
+                              disabled={done.isPending}
+                              onClick={() => done.mutate(call.id)}
+                              size="sm"
+                              variant="outline"
+                            >
+                              {t("Mark as done")}
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         ) : null}
@@ -752,16 +783,32 @@ function LineCard({
   );
 }
 
+/** Mils (1/1000 euro) as the person's language writes euros. */
+function eurosOf(mils: number, digits = 2): string {
+  return (mils / 1000).toLocaleString(dateLocale(), {
+    style: "currency",
+    currency: "EUR",
+    maximumFractionDigits: digits,
+  });
+}
+
+/** "45 s", or "2 min 5 s". */
+function callLength(t: ReturnType<typeof useT>, seconds: number): string {
+  return seconds < 60
+    ? t("{seconds} s", { seconds })
+    : t("{minutes} min {seconds} s", {
+        minutes: Math.floor(seconds / 60),
+        seconds: seconds % 60,
+      });
+}
+
 /**
  * The prepaid phone balance (#109, v0.1.47): what is left, and a button to buy 5 more hours on
  * BlackArk's page (a Stripe checkout, in the browser), offered at any time (v0.1.50).
  */
 export function PhoneBalanceNotice({ balance }: { balance: PhoneBalance }) {
   const t = useT();
-  const euros = (Math.max(0, balance.balanceMils) / 1000).toLocaleString(
-    dateLocale(),
-    { style: "currency", currency: "EUR" },
-  );
+  const euros = eurosOf(Math.max(0, balance.balanceMils));
   const sentence =
     balance.state === "ok"
       ? t("Phone balance: {amount}, at least {minutes} minutes.", {
@@ -799,6 +846,17 @@ export function PhoneBalanceNotice({ balance }: { balance: PhoneBalance }) {
         >
           {t("Add €23.40 of phone time")}
         </Button>
+      ) : null}
+      {balance.month ? (
+        <p className="w-full text-muted-foreground text-xs">
+          {t(
+            "This month: {minutes} charged minutes, {amount}. Prices are excl. VAT.",
+            {
+              minutes: balance.month.minutes,
+              amount: eurosOf(balance.month.mils),
+            },
+          )}
+        </p>
       ) : null}
     </div>
   );

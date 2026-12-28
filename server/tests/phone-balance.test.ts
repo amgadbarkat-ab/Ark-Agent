@@ -24,6 +24,17 @@ describe("the phone balance from the relay (v0.1.47)", () => {
     });
   });
 
+  test("reads this month's calls when the relay tells them, and leaves out a month that makes no sense", () => {
+    expect(
+      phoneBalanceFrom({ ...good, month: { minutes: 42, mils: 5418 } }, now)
+        ?.month,
+    ).toEqual({ minutes: 42, mils: 5418 });
+    for (const month of [null, "42", { minutes: 1.5, mils: 2 }, { mils: -1 }])
+      expect(phoneBalanceFrom({ ...good, month }, now)).not.toHaveProperty(
+        "month",
+      );
+  });
+
   test("refuses an unknown state, a fractional amount or a top-up page that is not https", () => {
     expect(phoneBalanceFrom({ ...good, state: "free" }, now)).toBeNull();
     expect(phoneBalanceFrom({ ...good, balanceMils: 1.5 }, now)).toBeNull();

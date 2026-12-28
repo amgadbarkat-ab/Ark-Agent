@@ -12,6 +12,14 @@ export const EL_PHONE_LINE: Record<string, string> = {
     "Απομένει λιγότερο από μία ώρα υπολοίπου τηλεφωνίας ({amount}, τουλάχιστον {minutes} λεπτά). Προσθέστε 23,40 € χρόνου ομιλίας για να συνεχίσει ο υπάλληλος να απαντά.",
   "The phone balance is used up, so calls are not answered. Add €23.40 of phone time to start again.":
     "Το υπόλοιπο τηλεφωνίας εξαντλήθηκε, οπότε οι κλήσεις δεν απαντώνται. Προσθέστε 23,40 € χρόνου ομιλίας για να ξεκινήσει ξανά.",
+  "This month: {minutes} charged minutes, {amount}. Prices are excl. VAT.":
+    "Αυτόν τον μήνα: {minutes} χρεωμένα λεπτά, {amount}. Οι τιμές είναι χωρίς ΦΠΑ.",
+  "Each call is charged by the started minute. Prices are excl. VAT.":
+    "Κάθε κλήση χρεώνεται ανά λεπτό που ξεκινά. Οι τιμές είναι χωρίς ΦΠΑ.",
+  "No phone balance pays for this number, so there is no balance, cost or top-up to show here.":
+    "Κανένα υπόλοιπο τηλεφωνίας δεν πληρώνει για αυτόν τον αριθμό, οπότε εδώ δεν υπάρχει υπόλοιπο, κόστος ή ανανέωση για εμφάνιση.",
+  "{seconds} s": "{seconds} δ.",
+  "{minutes} min {seconds} s": "{minutes} λ. {seconds} δ.",
   "Add €23.40 of phone time": "Προσθήκη 23,40 € χρόνου ομιλίας",
   "Connecting to the relay…": "Σύνδεση με τον αναμεταδότη…",
   "Not answering.": "Δεν απαντά.",

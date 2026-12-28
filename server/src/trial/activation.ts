@@ -1347,12 +1347,10 @@ export function createActivationService(
       };
     },
 
-    startKeyFetch(): () => void {
+    startKeyFetch(): () => Promise<void> {
       let stopped = false;
-      let running = false;
-      const tick = async () => {
-        if (stopped || running) return;
-        running = true;
+      let running: Promise<void> | null = null;
+      const look = async () => {
         try {
           const row = await load();
           const license = row?.kind === "license" ? row : undefined;
@@ -1376,19 +1374,25 @@ export function createActivationService(
               error: String(error),
             }),
           );
-        } finally {
-          running = false;
         }
+      };
+      const tick = () => {
+        if (stopped || running) return;
+        running = look().finally(() => {
+          running = null;
+        });
       };
       const every = setInterval(tick, options.tickMs ?? FAST_EVERY);
       every.unref?.();
       // Soon after start, not at once: the server is still opening everything else.
       const first = setTimeout(tick, options.tickMs ?? 5_000);
       first.unref?.();
-      return () => {
+      // Stopped means finished too: a look already under way may still be saving the key it fetched.
+      return async () => {
         stopped = true;
         clearTimeout(first);
         clearInterval(every);
+        await running;
       };
     },
   };

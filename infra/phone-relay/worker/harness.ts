@@ -112,9 +112,22 @@ export function setup(
   const bank = {
     balance: options.balance ?? 10_000,
     reachable: options.reachable ?? true,
+    /** True: a blackark.uk from before it told the month and the call's cost. */
+    old: false,
   };
+  /** What was charged, by call, as blackark.uk's ledger adds it up. */
+  const spent = new Map<string, { minutes: number; mils: number }>();
+  const total = () =>
+    [...spent.values()].reduce(
+      (sum, one) => ({
+        minutes: sum.minutes + one.minutes,
+        mils: sum.mils + one.mils,
+      }),
+      { minutes: 0, mils: 0 },
+    );
   const view = () => ({
     customerId: "demo-phone",
+    ...(bank.old ? {} : { month: total() }),
     balanceMils: bank.balance,
     state:
       bank.balance < rates.incoming
@@ -178,11 +191,24 @@ export function setup(
     const request = JSON.parse(body);
     asked.push(request);
     if (!bank.reachable) return new Response("down", { status: 502 });
-    if (request.action === "charge")
-      bank.balance = Math.max(
-        0,
-        bank.balance - costOf(request.parts as CallPart[], rates),
-      );
+    if (request.action === "charge") {
+      const parts = request.parts as CallPart[];
+      const before = spent.get(String(request.callId)) ?? {
+        minutes: 0,
+        mils: 0,
+      };
+      spent.set(String(request.callId), {
+        minutes:
+          before.minutes +
+          parts.reduce((sum, part) => sum + Math.ceil(part.seconds / 60), 0),
+        mils: before.mils + costOf(parts, rates),
+      });
+      bank.balance = Math.max(0, bank.balance - costOf(parts, rates));
+      return Response.json({
+        ...view(),
+        ...(bank.old ? {} : { call: spent.get(String(request.callId)) }),
+      });
+    }
     return Response.json(view());
   };
   const platform = standInPlatform({

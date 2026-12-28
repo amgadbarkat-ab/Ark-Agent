@@ -129,6 +129,8 @@ export type PhoneLineView = {
   problem: string | null;
   /** The prepaid phone balance (v0.1.47), as the relay last reported it. Null: not billed. */
   balance: PhoneBalanceView | null;
+  /** The relay said no prepaid balance pays for this line, so there is none to show (v0.1.83). */
+  unbilled: boolean;
 };
 
 /**
@@ -144,7 +146,24 @@ export type PhoneBalanceView = {
   /** BlackArk's page that opens a Stripe checkout for 5 more hours. */
   topUpUrl: string;
   receivedAt: string;
+  /** This month's calls (v0.1.83). Absent while BlackArk's services do not tell it. */
+  month?: PhoneSpent;
 };
+
+/** Charged minutes, and what the balance paid for them (mils). */
+export type PhoneSpent = { minutes: number; mils: number };
+
+/** Two whole numbers, or null when what the relay sent is anything else. */
+function phoneSpentFrom(value: unknown): PhoneSpent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { minutes, mils } = value as Record<string, unknown>;
+  const whole = (number: unknown): number is number =>
+    Number.isInteger(number) &&
+    Number(number) >= 0 &&
+    // The most a database integer holds.
+    Number(number) <= 2_147_483_647;
+  return whole(minutes) && whole(mils) ? { minutes, mils } : null;
+}
 
 /** A `phone.balance` message from the relay, or null when it is not one. */
 export function phoneBalanceFrom(
@@ -172,7 +191,9 @@ export function phoneBalanceFrom(
     Number.isFinite(message.minutesLeftAtLeast)
       ? Math.max(0, Math.floor(message.minutesLeftAtLeast))
       : 0;
+  const month = phoneSpentFrom(message.month);
   return {
+    ...(month ? { month } : {}),
     balanceMils: message.balanceMils,
     state,
     minutesLeftAtLeast: minutes,
@@ -190,6 +211,9 @@ export type PhoneCallView = {
   direction: string;
   startedAt: string;
   durationSeconds: number | null;
+  /** What the balance paid for the whole call (mils), and its charged minutes. Null: none told. */
+  chargedMinutes: number | null;
+  costMils: number | null;
   outcome: string;
   summary: string;
   callback: {
@@ -301,6 +325,7 @@ export function createPhoneLineService(
     socket: WebSocket | null;
     status: PhoneLineView["status"];
     problem: string | null;
+    unbilled: boolean;
     retry: ReturnType<typeof setTimeout> | null;
     backoff: number;
     /** Counts the attempts to connect: only the newest one may open, or speak for, the line. */
@@ -314,6 +339,7 @@ export function createPhoneLineService(
         socket: null,
         status: "off",
         problem: null,
+        unbilled: false,
         retry: null,
         backoff: 1000,
         turn: 0,
@@ -427,6 +453,7 @@ export function createPhoneLineService(
       status: row.enabled ? state.status : "off",
       problem: row.enabled ? state.problem : null,
       balance,
+      unbilled: row.enabled && state.unbilled,
     };
   }
 
@@ -633,6 +660,8 @@ export function createPhoneLineService(
       direction: row.direction,
       startedAt: row.startedAt.toISOString(),
       durationSeconds: row.durationSeconds,
+      chargedMinutes: row.chargedMinutes,
+      costMils: row.costMils,
       outcome: row.outcome,
       summary: row.summary,
       callback: row.callbackReason
@@ -1113,6 +1142,7 @@ export function createPhoneLineService(
     switch (message.type) {
       case "hello":
         state.status = "connected";
+        state.unbilled = false;
         state.problem = null;
         state.backoff = 1000;
         return;
@@ -1181,7 +1211,24 @@ export function createPhoneLineService(
         return;
       case "phone.balance":
         balance = phoneBalanceFrom(message) ?? balance;
+        state.unbilled = false;
         return;
+      case "phone.unbilled":
+        state.unbilled = true;
+        return;
+      case "call.charge": {
+        // The call's whole cost each time, so a report that comes twice changes nothing.
+        const cost = phoneSpentFrom(message);
+        if (callId && cost)
+          void database
+            .update(phoneCalls)
+            .set({ chargedMinutes: cost.minutes, costMils: cost.mils })
+            .where(
+              and(eq(phoneCalls.callId, callId), eq(phoneCalls.lineId, lineId)),
+            )
+            .catch(() => undefined);
+        return;
+      }
       case "call.status":
         if (
           callId &&

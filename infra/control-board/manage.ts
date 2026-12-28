@@ -77,6 +77,8 @@ export type CustomerDetail = {
     /** When the automatic top-up last failed, and Stripe's reason (Security Engineer v0.1.71, F2c). */
     autoTopupFailedAt?: string | null;
     autoTopupFailure?: string | null;
+    /** This month's calls, as the app shows them; absent from blackark.uk before v0.1.83. */
+    month?: { minutes: number; mils: number };
   } | null;
   ledger: { kind: string; minutes: number; mils: number; at: string }[];
   numbers: {
@@ -1176,6 +1178,7 @@ ${detail.licences.map(
 
   const phone = html`<h2>${t(l, "Phone")}</h2>
 <p>${detail.phone ? html`${t(l, "Balance")}: ${money(l, detail.phone.balanceMils)} (${detail.phone.state}) · ${t(l, "Automatic top-up")}: ${detail.phone.autoTopup ? t(l, "on") : t(l, "off")}` : t(l, "No phone balance.")}</p>
+${detail.phone?.month ? html`<p>${t(l, "Calls this month")}: ${detail.phone.month.minutes} min · ${money(l, detail.phone.month.mils)}</p>` : ""}
 ${detail.phone?.autoTopupFailedAt ? html`<p><span class="tag warn">${t(l, "Automatic top-up last failed")}</span> ${when(l, detail.phone.autoTopupFailedAt)} · ${detail.phone.autoTopupFailure ?? ""}</p>` : ""}
 <div class="actions">${act("blackark.phone.credit")}${detail.phone ? act("blackark.phone.autotopup") : ""}${detail.phone ? act("blackark.phone.contact") : ""}</div>
 ${detail.ledger.length ? html`<details><summary>${t(l, "Last entries")}</summary><ul>${detail.ledger.map((one) => html`<li>${when(l, one.at)} · ${one.kind} · ${one.minutes} min · ${money(l, one.mils)}</li>`)}</ul></details>` : ""}

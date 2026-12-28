@@ -1071,7 +1071,63 @@ export type PhoneView = {
   minutesLeftAtLeast: number;
   topUpUrl: string;
   rates: Record<PhoneKind, number>;
+  /** This month's calls, Greece's month: charged minutes and what was taken for them. */
+  month: PhoneSpent;
 };
+
+/** Charged minutes, and what the balance paid for them (mils, 1/1000 euro). */
+export type PhoneSpent = { minutes: number; mils: number };
+
+/** The first moment of the month it is in Greece now, as the ledger writes its times. */
+function greekMonthStart(ctx: Ctx): string {
+  const greek = (seconds: number) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Athens",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(seconds * 1000));
+  const month = greek(ctx.time()).slice(0, 7);
+  const midnight = Date.parse(`${month}-01T00:00:00Z`) / 1000;
+  // Greece is two hours ahead of UTC, or three in summer.
+  const summer = midnight - 3 * 3600;
+  return isoZ(
+    greek(summer).startsWith(`${month}-01`) ? summer : midnight - 2 * 3600,
+  );
+}
+
+const CALL_KINDS = ARK_PHONE_KINDS.map((kind) => `'${kind}'`).join(", ");
+
+/** What the customer's calls took from the balance this month. */
+export async function phoneMonth(
+  ctx: Ctx,
+  customerId: string,
+): Promise<PhoneSpent> {
+  const row = await ctx.db.first<{ minutes: number; mils: number }>(
+    `SELECT COALESCE(SUM(minutes), 0) AS minutes, COALESCE(-SUM(mils), 0) AS mils
+     FROM phone_ledger WHERE customer_id = ? AND at >= ? AND kind IN (${CALL_KINDS})`,
+    customerId,
+    greekMonthStart(ctx),
+  );
+  return { minutes: intOf(row?.minutes), mils: intOf(row?.mils) };
+}
+
+/** Everything one call was charged so far: its own minutes and those it was put through for. */
+export async function phoneCall(
+  ctx: Ctx,
+  customerId: string,
+  callId: string,
+): Promise<PhoneSpent> {
+  const row = await ctx.db.first<{ minutes: number; mils: number }>(
+    `SELECT COALESCE(SUM(minutes), 0) AS minutes, COALESCE(-SUM(mils), 0) AS mils
+     FROM phone_ledger WHERE customer_id = ? AND ref IN (${ARK_PHONE_KINDS.map(() => "?").join(", ")})`,
+    customerId,
+    ...ARK_PHONE_KINDS.map((kind) => `call:${callId}:${kind}`),
+  );
+  return { minutes: intOf(row?.minutes), mils: intOf(row?.mils) };
+}
 
 /** ark_phone_view */
 export async function phoneView(
@@ -1088,6 +1144,7 @@ export async function phoneView(
       balance > 0 ? Math.floor(balance / Math.max(1, rates.mobile)) : 0,
     topUpUrl: phoneTopupUrl(ctx, customerId),
     rates,
+    month: await phoneMonth(ctx, customerId),
   };
 }
 

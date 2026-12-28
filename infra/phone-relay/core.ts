@@ -90,7 +90,14 @@ export type BalanceView = {
   minutesLeftAtLeast: number;
   topUpUrl: string;
   rates: Rates;
+  /** This month's calls. Absent from a blackark.uk before v0.1.83. */
+  month?: Spent;
+  /** After a charge: what that whole call has cost so far. Absent as above. */
+  call?: Spent;
 };
+
+/** Charged minutes, and what the balance paid for them (mils). */
+export type Spent = { minutes: number; mils: number };
 
 export type CallPart = {
   kind: "incoming" | "landline" | "mobile";
@@ -303,6 +310,15 @@ export function xml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
+/**
+ * Greek is read only by a named voice at Twilio (its warning 13512, 28 Dec 2026). Added as the TwiML
+ * leaves for Twilio: the other providers read the same sentences with voices of their own.
+ */
+const TWILIO_GREEK = '<Say language="el-GR" voice="Google.el-GR-Standard-B">';
+export function twilioVoice(body: string): string {
+  return body.replaceAll('<Say language="el-GR">', TWILIO_GREEK);
+}
+
 export function twimlText(body: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 }
@@ -388,7 +404,20 @@ export function parseBalanceView(value: unknown): BalanceView | null {
         (rate) => Number.isInteger(rate) && rate > 0,
       ),
   );
-  return valid ? view : null;
+  if (!valid || !view) return null;
+  const { month, call, ...rest } = view;
+  return {
+    ...rest,
+    ...(isSpent(month) ? { month } : {}),
+    ...(isSpent(call) ? { call } : {}),
+  };
+}
+
+function isSpent(value: unknown): value is Spent {
+  const spent = value as Spent | null | undefined;
+  return [spent?.minutes, spent?.mils].every(
+    (number) => Number.isSafeInteger(number) && Number(number) >= 0,
+  );
 }
 
 /** What the install is told of the balance (the app shows it under Settings → Phone line). */
@@ -399,8 +428,24 @@ export function balanceMessage(view: BalanceView) {
     state: view.state,
     minutesLeftAtLeast: view.minutesLeftAtLeast,
     topUpUrl: view.topUpUrl,
+    ...(view.month
+      ? { month: { minutes: view.month.minutes, mils: view.month.mils } }
+      : {}),
   };
 }
+
+/** What a call has cost so far, its hand-over included: the app shows it beside the call. */
+export function chargeMessage(callId: string, call: Spent) {
+  return {
+    type: "call.charge",
+    callId,
+    minutes: call.minutes,
+    mils: call.mils,
+  };
+}
+
+/** The line is paid from no prepaid balance, so the app has none to show or top up. */
+export const UNBILLED_MESSAGE = { type: "phone.unbilled" };
 
 /** BlackArk's internal alert when blackark.uk stops answering. Nothing about a customer or caller. */
 export function outageAlert(billingUrl: string | undefined, now: Date) {
@@ -596,7 +641,9 @@ export function redirectRequest(
         authorization: twilioBasicAuth(accountSid, authToken),
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({ Twiml: twimlText(body) }).toString(),
+      body: new URLSearchParams({
+        Twiml: twimlText(twilioVoice(body)),
+      }).toString(),
     },
   };
 }

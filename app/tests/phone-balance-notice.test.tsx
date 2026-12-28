@@ -53,6 +53,21 @@ test("topped up: the balance with no alert, and more phone time can still be bou
   expect(add.getAttribute("href")).toBe(topUpUrl);
 });
 
+test("the month's calls stand beside the balance, when BlackArk tells them", () => {
+  const screen = render(
+    <PhoneBalanceNotice
+      balance={{ ...balance("ok", 17_982), month: { minutes: 42, mils: 5418 } }}
+    />,
+  );
+  expect(
+    screen.getByText(
+      "This month: 42 charged minutes, €5.42. Prices are excl. VAT.",
+    ),
+  ).toBeTruthy();
+  screen.rerender(<PhoneBalanceNotice balance={balance("ok", 17_982)} />);
+  expect(screen.queryByText(/This month/)).toBeNull();
+});
+
 test("a top-up address that is not https is never offered", () => {
   const screen = render(
     <PhoneBalanceNotice

@@ -35,6 +35,7 @@ import {
   sha256HexWeb,
   signatureBase,
   sipAddressOf,
+  twilioVoice,
   twiml,
 } from "../core";
 import { boardLines } from "./board";
@@ -594,8 +595,9 @@ export function createWorker(platform: Platform) {
         const line = (found?.provider ?? "twilio") === "twilio" ? found : null;
         const known = line && CALL_SID.test(form.CallSid ?? "");
         if (path === "/twilio/voice") {
-          if (!known) return twiml(SORRY);
-          return toLine(env, line, "/voice", form);
+          if (!known) return twiml(twilioVoice(SORRY));
+          const answer = await toLine(env, line, "/voice", form);
+          return new Response(twilioVoice(await answer.text()), answer);
         }
         if (path === "/twilio/status") {
           if (!known) return new Response(null, { status: 204 });
