@@ -646,7 +646,7 @@ if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
   hostmail() { php -d sendmail_path="$work/host-mail" "$@" -r 'define("ARK_CHECKIN", true); if (!function_exists("mail")) { function mail() { throw new TypeError("mail(): the host"); } } require $argv[1] . "/lib.php"; $n = fn () => (int) ark_db()->query("SELECT COUNT(*) FROM mail_failures")->fetchColumn(); ark_mail_failures_table(ark_db()); $before = $n(); echo ark_send_mail("maria@shop.example", "Code", "Your code is 1", "en", "t") ? "sent" : "not sent", " ", $n() - $before;' "$work/hostmail" 2>/dev/null; }
   echo 0 >"$work/host.exit"
   [[ "$(hostmail)" == "sent 0" ]] && grep -q '^To: maria@shop.example' "$work/host.eml" && { pass=$((pass+1)); echo "ok   an email is handed to the host"; } || { fail=$((fail+1)); echo "FAIL email to the host: $(hostmail)"; }
-  echo 75 >"$work/host.exit"
+  echo 1 >"$work/host.exit" # not 75, "try later": a newer PHP takes that as accepted
   [[ "$(hostmail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   one the host refuses is not sent, and counted"; } || { fail=$((fail+1)); echo "FAIL refused by the host: $(hostmail)"; }
   [[ "$(hostmail -d disable_functions=mail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   an error in the host's mail() is a refusal, never the end of the page"; } || { fail=$((fail+1)); echo "FAIL error in the host's mail(): $(hostmail -d disable_functions=mail)"; }
   # Through Microsoft 365, once its three settings are there (28 Dec 2026).
