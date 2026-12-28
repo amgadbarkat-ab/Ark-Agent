@@ -269,7 +269,11 @@ function PhoneLineSettings() {
                 <p className="text-muted-foreground text-sm" key={order.id}>
                   {t(
                     "A number ordered on {date}: BlackArk is setting it up, within 1 working day.",
-                    { date: new Date(order.orderedAt).toLocaleDateString() },
+                    {
+                      date: new Date(order.orderedAt).toLocaleDateString(
+                        dateLocale(),
+                      ),
+                    },
                   )}
                 </p>
               ) : null,
@@ -361,8 +365,10 @@ function PhoneLineSettings() {
                           {call.direction === "outgoing"
                             ? `${t("Outgoing call")} · `
                             : ""}
-                          {new Date(call.startedAt).toLocaleString()} ·{" "}
-                          {t(OUTCOMES[call.outcome] ?? call.outcome)}
+                          {new Date(call.startedAt).toLocaleString(
+                            dateLocale(),
+                          )}{" "}
+                          · {t(OUTCOMES[call.outcome] ?? call.outcome)}
                           {call.durationSeconds
                             ? ` · ${callLength(t, call.durationSeconds)}`
                             : ""}

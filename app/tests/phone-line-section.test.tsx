@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PhoneLineSection } from "@/components/settings/phone-line-section";
+import { setLanguage } from "@/lib/i18n";
 import { queryClient } from "@/query-client";
 
 /**
@@ -155,6 +156,20 @@ test("each call shows how long it was and what it cost; one never charged shows 
       "Each call is charged by the started minute. Prices are excl. VAT.",
     ),
   ).toBeTruthy();
+});
+
+test("in Greek, a call's date, length and cost are written the Greek way", async () => {
+  setLanguage("el");
+  try {
+    serve(reception, [{ ...call, chargedMinutes: 3, costMils: 387 }]);
+    const screen = renderSection();
+    const list = await screen.findByRole("list", { name: "Κλήσεις" }, SLOW);
+    const text = within(list).getByRole("listitem").textContent ?? "";
+    expect(text).toContain("12/1/2027");
+    expect(text).toContain("2 λ. 5 δ. · 0,387");
+  } finally {
+    setLanguage("en");
+  }
 });
 
 test("a line no phone balance pays for says so, and only when BlackArk said it", async () => {

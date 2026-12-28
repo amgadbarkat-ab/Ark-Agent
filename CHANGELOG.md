@@ -21,6 +21,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Settings, then Phone line, shows what each call cost,** next to its length, which is now in minutes and seconds.
 - **The month's calls stand beside your phone balance:** the charged minutes and what they took from it, in Greece's month. Both come from the record your balance is taken from, so they always agree with it, also for calls that came in while ArkAgent was closed.
 - **A number that no phone balance pays for says so,** instead of showing no balance and no way to top it up.
+- **In Greek, a call's date is written day first,** as everywhere else in the app.
 - **The short messages a caller hears when nobody can answer,** or when the phone time is used up, are read by a Greek voice chosen by name.
 - For BlackArk: the check-in service and the phone relay must both be deployed for the costs to show; until then the app looks as before. Calls from before that show no cost. The Control Board shows a customer's month beside the balance.
 
