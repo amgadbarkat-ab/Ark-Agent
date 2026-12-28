@@ -4,7 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { LiveChatDialog } from "@/components/settings/live-chat";
 import { Button } from "@/components/ui/button";
-import { tNow, useT } from "@/lib/i18n";
+import { NOTICE_WORDS as WORDS } from "@/lib/support/notice-words";
 import { supportNewsQueryOptions } from "@/lib/support/queries";
 
 /**
@@ -23,7 +23,6 @@ const BEFORE_THE_APP = new Set([
 ]);
 
 export function SupportNotice() {
-  const t = useT();
   const { data: news } = useQuery(supportNewsQueryOptions());
   const { pathname } = useLocation();
   // Put away by the person: that answer only, so a later one shows again.
@@ -44,6 +43,7 @@ export function SupportNotice() {
     <>
       <div
         className="pointer-events-none fixed top-14 right-4 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+        lang="en"
         role="status"
       >
         {showCases ? (
@@ -53,37 +53,32 @@ export function SupportNotice() {
                 render={<Link hash={`case-${first.case}`} to={HELP} />}
                 size="sm"
               >
-                {t("Read the answer")}
+                {WORDS.readAnswer}
               </Button>
             }
             detail={
               cases.length === 1
-                ? tNow("Case #{number}: {subject}", {
-                    number: first.case,
-                    subject: first.subject,
-                  })
-                : tNow("{count} of your requests have a new answer.", {
-                    count: cases.length,
-                  })
+                ? WORDS.oneCase(first.case, first.subject)
+                : WORDS.manyCases(cases.length)
             }
             icon={<IconMessage className="size-4 shrink-0" />}
             onPutAway={() =>
               away(...cases.map((one) => `${one.case} ${one.at}`))
             }
-            title={t("BlackArk replied to you")}
+            title={WORDS.caseTitle}
           />
         ) : null}
         {showChat ? (
           <NoticeCard
             action={
               <Button onClick={() => setChatting(true)} size="sm">
-                {t("Open the chat")}
+                {WORDS.openChat}
               </Button>
             }
-            detail={t("Your answer is in the chat with BlackArk.")}
+            detail={WORDS.chatDetail}
             icon={<IconMessages className="size-4 shrink-0" />}
             onPutAway={() => away(`chat ${news?.chat?.at}`)}
-            title={t("BlackArk replied in the chat")}
+            title={WORDS.chatTitle}
           />
         ) : null}
       </div>
@@ -105,7 +100,6 @@ function NoticeCard({
   onPutAway: () => void;
   title: string;
 }) {
-  const t = useT();
   return (
     <div className="pointer-events-auto rounded-lg border bg-background p-3 shadow-lg">
       <div className="flex items-start gap-2">
@@ -114,7 +108,7 @@ function NoticeCard({
           {title}
         </p>
         <Button
-          aria-label={t("Hide this notice")}
+          aria-label={WORDS.hide}
           className="-mt-1 -mr-1"
           onClick={onPutAway}
           size="icon-sm"

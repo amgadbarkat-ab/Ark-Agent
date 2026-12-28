@@ -13,6 +13,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SupportNewsMark } from "@/components/settings/support-news";
 import { SupportNotice } from "@/components/settings/support-notice";
+import { setLanguage } from "@/lib/i18n";
 import type { SupportNews } from "@/lib/support/queries";
 import { supportKeys } from "@/lib/support/queries";
 import { queryClient } from "@/query-client";
@@ -271,6 +272,36 @@ test("an answer in the live chat opens the chat from any screen, and is then rea
   // Reading it does not take the chat away.
   await waitFor(() => expect(server.news?.chat).toBeNull(), SLOW);
   expect(screen.getByText("Good evening.")).toBeTruthy();
+});
+
+test("the notices are in English only, also in an app set to Greek", async () => {
+  setLanguage("el");
+  try {
+    const server = serve({ ...oneCase, chat: { at: AT } });
+    const { screen, user } = open();
+    expect(
+      await screen.findByText("BlackArk replied to you", {}, SLOW),
+    ).toBeTruthy();
+    expect(screen.getByText("Case #9: test28Dec")).toBeTruthy();
+    expect(screen.getByText("BlackArk replied in the chat")).toBeTruthy();
+    expect(
+      screen.getByText("Your answer is in the chat with BlackArk."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open the chat" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Hide this notice" }),
+    ).toHaveLength(2);
+    expect(screen.getByText("2 new answers from BlackArk")).toBeTruthy();
+    const notices = screen.getByRole("status");
+    expect(notices.textContent).not.toMatch(/[\u0370-\u03ff]/);
+    await user.click(screen.getByText("Read the answer"));
+    expect(await screen.findByText("New answer", {}, SLOW)).toBeTruthy();
+    // The rest of the page keeps the person's language.
+    expect(screen.getByText("Υπόθεση #9 · Η BlackArk απάντησε")).toBeTruthy();
+    await waitFor(() => expect(server.seen).toHaveLength(1), SLOW);
+  } finally {
+    setLanguage("en");
+  }
 });
 
 test("nothing before the app opens, and nothing from a server that does not say", async () => {

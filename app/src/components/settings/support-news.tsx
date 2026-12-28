@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { tNow } from "@/lib/i18n";
 import { markSupportSeenMutationOptions } from "@/lib/support/mutations";
+import { NOTICE_WORDS } from "@/lib/support/notice-words";
 import { supportKeys, supportNewsQueryOptions } from "@/lib/support/queries";
 import { queryClient } from "@/query-client";
 
@@ -17,13 +17,11 @@ export function SupportNewsMark({
   const count =
     (of === "all" ? (news?.cases.length ?? 0) : 0) + (news?.chat ? 1 : 0);
   if (count === 0) return null;
-  const label =
-    count === 1
-      ? tNow("1 new answer from BlackArk")
-      : tNow("{count} new answers from BlackArk", { count });
+  const label = NOTICE_WORDS.count(count);
   return (
     <span
       className={`rounded-full bg-brand px-1.5 py-px font-medium text-[10px] text-brand-foreground tabular-nums ${className}`}
+      lang="en"
       title={label}
     >
       <span aria-hidden="true">{count}</span>

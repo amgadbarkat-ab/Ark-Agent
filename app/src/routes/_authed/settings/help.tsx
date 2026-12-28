@@ -46,6 +46,7 @@ import {
   type SupportInput,
   sendSupportRequestMutationOptions,
 } from "@/lib/support/mutations";
+import { NOTICE_WORDS } from "@/lib/support/notice-words";
 import {
   type SupportPayload,
   type SupportReplyCase,
@@ -212,8 +213,11 @@ export function RequestRow({
         </ItemContent>
         <ItemActions>
           {isNew ? (
-            <span className="rounded-full bg-brand px-1.5 py-px font-medium text-[10px] text-brand-foreground">
-              {t("New answer")}
+            <span
+              className="rounded-full bg-brand px-1.5 py-px font-medium text-[10px] text-brand-foreground"
+              lang="en"
+            >
+              {NOTICE_WORDS.newAnswer}
             </span>
           ) : null}
           <span className="text-muted-foreground text-sm">{status}</span>

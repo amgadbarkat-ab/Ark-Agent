@@ -19,7 +19,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ### BlackArk's answers are told inside the app (v0.1.83)
 
 - **When BlackArk answers your support request or your live chat, ArkAgent says so on whatever screen you are,** within about two minutes for a request and half a minute for a chat you just wrote in. The notice opens the answer. Before, the answer was there but you had to look for it in Help & support.
-- **A number stays** on your name, on Settings, on Help & support and on the chat until you have read the answer. Hiding the notice does not lose it. Each person sees only answers to what they wrote.
+- **A number stays** on your name, on Settings, on Help & support and on the chat until you have read the answer. Hiding the notice does not lose it. Each person sees only answers to what they wrote. These notices are in English, whatever language the app is set to.
 - **While the window is closed or hidden, nothing is shown;** the notice is there when you come back. Answers to requests still come by email too.
 - Answers from before this update are not shown as new. Run the database step as always; it only adds.
 
