@@ -34,10 +34,17 @@ test("a code email is known by its header, or by its subject, forwarded or answe
   expect(isCodeMail({ subject: "Fwd: Ο κωδικός επαλήθευσης ArkAgent" })).toBe(
     true,
   );
+  // As they are sent to a person whose ArkAgent is in Greek: both languages, English first.
+  expect(
+    isCodeMail({
+      subject: "Your ArkAgent trial code / Ο κωδικός δοκιμής ArkAgent",
+    }),
+  ).toBe(true);
   // BlackArk's other emails, and everybody else's.
   for (const subject of [
     "Your ArkAgent trial",
     "Δοκιμή ArkAgent",
+    "Your ArkAgent trial / Δοκιμή ArkAgent",
     "Case 41: your question about ArkAgent",
     "Your verification code",
     "",
@@ -116,7 +123,13 @@ test("the sender's other emails, by the subjects blackark.uk sends them with", (
   const sent =
     read("checkin-worker/routes/trial.ts") +
     read("checkin-worker/catalogue.ts");
-  for (const subject of OTHER_MAIL_SUBJECTS) expect(sent).toContain(subject);
+  // Sent until 28 Dec 2026, Greek first, and in mailboxes still.
+  const before =
+    "ArkAgent: απομένει λιγότερο από μία ώρα τηλεφωνίας / less than one hour of phone time left";
+  expect(OTHER_MAIL_SUBJECTS).toContain(before);
+  for (const subject of OTHER_MAIL_SUBJECTS)
+    if (subject !== before)
+      for (const part of subject.split(" / ")) expect(sent).toContain(part);
   expect(read("checkin-worker/worker.ts")).toContain(CODE_MAIL_SENDER);
 });
 

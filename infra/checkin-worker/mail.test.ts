@@ -198,7 +198,7 @@ describe("an email through Microsoft Graph", () => {
     ).toEqual([
       ["Your ArkAgent trial code", "code"],
       ["Your ArkAgent verification code", "code"],
-      ["Ο κωδικός δοκιμής ArkAgent", "code"],
+      ["Your ArkAgent trial code / Ο κωδικός δοκιμής ArkAgent", "code"],
       ["Your ArkAgent trial", undefined],
     ]);
   });

@@ -88,7 +88,7 @@ export const SERVER_CATALOGUE: Record<string, ServerTier> = {
 
 /**
  * The low-balance email as Amgad approved it (phone-emails.php; 17 Nov, the top-up sentence 1 Dec).
- * One email, the country's language first and the English below it; GCC countries English only; a
+ * One email, English first and the country's language below it (28 Dec 2026); GCC countries English only; a
  * country not listed gets the English text, and the log names it.
  */
 export const PHONE_EMAIL_COUNTRIES: Record<string, string> = {
@@ -114,14 +114,13 @@ export const PHONE_EMAIL_TEXTS: Record<
 > = {
   el: {
     subject:
-      "ArkAgent: απομένει λιγότερο από μία ώρα τηλεφωνίας / less than one hour of phone time left",
+      "ArkAgent: less than one hour of phone time left / απομένει λιγότερο από μία ώρα τηλεφωνίας",
     body:
+      `${ENGLISH}\n---\n\n` +
       "Αγαπητέ πελάτη,\n\n" +
       "Στο υπόλοιπο τηλεφωνίας του ArkAgent απομένουν περίπου {minutes} λεπτά. Όταν το υπόλοιπο μηδενιστεί, ο ψηφιακός υπάλληλος σταματά να απαντά στις κλήσεις και οι καλούντες ακούν σήμα κατειλημμένου.\n\n" +
       "Για να συνεχίσει χωρίς διακοπή, προσθέστε 23,40 € χρόνου ομιλίας (χωρίς ΦΠΑ) εδώ:\n{link}\n\n" +
-      "Με εκτίμηση,\nΟμάδα Υποστήριξης\nBlackArk Technologies\n\n" +
-      "---\n\n" +
-      ENGLISH,
+      "Με εκτίμηση,\nΟμάδα Υποστήριξης\nBlackArk Technologies\n",
   },
   en: {
     subject: "ArkAgent: less than one hour of phone time left",

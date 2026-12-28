@@ -844,8 +844,8 @@ describe("the support assistant writes drafts, and a person sends them", () => {
     ).toBe(201);
     expect(toCustomer(mailer.sent)).toEqual([]);
     expect((await onPage(at, "reply")).status).toBe(303);
-    expect(mailer.sent[1]?.text).toStartWith("Καλησπέρα.");
-    expect(mailer.sent[1]?.text).toContain("Good evening.");
+    expect(mailer.sent[1]?.text).toStartWith("Good evening.");
+    expect(mailer.sent[1]?.text).toContain("\n---\n\nΚαλησπέρα.");
   });
 
   test("the same id twice, together or later, is one draft and one email", async () => {

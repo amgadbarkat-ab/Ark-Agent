@@ -1808,7 +1808,7 @@ function ark_note_licence_key(PDO $db, string $installId, $proof): void
 /**
  * An approved plain-text email in BlackArk's look (Amgad, 23 Nov 2026: one BlackArk look everywhere a
  * customer looks, the low-balance email included). The words are exactly the text's: paragraphs stay
- * paragraphs, a line of "---" divides the country language from the English copy below it, and a line
+ * paragraphs, a line of "---" divides the English from the customer's own language below it, and a line
  * that is only a web address becomes that address as a link. Nothing is added but the company's tile
  * and name at the top.
  *
@@ -1824,8 +1824,8 @@ function ark_email_html(string $text, string $language, string $title): string
     $sections = preg_split("/\n-{3,}\n/", str_replace("\r\n", "\n", $text));
     $parts = [];
     foreach ($sections as $index => $section) {
-        // Only a two-language email has a second section, and it is the English copy.
-        $lang = $index === 0 ? $language : 'en';
+        // Only a two-language email has a second section: English first, then the customer's own language.
+        $lang = $index === count($sections) - 1 ? $language : 'en';
         $paragraphs = [];
         foreach (preg_split("/\n{2,}/", trim($section)) as $paragraph) {
             $lines = [];
@@ -1842,7 +1842,7 @@ function ark_email_html(string $text, string $language, string $title): string
         $parts[] = '<div lang="' . $h($lang) . '">' . implode('', $paragraphs) . '</div>';
     }
     $rule = '<hr style="border:0;border-top:1px solid #2a211b;margin:24px 0;">';
-    return '<!doctype html><html lang="' . $h($language) . '"><head><meta charset="utf-8">'
+    return '<!doctype html><html lang="' . $h(count($sections) > 1 ? 'en' : $language) . '"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">'
         . '<title>' . $h($title) . '</title></head>'
         . '<body style="margin:0;padding:0;background:#070504;">'
@@ -1856,6 +1856,21 @@ function ark_email_html(string $text, string $language, string $title): string
         . '</td></tr>'
         . '<tr><td style="padding:16px 4px 0;font-family:' . $font . ';font-size:12px;color:#9b9893;">BlackArk · <a href="https://blackark.uk/" style="color:#9b9893;">blackark.uk</a></td></tr>'
         . '</table></td></tr></table></body></html>';
+}
+
+/**
+ * One email in two languages (Amgad, 28 Dec 2026): English first, then the customer's own language below a
+ * line of "---", in the subject too. A customer whose language is English gets the English alone.
+ *
+ * @param array{0: string, 1: string} $english subject and text
+ * @param array{0: string, 1: string} $own the same in the customer's language
+ * @return array{0: string, 1: string}
+ */
+function ark_two_languages(array $english, array $own, string $language): array
+{
+    return $language === 'en'
+        ? $english
+        : ["$english[0] / $own[0]", "$english[1]\n\n---\n\n$own[1]"];
 }
 
 /** Which approved text a customer's country gets (phone-emails.php), and whether it has its own. */

@@ -100,15 +100,18 @@ $take->execute([$customer, $install, $who, time(), $who, $customer, $who, $insta
 if ($take->rowCount() === 0) {
     password_answer(429, ['error' => 'Too many codes today. Try again tomorrow.']);
 }
-$message = "Ο κωδικός επαλήθευσης για νέο κωδικό πρόσβασης στο ArkAgent είναι: $code\n\n"
-    . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 10 λεπτά. Μην τον δώσετε σε κανέναν: η BlackArk δεν θα σας τον ζητήσει ποτέ.\n\n"
-    . "Αν δεν ζητήσατε νέο κωδικό πρόσβασης, αγνοήστε αυτό το μήνυμα. Ο κωδικός πρόσβασής σας δεν αλλάζει.\n\n---\n\n"
-    . "Your verification code to set a new ArkAgent password is: $code\n\n"
-    . "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n"
-    . "If you did not ask for a new password, ignore this email. Your password stays as it is.";
-$subject = $text('language') === 'en' ? 'Your ArkAgent verification code' : 'Ο κωδικός επαλήθευσης ArkAgent';
+$language = $text('language') === 'en' ? 'en' : 'el';
+[$subject, $message] = ark_two_languages(
+    ['Your ArkAgent verification code', "Your verification code to set a new ArkAgent password is: $code\n\n"
+        . "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n"
+        . 'If you did not ask for a new password, ignore this email. Your password stays as it is.'],
+    ['Ο κωδικός επαλήθευσης ArkAgent', "Ο κωδικός επαλήθευσης για νέο κωδικό πρόσβασης στο ArkAgent είναι: $code\n\n"
+        . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 10 λεπτά. Μην τον δώσετε σε κανέναν: η BlackArk δεν θα σας τον ζητήσει ποτέ.\n\n"
+        . 'Αν δεν ζητήσατε νέο κωδικό πρόσβασης, αγνοήστε αυτό το μήνυμα. Ο κωδικός πρόσβασής σας δεν αλλάζει.'],
+    $language,
+);
 $row = (int) $db->lastInsertId();
-if (!ark_send_mail($email, $subject, $message, 'el', 'password-' . $install, true)) {
+if (!ark_send_mail($email, $subject, $message, $language, 'password-' . $install, true)) {
     // An email that was not sent does not use up the day's.
     $db->prepare('DELETE FROM password_mails WHERE rowid = ?')->execute([$row]);
     password_answer(502, ['error' => ARK_MAIL_NOT_SENT]);

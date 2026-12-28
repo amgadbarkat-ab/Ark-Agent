@@ -666,8 +666,8 @@ export const EL: Record<string, string> = {
   and: "και",
   "Reply in Greek": "Απάντηση στα ελληνικά",
   "Reply in English": "Απάντηση στα αγγλικά",
-  "English copy (shown below the Greek)":
-    "Αγγλικό αντίγραφο (εμφανίζεται κάτω από τα ελληνικά)",
+  "English copy (comes first in the email)":
+    "Αγγλικό αντίγραφο (μπαίνει πρώτο στο email)",
   "The customer sees this reply": "Ο πελάτης βλέπει αυτή την απάντηση",
   "Write in plain words, in GCC English for the English. Never paste passwords, keys or another customer's data.":
     "Γράψτε απλά, και στα αγγλικά με αγγλικά GCC. Μην επικολλάτε ποτέ κωδικούς, κλειδιά ή δεδομένα άλλου πελάτη.",

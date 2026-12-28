@@ -587,20 +587,20 @@ part() { php -r '$m = file_get_contents($argv[1]); foreach (preg_split("/\r\n--a
 decoded() { part "$1" text/plain; }
 subject() { php -r '$m = file_get_contents($argv[1]); preg_match("/^Subject: =\\?UTF-8\\?B\\?([^?]+)\\?=/m", $m, $x); echo base64_decode($x[1] ?? "");' "$1"; }
 [[ -f "$eml" ]] && grep -q '^To: owner@shop.example' "$eml" && grep -q '^Reply-To: general@blackark.example' "$eml" \
-  && [[ "$(subject "$eml")" == "ArkAgent: απομένει λιγότερο από μία ώρα τηλεφωνίας / less than one hour of phone time left" ]] \
-  && decoded "$eml" | head -1 | grep -q '^Αγαπητέ πελάτη,' && decoded "$eml" | grep -q '^Dear customer,' \
+  && [[ "$(subject "$eml")" == "ArkAgent: less than one hour of phone time left / απομένει λιγότερο από μία ώρα τηλεφωνίας" ]] \
+  && decoded "$eml" | head -1 | grep -q '^Dear customer,' && decoded "$eml" | grep -q '^Αγαπητέ πελάτη,' \
   && decoded "$eml" | grep -q 'περίπου 58 λεπτά' && decoded "$eml" | grep -q 'about 58 minutes' \
   && decoded "$eml" | grep -qxF 'Για να συνεχίσει χωρίς διακοπή, προσθέστε 23,40 € χρόνου ομιλίας (χωρίς ΦΠΑ) εδώ:' \
   && decoded "$eml" | grep -qxF 'To keep it running without a break, add €23.40 of phone time (excl. VAT) here:' \
   && ! decoded "$eml" | grep -q -e '5 ώρες' -e '5 hours' \
   && decoded "$eml" | grep -q '^https://blackark.example/checkin/buy/?topup=1&customer=demo-phone$' \
-  && { pass=$((pass+1)); echo "ok   the last hour: one email, Greek first then English (GR), the v1.3 wording (Amgad, 1 Dec), with Reply-To and the top-up link"; } || { fail=$((fail+1)); echo "FAIL low email: $(cat "$eml" 2>/dev/null | head -12)"; }
+  && { pass=$((pass+1)); echo "ok   the last hour: one email, English first then Greek (GR; Amgad, 28 Dec), the v1.3 wording (Amgad, 1 Dec), with Reply-To and the top-up link"; } || { fail=$((fail+1)); echo "FAIL low email: $(cat "$eml" 2>/dev/null | head -12)"; }
 # The same words in BlackArk's look (Amgad, 23 Nov): HTML beside the plain text, nothing added but the
-# company's tile and name, the Greek marked Greek and the English below it marked English.
+# company's tile and name, the English marked English and the Greek below it marked Greek.
 html="$(part "$eml" text/html)"
 grep -q '^Content-Type: multipart/alternative; boundary="ark-[0-9a-f]*"' "$eml" \
   && grep -q 'background:#070504' <<<"$html" && grep -q 'favicon-192.png' <<<"$html" && grep -q '>BlackArk</td>' <<<"$html" \
-  && grep -q '<div lang="el"><p style="margin:0 0 16px;">Αγαπητέ πελάτη,</p>' <<<"$html" && grep -q '<div lang="en"><p style="margin:0 0 16px;">Dear customer,</p>' <<<"$html" \
+  && grep -q '<html lang="en">' <<<"$html" && grep -q '<div lang="el"><p style="margin:0 0 16px;">Αγαπητέ πελάτη,</p>' <<<"$html" && grep -q '<div lang="en"><p style="margin:0 0 16px;">Dear customer,</p>' <<<"$html" \
   && grep -q 'περίπου 58 λεπτά' <<<"$html" && grep -q 'about 58 minutes' <<<"$html" \
   && grep -q '<a href="https://blackark.example/checkin/buy/?topup=1&amp;customer=demo-phone"' <<<"$html" \
   && ! grep -qiE '<script|<svg|https?://(fonts\.|cdn)' <<<"$html" \
@@ -1504,6 +1504,16 @@ mailed_code() { decoded "$work/outbox/trial-$1.eml" | grep -o '[0-9]\{6\}' | hea
 t1=9a0b1c2d-0000-4000-8000-000000000001
 [[ "$(ask_trial "$(start_body 'Οινοποιείο Λάμπρου' maria@lambrou.example "$t1")")" == 202 ]] && [[ -n "$(mailed_code "$t1")" ]] \
   && { pass=$((pass+1)); echo "ok   a trial start emails a 6-digit code"; } || { fail=$((fail+1)); echo "FAIL trial start: $(cat "$work/trial.out")"; }
+# English first, then Greek for a person whose ArkAgent is in Greek, and English alone for one in English (Amgad, 28 Dec 2026).
+trial_mail="$work/outbox/trial-$t1.eml"
+[[ "$(subject "$trial_mail")" == "Your ArkAgent trial code / Ο κωδικός δοκιμής ArkAgent" ]] && decoded "$trial_mail" | head -1 | grep -q '^Your ArkAgent free trial code is: [0-9]\{6\}$' \
+  && [[ "$(decoded "$trial_mail" | grep -n '^---$' | cut -d: -f1)" -lt "$(decoded "$trial_mail" | grep -n '^Ο κωδικός σας' | cut -d: -f1)" ]] \
+  && part "$trial_mail" text/html | grep -q '<html lang="en">.*<div lang="en"><p[^>]*>Your ArkAgent.*<div lang="el"><p[^>]*>Ο κωδικός' \
+  && { pass=$((pass+1)); echo "ok   the trial code email is in English first, then in Greek"; } || { fail=$((fail+1)); echo "FAIL trial email order: $(subject "$trial_mail") / $(decoded "$trial_mail")"; }
+english_inst=9a0b1c2d-0000-4000-8000-0000000000e1
+[[ "$(ask_trial "$(start_body Lambrou anna@english.example "$english_inst" | sed 's/"language":"el"/"language":"en"/')")" == 202 ]] && trial_mail="$work/outbox/trial-$english_inst.eml" \
+  && [[ "$(subject "$trial_mail")" == "Your ArkAgent trial code" ]] && decoded "$trial_mail" | head -1 | grep -q '^Your ArkAgent free trial code is' && ! decoded "$trial_mail" | grep -q -e 'κωδικ' -e '^---$' \
+  && { pass=$((pass+1)); echo "ok   and in English alone for a person whose ArkAgent is in English"; } || { fail=$((fail+1)); echo "FAIL English trial email: $(subject "$trial_mail") / $(decoded "$trial_mail")"; }
 expect "asking again at once is refused (a minute between codes)" 429 -X POST --data "$(start_body Lambrou maria@lambrou.example "$t1")" "$trial_url"
 expect "a wrong code is refused" 400 -X POST --data "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"$t1\",\"code\":\"000000\"}" "$trial_url"
 expect "the right code from another computer is refused" 400 -X POST --data "{\"action\":\"confirm\",\"email\":\"maria@lambrou.example\",\"installId\":\"9a0b1c2d-0000-4000-8000-0000000000ff\",\"code\":\"$(mailed_code "$t1")\"}" "$trial_url"
@@ -1517,7 +1527,7 @@ expect "the right code from another computer is refused" 400 -X POST --data "{\"
 trial_customer="$(php -r '$p = explode(".", substr($argv[1], 5))[0]; echo json_decode(base64_decode(strtr($p, "-_", "+/")), true)["customer"];' "$trial_code")"
 # A used trial gets the same answer as a new one (review of v0.1.58, L2); only the email says it.
 age_pending() { php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE selfserve_pending SET sent_at = sent_at - 120");' "$work/checkin/data/checkins.sqlite"; }
-used_mail() { decoded "$work/outbox/trial-$1.eml" | grep -q 'already used' && [[ -z "$(mailed_code "$1")" ]]; }
+used_mail() { decoded "$work/outbox/trial-$1.eml" | head -1 | grep -q 'already used' && [[ "$(subject "$work/outbox/trial-$1.eml")" == "Your ArkAgent trial / Δοκιμή ArkAgent" ]] && [[ -z "$(mailed_code "$1")" ]]; }
 age_pending
 [[ "$(ask_trial "$(start_body Other maria@lambrou.example 9a0b1c2d-0000-4000-8000-000000000002)")" == 202 ]] && used_mail 9a0b1c2d-0000-4000-8000-000000000002 \
   && { pass=$((pass+1)); echo "ok   the same email cannot start a second trial, and the answer does not say so; the email does"; } || { fail=$((fail+1)); echo "FAIL second trial same email"; }
@@ -1578,8 +1588,8 @@ expect "asking whether it can send is answered" 200 -X POST --data "$(password_b
 expect "a code that is not 8 digits is refused: nothing but digits goes into the email" 400 -X POST --data "$(password_body send nikos@demo-shop.example "call me")" "$password_url"
 expect "an install whose trial ended can still set a new password" 202 -X POST --data "$(password_body send nikos@demo-shop.example 41526374 "" "$(profile_proof "$(json ended)")")" "$password_url"
 decoded "$password_mail" > "$work/password.txt"
-grep -q '41526374' "$work/password.txt" && grep -q 'within 10 minutes' "$work/password.txt" && grep -q 'μέσα σε 10 λεπτά' "$work/password.txt" && grep -q '^To: nikos@demo-shop.example' "$password_mail" && ! grep -q 'watches' "$work/password.txt" \
-  && { pass=$((pass+1)); echo "ok   the email carries the code in BlackArk's own words, Greek and English, and nothing the caller wrote"; } || { fail=$((fail+1)); echo "FAIL password email: $(cat "$work/password.txt")"; }
+grep -q '41526374' "$work/password.txt" && grep -q 'within 10 minutes' "$work/password.txt" && ! grep -q 'λεπτά' "$work/password.txt" && [[ "$(subject "$password_mail")" == "Your ArkAgent verification code" ]] && grep -q '^To: nikos@demo-shop.example' "$password_mail" && ! grep -q 'watches' "$work/password.txt" \
+  && { pass=$((pass+1)); echo "ok   the email carries the code in BlackArk's own words, in English alone for a person whose ArkAgent is in English, and nothing the caller wrote"; } || { fail=$((fail+1)); echo "FAIL password email: $(cat "$work/password.txt")"; }
 grep -q '^X-Ark-Mail: code' "$password_mail" && grep -q '^X-Ark-Mail: code' "$work/outbox/trial-$t1.eml" && ! grep -q 'X-Ark-Mail' "$work/outbox/trial-9a0b1c2d-0000-4000-8000-000000000003.eml" \
   && { pass=$((pass+1)); echo "ok   the emails with a code carry a mark of their own, and the others do not"; } || { fail=$((fail+1)); echo "FAIL the mark on emails with a code"; }
 # How many a day: per address and customer, per address in all, per install, per customer (fewer without a
@@ -1621,6 +1631,11 @@ password_for demo-prepaid "$prepaid" nikos@demo-shop.example 9b0c1d2e-0000-4000-
 password_rows="$(php -r '$db = new PDO("sqlite:" . $argv[1]); echo json_encode($db->query("SELECT * FROM password_mails")->fetchAll(PDO::FETCH_ASSOC));' "$work/checkin/data/checkins.sqlite")"
 [[ "$password_rows" == *demo-prepaid* ]] && ! grep -q '41526374\|@' <<<"$password_rows" \
   && { pass=$((pass+1)); echo "ok   and keeps neither the code nor the address"; } || { fail=$((fail+1)); echo "FAIL password_mails holds more than it should"; }
+
+password_mail="$work/outbox/password-9b0c1d2e-0000-4000-8000-000000000001.eml"
+[[ "$(subject "$password_mail")" == "Your ArkAgent verification code / Ο κωδικός επαλήθευσης ArkAgent" ]] && decoded "$password_mail" | head -1 | grep -qxF 'Your verification code to set a new ArkAgent password is: 41526374' \
+  && [[ "$(decoded "$password_mail" | grep -n '^---$' | cut -d: -f1)" -lt "$(decoded "$password_mail" | grep -n '^Ο κωδικός επαλήθευσης' | cut -d: -f1)" ]] \
+  && { pass=$((pass+1)); echo "ok   a password code goes out in English first, then in Greek, unless the person's ArkAgent is in English"; } || { fail=$((fail+1)); echo "FAIL password email order: $(subject "$password_mail") / $(decoded "$password_mail")"; }
 
 # An email that cannot be sent (v0.1.81): said, the same for everybody, and nothing is used up. The outbox
 # is a file here in place of a folder, so writing to it fails as a mail server that refuses does.

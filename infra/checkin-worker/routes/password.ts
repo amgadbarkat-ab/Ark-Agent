@@ -13,7 +13,7 @@ import {
   paidNow,
   requestAllowed,
 } from "../lib";
-import { mailReady, NOT_SENT, sendMail } from "../mail";
+import { mailReady, NOT_SENT, sendMail, twoLanguages } from "../mail";
 import { INSTALL_ID, isArray, isEmail, jsonDecode, phpTrim } from "../php";
 import { trialEmailKey } from "./trial";
 
@@ -104,21 +104,28 @@ export async function password(request: Request, ctx: Ctx): Promise<Response> {
   );
   if (taken.changes === 0)
     return reply(429, { error: "Too many codes today. Try again tomorrow." });
-  const message =
-    `Ο κωδικός επαλήθευσης για νέο κωδικό πρόσβασης στο ArkAgent είναι: ${code}\n\n` +
-    "Πληκτρολογήστε τον στο ArkAgent μέσα σε 10 λεπτά. Μην τον δώσετε σε κανέναν: η BlackArk δεν θα σας τον ζητήσει ποτέ.\n\n" +
-    "Αν δεν ζητήσατε νέο κωδικό πρόσβασης, αγνοήστε αυτό το μήνυμα. Ο κωδικός πρόσβασής σας δεν αλλάζει.\n\n---\n\n" +
-    `Your verification code to set a new ArkAgent password is: ${code}\n\n` +
-    "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n" +
-    "If you did not ask for a new password, ignore this email. Your password stays as it is.";
+  const language = text("language") === "en" ? "en" : "el";
+  const [subject, message] = twoLanguages(
+    [
+      "Your ArkAgent verification code",
+      `Your verification code to set a new ArkAgent password is: ${code}\n\n` +
+        "Type it into ArkAgent within 10 minutes. Do not give it to anybody: BlackArk will never ask you for it.\n\n" +
+        "If you did not ask for a new password, ignore this email. Your password stays as it is.",
+    ],
+    [
+      "Ο κωδικός επαλήθευσης ArkAgent",
+      `Ο κωδικός επαλήθευσης για νέο κωδικό πρόσβασης στο ArkAgent είναι: ${code}\n\n` +
+        "Πληκτρολογήστε τον στο ArkAgent μέσα σε 10 λεπτά. Μην τον δώσετε σε κανέναν: η BlackArk δεν θα σας τον ζητήσει ποτέ.\n\n" +
+        "Αν δεν ζητήσατε νέο κωδικό πρόσβασης, αγνοήστε αυτό το μήνυμα. Ο κωδικός πρόσβασής σας δεν αλλάζει.",
+    ],
+    language,
+  );
   const sent = await sendMail(
     ctx,
     email,
-    text("language") === "en"
-      ? "Your ArkAgent verification code"
-      : "Ο κωδικός επαλήθευσης ArkAgent",
+    subject,
     message,
-    "el",
+    language,
     `password-${install}`,
     { code: true },
   );

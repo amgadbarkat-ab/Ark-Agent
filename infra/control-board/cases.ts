@@ -728,7 +728,7 @@ ${draft.behind ? html`<p class="error" role="alert">${t(l, "The assistant had no
   ${draft ? html`<input type="hidden" name="draft" value="${draft.id}">` : ""}
   <input type="hidden" name="action" value="reply"><input type="hidden" name="after" value="${String(answers.chat?.last ?? 0)}">
   <label>${t(l, greek ? "Reply in Greek" : "Reply in English")}<textarea name="body" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.body ?? ""}</textarea></label>
-  ${greek ? html`<label>${t(l, "English copy (shown below the Greek)")}<textarea name="english" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.english ?? ""}</textarea></label>` : ""}
+  ${greek ? html`<label>${t(l, "English copy (comes first in the email)")}<textarea name="english" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.english ?? ""}</textarea></label>` : ""}
   <p class="muted">${t(l, "The customer sees this reply")} ${ways.map((way, index) => html`${index ? html` ${t(l, "and")} ` : ""}${way}`)}. ${t(l, "Write in plain words, in GCC English for the English. Never paste passwords, keys or another customer's data.")}</p>
   <button type="submit">${t(l, "Send the reply")}</button>
 </form>

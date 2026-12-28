@@ -485,7 +485,7 @@ Amgad decided on 17 Nov (#109 6945084979 and 6945455933):
 
   | Customer's country | The email |
   |---|---|
-  | Greece, Cyprus | Greek first, then the English copy |
+  | Greece, Cyprus | English first, then Greek (Amgad, 28 Dec 2026: every email to a customer) |
   | GCC (AE, SA, QA, KW, BH, OM) | English only |
   | any other country | the English text, and the server log names the country |
 

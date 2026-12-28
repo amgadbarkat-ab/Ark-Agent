@@ -15,7 +15,7 @@ import {
   NO_INDEX,
 } from "../ctx";
 import { requestAllowed, selfservePublic, signSelfserveTrial } from "../lib";
-import { NOT_SENT, sendMail } from "../mail";
+import { NOT_SENT, sendMail, twoLanguages } from "../mail";
 import {
   INSTALL_ID,
   isArray,
@@ -331,13 +331,21 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
       // answered as for anybody else.
       const hash = await codeHash(hex(randomBytes(16)));
       await keep(hash);
-      const text =
-        "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n" +
-        "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
+      const [subject, text] = twoLanguages(
+        [
+          "Your ArkAgent trial",
+          "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.",
+        ],
+        [
+          "Δοκιμή ArkAgent",
+          "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.",
+        ],
+        greek ? "el" : "en",
+      );
       const told = await sendMail(
         ctx,
         email,
-        greek ? "Δοκιμή ArkAgent" : "Your ArkAgent trial",
+        subject,
         text,
         greek ? "el" : "en",
         `trial-${install}`,
@@ -349,15 +357,23 @@ export async function trial(request: Request, ctx: Ctx): Promise<Response> {
     const code = String(draw % 1000000).padStart(6, "0");
     const hash = await codeHash(code);
     await keep(hash);
-    const text =
-      `Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: ${code}\n\n` +
-      "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n" +
-      `Your ArkAgent free trial code is: ${code}\n\n` +
-      "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
+    const [subject, text] = twoLanguages(
+      [
+        "Your ArkAgent trial code",
+        `Your ArkAgent free trial code is: ${code}\n\n` +
+          "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.",
+      ],
+      [
+        "Ο κωδικός δοκιμής ArkAgent",
+        `Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: ${code}\n\n` +
+          "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.",
+      ],
+      greek ? "el" : "en",
+    );
     const sent = await sendMail(
       ctx,
       email,
-      greek ? "Ο κωδικός δοκιμής ArkAgent" : "Your ArkAgent trial code",
+      subject,
       text,
       greek ? "el" : "en",
       `trial-${install}`,
