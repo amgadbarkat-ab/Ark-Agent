@@ -623,6 +623,33 @@ grep -q '23,40 € χρόνου ομιλίας' <<<"$thanks" && grep -q '€23.4
 [[ "$(php -r 'define("ARK_CHECKIN", true); $c = (require $argv[1])["countries"]; echo ($c["CY"] ?? "-") . ($c["GR"] ?? "-") . ($c["AE"] ?? "-") . ($c["FR"] ?? "-");' "$work/checkin/phone-emails.php")" == "elelen-" ]] \
   && { pass=$((pass+1)); echo "ok   Cyprus and Greece get Greek then English, the GCC English only, any other country the English text"; } || { fail=$((fail+1)); echo "FAIL country map"; }
 
+# The one call of mail() (28 Dec 2026): the host may change its last argument to null, which PHP refuses to a
+# file with strict types. So the file that calls it has none, no other file calls it, and whatever the
+# host does is an answer: sent or not sent, and a failure is counted.
+if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
+  cp -r "$work/checkin" "$work/hostmail"
+  printf '#!/bin/sh\ncat >"%s/host.eml"\nexit "$(cat "%s/host.exit")"\n' "$work" "$work" >"$work/host-mail"; chmod +x "$work/host-mail"
+  php -r '$c = require $argv[1]; unset($c["mail_outbox_dir"]); file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/hostmail/config.php"
+  hostmail() { php -d sendmail_path="$work/host-mail" "$@" -r 'define("ARK_CHECKIN", true); if (!function_exists("mail")) { function mail() { throw new TypeError("mail(): the host"); } } require $argv[1] . "/lib.php"; $n = fn () => (int) ark_db()->query("SELECT COUNT(*) FROM mail_failures")->fetchColumn(); ark_mail_failures_table(ark_db()); $before = $n(); echo ark_send_mail("maria@shop.example", "Code", "Your code is 1", "en", "t") ? "sent" : "not sent", " ", $n() - $before;' "$work/hostmail" 2>/dev/null; }
+  echo 0 >"$work/host.exit"
+  [[ "$(hostmail)" == "sent 0" ]] && grep -q '^To: maria@shop.example' "$work/host.eml" && { pass=$((pass+1)); echo "ok   an email is handed to the host"; } || { fail=$((fail+1)); echo "FAIL email to the host: $(hostmail)"; }
+  echo 75 >"$work/host.exit"
+  [[ "$(hostmail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   one the host refuses is not sent, and counted"; } || { fail=$((fail+1)); echo "FAIL refused by the host: $(hostmail)"; }
+  [[ "$(hostmail -d disable_functions=mail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   an error in the host's mail() is a refusal, never the end of the page"; } || { fail=$((fail+1)); echo "FAIL error in the host's mail(): $(hostmail -d disable_functions=mail)"; }
+  calls="$(php -r '
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($argv[1], FilesystemIterator::SKIP_DOTS)) as $file) {
+      if ($file->getExtension() !== "php") continue;
+      $t = array_values(array_filter(token_get_all(file_get_contents((string) $file)), fn ($x) => !is_array($x) || !in_array($x[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+      $strict = false; $mails = false;
+      foreach ($t as $i => $x) {
+        if (is_array($x) && $x[1] === "strict_types") $strict = true;
+        if (is_array($x) && $x[1] === "mail" && ($t[$i + 1] ?? "") === "(") $mails = true;
+      }
+      if ($mails) echo $file->getBasename(), $strict ? " strict" : " not strict", ";";
+    }' "$here/checkin")"
+  [[ "$calls" == "send-mail.php not strict;" ]] && { pass=$((pass+1)); echo "ok   only send-mail.php calls mail(), and it has no strict types"; } || { fail=$((fail+1)); echo "FAIL who calls mail(): $calls"; }
+fi
+
 # A GCC customer: English only.
 gulf='{"id":"evt_g1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_gulf1","client_reference_id":"demo-gulf","customer":"cus_3","subscription":"sub_3","payment_status":"paid","customer_details":{"email":"owner@gulf.example","address":{"country":"AE"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"}}}}'
 send_event "$gulf" >/dev/null
@@ -1675,6 +1702,13 @@ curl -s -o /dev/null -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-
 failed="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-noaddr"}')"
 php -r '$p = json_decode($argv[1], true)["phone"] ?? []; exit(is_string($p["autoTopupFailedAt"] ?? null) && str_contains((string) ($p["autoTopupFailure"] ?? ""), "customer_tax_location_invalid") ? 0 : 1);' "$failed" \
   && { pass=$((pass+1)); echo "ok   the board shows when a customer's automatic top-up last failed, and why"; } || { fail=$((fail+1)); echo "FAIL board auto top-up failure: $failed"; }
+# On a database where no customer ever bound their sub-profiles to a computer, that table is not there yet.
+if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
+  bindings() { php -r '$db = new PDO("sqlite:" . $argv[1]); if ($db->query("SELECT 1 FROM sqlite_master WHERE name = \"$argv[2]\"")->fetchColumn()) { $db->exec("ALTER TABLE $argv[2] RENAME TO $argv[3]"); }' "$work/checkin/data/checkins.sqlite" "$1" "$2"; }
+  bindings team_bindings kept_bindings
+  [[ "$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')" == *'"customerId":"demo-shop"'* ]] && { pass=$((pass+1)); echo "ok   a customer opens on the board before any computer was bound"; } || { fail=$((fail+1)); echo "FAIL a customer on the board without bindings"; }
+  bindings kept_bindings team_bindings
+fi
 detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')"
 php -r '$d = json_decode($argv[1], true); exit(is_array($d["licences"] ?? null) && count($d["licences"]) > 0 && is_array($d["numbers"]) && is_array($d["servers"]) && array_key_exists("subprofiles", $d) ? 0 : 1);' "$detail" \
   && ! grep -q 'ARK1-' <<<"$detail" && ! grep -q 'line-token-for' <<<"$detail" && ! grep -q 'sk-test-0123456789abcdef' <<<"$detail" \

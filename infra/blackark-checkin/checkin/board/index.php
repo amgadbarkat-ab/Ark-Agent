@@ -192,8 +192,9 @@ switch ($action) {
         $free = $db->prepare('SELECT count, until FROM subprofile_free WHERE customer_id = ?');
         $free->execute([$customer]);
         $freeRow = $free->fetch() ?: null;
-        $binding = $db->prepare('SELECT install_id, at FROM team_bindings WHERE customer_id = ?');
         try {
+            // The table is made with the first binding: until then there is none.
+            $binding = $db->prepare('SELECT install_id, at FROM team_bindings WHERE customer_id = ?');
             $binding->execute([$customer]);
             $bound = $binding->fetch() ?: null;
         } catch (Throwable $error) {

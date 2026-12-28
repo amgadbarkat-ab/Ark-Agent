@@ -21,6 +21,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.
 - **Every form on a customer's page is taken once,** and a licence can only be extended to a later day.
 
+### Emails from blackark.uk (for BlackArk)
+
+- **Trial codes, codes for a new password and low-balance notices go out again.** The web host changed how it sends email, and our pages stopped at it. If the host fails again, the page says the email was not sent and the Control Board counts it.
+- **A customer opens on the Control Board** also when no computer was ever bound to any customer's sub-profiles.
+
 ### Audit (v0.1.83)
 
 - **A hand-over that failed says why,** next to "Did not happen".
