@@ -23,7 +23,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Emails from blackark.uk (for BlackArk)
 
-- **English first, then the customer's language,** in the subject too: trial codes, codes for a new password, low-balance notices, "we received your case" and the replies to a support case. A customer whose ArkAgent is in English gets the English alone.
+- **English first, then the customer's language:** trial codes, codes for a new password, low-balance notices, "we received your case" and the replies to a support case. The code and low-balance emails have both in the subject too. A customer whose ArkAgent is in English gets the English alone.
 - **Trial codes, codes for a new password and low-balance notices go through Microsoft 365,** once its three settings are in `config.php` (`config.sample.php` names them). The web host no longer takes them. An email that cannot be sent is said so on the page and counted on the Control Board.
 - **A customer opens on the Control Board** also when no computer was ever bound to any customer's sub-profiles.
 
