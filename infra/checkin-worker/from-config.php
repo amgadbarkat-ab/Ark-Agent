@@ -28,6 +28,9 @@ const ARK_WORKER_SECRETS = [
     'signer_admin_token' => 'SIGNER_ADMIN_TOKEN',
     'forward_secret' => 'FORWARD_SECRET',
     'mail_secret' => 'MAIL_SECRET',
+    'mail_tenant_id' => 'MAIL_TENANT_ID',
+    'mail_client_id' => 'MAIL_CLIENT_ID',
+    'mail_client_secret' => 'MAIL_CLIENT_SECRET',
 ];
 const ARK_WORKER_LEFT = ['admin_password_hash', 'admin_lock_user', 'admin_lock_hash', 'admin_allow_http', 'audit_copy_secret',
     'data_dir', 'mail_outbox_dir', 'license_secret_key', 'forward_to', 'forward_from'];

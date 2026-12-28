@@ -154,6 +154,7 @@ if ($action === 'start') {
     $find = $db->prepare('SELECT * FROM selfserve_pending WHERE email_key = ?');
     $find->execute([$emailKey]);
     $pending = $find->fetch() ?: null;
+    $find->closeCursor(); // a read left open keeps everybody else from writing until the email is out
     if ($pending && time() - (int) $pending['sent_at'] < TRIAL_RESEND_SECONDS) {
         trial_answer(429, ['error' => 'A code was just sent. Wait a minute before asking for another.']);
     }

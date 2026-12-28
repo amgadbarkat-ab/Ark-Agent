@@ -121,6 +121,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE') {
 header('Content-Type: application/json');
 if ($path === '/fakestripe/v1/checkout/sessions') {
     echo json_encode(['id' => 'cs_test_fake', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_fake']);
+} elseif (str_starts_with($path, '/fakegraph/')) {
+    // Microsoft 365, for blackark.uk's own emails: graph.mode says what goes wrong.
+    $mode = trim((string) @file_get_contents(__DIR__ . '/graph.mode'));
+    file_put_contents(__DIR__ . '/graph.log', $path . ' ' . ($_SERVER['HTTP_AUTHORIZATION'] ?? '-') . ' ' . file_get_contents('php://input') . "\n", FILE_APPEND);
+    if ($mode === 'slow') {
+        sleep(3);
+    }
+    if ($path === '/fakegraph/tenant-1/oauth2/v2.0/token') {
+        http_response_code($mode === 'no-sign-in' ? 401 : 200);
+        echo json_encode($mode === 'no-sign-in' ? ['error' => 'invalid_client'] : ['access_token' => 'graph-token-1', 'expires_in' => 3599]);
+    } else {
+        http_response_code(['refused' => 403, 'broken' => 503][$mode] ?? 202);
+    }
 } elseif ($path === '/fakestripe/v1/billing/meter_events') {
     if (is_file(__DIR__ . '/meter_down')) {
         http_response_code(500);
@@ -622,6 +635,80 @@ grep -q '23,40 € χρόνου ομιλίας' <<<"$thanks" && grep -q '€23.4
   && { pass=$((pass+1)); echo "ok   the thank-you page says €23.40 of phone time, not 5 hours"; } || { fail=$((fail+1)); echo "FAIL thank-you wording"; }
 [[ "$(php -r 'define("ARK_CHECKIN", true); $c = (require $argv[1])["countries"]; echo ($c["CY"] ?? "-") . ($c["GR"] ?? "-") . ($c["AE"] ?? "-") . ($c["FR"] ?? "-");' "$work/checkin/phone-emails.php")" == "elelen-" ]] \
   && { pass=$((pass+1)); echo "ok   Cyprus and Greece get Greek then English, the GCC English only, any other country the English text"; } || { fail=$((fail+1)); echo "FAIL country map"; }
+
+# The one call of mail() (28 Dec 2026): the host may change its last argument to null, which PHP refuses to a
+# file with strict types. So the file that calls it has none, no other file calls it, and whatever the
+# host does is an answer: sent or not sent, and a failure is counted.
+if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
+  cp -r "$work/checkin" "$work/hostmail"
+  printf '#!/bin/sh\ncat >"%s/host.eml"\nexit "$(cat "%s/host.exit")"\n' "$work" "$work" >"$work/host-mail"; chmod +x "$work/host-mail"
+  php -r '$c = require $argv[1]; unset($c["mail_outbox_dir"]); file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/hostmail/config.php"
+  hostmail() { php -d sendmail_path="$work/host-mail" "$@" -r 'define("ARK_CHECKIN", true); if (!function_exists("mail")) { function mail() { throw new TypeError("mail(): the host"); } } require $argv[1] . "/lib.php"; $n = fn () => (int) ark_db()->query("SELECT COUNT(*) FROM mail_failures")->fetchColumn(); ark_mail_failures_table(ark_db()); $before = $n(); echo ark_send_mail("maria@shop.example", "Code", "Your code is 1", "en", "t") ? "sent" : "not sent", " ", $n() - $before;' "$work/hostmail" 2>/dev/null; }
+  echo 0 >"$work/host.exit"
+  [[ "$(hostmail)" == "sent 0" ]] && grep -q '^To: maria@shop.example' "$work/host.eml" && { pass=$((pass+1)); echo "ok   an email is handed to the host"; } || { fail=$((fail+1)); echo "FAIL email to the host: $(hostmail)"; }
+  echo 1 >"$work/host.exit" # not 75, "try later": a newer PHP takes that as accepted
+  [[ "$(hostmail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   one the host refuses is not sent, and counted"; } || { fail=$((fail+1)); echo "FAIL refused by the host: $(hostmail)"; }
+  [[ "$(hostmail -d disable_functions=mail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   an error in the host's mail() is a refusal, never the end of the page"; } || { fail=$((fail+1)); echo "FAIL error in the host's mail(): $(hostmail -d disable_functions=mail)"; }
+  # Through Microsoft 365, once its three settings are there (28 Dec 2026).
+  php -r '$c = require $argv[1]; $c["mail_tenant_id"] = "tenant-1"; $c["mail_client_id"] = "app-1"; $c["mail_client_secret"] = "app-secret-1"; $c["mail_login_base"] = "http://127.0.0.1:18766/fakegraph"; $c["mail_graph_base"] = "http://127.0.0.1:18766/fakegraph/v1.0"; $c["mail_per_hour"] = 4; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/hostmail/config.php"
+  graph() { # what goes wrong, the email's name -> the answer; the requests are in graph.log
+    echo "$1" >"$work/fake/graph.mode"; rm -f "$work/fake/graph.log" "$work/host.eml"
+    php -d sendmail_path="$work/host-mail" -d error_log="$work/hostmail.log" -d log_errors=1 -r 'define("ARK_CHECKIN", true); require $argv[1] . "/lib.php"; $db = ark_db(); if ($argv[3] !== "keep") { $db->exec("DELETE FROM request_log WHERE kind = \"mail\""); } ark_mail_failures_table($db); $n = fn () => (int) $db->query("SELECT COUNT(*) FROM mail_failures")->fetchColumn(); $before = $n(); echo ark_send_mail("maria@shop.example", "Ο κωδικός σας", "Your code is 482913", "el", $argv[2], true) ? "sent" : "not sent", " ", $n() - $before;' "$work/hostmail" "$2" "${3:-}"; }
+  graphs() { [[ -e "$work/fake/graph.log" ]] && wc -l <"$work/fake/graph.log" || echo 0; }
+  [[ "$(graph fine password-1)" == "sent 0" && "$(graphs)" == 2 && ! -e "$work/host.eml" ]] \
+    && php -r '$l = file($argv[1]); parse_str(explode(" ", trim($l[0]), 3)[2], $in); [$path, $kind, $token, $json] = explode(" ", trim($l[1]), 4); $m = json_decode($json, true);
+      exit($in === ["client_id" => "app-1", "client_secret" => "app-secret-1", "scope" => "https://graph.microsoft.com/.default", "grant_type" => "client_credentials"]
+        && $path === "/fakegraph/v1.0/users/no-reply%40blackark.uk/sendMail" && "$kind $token" === "Bearer graph-token-1" && $m["saveToSentItems"] === false
+        && $m["message"]["subject"] === "Ο κωδικός σας" && $m["message"]["toRecipients"] === [["emailAddress" => ["address" => "maria@shop.example"]]]
+        && $m["message"]["replyTo"] === [["emailAddress" => ["address" => "general@blackark.example"]]]
+        && $m["message"]["internetMessageHeaders"] === [["name" => "X-Ark-Mail", "value" => "code"]]
+        && $m["message"]["body"]["contentType"] === "HTML" && str_contains($m["message"]["body"]["content"], "482913") ? 0 : 1);' "$work/fake/graph.log" \
+    && { pass=$((pass+1)); echo "ok   with its settings, an email goes through Microsoft 365 as the no-reply mailbox, and not through the host"; } || { fail=$((fail+1)); echo "FAIL email through Microsoft: $(cat "$work/fake/graph.log")"; }
+  [[ "$(graph no-sign-in password-1)" == "not sent 1" && "$(graphs)" == 1 && "$(graph refused password-1)" == "not sent 1" && "$(graphs)" == 2 && ! -e "$work/host.eml" ]] \
+    && { pass=$((pass+1)); echo "ok   a refused sign-in or email is not sent, counted, and not tried with the host"; } || { fail=$((fail+1)); echo "FAIL refused by Microsoft"; }
+  [[ "$(graph broken password-1)" == "sent 0" && "$(graphs)" == 2 ]] && { pass=$((pass+1)); echo "ok   without a clear answer an email counts as sent, and goes once"; } || { fail=$((fail+1)); echo "FAIL unclear answer"; }
+  totals="$(graph fine trial-1), $(graph fine trial-1 keep), $(graph fine trial-1 keep), $(graph fine password-1 keep), $(graph fine password-1 keep), $(graph fine password-1 keep), $(graphs)"
+  [[ "$totals" == "sent 0, sent 0, not sent 1, sent 0, sent 0, not sent 1, 0" ]] && { pass=$((pass+1)); echo "ok   there is a total an hour, and free trials take half of it at most"; } || { fail=$((fail+1)); echo "FAIL the hour's total: $totals"; }
+  grep -q 'ark-mail: sendMail answered HTTP 403' "$work/hostmail.log" && ! grep -q -e 'app-secret-1' -e 'graph-token-1' -e 'maria@' -e '482913' "$work/hostmail.log" \
+    && { pass=$((pass+1)); echo "ok   the log has the status, and no secret, address or code"; } || { fail=$((fail+1)); echo "FAIL mail log: $(cat "$work/hostmail.log")"; }
+  # While Microsoft takes its time, blackark.uk goes on for everybody else: no read stays open meanwhile.
+  others_write() { # after a second, somebody else's request that waits half a second at most
+    sleep 1; php -r '$db = new PDO("sqlite:" . $argv[1]); $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION); $db->exec("PRAGMA busy_timeout = 500");
+      try { $db->exec("INSERT INTO request_log (kind, who, at) VALUES (\"other\", \"x\", 0)"); echo "yes"; } catch (Throwable $e) { echo $e->getMessage(); }' "$work/hostmail/data/checkins.sqlite"; }
+  ask='{"action":"start","email":"slow@slow-shop.example","installId":"0a1b2c3d-0000-4000-8000-00000000a510","name":"Maria","company":"Slow Shop"}'
+  hostmail_trial() { curl -s -o /dev/null -w '%{http_code}' -X POST --data "$ask" "http://127.0.0.1:$port/hostmail/trial/"; }
+  echo fine >"$work/fake/graph.mode"
+  php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("DELETE FROM request_log");' "$work/hostmail/data/checkins.sqlite"
+  first="$(hostmail_trial)"
+  php -r '$db = new PDO("sqlite:" . $argv[1]); $db->exec("UPDATE selfserve_pending SET sent_at = sent_at - 120"); $db->exec("DELETE FROM request_log");
+    $db->exec("INSERT OR REPLACE INTO phone_accounts (customer_id, email, country, updated_at) VALUES (\"slow-shop\", \"low@slow-shop.example\", \"GR\", \"2026-12-28T00:00:00Z\")");' "$work/hostmail/data/checkins.sqlite"
+  echo slow >"$work/fake/graph.mode"
+  hostmail_trial >"$work/second.out" & second=$!
+  wrote="$(others_write)"; wait "$second"
+  [[ "$first $(cat "$work/second.out") $wrote" == "202 202 yes" ]] && { pass=$((pass+1)); echo "ok   a slow email with a second trial code holds nobody else back"; } || { fail=$((fail+1)); echo "FAIL slow trial email: $first $(cat "$work/second.out") $wrote"; }
+  php -r 'define("ARK_CHECKIN", true); require $argv[1] . "/lib.php"; ark_phone_low_email(ark_db(), "slow-shop", ark_phone_view(ark_db(), "slow-shop"));' "$work/hostmail" 2>"$work/low.err" & second=$!
+  wrote="$(others_write)"; wait "$second" || true
+  [[ "$wrote" == yes ]] && grep -q '"low@slow-shop.example' "$work/fake/graph.log" && { pass=$((pass+1)); echo "ok   nor does a slow low-balance email"; } || { fail=$((fail+1)); echo "FAIL slow low-balance email: $wrote $(cat "$work/low.err")"; }
+  # Whatever breaks before an email is handed over: it was not sent.
+  echo fine >"$work/fake/graph.mode"
+  graph_as() { # settings to change -> the answer
+    php -r '$c = require $argv[1]; $c = array_merge($c, json_decode($argv[2], true)); file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/hostmail/config.php" "$1"; graph fine password-1; }
+  [[ "$(php -d disable_functions=curl_init -d log_errors=0 -r 'define("ARK_CHECKIN", true); require $argv[1] . "/lib.php"; echo ark_send_mail("maria@shop.example", "Code", "Your code is 1", "en", "t") ? "sent" : "not sent";' "$work/hostmail")" == "not sent" ]] \
+    && [[ "$(graph_as '{"mail_graph_base":"http://127.0.0.1:1"}')" == "not sent 1" ]] \
+    && { pass=$((pass+1)); echo "ok   an error, or no connection, before an email is handed over is not sent"; } || { fail=$((fail+1)); echo "FAIL error before the email is handed over"; }
+  calls="$(php -r '
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($argv[1], FilesystemIterator::SKIP_DOTS)) as $file) {
+      if ($file->getExtension() !== "php") continue;
+      $t = array_values(array_filter(token_get_all(file_get_contents((string) $file)), fn ($x) => !is_array($x) || !in_array($x[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+      $strict = false; $mails = false;
+      foreach ($t as $i => $x) {
+        if (is_array($x) && $x[1] === "strict_types") $strict = true;
+        if (is_array($x) && $x[1] === "mail" && ($t[$i + 1] ?? "") === "(") $mails = true;
+      }
+      if ($mails) echo $file->getBasename(), $strict ? " strict" : " not strict", ";";
+    }' "$here/checkin")"
+  [[ "$calls" == "send-mail.php not strict;" ]] && { pass=$((pass+1)); echo "ok   only send-mail.php calls mail(), and it has no strict types"; } || { fail=$((fail+1)); echo "FAIL who calls mail(): $calls"; }
+fi
 
 # A GCC customer: English only.
 gulf='{"id":"evt_g1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_gulf1","client_reference_id":"demo-gulf","customer":"cus_3","subscription":"sub_3","payment_status":"paid","customer_details":{"email":"owner@gulf.example","address":{"country":"AE"}},"metadata":{"proven":"1","kind":"subscription","phone_blocks":"1"}}}}'
@@ -1675,6 +1762,13 @@ curl -s -o /dev/null -X POST -H "X-Ark-Time: $t" -H "X-Ark-Nonce: $n" -H "X-Ark-
 failed="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-noaddr"}')"
 php -r '$p = json_decode($argv[1], true)["phone"] ?? []; exit(is_string($p["autoTopupFailedAt"] ?? null) && str_contains((string) ($p["autoTopupFailure"] ?? ""), "customer_tax_location_invalid") ? 0 : 1);' "$failed" \
   && { pass=$((pass+1)); echo "ok   the board shows when a customer's automatic top-up last failed, and why"; } || { fail=$((fail+1)); echo "FAIL board auto top-up failure: $failed"; }
+# On a database where no customer ever bound their sub-profiles to a computer, that table is not there yet.
+if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
+  bindings() { php -r '$db = new PDO("sqlite:" . $argv[1]); if ($db->query("SELECT 1 FROM sqlite_master WHERE name = \"$argv[2]\"")->fetchColumn()) { $db->exec("ALTER TABLE $argv[2] RENAME TO $argv[3]"); }' "$work/checkin/data/checkins.sqlite" "$1" "$2"; }
+  bindings team_bindings kept_bindings
+  [[ "$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')" == *'"customerId":"demo-shop"'* ]] && { pass=$((pass+1)); echo "ok   a customer opens on the board before any computer was bound"; } || { fail=$((fail+1)); echo "FAIL a customer on the board without bindings"; }
+  bindings kept_bindings team_bindings
+fi
 detail="$(board_call '{"action":"customer","actor":"amgad","customerId":"demo-shop"}')"
 php -r '$d = json_decode($argv[1], true); exit(is_array($d["licences"] ?? null) && count($d["licences"]) > 0 && is_array($d["numbers"]) && is_array($d["servers"]) && array_key_exists("subprofiles", $d) ? 0 : 1);' "$detail" \
   && ! grep -q 'ARK1-' <<<"$detail" && ! grep -q 'line-token-for' <<<"$detail" && ! grep -q 'sk-test-0123456789abcdef' <<<"$detail" \
