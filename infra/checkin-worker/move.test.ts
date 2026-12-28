@@ -205,12 +205,20 @@ describe("one.com's settings become the Worker's", () => {
   const base = `['forward_secret' => '${secret}', 'mail_secret' => '${secret}', 'signer_secret' => '${secret}', 'signer_admin_token' => '${secret}', 'signer_public_key' => 'pub', 'stripe_webhook_secret' => 'whsec_${secret}', 'relay_secret' => '${secret}', 'buy_link_secret' => '${secret}', 'export_secret' => '${secret}', 'board_secret' => '${secret}', 'selfserve_trial_secret_key' => '${pair.secret}', 'license_secret_key' => 'OLD', 'admin_password_hash' => 'HASH', 'audit_copy_secret' => 'AUDIT', 'license_grace_days' => 7, 'stripe_prices' => ['price_a' => ['plan' => 'team', 'seats' => 1]]`;
 
   test("each secret by its own name, the rest as one JSON, and nothing that stays or is retired", () => {
-    const run = convert(`${base}]`);
+    const run = convert(
+      `${base}, 'mail_tenant_id' => 'tenant-1', 'mail_client_id' => 'app-1', 'mail_client_secret' => '${secret}']`,
+    );
     expect(run.status).toBe(0);
     const out = JSON.parse(run.stdout) as Record<string, string>;
     for (const name of Object.keys(out))
       expect([...Object.keys(SECRETS), "CHECKIN_CONFIG"]).toContain(name);
     expect(out.FORWARD_SECRET).toBe(secret);
+    // blackark.uk's emails go through Microsoft on both sides, with the same three.
+    expect(out).toMatchObject({
+      MAIL_TENANT_ID: "tenant-1",
+      MAIL_CLIENT_ID: "app-1",
+      MAIL_CLIENT_SECRET: secret,
+    });
     const settings = JSON.parse(out.CHECKIN_CONFIG ?? "") as Record<
       string,
       unknown

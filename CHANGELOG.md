@@ -23,7 +23,7 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ### Emails from blackark.uk (for BlackArk)
 
-- **Trial codes, codes for a new password and low-balance notices go out again.** The web host changed how it sends email, and our pages stopped at it. If the host fails again, the page says the email was not sent and the Control Board counts it.
+- **Trial codes, codes for a new password and low-balance notices go through Microsoft 365,** once its three settings are in `config.php` (`config.sample.php` names them). The web host no longer takes them. An email that cannot be sent is said so on the page and counted on the Control Board.
 - **A customer opens on the Control Board** also when no computer was ever bound to any customer's sub-profiles.
 
 ### Audit (v0.1.83)

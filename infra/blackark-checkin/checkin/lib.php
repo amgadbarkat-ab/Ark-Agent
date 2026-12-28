@@ -1907,10 +1907,10 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
  * same words in BlackArk's HTML for mail apps that show it (multipart/alternative; Amgad, 23 Nov).
  * `$code`: it carries a code for the person alone, and says so in a header of its own, by which ArkAgent
  * keeps it from digital employees (shared/code-mail.ts; the subject and first sentence are listed there).
- * Sent with PHP's own mail() on one.com (send-mail.php), or, in tests, written to `mail_outbox_dir` as
- * <name>.eml.
+ * Sent through Microsoft 365, or, without its settings, with the host's own mail() (both in send-mail.php);
+ * in tests, written to `mail_outbox_dir` as <name>.eml.
  *
- * False when it was certainly not sent: mail() refused it or failed. True says only that one.com took it. It is not
+ * False when it was certainly not sent. True says only that it was taken, or that no clear answer came. It is not
  * tried again here. A failure is counted for the Control Board, except in mail/, where the Worker that
  * asked counts it.
  */
@@ -1936,7 +1936,9 @@ function ark_send_mail(string $to, string $subjectText, string $body, string $la
         $sent = @file_put_contents($outbox . '/' . $name . '.eml', "To: $to\r\nSubject: $subject\r\n$headers\r\n$encoded") !== false;
     } else {
         require_once __DIR__ . '/send-mail.php';
-        $sent = ark_hand_to_host($to, $subject, $encoded, $headers);
+        $sent = ark_graph_ready()
+            ? ark_graph_mail($to, $subjectText, $html, $from, $replyTo, $code, str_starts_with($name, 'trial-'))
+            : ark_hand_to_host($to, $subject, $encoded, $headers);
     }
     if (!$sent && !defined('ARK_STAYS_HERE')) {
         error_log('ark-mail: not sent.');

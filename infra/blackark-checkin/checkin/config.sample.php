@@ -36,6 +36,12 @@ return [
     // The Worker's emails still leave from here (mail/): its MAIL_SECRET, at least 32 random characters.
     // 'mail_secret' => '',
 
+    // blackark.uk's own emails (codes, low balance) through BlackArk's send-only app at Microsoft 365. All
+    // three, or the host's own mail() is tried. from-config.php gives the same three to the Worker.
+    // 'mail_tenant_id' => '',
+    // 'mail_client_id' => '',
+    // 'mail_client_secret' => '',
+
     // The shortest gap between two check-ins of one install, in seconds.
     'rate_limit_seconds' => 300,
 

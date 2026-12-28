@@ -121,6 +121,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE') {
 header('Content-Type: application/json');
 if ($path === '/fakestripe/v1/checkout/sessions') {
     echo json_encode(['id' => 'cs_test_fake', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_fake']);
+} elseif (str_starts_with($path, '/fakegraph/')) {
+    // Microsoft 365, for blackark.uk's own emails: graph.mode says what goes wrong.
+    $mode = trim((string) @file_get_contents(__DIR__ . '/graph.mode'));
+    file_put_contents(__DIR__ . '/graph.log', $path . ' ' . ($_SERVER['HTTP_AUTHORIZATION'] ?? '-') . ' ' . file_get_contents('php://input') . "\n", FILE_APPEND);
+    if ($path === '/fakegraph/tenant-1/oauth2/v2.0/token') {
+        http_response_code($mode === 'no-sign-in' ? 401 : 200);
+        echo json_encode($mode === 'no-sign-in' ? ['error' => 'invalid_client'] : ['access_token' => 'graph-token-1', 'expires_in' => 3599]);
+    } else {
+        http_response_code(['refused' => 403, 'broken' => 503][$mode] ?? 202);
+    }
 } elseif ($path === '/fakestripe/v1/billing/meter_events') {
     if (is_file(__DIR__ . '/meter_down')) {
         http_response_code(500);
@@ -636,6 +646,28 @@ if [[ "${CHECKIN_TARGET:-php}" == php ]]; then
   echo 75 >"$work/host.exit"
   [[ "$(hostmail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   one the host refuses is not sent, and counted"; } || { fail=$((fail+1)); echo "FAIL refused by the host: $(hostmail)"; }
   [[ "$(hostmail -d disable_functions=mail)" == "not sent 1" ]] && { pass=$((pass+1)); echo "ok   an error in the host's mail() is a refusal, never the end of the page"; } || { fail=$((fail+1)); echo "FAIL error in the host's mail(): $(hostmail -d disable_functions=mail)"; }
+  # Through Microsoft 365, once its three settings are there (28 Dec 2026).
+  php -r '$c = require $argv[1]; $c["mail_tenant_id"] = "tenant-1"; $c["mail_client_id"] = "app-1"; $c["mail_client_secret"] = "app-secret-1"; $c["mail_login_base"] = "http://127.0.0.1:18766/fakegraph"; $c["mail_graph_base"] = "http://127.0.0.1:18766/fakegraph/v1.0"; $c["mail_per_hour"] = 4; file_put_contents($argv[1], "<?php\nreturn " . var_export($c, true) . ";\n");' "$work/hostmail/config.php"
+  graph() { # what goes wrong, the email's name -> the answer; the requests are in graph.log
+    echo "$1" >"$work/fake/graph.mode"; rm -f "$work/fake/graph.log" "$work/host.eml"
+    php -d sendmail_path="$work/host-mail" -d error_log="$work/hostmail.log" -d log_errors=1 -r 'define("ARK_CHECKIN", true); require $argv[1] . "/lib.php"; $db = ark_db(); if ($argv[3] !== "keep") { $db->exec("DELETE FROM request_log WHERE kind = \"mail\""); } ark_mail_failures_table($db); $n = fn () => (int) $db->query("SELECT COUNT(*) FROM mail_failures")->fetchColumn(); $before = $n(); echo ark_send_mail("maria@shop.example", "Ο κωδικός σας", "Your code is 482913", "el", $argv[2], true) ? "sent" : "not sent", " ", $n() - $before;' "$work/hostmail" "$2" "${3:-}"; }
+  graphs() { [[ -e "$work/fake/graph.log" ]] && wc -l <"$work/fake/graph.log" || echo 0; }
+  [[ "$(graph fine password-1)" == "sent 0" && "$(graphs)" == 2 && ! -e "$work/host.eml" ]] \
+    && php -r '$l = file($argv[1]); parse_str(explode(" ", trim($l[0]), 3)[2], $in); [$path, $kind, $token, $json] = explode(" ", trim($l[1]), 4); $m = json_decode($json, true);
+      exit($in === ["client_id" => "app-1", "client_secret" => "app-secret-1", "scope" => "https://graph.microsoft.com/.default", "grant_type" => "client_credentials"]
+        && $path === "/fakegraph/v1.0/users/no-reply%40blackark.uk/sendMail" && "$kind $token" === "Bearer graph-token-1" && $m["saveToSentItems"] === false
+        && $m["message"]["subject"] === "Ο κωδικός σας" && $m["message"]["toRecipients"] === [["emailAddress" => ["address" => "maria@shop.example"]]]
+        && $m["message"]["replyTo"] === [["emailAddress" => ["address" => "general@blackark.example"]]]
+        && $m["message"]["internetMessageHeaders"] === [["name" => "X-Ark-Mail", "value" => "code"]]
+        && $m["message"]["body"]["contentType"] === "HTML" && str_contains($m["message"]["body"]["content"], "482913") ? 0 : 1);' "$work/fake/graph.log" \
+    && { pass=$((pass+1)); echo "ok   with its settings, an email goes through Microsoft 365 as the no-reply mailbox, and not through the host"; } || { fail=$((fail+1)); echo "FAIL email through Microsoft: $(cat "$work/fake/graph.log")"; }
+  [[ "$(graph no-sign-in password-1)" == "not sent 1" && "$(graphs)" == 1 && "$(graph refused password-1)" == "not sent 1" && "$(graphs)" == 2 && ! -e "$work/host.eml" ]] \
+    && { pass=$((pass+1)); echo "ok   a refused sign-in or email is not sent, counted, and not tried with the host"; } || { fail=$((fail+1)); echo "FAIL refused by Microsoft"; }
+  [[ "$(graph broken password-1)" == "sent 0" && "$(graphs)" == 2 ]] && { pass=$((pass+1)); echo "ok   without a clear answer an email counts as sent, and goes once"; } || { fail=$((fail+1)); echo "FAIL unclear answer"; }
+  totals="$(graph fine trial-1), $(graph fine trial-1 keep), $(graph fine trial-1 keep), $(graph fine password-1 keep), $(graph fine password-1 keep), $(graph fine password-1 keep), $(graphs)"
+  [[ "$totals" == "sent 0, sent 0, not sent 1, sent 0, sent 0, not sent 1, 0" ]] && { pass=$((pass+1)); echo "ok   there is a total an hour, and free trials take half of it at most"; } || { fail=$((fail+1)); echo "FAIL the hour's total: $totals"; }
+  grep -q 'ark-mail: sendMail answered HTTP 403' "$work/hostmail.log" && ! grep -q -e 'app-secret-1' -e 'graph-token-1' -e 'maria@' -e '482913' "$work/hostmail.log" \
+    && { pass=$((pass+1)); echo "ok   the log has the status, and no secret, address or code"; } || { fail=$((fail+1)); echo "FAIL mail log: $(cat "$work/hostmail.log")"; }
   calls="$(php -r '
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($argv[1], FilesystemIterator::SKIP_DOTS)) as $file) {
       if ($file->getExtension() !== "php") continue;
