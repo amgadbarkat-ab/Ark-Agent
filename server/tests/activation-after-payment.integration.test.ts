@@ -597,7 +597,7 @@ describe.skipIf(!havePhp)(
           await until(async () => (await install.view()).state === "paid"),
         ).toBe(true);
       } finally {
-        stop();
+        await stop();
       }
       expect(await install.view()).toMatchObject({
         allowed: true,
@@ -800,7 +800,7 @@ describe.skipIf(!havePhp)(
           }),
         ).toBe(true);
       } finally {
-        stop();
+        await stop();
       }
       expect((await install.view()).addons).toEqual(["phone"]);
       // Bought: the button now says so instead of selling it again.
@@ -840,7 +840,7 @@ describe.skipIf(!havePhp)(
           }),
         ).toBe(true);
       } finally {
-        stop();
+        await stop();
       }
       expect(await install.view()).toMatchObject({
         state: "paid",
