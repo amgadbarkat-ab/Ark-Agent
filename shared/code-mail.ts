@@ -37,6 +37,9 @@ export const OTHER_MAIL_SUBJECTS = [
   "Δοκιμή ArkAgent",
   "ArkAgent: less than one hour of phone time left",
   "ArkAgent: απομένει λιγότερο από μία ώρα τηλεφωνίας / less than one hour of phone time left",
+  // English first, then Greek (28 Dec 2026); the ones above are in mailboxes already.
+  "Your ArkAgent trial / Δοκιμή ArkAgent",
+  "ArkAgent: less than one hour of phone time left / απομένει λιγότερο από μία ώρα τηλεφωνίας",
 ] as const;
 
 /** What a digital employee is told about one it asked to open. */

@@ -1,7 +1,8 @@
 /**
  * Replies to the customer (Gap 3, Amgad 23 Nov 2026, #149): staff answer a case from the board.
  *
- * - The customer's language first, then an English copy below it (GCC English, as staff write it).
+ * - English first (GCC English, as staff write it), then the customer's language below it in the email
+ *   (Amgad, 28 Dec 2026).
  *   Staff write both: the board sends no text to a model to translate. Customer Support's assistant, an
  *   AI, may have written a draft of both (assistant-cases.ts), which a person reads and sends.
  * - By email, when the case has an address: the sender of an email case, or the address a person
@@ -88,18 +89,18 @@ const CLOSING: Record<"el" | "en", string> = {
 };
 
 /**
- * The plain text of a reply email: the customer's language, then (for a Greek case) a line of "---"
- * and the English copy. The closing line is BlackArk's own, in the same two languages.
+ * The plain text of a reply email: the English, then (for a Greek case) a line of "---" and the Greek.
+ * The closing line is BlackArk's own, in the same two languages.
  */
 export function replyText(
   language: "el" | "en",
   body: string,
   english: string | null,
 ): string {
-  const first = `${body.trim()}\n\n${CLOSING[language]}`;
+  const own = `${body.trim()}\n\n${CLOSING[language]}`;
   return language === "en" || !english
-    ? first
-    : `${first}\n\n---\n\n${english.trim()}\n\n${CLOSING.en}`;
+    ? own
+    : `${english.trim()}\n\n${CLOSING.en}\n\n---\n\n${own}`;
 }
 
 const ESCAPES: Record<string, string> = {
@@ -117,7 +118,7 @@ const FONT = "Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 /**
  * The same words in BlackArk's look: the same template as blackark.uk's low-balance email
  * (checkin/lib.php, `ark_email_html`), so every email a customer gets from BlackArk looks alike.
- * Paragraphs stay paragraphs, "---" divides the customer's language from the English copy, and a
+ * Paragraphs stay paragraphs, "---" divides the English from the customer's language, and a
  * line that is only an https address becomes a link. Inline styles only: mail apps drop the rest.
  */
 export function replyHtml(
@@ -128,7 +129,7 @@ export function replyHtml(
 ): string {
   const sections = text.replace(/\r\n/g, "\n").split(/\n-{3,}\n/);
   const parts = sections.map((section, index) => {
-    const lang = index === 0 ? language : "en";
+    const lang = index === sections.length - 1 ? language : "en";
     const paragraphs = section
       .trim()
       .split(/\n{2,}/)
@@ -146,7 +147,7 @@ export function replyHtml(
   const rule =
     '<hr style="border:0;border-top:1px solid #2a211b;margin:24px 0;">';
   return (
-    `<!doctype html><html lang="${language}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${sections.length > 1 ? "en" : language}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">' +
     `<title>${escapeHtml(title)}</title></head>` +
     '<body style="margin:0;padding:0;background:#070504;">' +

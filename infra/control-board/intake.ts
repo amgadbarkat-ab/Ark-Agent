@@ -239,7 +239,7 @@ export function readAppRequest(value: unknown): AppRequest | null {
   };
 }
 
-/** "We received your case": in the case's language, with the English below a Greek one. */
+/** "We received your case": in English, with the Greek below it for a Greek case. */
 export function receivedNotice(input: {
   number: number;
   subject: string;
@@ -257,7 +257,7 @@ export function receivedNotice(input: {
   ].join("\n\n");
   return {
     subject: `[Case #${input.number}] ${input.subject}`,
-    text: input.language === "el" ? `${el}\n---\n${en}` : en,
+    text: input.language === "el" ? `${en}\n---\n${el}` : en,
   };
 }
 

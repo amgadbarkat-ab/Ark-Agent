@@ -111,7 +111,7 @@ async function reply(
 }
 
 describe("replies to the customer, from the board", () => {
-  test("a Greek case from before activation: emailed in BlackArk's look (Greek, then English), shown in the app, kept, noted and audited", async () => {
+  test("a Greek case from before activation: emailed in BlackArk's look (English, then Greek), shown in the app, kept, noted and audited", async () => {
     const mailer = mailbox();
     const { t, browser } = await setup({ mailer });
     expect((await fromApp(t)).status).toBe(201);
@@ -138,14 +138,14 @@ describe("replies to the customer, from the board", () => {
     expect(mail.subject).toBe("[Case #1] Δεν ενεργοποιείται");
     expect(mail.text).toBe(
       [
-        "Καλησπέρα. Δοκιμάστε ξανά τώρα.\nΟ κωδικός ανανεώθηκε.",
-        "Για να μας απαντήσετε, απαντήστε σε αυτό το email.\nBlackArk Support",
-        "---",
         "Good evening. Please try again now.\nThe code was renewed.",
         "To answer us, reply to this email.\nBlackArk Support",
+        "---",
+        "Καλησπέρα. Δοκιμάστε ξανά τώρα.\nΟ κωδικός ανανεώθηκε.",
+        "Για να μας απαντήσετε, απαντήστε σε αυτό το email.\nBlackArk Support",
       ].join("\n\n"),
     );
-    expect(mail.html).toContain('<html lang="el">');
+    expect(mail.html).toContain('<html lang="en">');
     expect(mail.html).toContain(
       '<div lang="el"><p style="margin:0 0 16px;">Καλησπέρα. Δοκιμάστε ξανά τώρα.<br>Ο κωδικός ανανεώθηκε.</p>',
     );

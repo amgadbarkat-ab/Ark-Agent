@@ -84,6 +84,16 @@ export const NO_MAILER: Mailer = { send: async () => undefined };
 const chunk76 = (text: string) =>
   (text.match(/.{1,76}/g) ?? []).map((line) => `${line}\r\n`).join("");
 
+/** lib.php ark_two_languages: English first, then the customer's own language, in the subject too. */
+export const twoLanguages = (
+  english: readonly [subject: string, text: string],
+  own: readonly [subject: string, text: string],
+  language: string,
+): readonly [subject: string, text: string] =>
+  language === "en"
+    ? english
+    : [`${english[0]} / ${own[0]}`, `${english[1]}\n\n---\n\n${own[1]}`];
+
 /** lib.php ark_email_html: the approved text in BlackArk's look, nothing added but the tile and name. */
 export function emailHtml(
   base: string,
@@ -95,7 +105,7 @@ export function emailHtml(
     "Geist,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const sections = text.replace(/\r\n/g, "\n").split(/\n-{3,}\n/);
   const parts = sections.map((section, index) => {
-    const lang = index === 0 ? language : "en";
+    const lang = index === sections.length - 1 ? language : "en";
     const paragraphs = phpTrim(section)
       .split(/\n{2,}/)
       .map((paragraph) => {
@@ -112,7 +122,7 @@ export function emailHtml(
   const rule =
     '<hr style="border:0;border-top:1px solid #2a211b;margin:24px 0;">';
   return (
-    `<!doctype html><html lang="${h(language)}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${h(sections.length > 1 ? "en" : language)}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">' +
     `<title>${h(title)}</title></head>` +
     '<body style="margin:0;padding:0;background:#070504;">' +

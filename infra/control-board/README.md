@@ -440,8 +440,8 @@ paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one 
 ### Replies to customers (Gap 3)
 
 On a case page, owner, admin and support write **Reply to the customer**:
-- **Language.** A Greek case takes the Greek text and its English copy (GCC English). An English
-  case takes only English. Staff write both; the board sends nothing to a model to translate. The support
+- **Language.** A Greek case takes the Greek text and its English copy (GCC English). The
+  email has the English first, then the Greek (Amgad, 28 Dec 2026). An English case takes only English. Staff write both; the board sends nothing to a model to translate. The support
   assistant, an AI, can write a draft of both (below), while it is switched on.
 - **In the app.** A case from the app reaches the person there. Help & support asks blackark.uk's
   `checkin/support/replies/` with the same proof as a request. blackark.uk checks it and asks

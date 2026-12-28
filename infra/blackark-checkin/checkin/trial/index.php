@@ -185,20 +185,26 @@ if ($action === 'start') {
         // for anybody else.
         $hash = $codeHash(bin2hex(random_bytes(16)));
         $keep($hash);
-        $text = "Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.\n\n---\n\n"
-            . "You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.";
-        if (!ark_send_mail($email, $greek ? 'Δοκιμή ArkAgent' : 'Your ArkAgent trial', $text, $greek ? 'el' : 'en', 'trial-' . $install)) {
+        [$subject, $text] = ark_two_languages(
+            ['Your ArkAgent trial', 'You asked for a free ArkAgent trial, but a trial was already used with this email, on this computer, or for your company. To continue, buy a licence in ArkAgent or contact BlackArk.'],
+            ['Δοκιμή ArkAgent', 'Ζητήσατε δωρεάν δοκιμή ArkAgent, αλλά έχει ήδη χρησιμοποιηθεί δοκιμή με αυτό το email, σε αυτόν τον υπολογιστή ή για την εταιρεία σας. Για να συνεχίσετε, αγοράστε άδεια μέσα από το ArkAgent ή επικοινωνήστε με την BlackArk.'],
+            $greek ? 'el' : 'en',
+        );
+        if (!ark_send_mail($email, $subject, $text, $greek ? 'el' : 'en', 'trial-' . $install)) {
             $notSent($hash);
         }
         trial_answer(202, ['sent' => true]);
     }
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $keep($codeHash($code));
-    $text = "Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: $code\n\n"
-        . "Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.\n\n---\n\n"
-        . "Your ArkAgent free trial code is: $code\n\n"
-        . "Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.";
-    if (!ark_send_mail($email, $greek ? 'Ο κωδικός δοκιμής ArkAgent' : 'Your ArkAgent trial code', $text, $greek ? 'el' : 'en', 'trial-' . $install, true)) {
+    [$subject, $text] = ark_two_languages(
+        ['Your ArkAgent trial code', "Your ArkAgent free trial code is: $code\n\n"
+            . 'Type it into ArkAgent within 15 minutes. If you did not ask for a trial, ignore this email.'],
+        ['Ο κωδικός δοκιμής ArkAgent', "Ο κωδικός σας για τη δωρεάν δοκιμή ArkAgent είναι: $code\n\n"
+            . 'Πληκτρολογήστε τον στο ArkAgent μέσα σε 15 λεπτά. Αν δεν ζητήσατε δοκιμή, αγνοήστε αυτό το μήνυμα.'],
+        $greek ? 'el' : 'en',
+    );
+    if (!ark_send_mail($email, $subject, $text, $greek ? 'el' : 'en', 'trial-' . $install, true)) {
         $notSent($codeHash($code));
     }
     trial_answer(202, ['sent' => true]);

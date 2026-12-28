@@ -392,7 +392,13 @@ describe("the support mailbox", () => {
 });
 
 describe("BlackArk hears of a new case by email (Amgad's test, 15 Dec 2026)", () => {
-  type Sent = { to: string; subject: string; text: string; caseNumber: number };
+  type Sent = {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+    caseNumber: number;
+  };
 
   async function withMailer(fail = false) {
     const sent: Sent[] = [];
@@ -435,7 +441,7 @@ describe("BlackArk hears of a new case by email (Amgad's test, 15 Dec 2026)", ()
     expect(sent).toHaveLength(1);
   });
 
-  test("the person who opened it gets 'we received your case' in their language, and replies reach them by email", async () => {
+  test("the person who opened it gets 'we received your case' in English and in their language, and replies reach them by email", async () => {
     const { t, sent } = await withMailer();
     const answer = await post(
       t,
@@ -445,9 +451,11 @@ describe("BlackArk hears of a new case by email (Amgad's test, 15 Dec 2026)", ()
     const mine = sent.find((one) => one.to === "maria@bakery.example");
     expect(mine?.caseNumber).toBe(number);
     expect(mine?.subject).toContain(`#${number}`);
-    // The case is Greek, so the acknowledgement is Greek, with the English below it.
-    expect(mine?.text).toContain("Λάβαμε");
-    expect(mine?.text).toContain("We received");
+    // English first, then Greek, since the case is Greek (Amgad, 28 Dec 2026).
+    expect(mine?.text).toMatch(/^We received[\s\S]*\n---\nΛάβαμε/);
+    expect(mine?.html).toMatch(
+      /<html lang="en">[\s\S]*<div lang="en">[\s\S]*We received[\s\S]*<div lang="el">[\s\S]*Λάβαμε/,
+    );
     const reach = await t.sql.first<{ email: string | null }>(
       "SELECT email FROM case_reach WHERE case_number = ?",
       number,
