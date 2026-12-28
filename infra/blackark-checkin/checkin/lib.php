@@ -1242,6 +1242,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     $find = $db->prepare('SELECT auto_topup, stripe_customer, auto_topup_at FROM phone_accounts WHERE customer_id = ?');
     $find->execute([$customerId]);
     $row = $find->fetch();
+    $find->closeCursor(); // or nobody else could write while Stripe answers
     if (!$row || !(int) $row['auto_topup'] || !$row['stripe_customer'] || $row['auto_topup_at']) {
         return;
     }
@@ -1249,6 +1250,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     $sub = $db->prepare("SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1");
     $sub->execute([$customerId]);
     $subscription = (string) ($sub->fetchColumn() ?: '');
+    $sub->closeCursor();
     if ($block === '' || $subscription === '') {
         return;
     }
@@ -1883,6 +1885,7 @@ function ark_phone_low_email(PDO $db, string $customerId, array $view): void
     $find = $db->prepare('SELECT email, country, low_notified_at FROM phone_accounts WHERE customer_id = ?');
     $find->execute([$customerId]);
     $row = $find->fetch();
+    $find->closeCursor(); // a read left open keeps everybody else from writing until the email is out
     if (!$row || $row['low_notified_at'] || !filter_var((string) $row['email'], FILTER_VALIDATE_EMAIL)) {
         return;
     }

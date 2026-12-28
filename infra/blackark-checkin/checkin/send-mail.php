@@ -4,8 +4,7 @@
  *
  * This file has no declare(strict_types=1), ON PURPOSE. Since December 2026 one.com changes the last argument of
  * mail() to null on its way. PHP refuses that when the calling file has strict types, and the page
- * stopped there: no trial code, no code for a new password, no low-balance email. Called from a file
- * without strict types, PHP takes the null as "nothing" and the email goes out.
+ * stopped there. Without strict types the page goes on, but one.com still refuses the email.
  *
  * That call is only the old way, for a server without the settings below. blackark.uk's own records say that
  * its email comes from Microsoft 365 and from nowhere else, and ask everybody to refuse the rest, so its
@@ -74,24 +73,30 @@ function ark_graph_mail(string $to, string $subject, string $html, string $from,
         error_log('ark-mail: mail_tenant_id is not a tenant id.');
         return false;
     }
-    if (!ark_mail_place($trial)) {
-        error_log('ark-mail: over the hour\'s total.');
-        return false;
-    }
-    [$status, $said] = ark_graph_post(
-        rtrim((string) ark_config('mail_login_base', 'https://login.microsoftonline.com'), '/') . "/$tenant/oauth2/v2.0/token",
-        ['Content-Type: application/x-www-form-urlencoded'],
-        http_build_query([
-            'client_id' => trim((string) ark_config('mail_client_id', '')),
-            'client_secret' => trim((string) ark_config('mail_client_secret', '')),
-            'scope' => 'https://graph.microsoft.com/.default',
-            'grant_type' => 'client_credentials',
-        ], '', '&'),
-        6
-    );
-    $token = json_decode($said, true)['access_token'] ?? null;
-    if ($status !== 200 || !is_string($token) || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
-        error_log('ark-mail: the sign-in at Microsoft was refused: HTTP ' . (int) $status);
+    try {
+        if (!ark_mail_place($trial)) {
+            error_log('ark-mail: over the hour\'s total.');
+            return false;
+        }
+        [$status, $said] = ark_graph_post(
+            rtrim((string) ark_config('mail_login_base', 'https://login.microsoftonline.com'), '/') . "/$tenant/oauth2/v2.0/token",
+            ['Content-Type: application/x-www-form-urlencoded'],
+            http_build_query([
+                'client_id' => trim((string) ark_config('mail_client_id', '')),
+                'client_secret' => trim((string) ark_config('mail_client_secret', '')),
+                'scope' => 'https://graph.microsoft.com/.default',
+                'grant_type' => 'client_credentials',
+            ], '', '&'),
+            6
+        );
+        $token = json_decode($said, true)['access_token'] ?? null;
+        if ($status !== 200 || !is_string($token) || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
+            error_log('ark-mail: the sign-in at Microsoft was refused: HTTP ' . (int) $status);
+            return false;
+        }
+    } catch (Throwable $error) {
+        // Nothing was handed over yet: no curl on this server, or a busy database.
+        error_log('ark-mail: an error before the email: ' . get_class($error));
         return false;
     }
     $message = [
