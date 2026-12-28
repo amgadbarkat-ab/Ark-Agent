@@ -24,6 +24,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
 import { useRef, useState } from "react";
 import { DEFAULT_BOT_ICON } from "@/components/agents/abstract-avatar";
+import { SupportNewsMark } from "@/components/settings/support-news";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -471,6 +472,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <span className="text-sm trackint-tight">
                   {currentUser?.name || currentUser?.email}
                 </span>
+                {/* BlackArk answered: Help & support is under Settings, in this menu. */}
+                <SupportNewsMark className="ml-auto" />
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="start"
@@ -494,6 +497,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 >
                   <IconSettings />
                   {t("Settings")}
+                  <SupportNewsMark className="ml-auto" />
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className={userMenuItemClassName}

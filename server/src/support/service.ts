@@ -29,12 +29,17 @@
  * proof, and checks itself that 24/7 support is paid. What goes: the person's words, their language,
  * the app version, the customer and install ids, and an id made here that keeps one person's chat
  * from a colleague's and says nothing about them. People at BlackArk answer. The chat is kept by BlackArk's board, not on this computer.
+ *
+ * NEWS (Amgad, 28 Dec 2026). While somebody has the app open it asks here every 20 seconds whether
+ * BlackArk answered something they have not read, so the app can say so on any screen. BlackArk is
+ * asked less often than that (the same two questions as above), and what is kept is only the time of
+ * the newest answer each person has read.
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { arch, release, type } from "node:os";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { supportRequests } from "../db/schema";
+import { supportRequests, supportSeen } from "../db/schema";
 import {
   type InstallProof,
   installIdentity,
@@ -126,6 +131,14 @@ export type SupportChatView = {
 };
 export type SupportChatMessage = { id: string; text: string };
 
+/** What BlackArk answered and this person has not read yet: for each, when the newest answer came. */
+export type SupportNews = {
+  cases: Array<{ case: number; subject: string; at: string }>;
+  chat: { at: string } | null;
+};
+/** The newest answer the person was shown, in a case of theirs or in the chat. */
+export type SupportSeen = { case: number | "chat"; at: string };
+
 /** Why the chat has no answer now, in a sentence for the person. */
 export class SupportChatError extends Error {
   constructor(
@@ -141,6 +154,19 @@ const REPLIES_FRESH_MS = 2 * 60 * 1000;
 const PRIORITY_FRESH_MS = 60 * 1000;
 /** Whether the chat is this customer's is asked at most this often; sooner after no answer. */
 const CHAT_FRESH_MS = 10 * 60 * 1000;
+/** A case older than this is no longer watched for news; Help & support still shows its replies. */
+const NEWS_CASE_MS = 90 * 24 * HOUR;
+const CHAT_LIVELY_MS = 15 * 60 * 1000;
+/** BlackArk did not say whose the chat is: watching for news asks again only after this. */
+const NEWS_UNKNOWN_MS = 5 * 60 * 1000;
+
+/** How long what is known of a person's chat holds, when only watching for an answer. */
+function chatHoldsMs(chat: SupportChatView | null, at: number): number {
+  if (!chat) return PRIORITY_FRESH_MS;
+  if (chat.status !== "open") return CHAT_FRESH_MS;
+  const last = Date.parse(chat.messages.at(-1)?.at ?? "");
+  return at - last < CHAT_LIVELY_MS ? 15_000 : PRIORITY_FRESH_MS;
+}
 
 /**
  * 24/7 Priority Support (Amgad, 24 Nov 2026): the offer exactly as BlackArk sells it, this customer's
@@ -306,6 +332,13 @@ export function createSupportService(
   const chatsLeft = new Map<string, { at: number; has: boolean }>();
   /** The last answer, for two minutes: blackark.uk allows each install 60 asks an hour. */
   let replyCache: { at: number; cases: SupportReplyCase[] } | null = null;
+  /** When the replies were last asked for only to look for news, answered or not. */
+  let newsAskedAt = Number.NEGATIVE_INFINITY;
+  /** Each person's chat as it last came, and when it was asked for; null when no answer came. */
+  const chatLooks = new Map<
+    string,
+    { at: number; chat: SupportChatView | null }
+  >();
   const system = options.system ?? systemDescription;
   /** What each person was shown, kept 30 minutes, so what they send is exactly what they read. */
   const previews = new Map<
@@ -658,7 +691,87 @@ export function createSupportService(
           502,
           "BlackArk could not be reached. Check the internet connection and try again.",
         );
+      if (chatLooks.size > 1000) chatLooks.clear();
+      chatLooks.set(userId, { at: now().getTime(), chat: view });
       return view;
+    },
+
+    /** What BlackArk answered this person and they have not read. Never throws for BlackArk's sake. */
+    async news(userId: string): Promise<SupportNews> {
+      const at = now().getTime();
+      const mine = (await this.list(userId)).filter(
+        (one) =>
+          one.caseNumber !== null &&
+          one.sentAt !== null &&
+          at - Date.parse(one.sentAt) < NEWS_CASE_MS,
+      );
+      if (mine.length > 0 && at - newsAskedAt > REPLIES_FRESH_MS) {
+        newsAskedAt = at;
+        await this.replies(userId);
+      }
+      const chat = await this.lookAtChat(userId);
+      const seen = new Map(
+        (
+          await database
+            .select()
+            .from(supportSeen)
+            .where(eq(supportSeen.userId, userId))
+        ).map((row) => [row.thing, row.seenAt.getTime()]),
+      );
+      const unread = (thing: string, time: string | undefined) =>
+        time !== undefined &&
+        Date.parse(time) > (seen.get(thing) ?? Number.NEGATIVE_INFINITY);
+      // Only a person's answer: the automatic ones ("a…") come at once, under what was written.
+      const answered = chat?.messages.findLast((one) => one.id.startsWith("r"));
+      return {
+        cases: mine.flatMap((one) => {
+          const newest = newestReply(
+            replyCache?.cases.find((other) => other.case === one.caseNumber),
+          );
+          return newest && unread(`case:${one.caseNumber}`, newest)
+            ? [
+                {
+                  case: one.caseNumber as number,
+                  subject: one.subject,
+                  at: newest,
+                },
+              ]
+            : [];
+        }),
+        chat:
+          answered && unread("chat", answered.at) ? { at: answered.at } : null,
+      };
+    },
+
+    /** This person's chat, asked for again only when what is known no longer holds. */
+    async lookAtChat(userId: string): Promise<SupportChatView | null> {
+      const at = now().getTime();
+      const known = chatLooks.get(userId);
+      const told = priorityCache && at - priorityCache.at < CHAT_FRESH_MS;
+      if (!told && at - chatUnknownAt < NEWS_UNKNOWN_MS)
+        return known?.chat ?? null;
+      if (!(await this.chatAvailable(userId))) return null;
+      if (known && at - known.at < chatHoldsMs(known.chat, at))
+        return known.chat;
+      chatLooks.set(userId, { at, chat: known?.chat ?? null });
+      return this.chat(userId, "en").catch(() => known?.chat ?? null);
+    },
+
+    /** The person was shown the answers up to this one. An earlier one changes nothing. */
+    async markSeen(userId: string, seen: SupportSeen): Promise<void> {
+      await database
+        .insert(supportSeen)
+        .values({
+          userId,
+          thing: seen.case === "chat" ? "chat" : `case:${seen.case}`,
+          seenAt: new Date(seen.at),
+        })
+        .onConflictDoUpdate({
+          target: [supportSeen.userId, supportSeen.thing],
+          set: {
+            seenAt: sql`greatest(${supportSeen.seenAt}, excluded.seen_at)`,
+          },
+        });
     },
 
     /** Sends every waiting request again. Returns how many were sent. */
@@ -731,6 +844,15 @@ function readChatAnswer(raw: unknown): SupportChatView | null {
       return [{ id: m.id, at: m.at, from, text: m.text }];
     }),
   };
+}
+
+/** When the newest reply to a case came. */
+function newestReply(one: SupportReplyCase | undefined): string | undefined {
+  return one?.replies
+    .map((reply) => reply.at)
+    .filter((at) => !Number.isNaN(Date.parse(at)))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+    .at(-1);
 }
 
 const STATUSES = new Set(["new", "open", "waiting", "solved", "closed"]);

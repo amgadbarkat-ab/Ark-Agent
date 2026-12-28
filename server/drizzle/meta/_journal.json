@@ -673,6 +673,20 @@
       "when": 1798093985660,
       "tag": "0095_attachments_clearable",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798471802582,
+      "tag": "0096_support_seen",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798471803633,
+      "tag": "0097_support_seen_before",
+      "breakpoints": true
     }
   ]
 }

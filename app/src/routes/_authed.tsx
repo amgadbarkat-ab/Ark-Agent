@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { SupportNotice } from "../components/settings/support-notice";
 import { firstGate } from "../lib/auth/gates";
 import {
   currentUserQueryOptions,
@@ -70,6 +71,7 @@ export const Route = createFileRoute("/_authed")({
     <CopilotProvider>
       <AppHotkeys />
       <Outlet />
+      <SupportNotice />
     </CopilotProvider>
   ),
 });

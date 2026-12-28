@@ -65,3 +65,21 @@ export function sendSupportChatMutationOptions(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey: supportKeys.chat }),
   });
 }
+
+/** The person was shown BlackArk's answers up to `at`, in one case or in the chat. */
+export type SupportSeen = { case: number | "chat"; at: string };
+
+/** Unnoticed when it fails: the answer stays marked as new, and is marked as read the next time. */
+export function markSupportSeenMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (input: SupportSeen): Promise<void> => {
+      await client("/api/support/seen", {
+        method: "POST",
+        body: input,
+        fallback: FALLBACK,
+      });
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.news }),
+  });
+}

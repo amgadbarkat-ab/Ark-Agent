@@ -6,6 +6,8 @@
  * - POST /requests   send it (kept and sent again later if BlackArk cannot be reached)
  * - GET  /replies    BlackArk's replies to the person's own requests (Gap 3); `available` false
  *                    when they cannot be fetched now
+ * - GET  /news      what BlackArk answered, in a case or in the chat, that the person has not read
+ * - POST /seen      they were shown the answers up to this time, in one case or in the chat
  * - GET  /chat/available  whether the live chat is this customer's (24/7 Priority Support)
  * - GET  /chat       the person's live chat with BlackArk (?language=el or en)
  * - POST /chat       sends one message in it: an id made by the app, and the words
@@ -46,6 +48,11 @@ const chatBody = z.strictObject({
   id: z.uuid(),
   text: z.string().trim().min(1).max(4000),
   language: chatLanguage,
+});
+
+const seenBody = z.strictObject({
+  case: z.union([z.literal("chat"), z.int().positive()]),
+  at: z.iso.datetime({ offset: true }),
 });
 
 /** Says what is wrong in the request, in one of a few fixed sentences; never echoes what was sent. */
@@ -112,6 +119,20 @@ export function supportRoutes(
   app.get("/replies", async (context) => {
     const cases = await service.replies(context.var.actor.id);
     return context.json({ available: cases !== null, cases: cases ?? [] });
+  });
+
+  app.get("/news", async (context) =>
+    context.json({ news: await service.news(context.var.actor.id) }),
+  );
+
+  app.post("/seen", async (context) => {
+    const parsed = seenBody.safeParse(
+      await context.req.json().catch(() => null),
+    );
+    if (!parsed.success)
+      return context.json({ error: "That could not be marked as read." }, 400);
+    await service.markSeen(context.var.actor.id, parsed.data);
+    return context.json({ ok: true });
   });
 
   const chatFailure = (error: unknown) => {

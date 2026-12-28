@@ -1,6 +1,10 @@
 import { IconChevronRight, IconMessages } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import {
+  SupportNewsMark,
+  useAnswersShown,
+} from "@/components/settings/support-news";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -80,6 +84,7 @@ function ChatRow() {
           </ItemDescription>
         </ItemContent>
         <ItemActions>
+          <SupportNewsMark of="chat" />
           <IconChevronRight className="size-4 text-muted-foreground" />
         </ItemActions>
       </Item>
@@ -101,12 +106,16 @@ export function LiveChatButton() {
           render={
             <Button
               aria-label={t("Chat with BlackArk")}
-              className="text-muted-foreground"
+              className="relative text-muted-foreground"
               onClick={() => setOpen(true)}
               size="icon"
               variant="ghost"
             >
               <IconMessages className="size-4.5" />
+              <SupportNewsMark
+                className="absolute -top-0.5 -right-0.5"
+                of="chat"
+              />
             </Button>
           }
         />
@@ -117,7 +126,7 @@ export function LiveChatButton() {
   );
 }
 
-function LiveChatDialog({
+export function LiveChatDialog({
   onOpenChange,
 }: {
   onOpenChange: (open: boolean) => void;
@@ -135,6 +144,11 @@ function LiveChatDialog({
   const end = useRef<HTMLDivElement>(null);
   const messages = chat?.messages ?? [];
   const count = messages.length;
+  // A person's answers only (`r…`), as the news counts them.
+  useAnswersShown(
+    "chat",
+    messages.findLast((one) => one.id.startsWith("r"))?.at,
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new message is what moves it down
   useEffect(() => {

@@ -136,4 +136,20 @@ export const EL_SUPPORT: Record<string, string> = {
     "Η BlackArk δεν δέχτηκε αυτό το μήνυμα. Χρησιμοποιήστε το «Γράψτε στην BlackArk».",
   "Write a message of at most 4,000 characters.":
     "Γράψτε μήνυμα έως 4.000 χαρακτήρες.",
+  // BlackArk answered, on any screen (Amgad, 28 Dec 2026).
+  "BlackArk replied to you": "Η BlackArk σας απάντησε",
+  "BlackArk replied in the chat": "Η BlackArk απάντησε στη συνομιλία",
+  "Case #{number}: {subject}": "Υπόθεση #{number}: {subject}",
+  "{count} of your requests have a new answer.":
+    "{count} αιτήματά σας έχουν νέα απάντηση.",
+  "Your answer is in the chat with BlackArk.":
+    "Η απάντηση είναι στη συνομιλία με την BlackArk.",
+  "Read the answer": "Διαβάστε την απάντηση",
+  "Open the chat": "Ανοίξτε τη συνομιλία",
+  "Hide this notice": "Απόκρυψη ειδοποίησης",
+  "New answer": "Νέα απάντηση",
+  "1 new answer from BlackArk": "1 νέα απάντηση από την BlackArk",
+  "{count} new answers from BlackArk":
+    "{count} νέες απαντήσεις από την BlackArk",
+  "That could not be marked as read.": "Δεν σημειώθηκε ως διαβασμένο.",
 };

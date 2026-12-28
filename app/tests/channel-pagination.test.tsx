@@ -121,6 +121,10 @@ beforeAll(() => {
       if (String(input).startsWith("/api/approvals")) {
         return Response.json({ pending: 0 });
       }
+      // Nor are BlackArk's answers, which it marks beside the person's name.
+      if (String(input) === "/api/support/news") {
+        return Response.json({ news: { cases: [], chat: null } });
+      }
       requests.push(String(input));
       return respond();
     },
