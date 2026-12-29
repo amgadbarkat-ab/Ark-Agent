@@ -204,6 +204,10 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
     }
 } elseif ($path === '/fakestripe/v1/checkout/sessions/cs_test_fake') {
     echo json_encode(['id' => 'cs_test_fake', 'status' => is_file(__DIR__ . '/checkout_done') ? 'complete' : 'open', 'subscription' => is_file(__DIR__ . '/checkout_done') ? 'sub_trial_team' : null]);
+} elseif ($path === '/fakestripe/v1/invoiceitems' && preg_match('/(^|&)price=/', file_get_contents('php://input')) === 1) {
+    // As Stripe answers (rehearsal of 29 Dec 2026).
+    http_response_code(400);
+    echo json_encode(['error' => ['code' => 'parameter_unknown', 'type' => 'invalid_request_error', 'message' => 'Received unknown parameter: price. Did you mean pricing?']]);
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
     $body = file_get_contents('php://input');
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
@@ -592,7 +596,7 @@ got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
   && grep '^/fakestripe/v1/invoices/in_test_1/pay ' "$work/fake/sent.log" | grep -q 'payment_method=pm_saved_cus_2' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'kind%5D=phone_topup' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'pending_invoice_items_behavior=exclude&auto_advance=false' \
-  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&invoice=in_test_1&price=price_block5h' \
+  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&invoice=in_test_1&pricing%5Bprice%5D=price_block5h' \
   && { pass=$((pass+1)); echo "ok   automatic top-up (chosen at checkout): one invoice for one block on the saved card"; } || { fail=$((fail+1)); echo "FAIL auto top-up: $(cat "$work/fake/sent.log")"; }
 eml="$work/outbox/demo-phone.eml"
 # One part of the multipart email (text/plain or text/html), decoded.

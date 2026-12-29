@@ -1280,7 +1280,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : []));
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     $draft = preg_match('/^in_[A-Za-z0-9_]+$/', $id) === 1;
-    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'invoice' => $id, 'price' => $block]) : null;
+    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'invoice' => $id, 'pricing' => ['price' => $block]]) : null;
     $added = is_array($item) && isset($item['id']);
     $final = $added ? ark_stripe_api('/v1/invoices/' . $id . '/finalize', []) : null;
     if (!is_array($final) || !isset($final['id'])) {

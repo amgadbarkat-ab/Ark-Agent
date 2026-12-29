@@ -189,7 +189,7 @@ describe("an automatic top-up", () => {
     expect(Object.fromEntries(item?.form ?? [])).toEqual({
       customer: "cus_1",
       invoice: "in_1",
-      price: "price_block",
+      "pricing[price]": "price_block",
     });
     const [pay] = t.made("/v1/invoices/in_1/pay");
     expect(pay?.form.get("payment_method")).toBe("pm_saved");

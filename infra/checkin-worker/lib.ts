@@ -1231,7 +1231,7 @@ async function phoneTopupInvoice(
     ? await stripeApi(ctx, "/v1/invoiceitems", {
         customer,
         invoice: id,
-        price: block,
+        pricing: { price: block },
       })
     : null;
   const added = item !== null && item.id !== undefined;
