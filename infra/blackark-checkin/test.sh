@@ -193,7 +193,8 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
     // An annual subscription (#192): its plan item is billed by the year.
     $interval = str_contains($m[1], 'annual') ? 'year' : 'month';
     array_unshift($data, ['id' => 'si_plan_' . $m[1], 'price' => ['id' => $interval === 'year' ? 'price_tier10Annual' : 'price_team', 'recurring' => ['interval' => $interval]], 'quantity' => 1]);
-    echo json_encode(['id' => $m[1], 'status' => is_file(__DIR__ . '/sub_past_due') ? 'past_due' : 'active', 'items' => ['data' => $data]]);
+    // The card Checkout saved is on the subscription, not on the customer.
+    echo json_encode(['id' => $m[1], 'status' => is_file(__DIR__ . '/sub_past_due') ? 'past_due' : 'active', 'default_payment_method' => 'pm_saved_' . $m[1], 'items' => ['data' => $data]]);
 } elseif ($path === '/fakestripe/v1/checkout/sessions/cs_test_fake') {
     echo json_encode(['id' => 'cs_test_fake', 'status' => is_file(__DIR__ . '/checkout_done') ? 'complete' : 'open', 'subscription' => is_file(__DIR__ . '/checkout_done') ? 'sub_trial_team' : null]);
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
@@ -201,6 +202,10 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
 } elseif (preg_match('#^/fakestripe/v1/(invoices/in|invoiceitems/ii)_[A-Za-z0-9_]+$#', $path)) {
     echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
+} elseif ($path === '/fakestripe/v1/invoices' && preg_match('/(^|&)subscription=/', file_get_contents('php://input')) === 1 && str_contains(file_get_contents('php://input'), 'pending_invoice_items_behavior=')) {
+    // As Stripe answers (rehearsal of 29 Dec 2026).
+    http_response_code(400);
+    echo json_encode(['error' => ['type' => 'invalid_request_error', 'message' => 'You may only specify one of these parameters: pending_invoice_items_behavior, subscription.']]);
 } elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')) {
     echo json_encode(['id' => 'in_noaddr']);
 } elseif ($path === '/fakestripe/v1/invoices/in_noaddr/finalize') {
@@ -576,10 +581,11 @@ got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
 [[ "$(field "$got" state)" == '"low"' && "$(field "$got" minutesLeftAtLeast)" == 58 ]] \
   && { pass=$((pass+1)); echo "ok   in the last hour the state is low, with the minutes left at the mobile rate"; } || { fail=$((fail+1)); echo "FAIL low: $got"; }
 [[ "$(sent_count /fakestripe/v1/invoiceitems)" == 1 && "$(sent_count /fakestripe/v1/invoices)" == 1 && "$(sent_count /fakestripe/v1/invoices/in_test_1/pay)" == 1 ]] \
-  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=sub_2' \
+  && ! grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=' \
+  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'default_payment_method=pm_saved_sub_2' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'kind%5D=phone_topup' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'pending_invoice_items_behavior=exclude&auto_advance=false' \
-  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&invoice=in_test_1&price=price_block5h' \
+  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&invoice=in_test_1&price=price_block5h' \
   && { pass=$((pass+1)); echo "ok   automatic top-up (chosen at checkout): one invoice for one block on the saved card"; } || { fail=$((fail+1)); echo "FAIL auto top-up: $(cat "$work/fake/sent.log")"; }
 eml="$work/outbox/demo-phone.eml"
 # One part of the multipart email (text/plain or text/html), decoded.
@@ -609,7 +615,7 @@ rm -f "$eml"
 relay_call "$(call 4 '[{"kind":"incoming","seconds":60}]')" >/dev/null
 [[ ! -f "$eml" ]] && { pass=$((pass+1)); echo "ok   and only once until the next top-up"; } || { fail=$((fail+1)); echo "FAIL second low email"; }
 [[ "$(sent_count /fakestripe/v1/invoices)" == 1 ]] && { pass=$((pass+1)); echo "ok   and only once until it is paid"; } || { fail=$((fail+1)); echo "FAIL second auto top-up"; }
-send_event '{"id":"evt_i1","type":"invoice.paid","data":{"object":{"id":"in_test_1","subscription":"sub_2","metadata":{"kind":"phone_topup","customer_id":"demo-phone","phone_blocks":"1"},"lines":{"data":[{"price":{"id":"price_block5h"},"quantity":1}]}}}}' >/dev/null
+send_event '{"id":"evt_i1","type":"invoice.paid","data":{"object":{"id":"in_test_1","subscription":null,"metadata":{"kind":"phone_topup","customer_id":"demo-phone","phone_blocks":"1"},"lines":{"data":[{"price":{"id":"price_block5h"},"quantity":1}]}}}}' >/dev/null
 [[ "$(field "$(balance)" balanceMils)" == 34546 ]] && { pass=$((pass+1)); echo "ok   the paid top-up invoice credits one block"; } || { fail=$((fail+1)); echo "FAIL invoice credit: $(balance)"; }
 
 got="$(relay_call "$(call 5 '[{"kind":"mobile","seconds":86400}]')")"

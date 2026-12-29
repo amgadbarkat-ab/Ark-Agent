@@ -1179,11 +1179,22 @@ async function phoneTopupInvoice(
 ): Promise<boolean> {
   const db = ctx.db;
   const customer = str(row.stripe_customer);
+  // The card Checkout saved is on the subscription, and this is not one of its invoices: it is named.
+  const saved = await stripeGet(
+    ctx,
+    `/v1/subscriptions/${rawurlencode(subscription)}`,
+    {},
+  );
+  if (saved === null) return false;
+  const card = saved.default_payment_method;
   // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
-  // Stripe, and a draft left behind is never charged.
+  // Stripe, and a draft left behind is never charged. Not an invoice of the subscription: that one
+  // takes what else waits on it, and Stripe refuses `subscription` beside this `exclude`.
   const invoice = await stripeApi(ctx, "/v1/invoices", {
     customer,
-    subscription,
+    ...(typeof card === "string" && card !== ""
+      ? { default_payment_method: card }
+      : {}),
     pending_invoice_items_behavior: "exclude",
     auto_advance: "false",
     collection_method: "charge_automatically",
@@ -1199,7 +1210,6 @@ async function phoneTopupInvoice(
   const item = draft
     ? await stripeApi(ctx, "/v1/invoiceitems", {
         customer,
-        subscription,
         invoice: id,
         price: block,
       })

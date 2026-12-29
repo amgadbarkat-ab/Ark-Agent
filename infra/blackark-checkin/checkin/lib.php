@@ -1260,11 +1260,20 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         return;
     }
     $customer = (string) $row['stripe_customer'];
+    // The card Checkout saved is on the subscription, and this is not one of its invoices: it is named.
+    $saved = ark_stripe_get('/v1/subscriptions/' . rawurlencode($subscription), []);
+    if ($saved === null) {
+        // Nothing was asked for yet: the next call tries again.
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL WHERE customer_id = ?')->execute([$customerId]);
+        return;
+    }
+    $card = $saved['default_payment_method'] ?? null;
     // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
-    // Stripe, and a draft left behind is never charged.
+    // Stripe, and a draft left behind is never charged. Not an invoice of the subscription: that one
+    // takes what else waits on it, and Stripe refuses `subscription` beside this `exclude`.
     $invoice = ark_stripe_api('/v1/invoices', array_merge([
         'customer' => $customer,
-        'subscription' => $subscription,
+    ], is_string($card) && $card !== '' ? ['default_payment_method' => $card] : [], [
         'pending_invoice_items_behavior' => 'exclude',
         'auto_advance' => 'false',
         'collection_method' => 'charge_automatically',
@@ -1272,7 +1281,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : []));
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     $draft = preg_match('/^in_[A-Za-z0-9_]+$/', $id) === 1;
-    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'invoice' => $id, 'price' => $block]) : null;
+    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'invoice' => $id, 'price' => $block]) : null;
     $added = is_array($item) && isset($item['id']);
     $final = $added ? ark_stripe_api('/v1/invoices/' . $id . '/finalize', []) : null;
     if (!is_array($final) || !isset($final['id'])) {

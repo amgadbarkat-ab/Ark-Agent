@@ -61,11 +61,22 @@ describe("a Stripe event", () => {
 
 describe("an automatic top-up", () => {
   /** A customer low on phone time, a charge, and a Stripe that answers as the test says. */
-  const setUp = (stripe: (path: string, method: string) => unknown) => {
+  const setUp = (
+    stripe: (path: string, method: string) => unknown,
+    // The card Checkout saved is on the subscription, not on the customer.
+    subscription: () => unknown = () => ({
+      id: "sub_1",
+      default_payment_method: "pm_saved",
+    }),
+  ) => {
     const { d1, db } = localD1(":memory:");
     const clock = { now: 1_800_000_000 };
-    const asked: Array<{ path: string; method: string; key: string | null }> =
-      [];
+    const asked: Array<{
+      path: string;
+      method: string;
+      key: string | null;
+      form: URLSearchParams;
+    }> = [];
     const later: Promise<unknown>[] = [];
     const worker = createWorker({
       config: () => ({
@@ -83,8 +94,12 @@ describe("an automatic top-up", () => {
           path,
           method,
           key: new Headers(init?.headers).get("idempotency-key"),
+          form: new URLSearchParams(String(init?.body ?? "")),
         });
-        const answer = await stripe(path, method);
+        const answer =
+          path === "/v1/subscriptions/sub_1"
+            ? await subscription()
+            : await stripe(path, method);
         // Lost on the way: Stripe may have done it.
         if (answer === null) throw new TypeError("connection reset");
         return Response.json(answer);
@@ -162,6 +177,49 @@ describe("an automatic top-up", () => {
   };
   const works = (path: string) => ({
     id: path.endsWith("invoiceitems") ? "ii_1" : "in_1",
+  });
+
+  test("is an invoice of its own, for one block, on the card saved with the subscription", async () => {
+    const t = setUp(works);
+    await t.charge();
+    const [invoice] = t.made("/v1/invoices");
+    // Stripe refuses the two together, and a subscription's invoice takes what else waits on it.
+    expect(invoice?.form.has("subscription")).toBe(false);
+    expect(invoice?.form.get("pending_invoice_items_behavior")).toBe("exclude");
+    expect(invoice?.form.get("default_payment_method")).toBe("pm_saved");
+    const [item] = t.made("/v1/invoiceitems");
+    expect(Object.fromEntries(item?.form ?? [])).toEqual({
+      customer: "cus_1",
+      invoice: "in_1",
+      price: "price_block",
+    });
+    expect(t.made("/v1/invoices/in_1/pay").length).toBe(1);
+  });
+
+  test("without a card on the subscription leaves the choice to the customer's own", async () => {
+    const t = setUp(works, () => ({
+      id: "sub_1",
+      default_payment_method: null,
+    }));
+    await t.charge();
+    const [invoice] = t.made("/v1/invoices");
+    expect(invoice?.form.has("default_payment_method")).toBe(false);
+    expect(t.made("/v1/invoices/in_1/pay").length).toBe(1);
+  });
+
+  test("waits when Stripe does not say which card, and makes nothing", async () => {
+    let reachable = false;
+    const t = setUp(works, () =>
+      reachable ? { id: "sub_1", default_payment_method: "pm_saved" } : null,
+    );
+    await t.charge();
+    expect(t.made("/v1/invoices").length).toBe(0);
+    expect(t.account()).toEqual({ tried: 1, failure: null });
+    reachable = true;
+    t.clock.now += 700;
+    await t.charge();
+    expect(t.made("/v1/invoices").length).toBe(1);
+    expect(t.made("/v1/invoices/in_1/pay").length).toBe(1);
   });
 
   test("that was cut off starts again, and asks Stripe for the same thing", async () => {
