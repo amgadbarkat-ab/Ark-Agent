@@ -5,7 +5,9 @@ name = "blackark-board"
 main = "worker.ts"
 compatibility_date = "2025-09-01"
 # node:crypto (createHash, createHmac, randomBytes, timingSafeEqual) and node:buffer.
-compatibility_flags = ["nodejs_compat"]
+# The second one lets the board ask the phone relay and the licence signer, Workers of the same account,
+# at their workers.dev addresses. Without it Cloudflare answers 404 (error 1042).
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
 
 [vars]

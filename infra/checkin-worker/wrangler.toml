@@ -9,6 +9,9 @@
 name = "blackark-checkin"
 main = "main.ts"
 compatibility_date = "2025-09-01"
+# Without it Cloudflare answers 404 (error 1042) when this Worker asks the Control Board, a Worker of
+# the same account, at its workers.dev address: no support request, reply, chat or order would arrive.
+compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
 # A setting added in the dashboard is kept by a deploy, not wiped (phone relay, 17 Dec 2026).
 keep_vars = true
