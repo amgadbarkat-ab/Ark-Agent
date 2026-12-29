@@ -1121,13 +1121,11 @@ export async function phoneAutoTopup(
   )
     return;
   const block = str(field(ctx.cfg("stripe_buy", {}), "block") ?? "");
-  const subscription = str(
-    (await db.value(
-      "SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1",
-      customerId,
-    )) ?? "",
+  const active = await db.value(
+    "SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' LIMIT 1",
+    customerId,
   );
-  if (block === "" || subscription === "") return;
+  if (block === "" || !active) return;
   const [mark] = row.auto_topup_at
     ? await db.batch([
         [
@@ -1159,11 +1157,32 @@ export async function phoneAutoTopup(
     ),
   )}`;
   try {
-    if (await phoneTopupInvoice(ctx, customerId, block, subscription, row))
+    if (await phoneTopupInvoice(ctx, customerId, block, row))
       await db.run("DELETE FROM topup_open WHERE customer_id = ?", customerId);
   } finally {
     ctx.stripeOnce = before;
   }
+}
+
+/**
+ * The card Checkout saved for this Stripe customer. It is on their subscription, and the top-up is not
+ * one of its invoices, so it has to be named. Empty: none there, and the customer's own default card
+ * is used. Null: Stripe did not say.
+ */
+async function phoneTopupCard(
+  ctx: Ctx,
+  customer: string,
+): Promise<string | null> {
+  const found = await stripeGet(ctx, "/v1/subscriptions", {
+    customer,
+    status: "active",
+  });
+  if (!isArray(found?.data)) return null;
+  for (const one of listOf(found.data)) {
+    const card = str(field(one, "default_payment_method") ?? "");
+    if (card !== "") return card;
+  }
+  return "";
 }
 
 /**
@@ -1174,27 +1193,28 @@ async function phoneTopupInvoice(
   ctx: Ctx,
   customerId: string,
   block: string,
-  subscription: string,
   row: { stripe_customer: string | null },
 ): Promise<boolean> {
   const db = ctx.db;
   const customer = str(row.stripe_customer);
-  // The card Checkout saved is on the subscription, and this is not one of its invoices: it is named.
-  const saved = await stripeGet(
-    ctx,
-    `/v1/subscriptions/${rawurlencode(subscription)}`,
-    {},
-  );
-  if (saved === null) return false;
-  const card = saved.default_payment_method;
+  const card = await phoneTopupCard(ctx, customer);
+  if (card === null) {
+    // The occasion stays open: started again, it must find what this start or an earlier one made.
+    await db.run(
+      "UPDATE phone_accounts SET auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?",
+      now(ctx),
+      "The saved card could not be read at Stripe.",
+      customerId,
+    );
+    await phoneLowEmail(ctx, customerId, await phoneView(ctx, customerId));
+    return false;
+  }
   // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
   // Stripe, and a draft left behind is never charged. Not an invoice of the subscription: that one
-  // takes what else waits on it, and Stripe refuses `subscription` beside this `exclude`.
+  // takes what else waits on it, and Stripe refuses `subscription` beside this `exclude`. The card is
+  // named only when it is paid: a second start asks for the same invoice even if the card changed.
   const invoice = await stripeApi(ctx, "/v1/invoices", {
     customer,
-    ...(typeof card === "string" && card !== ""
-      ? { default_payment_method: card }
-      : {}),
     pending_invoice_items_behavior: "exclude",
     auto_advance: "false",
     collection_method: "charge_automatically",
@@ -1246,7 +1266,16 @@ async function phoneTopupInvoice(
     "UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?",
     customerId,
   );
-  const paid = await stripeApi(ctx, `/v1/invoices/${id}/pay`, {});
+  let paid = await stripeApi(
+    ctx,
+    `/v1/invoices/${id}/pay`,
+    card === "" ? {} : { payment_method: card },
+  );
+  if (paid !== null && paid.id === undefined) {
+    // Refused because an earlier start paid it: then it is paid.
+    const known = await stripeGet(ctx, `/v1/invoices/${id}`, {});
+    if (known === null || known.status === "paid") paid = known;
+  }
   if (paid !== null && paid.id === undefined) {
     // The card was refused: shown on the board, and not tried again on every call. The next block the
     // customer pays switches automatic top-ups on again.
