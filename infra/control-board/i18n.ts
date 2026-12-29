@@ -136,6 +136,8 @@ export const EL: Record<string, string> = {
   "Has not asked for a person": "Δεν ζήτησε άνθρωπο",
   "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email and this page becomes a case.":
     "Ο πελάτης έλαβε την αυτόματη απάντηση και δεν έχει ζητήσει ακόμη άνθρωπο. Αν ζητήσει, λαμβάνετε email και η συνομιλία γίνεται υπόθεση.",
+  "Open live chats": "Ανοιχτές ζωντανές συνομιλίες",
+  "Open support cases": "Ανοιχτές υποθέσεις υποστήριξης",
   "No chats.": "Δεν υπάρχουν συνομιλίες.",
   Updated: "Ενημερώθηκε",
   "Last message": "Τελευταίο μήνυμα",

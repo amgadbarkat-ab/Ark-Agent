@@ -30,6 +30,7 @@ import {
 import { type Html, html } from "./html";
 import { type Lang, t, when } from "./i18n";
 import { assistantMayAnswer } from "./keys";
+import { OPEN_STATUSES } from "./open-work";
 import { hasActive247, latest247, type SupportOrder } from "./orders";
 import * as pages from "./pages";
 import {
@@ -74,7 +75,8 @@ export type Channel = (typeof CHANNELS)[number];
 export type Priority = (typeof PRIORITIES)[number];
 export type Status = (typeof STATUSES)[number];
 
-const OPEN_STATUSES: readonly Status[] = ["new", "open", "waiting"];
+const isOpen = (status: Status) =>
+  (OPEN_STATUSES as readonly Status[]).includes(status);
 
 export type Case = {
   number: number;
@@ -198,9 +200,7 @@ export async function listCases(
         filter.customerId,
       )
     : await sql.all<Case>("SELECT * FROM cases ORDER BY number DESC LIMIT 500");
-  return rows.filter(
-    (row) => !filter.openOnly || OPEN_STATUSES.includes(row.status),
-  );
+  return rows.filter((row) => !filter.openOnly || isOpen(row.status));
 }
 
 export function notes(sql: Sql, number: number): Promise<Note[]> {
@@ -468,7 +468,7 @@ export async function changeCase(
 }
 
 export function overdue(row: Case, now: number): boolean {
-  return OPEN_STATUSES.includes(row.status) && Date.parse(row.sla_due_at) < now;
+  return isOpen(row.status) && Date.parse(row.sla_due_at) < now;
 }
 
 /** Board accounts a case can be given to: active owners, admins and support. */

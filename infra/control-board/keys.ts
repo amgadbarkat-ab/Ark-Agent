@@ -21,6 +21,7 @@ import { appendAudit } from "./audit";
 import { type Context, type Extension, redirect, respond } from "./board";
 import { type Html, html } from "./html";
 import { t, when } from "./i18n";
+import { openWork } from "./open-work";
 import { layout, type ServiceRow } from "./pages";
 import { readSnapshot } from "./snapshots";
 import type { CheckinExport } from "./sources";
@@ -237,17 +238,7 @@ export function boardKeys(
     const time = (value: number | null) =>
       value === null ? null : new Date(value).toISOString();
     const nowText = new Date(at).toISOString();
-    const cases = await sql.first<{
-      open: number;
-      urgent: number;
-      overdue: number;
-    }>(
-      "SELECT COUNT(*) AS open, COALESCE(SUM(priority = 'urgent'), 0) AS urgent, COALESCE(SUM(sla_due_at < ?), 0) AS overdue FROM cases WHERE status IN ('new', 'open', 'waiting')",
-      nowText,
-    );
-    const chats = await sql.first<{ waiting: number }>(
-      "SELECT COUNT(*) AS waiting FROM chats WHERE waiting = 1",
-    );
+    const { cases, chats } = await openWork(sql, at);
     return {
       at: nowText,
       checkins: {
@@ -274,7 +265,7 @@ export function boardKeys(
           }))
         : null,
       cases,
-      chats,
+      chats: { waiting: chats.waiting },
       services: (await services()).map((one) => ({
         name: one.name,
         up: one.health.up,

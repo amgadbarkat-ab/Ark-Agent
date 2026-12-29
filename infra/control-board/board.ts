@@ -59,6 +59,7 @@ import { BRAND_ASSETS } from "./brand-assets";
 import { type Html, html } from "./html";
 import { type Lang, t } from "./i18n";
 import { boardKeys } from "./keys";
+import { openWork } from "./open-work";
 import * as pages from "./pages";
 import { can, canManage, type Permission } from "./roles";
 import { readSnapshot, type Snapshot } from "./snapshots";
@@ -914,9 +915,10 @@ export function createBoard(options: BoardOptions) {
     }
 
     if (method === "GET" && path === "/") {
-      const [data, billing] = await Promise.all([
+      const [data, billing, open] = await Promise.all([
         checkins(),
         context.snapshot<BillingSnapshot | null>("billing"),
+        frame.cases && needs("cases.read") ? openWork(sql, context.now) : null,
       ]);
       await context.audit("view", "overview");
       return respond(
@@ -926,6 +928,7 @@ export function createBoard(options: BoardOptions) {
           await services(),
           banner(data),
           billing.value?.failed.length ?? null,
+          open,
         ),
       );
     }
