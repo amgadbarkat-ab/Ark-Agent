@@ -6,6 +6,7 @@ import type { Account } from "./accounts";
 import type { AuditRow } from "./audit";
 import { type Html, html } from "./html";
 import { type Lang, money, t, when } from "./i18n";
+import type { OpenWork } from "./open-work";
 import { can } from "./roles";
 import type { Snapshot } from "./snapshots";
 import {
@@ -365,6 +366,8 @@ export function overviewPage(
   services: ServiceRow[],
   banner: Html,
   failedPayments: number | null = null,
+  /** Null for a board without cases. */
+  open: OpenWork | null = null,
 ): string {
   const l = frame.lang;
   const tile = (
@@ -378,7 +381,17 @@ export function overviewPage(
   return layout(
     frame,
     t(l, "Overview"),
-    html`${banner}
+    html`${banner}${
+      open
+        ? html`
+<h2>${t(l, "Support")}</h2>
+<section class="tiles" aria-label="${t(l, "Support")}">
+  ${tile("Open support cases", open.cases.open, "/cases", open.cases.open > 0)}
+  ${tile("Open live chats", open.chats.open, "/livechat", open.chats.open > 0)}
+</section>
+<h2>${t(l, "Customers")}</h2>`
+        : ""
+    }
 <section class="tiles" aria-label="${t(l, "Customers")}">
   ${
     n

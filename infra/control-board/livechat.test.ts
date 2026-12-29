@@ -258,6 +258,72 @@ describe("a customer writes from the app", () => {
   });
 });
 
+describe("on the overview", () => {
+  /** What the overview says for one tile: its number, where it leads, and whether it stands out. */
+  const tile = (page: string, label: string) => {
+    const found = new RegExp(
+      `<div class="tile( warn)?"><span class="n">(\\d+)</span><a href="([^"]*)">${label}</a>`,
+    ).exec(page);
+    return found
+      ? { n: Number(found[2]), href: found[3], warn: found[1] !== undefined }
+      : null;
+  };
+
+  test("the open cases and the open chats are counted, also when there are none", async () => {
+    const { browser, say, write, t } = await setup();
+    const at = async (path = "/") => {
+      const page = (await browser.get(path)).text;
+      return [tile(page, "Open support cases"), tile(page, "Open live chats")];
+    };
+    const cases = "/cases";
+    const chats = "/livechat";
+    expect(await at()).toEqual([
+      { n: 0, href: cases, warn: false },
+      { n: 0, href: chats, warn: false },
+    ]);
+
+    // A chat with only the automatic reply is open, and is no case yet.
+    await say("Hello");
+    expect(await at()).toEqual([
+      { n: 0, href: cases, warn: false },
+      { n: 1, href: chats, warn: true },
+    ]);
+    // Another person asks for BlackArk: a second chat, and its case.
+    await write("Can I talk to somebody?", { person: "b".repeat(64) });
+    expect(await at()).toEqual([
+      { n: 1, href: cases, warn: true },
+      { n: 2, href: chats, warn: true },
+    ]);
+
+    // Every open state counts; solved and closed do not.
+    for (const [status, n] of [
+      ["open", 1],
+      ["waiting", 1],
+      ["solved", 0],
+      ["closed", 0],
+    ] as const) {
+      await t.sql.run("UPDATE cases SET status = ?", status);
+      expect((await at())[0]?.n, status).toBe(n);
+    }
+    await t.sql.run("UPDATE chats SET status = 'closed'");
+    expect((await at())[1]).toEqual({ n: 0, href: chats, warn: false });
+
+    await browser.get("/lang?to=el&back=%2F");
+    const greek = (await browser.get("/")).text;
+    expect(tile(greek, "Ανοιχτές υποθέσεις υποστήριξης")?.n).toBe(0);
+    expect(tile(greek, "Ανοιχτές ζωντανές συνομιλίες")?.n).toBe(0);
+  });
+
+  test("they show before the first check-in data, and to a read-only account", async () => {
+    const { browser, say, t } = await setup("read-only");
+    await say("Hello");
+    await t.sql.run("DELETE FROM snapshots");
+    const page = (await browser.get("/")).text;
+    expect(page).toContain("No check-in data yet.");
+    expect(tile(page, "Open live chats")?.n).toBe(1);
+  });
+});
+
 describe("the automatic reply", () => {
   test("the first message gets a fixed reply that says what it is and offers a person; nobody is emailed and no case is made", async () => {
     const { t, app, say, mails, browser } = await setup();
