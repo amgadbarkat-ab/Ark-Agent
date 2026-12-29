@@ -194,13 +194,29 @@ if ($path === '/fakestripe/v1/checkout/sessions') {
     $interval = str_contains($m[1], 'annual') ? 'year' : 'month';
     array_unshift($data, ['id' => 'si_plan_' . $m[1], 'price' => ['id' => $interval === 'year' ? 'price_tier10Annual' : 'price_team', 'recurring' => ['interval' => $interval]], 'quantity' => 1]);
     echo json_encode(['id' => $m[1], 'status' => is_file(__DIR__ . '/sub_past_due') ? 'past_due' : 'active', 'items' => ['data' => $data]]);
+} elseif ($path === '/fakestripe/v1/subscriptions') {
+    // The card Checkout saved is on the subscription, not on the customer.
+    if (is_file(__DIR__ . '/cards_down')) {
+        http_response_code(500);
+        echo json_encode(['error' => ['type' => 'api_error', 'message' => 'Try again.']]);
+    } else {
+        echo json_encode(['object' => 'list', 'data' => [['id' => 'sub_of_' . $_GET['customer'], 'default_payment_method' => 'pm_saved_' . $_GET['customer']]]]);
+    }
 } elseif ($path === '/fakestripe/v1/checkout/sessions/cs_test_fake') {
     echo json_encode(['id' => 'cs_test_fake', 'status' => is_file(__DIR__ . '/checkout_done') ? 'complete' : 'open', 'subscription' => is_file(__DIR__ . '/checkout_done') ? 'sub_trial_team' : null]);
+} elseif ($path === '/fakestripe/v1/invoiceitems' && preg_match('/(^|&)price=/', file_get_contents('php://input')) === 1) {
+    // As Stripe answers (rehearsal of 29 Dec 2026).
+    http_response_code(400);
+    echo json_encode(['error' => ['code' => 'parameter_unknown', 'type' => 'invalid_request_error', 'message' => 'Received unknown parameter: price. Did you mean pricing?']]);
 } elseif ($path === '/fakestripe/v1/invoiceitems') {
     $body = file_get_contents('php://input');
     echo json_encode(['id' => str_contains($body, 'customer=cus_noaddr') ? 'ii_noaddr' : 'ii_test_1']);
 } elseif (preg_match('#^/fakestripe/v1/(invoices/in|invoiceitems/ii)_[A-Za-z0-9_]+$#', $path)) {
     echo json_encode(['id' => basename($path), 'deleted' => ($_SERVER['REQUEST_METHOD'] ?? '') === 'DELETE']);
+} elseif ($path === '/fakestripe/v1/invoices' && preg_match('/(^|&)subscription=/', file_get_contents('php://input')) === 1 && str_contains(file_get_contents('php://input'), 'pending_invoice_items_behavior=')) {
+    // As Stripe answers (rehearsal of 29 Dec 2026).
+    http_response_code(400);
+    echo json_encode(['error' => ['type' => 'invalid_request_error', 'message' => 'You may only specify one of these parameters: pending_invoice_items_behavior, subscription.']]);
 } elseif ($path === '/fakestripe/v1/invoices' && str_contains(file_get_contents('php://input'), 'customer=cus_noaddr')) {
     echo json_encode(['id' => 'in_noaddr']);
 } elseif ($path === '/fakestripe/v1/invoices/in_noaddr/finalize') {
@@ -576,10 +592,11 @@ got="$(relay_call "$(call 3 '[{"kind":"incoming","seconds":5340}]')")"
 [[ "$(field "$got" state)" == '"low"' && "$(field "$got" minutesLeftAtLeast)" == 58 ]] \
   && { pass=$((pass+1)); echo "ok   in the last hour the state is low, with the minutes left at the mobile rate"; } || { fail=$((fail+1)); echo "FAIL low: $got"; }
 [[ "$(sent_count /fakestripe/v1/invoiceitems)" == 1 && "$(sent_count /fakestripe/v1/invoices)" == 1 && "$(sent_count /fakestripe/v1/invoices/in_test_1/pay)" == 1 ]] \
-  && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=sub_2' \
+  && ! grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'subscription=' \
+  && grep '^/fakestripe/v1/invoices/in_test_1/pay ' "$work/fake/sent.log" | grep -q 'payment_method=pm_saved_cus_2' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'kind%5D=phone_topup' \
   && grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'pending_invoice_items_behavior=exclude&auto_advance=false' \
-  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&subscription=sub_2&invoice=in_test_1&price=price_block5h' \
+  && grep '^/fakestripe/v1/invoiceitems ' "$work/fake/sent.log" | grep -q 'customer=cus_2&invoice=in_test_1&pricing%5Bprice%5D=price_block5h' \
   && { pass=$((pass+1)); echo "ok   automatic top-up (chosen at checkout): one invoice for one block on the saved card"; } || { fail=$((fail+1)); echo "FAIL auto top-up: $(cat "$work/fake/sent.log")"; }
 eml="$work/outbox/demo-phone.eml"
 # One part of the multipart email (text/plain or text/html), decoded.
@@ -609,7 +626,7 @@ rm -f "$eml"
 relay_call "$(call 4 '[{"kind":"incoming","seconds":60}]')" >/dev/null
 [[ ! -f "$eml" ]] && { pass=$((pass+1)); echo "ok   and only once until the next top-up"; } || { fail=$((fail+1)); echo "FAIL second low email"; }
 [[ "$(sent_count /fakestripe/v1/invoices)" == 1 ]] && { pass=$((pass+1)); echo "ok   and only once until it is paid"; } || { fail=$((fail+1)); echo "FAIL second auto top-up"; }
-send_event '{"id":"evt_i1","type":"invoice.paid","data":{"object":{"id":"in_test_1","subscription":"sub_2","metadata":{"kind":"phone_topup","customer_id":"demo-phone","phone_blocks":"1"},"lines":{"data":[{"price":{"id":"price_block5h"},"quantity":1}]}}}}' >/dev/null
+send_event '{"id":"evt_i1","type":"invoice.paid","data":{"object":{"id":"in_test_1","subscription":null,"metadata":{"kind":"phone_topup","customer_id":"demo-phone","phone_blocks":"1"},"lines":{"data":[{"price":{"id":"price_block5h"},"quantity":1}]}}}}' >/dev/null
 [[ "$(field "$(balance)" balanceMils)" == 34546 ]] && { pass=$((pass+1)); echo "ok   the paid top-up invoice credits one block"; } || { fail=$((fail+1)); echo "FAIL invoice credit: $(balance)"; }
 
 got="$(relay_call "$(call 5 '[{"kind":"mobile","seconds":86400}]')")"
@@ -741,6 +758,16 @@ eml="$work/outbox/demo-noaddr.eml"
   && { pass=$((pass+1)); echo "ok   and the customer gets the low-balance email with the top-up link, to top up by hand"; } || { fail=$((fail+1)); echo "FAIL refused auto top-up email"; }
 na_call 42 60 >/dev/null
 [[ "$(na_invoices)" == 2 ]] && { pass=$((pass+1)); echo "ok   the next low point tries the automatic top-up again"; } || { fail=$((fail+1)); echo "FAIL retry: $(na_invoices)"; }
+
+# With Stripe in trouble the saved card cannot be read: no invoice is asked for, the board is told, and
+# the customer gets the email.
+send_event "$(sed -e 's/noaddr/nocard/g' -e 's/evt_na1/evt_nc1/' <<<"$noaddr")" >/dev/null
+touch "$work/fake/cards_down"
+relay_call "{\"action\":\"charge\",\"customerId\":\"demo-nocard\",\"callId\":\"CA$(printf '%032d' 43)\",\"parts\":[{\"kind\":\"incoming\",\"seconds\":5520}]}" >/dev/null
+row="$(php -r '$d = new PDO("sqlite:" . $argv[1]); echo $d->query("SELECT auto_topup_failure FROM phone_accounts WHERE customer_id = \"demo-nocard\"")->fetchColumn();' "$work/checkin/data/checkins.sqlite")"
+rm "$work/fake/cards_down"
+! grep '^/fakestripe/v1/invoices ' "$work/fake/sent.log" | grep -q 'customer=cus_nocard' && [[ "$row" == 'The saved card could not be read at Stripe.' && -f "$work/outbox/demo-nocard.eml" ]] \
+  && { pass=$((pass+1)); echo "ok   an automatic top-up whose saved card cannot be read makes no invoice, and says so on the account and to the customer"; } || { fail=$((fail+1)); echo "FAIL card not read: $row"; }
 
 # The Control Board's read-only export (#149): signed both ways, each request taken once, nothing
 # personal in it.

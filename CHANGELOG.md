@@ -43,6 +43,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Trial codes, codes for a new password and low-balance notices go through Microsoft 365,** once its three settings are in `config.php` (`config.sample.php` names them). The web host no longer takes them. An email that cannot be sent is said so on the page and counted on the Control Board.
 - **A customer opens on the Control Board** also when no computer was ever bound to any customer's sub-profiles.
 
+### Automatic phone top-up (for BlackArk)
+
+- **The automatic €23.40 top-up works again.** Stripe refused the request for its invoice, so nothing was charged and the customer got the low-balance email instead. The top-up is now an invoice of its own, with that one block on it, paid with the card saved with the subscription. Nothing else that waits on the subscription is charged with it, and a top-up that fails leaves the licence as it is.
+- It needs the check-in service on blackark.uk to be updated.
+
 ### Audit (v0.1.83)
 
 - **A hand-over that failed says why,** next to "Did not happen".

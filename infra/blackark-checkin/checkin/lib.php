@@ -1247,11 +1247,11 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         return;
     }
     $block = (string) (((array) ark_config('stripe_buy', []))['block'] ?? '');
-    $sub = $db->prepare("SELECT subscription_id FROM licenses WHERE customer_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1");
+    $sub = $db->prepare("SELECT 1 FROM licenses WHERE customer_id = ? AND status = 'active' LIMIT 1");
     $sub->execute([$customerId]);
-    $subscription = (string) ($sub->fetchColumn() ?: '');
+    $active = $sub->fetchColumn();
     $sub->closeCursor();
-    if ($block === '' || $subscription === '') {
+    if ($block === '' || !$active) {
         return;
     }
     $mark = $db->prepare('UPDATE phone_accounts SET auto_topup_at = ? WHERE customer_id = ? AND auto_topup_at IS NULL');
@@ -1260,11 +1260,19 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
         return;
     }
     $customer = (string) $row['stripe_customer'];
+    $card = ark_phone_topup_card($customer);
+    if ($card === null) {
+        // Nothing was asked for yet: noted for the board, and the next call tries again.
+        $db->prepare('UPDATE phone_accounts SET auto_topup_at = NULL, auto_topup_failed_at = ?, auto_topup_failure = ? WHERE customer_id = ?')
+            ->execute([ark_now(), 'The saved card could not be read at Stripe.', $customerId]);
+        ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
+        return;
+    }
     // An empty draft first, then the block on that invoice alone: it bills nothing else that waits at
-    // Stripe, and a draft left behind is never charged.
+    // Stripe, and a draft left behind is never charged. Not an invoice of the subscription: that one
+    // takes what else waits on it, and Stripe refuses `subscription` beside this `exclude`.
     $invoice = ark_stripe_api('/v1/invoices', array_merge([
         'customer' => $customer,
-        'subscription' => $subscription,
         'pending_invoice_items_behavior' => 'exclude',
         'auto_advance' => 'false',
         'collection_method' => 'charge_automatically',
@@ -1272,7 +1280,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     ], ark_stripe_tax() ? ['automatic_tax' => ['enabled' => 'true']] : []));
     $id = is_array($invoice) ? (string) ($invoice['id'] ?? '') : '';
     $draft = preg_match('/^in_[A-Za-z0-9_]+$/', $id) === 1;
-    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'subscription' => $subscription, 'invoice' => $id, 'price' => $block]) : null;
+    $item = $draft ? ark_stripe_api('/v1/invoiceitems', ['customer' => $customer, 'invoice' => $id, 'pricing' => ['price' => $block]]) : null;
     $added = is_array($item) && isset($item['id']);
     $final = $added ? ark_stripe_api('/v1/invoices/' . $id . '/finalize', []) : null;
     if (!is_array($final) || !isset($final['id'])) {
@@ -1291,7 +1299,7 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
     }
     $db->prepare('UPDATE phone_accounts SET auto_topup_failed_at = NULL, auto_topup_failure = NULL WHERE customer_id = ?')
         ->execute([$customerId]);
-    $paid = ark_stripe_api('/v1/invoices/' . $id . '/pay', []);
+    $paid = ark_stripe_api('/v1/invoices/' . $id . '/pay', $card === '' ? [] : ['payment_method' => $card]);
     if (is_array($paid) && !isset($paid['id'])) {
         // The card was refused: shown on the board, and not tried again on every call. The next block
         // the customer pays switches automatic top-ups on again.
@@ -1299,6 +1307,26 @@ function ark_phone_auto_topup(PDO $db, string $customerId): void
             ->execute([ark_now(), ark_stripe_failure($paid), $customerId]);
         ark_phone_low_email($db, $customerId, ark_phone_view($db, $customerId));
     }
+}
+
+/**
+ * The card Checkout saved for this Stripe customer. It is on their subscription, and the top-up is not
+ * one of its invoices, so it has to be named. Empty: none there, and the customer's own default card
+ * is used. Null: Stripe did not say.
+ */
+function ark_phone_topup_card(string $customer): ?string
+{
+    $found = ark_stripe_get('/v1/subscriptions', ['customer' => $customer, 'status' => 'active']);
+    if (!is_array($found['data'] ?? null)) {
+        return null;
+    }
+    foreach ($found['data'] as $one) {
+        $card = is_array($one) ? ($one['default_payment_method'] ?? null) : null;
+        if (is_string($card) && $card !== '') {
+            return $card;
+        }
+    }
+    return '';
 }
 
 /** Why a Stripe call did not give what was asked, in Stripe's own code and words, for the board. */
