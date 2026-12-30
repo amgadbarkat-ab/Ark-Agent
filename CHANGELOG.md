@@ -37,6 +37,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.
 - **Every form on a customer's page is taken once,** and a licence can only be extended to a later day.
 
+### The live chat's automatic reply (for BlackArk)
+
+- **The first message in the live chat shows its automatic reply in the app,** with the three links and the way to a person, and so does the short note after a later message. The check-in service left both out. It works from the check-in service's next deploy; the app needs no update.
+
 ### Emails from blackark.uk (for BlackArk)
 
 - **English first, then the customer's language:** trial codes, codes for a new password, low-balance notices, "we received your case" and the replies to a support case. The code and low-balance emails have both in the subject too. A customer whose ArkAgent is in English gets the English alone.
