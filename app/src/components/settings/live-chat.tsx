@@ -1,4 +1,8 @@
-import { IconChevronRight, IconMessages } from "@tabler/icons-react";
+import {
+  IconChevronRight,
+  IconHeadset,
+  IconMessages,
+} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,11 +29,6 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { dateLocale, tNow, useLanguage, useT } from "@/lib/i18n";
 import { sendSupportChatMutationOptions } from "@/lib/support/mutations";
 import {
@@ -93,34 +92,34 @@ function ChatRow() {
   );
 }
 
-/** The same chat from the home screen: an icon in the empty band at its top, over nothing. */
+/**
+ * The same chat from the home screen: a button in BlackArk's colour that says what it is (Amgad, 30 Dec
+ * 2026; it was an icon nobody noticed). It comes and goes while the page stays open; an open chat stays,
+ * so nobody loses the words they are writing.
+ */
 export function LiveChatButton() {
   const t = useT();
-  const available = useQuery(supportChatAvailableQueryOptions());
+  const available = useQuery({
+    ...supportChatAvailableQueryOptions(),
+    refetchInterval: 60_000,
+  });
   const [open, setOpen] = useState(false);
-  if (!available.data) return null;
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label={t("Chat with BlackArk")}
-              className="relative text-muted-foreground"
-              onClick={() => setOpen(true)}
-              size="icon"
-              variant="ghost"
-            >
-              <IconMessages className="size-4.5" />
-              <SupportNewsMark
-                className="absolute -top-0.5 -right-0.5"
-                of="chat"
-              />
-            </Button>
-          }
-        />
-        <TooltipContent side="bottom">{t("Chat with BlackArk")}</TooltipContent>
-      </Tooltip>
+      {available.data ? (
+        <Button
+          className="relative rounded-full bg-brand px-4 font-semibold text-brand-foreground shadow-md hover:bg-brand/90"
+          onClick={() => setOpen(true)}
+          size="lg"
+        >
+          <IconHeadset className="size-5" />
+          {t("Chat with BlackArk")}
+          <SupportNewsMark
+            className="absolute -top-1 -right-1 ring-2 ring-background"
+            of="chat"
+          />
+        </Button>
+      ) : null}
       {open ? <LiveChatDialog onOpenChange={setOpen} /> : null}
     </>
   );

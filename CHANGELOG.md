@@ -32,6 +32,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **While the window is closed or hidden, nothing is shown;** the notice is there when you come back. Answers to requests still come by email too.
 - Answers from before this update are not shown as new. Run the database step as always; it only adds.
 
+### Chat with BlackArk is easy to find (v0.1.83)
+
+- **With 24/7 Priority Support, the home page has a clear "Chat with BlackArk" button,** top right, in BlackArk's colour. It was a small grey icon without words.
+- **The button appears by itself** when the chat becomes available, without reloading the page. A chat you have open stays open, with the words you are writing.
+
 ### Control Board: requests to approve (for BlackArk)
 
 - **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.

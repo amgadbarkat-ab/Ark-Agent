@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { environmentManager, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LiveChatButton, LiveChatRow } from "@/components/settings/live-chat";
 import { queryClient } from "@/query-client";
@@ -262,6 +262,91 @@ test("the home button opens the chat, and asks for nothing until then", async ()
   expect(server.asked).toBe(0);
   await userEvent.setup({ document }).click(button);
   expect(await screen.findByLabelText("Your message", {}, SLOW)).toBeTruthy();
+});
+
+test("the home button says in words what it is", async () => {
+  serve();
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatButton />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("button", {}, SLOW)).textContent).toBe(
+    "Chat with BlackArk",
+  );
+});
+
+test("the home button comes and goes with the chat while the page stays open", async () => {
+  // A minute between two looks passes in 60 ms here.
+  const real = global.setInterval;
+  global.setInterval = ((run: () => void, ms = 0) =>
+    real(run, ms / 1000)) as typeof setInterval;
+  // The library was loaded before there was a window, so it takes this for a server and asks only once.
+  const before = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  try {
+    const server = serve();
+    server.on = false;
+    const screen = render(
+      <QueryClientProvider client={queryClient}>
+        <LiveChatButton />
+      </QueryClientProvider>,
+    );
+    await waitFor(
+      () =>
+        expect(
+          queryClient.getQueryData<boolean>(["support", "chat-available"]),
+        ).toBe(false),
+      SLOW,
+    );
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    server.on = true;
+    await screen.findByRole(
+      "button",
+      { name: "Chat with BlackArk" },
+      { timeout: 1500 },
+    );
+    server.on = false;
+    await waitFor(
+      () => expect(screen.queryAllByRole("button")).toHaveLength(0),
+      { timeout: 1500 },
+    );
+  } finally {
+    global.setInterval = real;
+    environmentManager.setIsServer(() => before);
+  }
+});
+
+test("an open chat and the words in it stay when the chat closes at BlackArk", async () => {
+  const server = serve();
+  const screen = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveChatButton />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await screen.findByRole("button", {}, SLOW));
+  await user.type(
+    await screen.findByLabelText("Your message", {}, SLOW),
+    "My phone line",
+  );
+  server.on = false;
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: ["support", "chat-available"] }),
+  );
+  await waitFor(
+    () =>
+      expect(
+        screen.queryAllByRole("button", {
+          name: "Chat with BlackArk",
+          hidden: true,
+        }),
+      ).toHaveLength(0),
+    SLOW,
+  );
+  expect(
+    (screen.getByLabelText("Your message") as HTMLTextAreaElement).value,
+  ).toBe("My phone line");
 });
 
 test("the case number shows once the chat has its case", async () => {
