@@ -577,6 +577,8 @@ function eventText(lang: Lang, event: TimelineEvent): Html {
     }
     case "case":
       return html`<a href="/cases/${event.number}">${t(lang, "Case")} #${event.number}</a>: ${event.subject} (${t(lang, event.status)})`;
+    case "chat":
+      return html`<a href="/livechat/${event.place}">${t(lang, "Live chat")}${event.number ? ` #${event.number}` : ""}</a> (${t(lang, event.status)})`;
   }
 }
 

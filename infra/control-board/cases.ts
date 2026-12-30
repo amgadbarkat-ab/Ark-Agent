@@ -186,6 +186,13 @@ export function findBySource(
   return sql.first<Case>("SELECT * FROM cases WHERE source_ref = ?", sourceRef);
 }
 
+/**
+ * The support cases that people see and count. A live chat whose customer asked for a person keeps a
+ * record in this table too (livechat.ts); it is shown only on the Live chat page (Amgad, 30 Dec 2026).
+ */
+export const NOT_A_CHAT =
+  "(source_ref IS NULL OR source_ref NOT LIKE 'chat:%')";
+
 export function getCase(sql: Sql, number: number): Promise<Case | null> {
   return sql.first<Case>("SELECT * FROM cases WHERE number = ?", number);
 }
@@ -196,10 +203,12 @@ export async function listCases(
 ): Promise<Case[]> {
   const rows = filter.customerId
     ? await sql.all<Case>(
-        "SELECT * FROM cases WHERE customer_id = ? ORDER BY number DESC LIMIT 500",
+        `SELECT * FROM cases WHERE customer_id = ? AND ${NOT_A_CHAT} ORDER BY number DESC LIMIT 500`,
         filter.customerId,
       )
-    : await sql.all<Case>("SELECT * FROM cases ORDER BY number DESC LIMIT 500");
+    : await sql.all<Case>(
+        `SELECT * FROM cases WHERE ${NOT_A_CHAT} ORDER BY number DESC LIMIT 500`,
+      );
   return rows.filter((row) => !filter.openOnly || isOpen(row.status));
 }
 
@@ -472,7 +481,7 @@ export function overdue(row: Case, now: number): boolean {
 }
 
 /** Board accounts a case can be given to: active owners, admins and support. */
-async function assignable(sql: Sql): Promise<string[]> {
+export async function assignable(sql: Sql): Promise<string[]> {
   const rows = await sql.all<{ username: string }>(
     "SELECT username FROM accounts WHERE status = 'active' AND role IN ('owner', 'admin', 'support') ORDER BY username",
   );
@@ -505,7 +514,7 @@ function githubLink(repo: string, issue: number | null): Html {
     : html`–`;
 }
 
-function dueCell(lang: Lang, row: Case, now: number): Html {
+export function dueCell(lang: Lang, row: Case, now: number): Html {
   return html`${when(lang, row.sla_due_at)}${overdue(row, now) ? html` <span class="tag bad">${t(lang, "overdue")}</span>` : ""}`;
 }
 
@@ -582,7 +591,6 @@ function casePage(
     replies: Reply[];
     route: Route;
     support247?: SupportOrder | null;
-    chat?: { part: Html; last: number } | null;
     wantsPerson?: boolean;
     held?: HeldNote[];
     draft: Draft | null;
@@ -617,7 +625,7 @@ ${
   canWrite
     ? html`<form method="post" action="/cases/${row.number}" class="stack">
   <input type="hidden" name="csrf" value="${csrf}">
-  <input type="hidden" name="action" value="update"><input type="hidden" name="after" value="${String(answers.chat?.last ?? 0)}">
+  <input type="hidden" name="action" value="update">
   <label>${t(l, "Status")}<select name="status">${options(l, STATUSES, row.status, (value) => value)}</select></label>
   <label>${t(l, "Priority")}<select name="priority">${options(l, PRIORITIES, row.priority, (value) => value)}</select></label>
   <label>${t(l, "Plan")}<select name="plan">${options(l, PLANS, row.plan, (value) => value)}</select></label>
@@ -627,7 +635,6 @@ ${
 </form>`
     : html`<p class="muted">${t(l, "Your role can read cases but not change them.")}</p>`
 }
-${answers.chat?.part ?? ""}
 ${repliesSection(l, csrf, row, answers, canWrite)}
 <h2>${t(l, "Internal notes")}</h2>
 <ol class="timeline">${
@@ -654,17 +661,6 @@ ${
 
 type Route = { email: string | null; app: boolean; mailReady: boolean };
 
-/** The live chat a case came from (livechat.ts), read and answered on the case's page. */
-export type CaseChat = {
-  /** The conversation, and its last message on this page; null: the case is not from a chat. */
-  show(l: Lang, number: number): Promise<{ part: Html; last: number } | null>;
-  /**
-   * A person who had read up to `after` answered or solved the case. False when the customer wrote
-   * more meanwhile: the case is then open again, and BlackArk hears of it.
-   */
-  answered(number: number, after: number, now: number): Promise<boolean>;
-};
-
 const DELIVERY: Record<Reply["email"], string> = {
   sent: "Emailed",
   failed: "Email failed",
@@ -679,7 +675,6 @@ function repliesSection(
   answers: {
     replies: Reply[];
     route: Route;
-    chat?: { last: number } | null;
     draft: Draft | null;
   },
   canWrite: boolean,
@@ -726,7 +721,7 @@ ${draft.behind ? html`<p class="error" role="alert">${t(l, "The assistant had no
 <form method="post" action="/cases/${row.number}" class="stack">
   <input type="hidden" name="csrf" value="${csrf}">
   ${draft ? html`<input type="hidden" name="draft" value="${draft.id}">` : ""}
-  <input type="hidden" name="action" value="reply"><input type="hidden" name="after" value="${String(answers.chat?.last ?? 0)}">
+  <input type="hidden" name="action" value="reply">
   <label>${t(l, greek ? "Reply in Greek" : "Reply in English")}<textarea name="body" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.body ?? ""}</textarea></label>
   ${greek ? html`<label>${t(l, "English copy (comes first in the email)")}<textarea name="english" rows="${draft ? "12" : "6"}" maxlength="${MAX_REPLY}" required>${draft?.english ?? ""}</textarea></label>` : ""}
   <p class="muted">${t(l, "The customer sees this reply")} ${ways.map((way, index) => html`${index ? html` ${t(l, "and")} ` : ""}${way}`)}. ${t(l, "Write in plain words, in GCC English for the English. Never paste passwords, keys or another customer's data.")}</p>
@@ -780,14 +775,11 @@ export function casesExtension(
     calendar?: Calendar;
     /** Sends replies by email (Graph, mail.ts); without it replies reach only the app. */
     mailer?: ReplyMailer | null;
-    /** The live chats that became cases. */
-    chat?: CaseChat;
   } = {},
 ): Extension {
   const repo = options.githubRepo ?? "amgadbarkat-ab/Ark-Agent";
   const mailer = options.mailer ?? null;
-  const answersFor = async (row: Case, lang: Lang) => ({
-    chat: (await options.chat?.show(lang, row.number)) ?? null,
+  const answersFor = async (row: Case) => ({
     replies: await repliesOf(sql, row.number),
     route: await replyRoute(sql, row, mailer),
     support247: await latest247(sql, row.customer_id),
@@ -940,6 +932,19 @@ export function casesExtension(
       if (!one) return null;
       const row = await getCase(sql, Number(one[1]));
       if (!row) return null;
+      // The record of a live chat: its own page has everything, also for a link in an older email.
+      if (row.source_ref?.startsWith("chat:")) {
+        const chat = row.number;
+        if (method === "GET") return redirect(`/livechat/${chat}`);
+        return respond(
+          pages.layout(
+            frame,
+            t(lang, "Live chat"),
+            html`<p class="error" role="alert">${t(lang, "Not sent. This is a live chat, which has its own page now:")} <a href="/livechat/${chat}">#${chat}</a></p>`,
+          ),
+          409,
+        );
+      }
 
       if (method === "GET") {
         await context.audit("view", `case:${row.number}`);
@@ -952,7 +957,7 @@ export function casesExtension(
             context.now,
             repo,
             canWrite,
-            await answersFor(row, lang),
+            await answersFor(row),
           ),
         );
       }
@@ -969,17 +974,11 @@ export function casesExtension(
             context.now,
             repo,
             canWrite,
-            await answersFor(row, lang),
+            await answersFor(row),
             message,
           ),
           status,
         );
-      // The last chat message on the person's screen: one the customer wrote after it is not answered.
-      const after = Number(form.get("after") ?? 0);
-      const chatAnswered = async () =>
-        !options.chat ||
-        (Number.isSafeInteger(after) &&
-          (await options.chat.answered(row.number, after, context.now)));
       if (action === "reply") {
         const words = readReply(
           row.language,
@@ -1033,8 +1032,6 @@ export function casesExtension(
         );
         if (outcome.reply && its)
           await sql.run("DELETE FROM case_drafts WHERE id = ?", its.id);
-        // The same reply again was not sent, so it answers nothing.
-        const settled = !outcome.reply || (await chatAnswered());
         if (outcome.reply?.email === "failed")
           return again(
             t(
@@ -1042,14 +1039,6 @@ export function casesExtension(
               "The email could not be sent. The reply is kept and shown in the app if the case came from there; check the board's mail settings, then answer the customer another way if needed.",
             ),
             502,
-          );
-        if (!settled)
-          return again(
-            t(
-              lang,
-              "Your reply was sent. The customer wrote meanwhile: read the chat and answer again.",
-            ),
-            409,
           );
         return redirect(`/cases/${row.number}`);
       }
@@ -1114,18 +1103,6 @@ export function casesExtension(
             `case:${row.number}`,
             "ok",
             changed.join(", "),
-          );
-        if (
-          // "waiting" too: it says that the customer has their answer.
-          ["waiting", "solved", "closed"].includes(status) &&
-          !(await chatAnswered())
-        )
-          return again(
-            t(
-              lang,
-              "Still open: the customer wrote meanwhile. Read the chat and answer.",
-            ),
-            409,
           );
         return redirect(`/cases/${row.number}`);
       }

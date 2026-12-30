@@ -134,8 +134,8 @@ export const EL: Record<string, string> = {
   "Live chat": "Ζωντανή συνομιλία",
   "automatic reply": "αυτόματη απάντηση",
   "Has not asked for a person": "Δεν ζήτησε άνθρωπο",
-  "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email and this page becomes a case.":
-    "Ο πελάτης έλαβε την αυτόματη απάντηση και δεν έχει ζητήσει ακόμη άνθρωπο. Αν ζητήσει, λαμβάνετε email και η συνομιλία γίνεται υπόθεση.",
+  "The customer got the automatic reply and has not asked for a person yet. If they do, you get an email, and you can answer here.":
+    "Ο πελάτης έλαβε την αυτόματη απάντηση και δεν έχει ζητήσει ακόμη άνθρωπο. Αν ζητήσει, λαμβάνετε email και μπορείτε να απαντήσετε εδώ.",
   "Open live chats": "Ανοιχτές ζωντανές συνομιλίες",
   "Open support cases": "Ανοιχτές υποθέσεις υποστήριξης",
   "No chats.": "Δεν υπάρχουν συνομιλίες.",
@@ -152,8 +152,12 @@ export const EL: Record<string, string> = {
   Answered: "Απαντήθηκε",
   "Your answer (the customer sees it in the chat)":
     "Η απάντησή σας (ο πελάτης τη βλέπει στη συνομιλία)",
-  "To end the chat, or to give it to somebody else, open its case:":
-    "Για να τελειώσετε τη συνομιλία ή να τη δώσετε σε άλλον, ανοίξτε την υπόθεσή της:",
+  "No number yet": "Χωρίς αριθμό ακόμη",
+  "Close the chat": "Κλείσιμο της συνομιλίας",
+  "The customer can read a closed chat for 1 week; then their messages are deleted. If they write again, a new chat starts.":
+    "Ο πελάτης μπορεί να διαβάζει μια κλειστή συνομιλία για 1 εβδομάδα· μετά τα μηνύματά του διαγράφονται. Αν γράψει ξανά, αρχίζει νέα συνομιλία.",
+  "Not sent. This is a live chat, which has its own page now:":
+    "Δεν στάλθηκε. Αυτή είναι ζωντανή συνομιλία και έχει πλέον δική της σελίδα:",
   "This chat is closed. The customer starts a new one by writing again.":
     "Η συνομιλία έκλεισε. Ο πελάτης ξεκινά νέα γράφοντας ξανά.",
   "Your role can read chats but not change them.":

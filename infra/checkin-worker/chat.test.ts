@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { casesExtension } from "../control-board/cases";
-import { caseChat, liveChat } from "../control-board/livechat";
+import { liveChat } from "../control-board/livechat";
 import {
   ORIGIN,
   type TestBoard,
@@ -32,7 +32,7 @@ type Shown = {
 
 async function setup() {
   const made = await testBoard((sql, clock) => [
-    casesExtension(sql, { chat: caseChat(sql) }),
+    casesExtension(sql),
     liveChat(sql, {
       secret: SECRET,
       mailer: { send: async () => undefined },

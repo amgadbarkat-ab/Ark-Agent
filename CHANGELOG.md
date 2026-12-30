@@ -32,6 +32,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **While the window is closed or hidden, nothing is shown;** the notice is there when you come back. Answers to requests still come by email too.
 - Answers from before this update are not shown as new. Run the database step as always; it only adds.
 
+### Live chats and cases, each in its place (for BlackArk)
+
+- **A live chat is only on the Live chat page of the Control Board.** It is no longer listed or counted as a support case too. Its hour, the emails and reminders, who has it, notes and closing are on the chat's own page.
+- **Every support request has a number from one series:** after #15 comes #16, whether a live chat or a case. A chat gets its number when the customer asks for a person, and the app shows the customer the same one.
+
 ### Control Board: requests to approve (for BlackArk)
 
 - **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.
