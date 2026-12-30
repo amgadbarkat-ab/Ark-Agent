@@ -32,6 +32,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **While the window is closed or hidden, nothing is shown;** the notice is there when you come back. Answers to requests still come by email too.
 - Answers from before this update are not shown as new. Run the database step as always; it only adds.
 
+### Chat with BlackArk is easy to find (v0.1.83)
+
+- **With 24/7 Priority Support, the home page has a clear "Chat with BlackArk" button,** top right, in BlackArk's colour. It was a small grey icon without words.
+- **The button appears by itself** when the chat becomes available, without reloading the page. A chat you have open stays open, with the words you are writing.
+
 ### Live chats and cases, each in its place (for BlackArk)
 
 - **A live chat is only on the Live chat page of the Control Board.** It is no longer listed or counted as a support case too. Its hour, the emails and reminders, who has it, notes and closing are on the chat's own page.
