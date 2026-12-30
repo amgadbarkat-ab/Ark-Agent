@@ -298,6 +298,7 @@ if (str_starts_with($_SERVER['REQUEST_URI'] ?? '', '/intake/chat')) {
     echo json_encode(['canWrite' => $write, 'chat' => $text === null ? null : ['id' => 5, 'status' => 'open', 'case' => null],
         'messages' => $text === null ? [] : [
             ['id' => 'm1', 'at' => '2026-12-22T10:00:00.000Z', 'from' => 'customer', 'text' => $text],
+            ['id' => 'a1', 'at' => '2026-12-22T10:00:00.000Z', 'from' => 'blackark', 'text' => 'Αυτόματη απάντηση.'],
             ['id' => 'm2', 'at' => '2026-12-22T10:00:05.000Z', 'from' => 'assistant', 'text' => 'Καλημέρα σας.', 'author' => 'support-bot'],
             ['id' => 'x', 'at' => '2026-12-22T10:00:06.000Z', 'from' => 'staff', 'text' => 'internal'],
         ]], JSON_UNESCAPED_UNICODE);
@@ -1355,7 +1356,7 @@ php -r 'exit(json_decode($argv[1], true)["plan"]["status"] === "active" ? 0 : 1)
 php -r 'exit(json_decode($argv[1], true)["chat"] === "on" ? 0 : 1);' "$plan" \
   && { pass=$((pass+1)); echo "ok   the app hears that the chat is this customer's"; } || { fail=$((fail+1)); echo "FAIL chat on: $plan"; }
 got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" "$(chat_msg 'Το κουδούνι σιωπά')")")"
-[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":{"status":"open","case":null},"canWrite":true,"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Το κουδούνι σιωπά"},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"assistant","text":"Καλημέρα σας."}]}' ]] \
+[[ "$got" == 200 && "$(cat "$work/chat.out")" == '{"chat":{"status":"open","case":null},"canWrite":true,"messages":[{"id":"m1","at":"2026-12-22T10:00:00.000Z","from":"customer","text":"Το κουδούνι σιωπά"},{"id":"a1","at":"2026-12-22T10:00:00.000Z","from":"blackark","text":"Αυτόματη απάντηση."},{"id":"m2","at":"2026-12-22T10:00:05.000Z","from":"assistant","text":"Καλημέρα σας."}]}' ]] \
   && grep -Eq "^\{\"customerId\":\"demo-shop\",\"installId\":\"$inst\",\"person\":\"$person\",\"language\":\"el\",\"plan\":\"(paid|trial)\",\"appVersion\":\"0.1.78\",\"open\":true,\"handOver\":false,\"message\":\{\"id\":\"5e6f7a8b-0000-4000-8000-0000000000d1\",\"text\":\"Το κουδούνι σιωπά\"\}\}$" "$work/board/chat.json" \
   && { pass=$((pass+1)); echo "ok   the chat: the message reaches the board, and the answer comes back without anything the app does not show"; } || { fail=$((fail+1)); echo "FAIL chat: $got $(cat "$work/chat.out") $(cat "$work/board/chat.json")"; }
 got="$(ask_chat "$(chat_body demo-shop "$inst" "$chat_proof" null)")"

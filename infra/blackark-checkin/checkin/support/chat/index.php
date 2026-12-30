@@ -159,11 +159,12 @@ if ($status !== 200 || !is_array($body) || !is_array($body['messages'] ?? null))
     chat_answer(502, ['error' => 'BlackArk could not be reached. Try again shortly.']);
 }
 
-// Only the fields the app shows, in the shapes it expects.
+// Only the fields the app shows, in the shapes it expects. The board's ids: m, what the customer wrote;
+// a, its automatic reply; r, a person's answer.
 $str = static fn ($value, int $max): bool => is_string($value) && strlen($value) <= $max;
 $messages = [];
 foreach (array_slice($body['messages'], -200) as $one) {
-    if (!is_array($one) || !$is($one['id'] ?? null, '/^[mr]\d{1,12}$/D') || !$str($one['at'] ?? null, 40)
+    if (!is_array($one) || !$is($one['id'] ?? null, '/^[mar]\d{1,12}$/D') || !$str($one['at'] ?? null, 40)
         || !$str($one['text'] ?? null, 40000) || !in_array($one['from'] ?? null, ['customer', 'assistant', 'blackark'], true)) {
         continue;
     }

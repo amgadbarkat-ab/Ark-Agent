@@ -149,10 +149,11 @@ export async function chat(request: Request, ctx: Ctx): Promise<Response> {
     });
   }
   const messages: Row[] = [];
+  // The board's ids: m, what the customer wrote; a, its automatic reply; r, a person's answer.
   for (const one of listOf(list).slice(-200)) {
     if (
       !isArray(one) ||
-      !matches(one.id, /^[mr]\d{1,12}$/) ||
+      !matches(one.id, /^[mar]\d{1,12}$/) ||
       typeof one.at !== "string" ||
       bytes(one.at) > 40 ||
       typeof one.text !== "string" ||
