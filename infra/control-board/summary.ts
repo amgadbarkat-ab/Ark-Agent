@@ -176,6 +176,13 @@ export type TimelineEvent =
       number: number;
       subject: string;
       status: string;
+    }
+  | {
+      at: string;
+      kind: "chat";
+      number: number | null;
+      place: string;
+      status: string;
     };
 
 /** Everything known about one customer, newest first. */

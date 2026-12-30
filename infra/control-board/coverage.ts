@@ -281,7 +281,7 @@ export const ENDPOINTS: Record<string, Covered> = {
   support: {
     page: "cases",
     manage: ["cases.write"],
-    note: "support/chat/ is the app's live chat, on the Live chat page: read and answer; each chat has its case. Only customers with 24/7 support have it.",
+    note: "support/chat/ is the app's live chat, on the Live chat page: read, answer, assign, note and close; a chat is no case. Only customers with 24/7 support have it.",
   },
   team: {
     page: "customer",

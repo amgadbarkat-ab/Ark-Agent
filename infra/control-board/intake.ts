@@ -22,6 +22,7 @@ import {
   findBySource,
   getCase,
   type Held,
+  NOT_A_CHAT,
   openCase,
   reachOf,
   setReach,
@@ -385,7 +386,7 @@ export function appIntake(
       const today =
         (
           await db.first<{ n: number }>(
-            "SELECT COUNT(*) AS n FROM cases WHERE customer_id = ? AND channel = 'in-app' AND created_at >= ?",
+            `SELECT COUNT(*) AS n FROM cases WHERE customer_id = ? AND channel = 'in-app' AND ${NOT_A_CHAT} AND created_at >= ?`,
             input.customerId,
             new Date(now() - 86_400_000).toISOString(),
           )

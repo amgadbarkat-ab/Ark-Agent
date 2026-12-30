@@ -17,7 +17,7 @@
  */
 import { createHash } from "node:crypto";
 import { CUSTOMER_ID, type Extension } from "./board";
-import { addNote, type Case, reachOf } from "./cases";
+import { addNote, type Case, NOT_A_CHAT, reachOf } from "./cases";
 import { json, readSigned } from "./intake";
 import type { Sql } from "./sql";
 
@@ -338,7 +338,7 @@ export function appReplies(
       >(
         `SELECT c.number, c.subject, c.status, c.created_at FROM cases c
          JOIN case_reach r ON r.case_number = c.number
-         WHERE r.install_id = ? AND c.customer_id = ? AND c.channel = 'in-app'
+         WHERE r.install_id = ? AND c.customer_id = ? AND c.channel = 'in-app' AND ${NOT_A_CHAT}
          ORDER BY c.number DESC LIMIT ${MAX_CASES}`,
         installId,
         customerId,

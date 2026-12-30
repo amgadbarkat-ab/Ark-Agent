@@ -409,14 +409,19 @@ paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one 
   asked for a person". Nobody is told of such a chat, and it is deleted after a quiet week.
 - **The customer asks for a person** with the button in the app, or by answering yes (`saysYes`: Greek or
   English). Anything else gets a short automatic note that nobody has read it, and how to ask. After a yes the chat is
-  a support case: urgent, and due within an hour from there. The email to General@ goes out at once. Its
-  case takes the owner, the notes and the end of the chat.
-- **The Live chat page:** who waits, longest first. Owner, admin and support open a chat and answer in the
-  box under it; read-only reads. The page brings itself up to date every 5 seconds. An answer there is a
-  reply on the case, and the customer reads it in the chat. The case's page shows the conversation too.
-- **If the customer wrote while you were answering or solving,** the case stays open and the page says so.
-  A message on a solved case opens it again; after a closed one it starts a new chat.
-- **The email to General@** (`REPLY_EMAIL` on): one for each case, and one when the customer writes after a
+  urgent, and due within an hour from there. The email to General@ goes out at once.
+- **The Live chat page:** who waits, longest first, until when and who has it. Owner, admin and support open
+  a chat and there answer, give it to somebody, write notes and close it; read-only reads. The page brings
+  itself up to date every 5 seconds.
+- **A live chat is no support case** (Amgad, 30 Dec 2026): it is not on the Cases page, nor in any count of
+  cases. **But all support requests share one running number:** after #15 comes #16, a live chat or a case.
+  A chat gets its number when the customer asks for a person, and the app shows the same one; before that it
+  has none. Inside, the number is a record in the table `cases` (`source_ref` = `chat:` and the chat's inner
+  id). `/cases/N` of a chat opens the chat. The database keeps the record's answers and notes, as it does for
+  every case.
+- **If the customer wrote while you were answering or closing,** the chat stays open and the page says so.
+  After a closed chat, the next message starts a new one.
+- **The email to General@** (`REPLY_EMAIL` on): one for each chat, and one when the customer writes after a
   reply, without the customer's words. It is sent again every 5 minutes until it goes out (`chat_alerts`),
   and the Live chat page says so when it is stuck. While the customer still waits, a reminder goes out 15
   minutes before their hour is up and every hour after, whoever took the chat. All reminders that are due
@@ -425,16 +430,16 @@ paid, and asks `POST /intake/chat` here, signed with `INTAKE_SECRET`. After one 
   email of its own. The email counts as sent once one address has it; the log says when one failed.
 - **No new chat starts unless that email can go out** (`REPLY_EMAIL`, `MAIL_USER` and the Graph app), nor
   while `chat_open` is false on blackark.uk. Reading, and writing in a chat that is open, go on.
-- **When a customer's 24/7 plan has ended,** they can still write in the chat they have. Set the case to
-  closed to end it.
+- **When a customer's 24/7 plan has ended,** they can still write in the chat they have. Close the
+  chat to end it.
 - **Going live with a change here: the schema step, then the board, then blackark.uk.** Going back: the
   other way round.
 - **Before the chat opens:** every customer with 24/7 support is on v0.1.82 or later. The app before it
   still says that an AI assistant answers.
 - **Limits:** 20 messages in 10 minutes a chat and 200 an hour a customer; new chats a day: 5 an install
   and 30 a customer.
-- **Kept:** until 1 week after the chat is closed. It closes with its case, and an
-  answered one after a quiet week, which solves the case too.
+- **Kept:** until 1 week after the chat is closed. An answered one
+  closes by itself after a quiet week.
 - **New tables:** run the schema step again before this deploy (it only adds).
 
 ### Replies to customers (Gap 3)

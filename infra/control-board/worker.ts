@@ -20,7 +20,6 @@ import {
 } from "./cron";
 import { appIntake, pollMailbox, SUPPORT_ADDRESS } from "./intake";
 import {
-  caseChat,
   type Desk,
   giveCases,
   liveChat,
@@ -263,7 +262,6 @@ export default {
         githubRepo,
         calendar,
         mailer: replyMailer(env),
-        chat: caseChat(sql),
       }),
       // Live chat (Amgad, 19 and 25 Dec 2026): people answer. The app's side needs INTAKE_SECRET.
       liveChat(sql, {
