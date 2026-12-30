@@ -37,10 +37,19 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - **With 24/7 Priority Support, the home page has a clear "Chat with BlackArk" button,** top right, in BlackArk's colour. It was a small grey icon without words.
 - **The button appears by itself** when the chat becomes available, without reloading the page. A chat you have open stays open, with the words you are writing.
 
+### Live chats and cases, each in its place (for BlackArk)
+
+- **A live chat is only on the Live chat page of the Control Board.** It is no longer listed or counted as a support case too. Its hour, the emails and reminders, who has it, notes and closing are on the chat's own page.
+- **Every support request has a number from one series:** after #15 comes #16, whether a live chat or a case. A chat gets its number when the customer asks for a person, and the app shows the customer the same one.
+
 ### Control Board: requests to approve (for BlackArk)
 
 - **Somebody without access to the board can ask for a change with a link.** It holds no key and changes nothing when it is opened. A person whom an owner named signs in, sees the customer now and after, and approves with their passkey; the board then does it once. A link can ask for three things, each with limits: a longer licence, a first licence, free sub-profiles. Nobody is named until an owner does it on the new Requests page. Run the schema step before the deploy; it only adds.
 - **Every form on a customer's page is taken once,** and a licence can only be extended to a later day.
+
+### The live chat's automatic reply (for BlackArk)
+
+- **The first message in the live chat shows its automatic reply in the app,** with the three links and the way to a person, and so does the short note after a later message. The check-in service left both out. It works from the check-in service's next deploy; the app needs no update.
 
 ### Emails from blackark.uk (for BlackArk)
 

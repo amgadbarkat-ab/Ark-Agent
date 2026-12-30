@@ -112,8 +112,8 @@ export const EL_SUPPORT: Record<string, string> = {
     "Περιλαμβάνει συνομιλία μέσα στην εφαρμογή, όπου σας απαντούν άνθρωποι της BlackArk.",
   "What goes to BlackArk: what you write, your language, your customer id, this computer's random id and the app version. Never your conversations, mail, files or keys.":
     "Στην BlackArk στέλνονται: όσα γράφετε, η γλώσσα σας, το αναγνωριστικό πελάτη, το τυχαίο αναγνωριστικό αυτού του υπολογιστή και η έκδοση της εφαρμογής. Ποτέ οι συνομιλίες, η αλληλογραφία, τα αρχεία ή τα κλειδιά σας.",
-  "This chat is case #{number}. A person at BlackArk answers you here.":
-    "Αυτή η συνομιλία είναι η υπόθεση #{number}. Σας απαντά εδώ άνθρωπος της BlackArk.",
+  "Your request number is #{number}. A person at BlackArk answers you here.":
+    "Ο αριθμός του αιτήματός σας είναι #{number}. Σας απαντά εδώ άνθρωπος της BlackArk.",
   "Talk to a person": "Μιλήστε με άνθρωπο",
   "I would like to talk to a person.": "Θα ήθελα να μιλήσω με άνθρωπο.",
   "This chat is closed. Write again to start a new one.":

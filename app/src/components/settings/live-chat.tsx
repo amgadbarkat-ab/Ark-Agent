@@ -212,7 +212,7 @@ export function LiveChatDialog({
           {chat?.caseNumber && chat.status === "open" ? (
             <p className="mt-3 text-muted-foreground text-sm">
               {tNow(
-                "This chat is case #{number}. A person at BlackArk answers you here.",
+                "Your request number is #{number}. A person at BlackArk answers you here.",
                 { number: chat.caseNumber },
               )}
             </p>

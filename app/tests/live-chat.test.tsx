@@ -356,7 +356,7 @@ test("the case number shows once the chat has its case", async () => {
   const { screen } = await open();
   expect(
     await screen.findByText(
-      "This chat is case #12. A person at BlackArk answers you here.",
+      "Your request number is #12. A person at BlackArk answers you here.",
       {},
       SLOW,
     ),

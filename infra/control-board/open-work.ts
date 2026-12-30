@@ -1,7 +1,9 @@
 /**
  * What waits for BlackArk now: the open support cases and the open live chats. One count for the
- * overview, and for the daily report's key (keys.ts); the same cases and chats their pages list.
+ * overview, and for the daily report's key (keys.ts); the same cases and chats their pages list. A
+ * chat is never counted as a case.
  */
+import { NOT_A_CHAT } from "./cases";
 import type { Sql } from "./sql";
 
 /** A case in one of these is still BlackArk's to finish. */
@@ -17,7 +19,7 @@ export async function openWork(sql: Sql, now: number): Promise<OpenWork> {
   const [cases, chats] = await Promise.all([
     sql.first<OpenWork["cases"]>(
       `SELECT COUNT(*) AS open, COALESCE(SUM(priority = 'urgent'), 0) AS urgent, COALESCE(SUM(sla_due_at < ?), 0) AS overdue
-         FROM cases WHERE status IN (${OPEN_STATUSES.map(() => "?").join(", ")})`,
+         FROM cases WHERE ${NOT_A_CHAT} AND status IN (${OPEN_STATUSES.map(() => "?").join(", ")})`,
       new Date(now).toISOString(),
       ...OPEN_STATUSES,
     ),
